@@ -710,8 +710,10 @@ static void Settle(Machine* machine, State* state) {
     if (state->yielded)
         return;
     state->yielded = true;
-    if (environment != NULL && environment->settled != NULL)
-        environment->settled(environment->context, machine->thread, state->path);
+    if (environment != NULL && environment->settled != NULL) {
+        VM_Memory memory = { machine, state };
+        environment->settled(environment->context, machine->thread, state->path, &memory);
+    }
 }
 
 static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables);

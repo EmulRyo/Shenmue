@@ -279,6 +279,8 @@ void AUTHView_Close(void) {
     free(g_auth.characterLabels);
     free(g_auth.shownCharacters);
     SCNCutscene_Free(&g_auth.program);
+    if (g_auth.hasMapSetup)
+        SCNMap_FreeSetup(&g_auth.mapSetup);
     free(g_auth.programItems);
     free(g_auth.programLabels);
     MapFiles_Free(&g_auth.mapFiles);
@@ -424,11 +426,39 @@ static float MapCharacterFade(const char* id) {
 // hidden until 2520 and faded in up to 2580)
 static void MapModelChange(int slot, bool* shown, float* fade) {
     float opacity = 1.0f - *fade;
+    SCNMap_State state;
+    if (AUTHView_MapState(&state)) {
+        // As the path of the program to the cutscene and the cutscene leave it (scnMap.h): the slots it doesn't set
+        // are as the map shows them
+        uint32_t bit = 1u << slot;
+        if ((state.displaySet & bit) && !(state.displayVaries & bit))
+            *shown = (state.shown & bit) != 0;
+        if (state.opacitySet & bit)
+            *fade = 1.0f - state.opacity[slot];
+        return;
+    }
     if (SCNCutscene_MapModelAt(&g_auth.program, (uint32_t)slot, CurrentFrame(), shown, &opacity))
         *fade = 1.0f - opacity;
 }
 
-static MAPINFOView_Changes g_mapChanges = { MapCharacterFade, MapModelChange, NULL };
+// The slot of a MAP model of a package that the program loads, as the state of the map at the current frame has it
+static bool MapModelSlot(const char* package, const char* model, int* slot) {
+    SCNMap_State state;
+    if (!AUTHView_MapState(&state))
+        return false;
+    int index = SCNMap_FindPackage(&g_auth.mapSetup, package);
+    if (index < 0 || SCNMap_ModelIndex(&g_auth.mapSetup, index, model) < 0)
+        return false;
+    *slot = SCNMap_SlotOf(&g_auth.mapSetup, &state, index, model);
+    return true;
+}
+
+static MAPINFOView_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelSlot = MapModelSlot };
+
+bool AUTHView_MapState(SCNMap_State* state) {
+    return g_auth.hasMapSetup && g_auth.program.found &&
+        SCNCutscene_MapAt(&g_auth.program, &g_auth.mapSetup, CurrentFrame(), state);
+}
 
 // The lights of the map at the current frame, as the program of the map changes them
 static struct {
@@ -818,17 +848,32 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     bool map = ShowsMap();
     // The sky of the map behind it, as the game draws it in the cutscenes (e.g. the night sky of the vision of the
     // cutscene of seqdata0.bin of scene/02/toki, where the program fades the room out)
+    // The sky, the colors of the background and the fog as the program of the map leaves them at the current frame
+    SCNMap_State mapState;
+    bool hasState = map && AUTHView_MapState(&mapState);
+    MAPINFO_Fog fog = { 0 };
+    g_mapChanges.fog = NULL;
+    if (hasState && mapState.fogEnabled == SCNMAP_SET && (!mapState.fogOn || mapState.fog == SCNMAP_SET)) {
+        fog = (MAPINFO_Fog) { mapState.fogOn != 0, mapState.fogValues[0], mapState.fogValues[1], mapState.fogValues[2],
+            mapState.fogColor };
+        g_mapChanges.fog = &fog;
+    }
     if (g_options.cutsceneCamera) {
         camera = CutsceneCamera();
         view = Scene3D_Letterbox(area, SCENE3D_GAME_ASPECT);
-        if (map)
+        if (hasState)
+            MAPINFOView_DrawSkyState(camera, view, &mapState, CurrentFrame());
+        else if (map)
             MAPINFOView_DrawSky(camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
     }
     else if (map) {
         // The planes of the free camera are those of the cutscene, which can be much smaller than the map
         camera = FreeCamera_Camera3D(&g_auth.camera);
-        MAPINFOView_DrawSky(camera, view);
+        if (hasState)
+            MAPINFOView_DrawSkyState(camera, view, &mapState, CurrentFrame());
+        else
+            MAPINFOView_DrawSky(camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
     }
     else

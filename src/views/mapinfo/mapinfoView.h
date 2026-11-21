@@ -3,7 +3,9 @@
 
 #include <stdbool.h>
 #include <raylib.h>
+#include "formats/map/mapinfo.h"
 #include "render/mt5Render.h"
+#include "scenario/scnMap.h"
 #include "views/views.h"
 
 // 3D view of a mapinfo.bin: the models of the map (MAP*.mt5 files of the folder of the file and of its subfolders,
@@ -34,6 +36,12 @@ typedef struct {
     float   (*characterFade)(const char* id);
     // The MAP model of a slot (MapModelDisplay): changes shown, whether the map shows it at its date, and sets its fade
     void    (*mapModel)(int slot, bool* shown, float* fade);
+    // The slot of a MAP model of a package of the map (the name of the package, e.g. "op99#026", and of the model without
+    // extension, e.g. "OMADO"), as the packages loaded by the program give them: false if not known (the slot of the
+    // view is kept, and its display at the date); slot -1 if the model isn't loaded (not drawn)
+    bool    (*mapModelSlot)(const char* package, const char* model, int* slot);
+    // The fog instead of the one of the map (present false: none), NULL to keep it
+    const MAPINFO_Fog* fog;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
 } MAPINFOView_Changes;
@@ -65,5 +73,8 @@ void MAPINFOView_DrawMap(Camera3D camera, const MAPINFOView_Changes* changes);
 // the view shows it (its Sky toggle and its date), before a 3D mode begun by another view. Does nothing if the view isn't
 // open or the map has no sky
 void MAPINFOView_DrawSky(Camera3D camera, Rectangle area);
+// The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
+// background and the clear color, or the sky of the view if its scroll isn't known
+void MAPINFOView_DrawSkyState(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame);
 
 #endif

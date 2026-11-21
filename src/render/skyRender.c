@@ -32,6 +32,7 @@ static const char* const g_fragmentShader =
     "uniform vec4 backTop;\n"
     "uniform vec4 backBottom;\n"
     "uniform float offset;\n"
+    "uniform float alpha;\n"
     "out vec4 finalColor;\n"
     "void main() {\n"
     "    vec2 ndc = vec2(fragTexCoord.x * 2.0 - 1.0, 1.0 - fragTexCoord.y * 2.0);\n"
@@ -49,7 +50,7 @@ static const char* const g_fragmentShader =
     "    }\n"
     "    vec4 back = mix(backBottom, backTop, clamp(v, 0.0, 1.0));\n"
     "    color = mix(color, back.rgb, back.a);\n"
-    "    finalColor = vec4(color, 1.0);\n"
+    "    finalColor = vec4(color, alpha);\n"
     "}\n";
 
 void SkyRender_Init(SkyRender* sky) {
@@ -67,6 +68,7 @@ void SkyRender_Init(SkyRender* sky) {
     sky->bandLoc = GetShaderLocation(sky->shader, "band");
     sky->hasBandLoc = GetShaderLocation(sky->shader, "hasBand");
     sky->offsetLoc = GetShaderLocation(sky->shader, "offset");
+    sky->alphaLoc = GetShaderLocation(sky->shader, "alpha");
 }
 
 void SkyRender_Unload(SkyRender* sky) {
@@ -139,7 +141,8 @@ static void ColorValues(uint32_t color, float values[4]) {
     values[3] = (color >> 24) / 255.0f;
 }
 
-void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float offset, uint32_t backTop, uint32_t backBottom) {
+void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float offset, uint32_t backTop, uint32_t backBottom,
+    float alpha, const uint32_t* clear) {
     if (sky->texture.id == 0 || sky->shader.id == 0 || area.width <= 0.0f || area.height <= 0.0f)
         return;
     Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
@@ -157,7 +160,11 @@ void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float
     SetShaderValue(sky->shader, sky->upLoc, &up, SHADER_UNIFORM_VEC3);
     SetShaderValue(sky->shader, sky->tangentsLoc, tangents, SHADER_UNIFORM_VEC2);
     SetShaderValue(sky->shader, sky->rowsLoc, rows, SHADER_UNIFORM_VEC2);
-    SetShaderValue(sky->shader, sky->belowLoc, sky->below, SHADER_UNIFORM_VEC3);
+    float below[4];
+    if (clear != NULL)
+        ColorValues(*clear, below);
+    SetShaderValue(sky->shader, sky->belowLoc, clear != NULL ? below : sky->below, SHADER_UNIFORM_VEC3);
+    SetShaderValue(sky->shader, sky->alphaLoc, &alpha, SHADER_UNIFORM_FLOAT);
     SetShaderValue(sky->shader, sky->aboveLoc, sky->above, SHADER_UNIFORM_VEC3);
     SetShaderValue(sky->shader, sky->backTopLoc, top, SHADER_UNIFORM_VEC4);
     SetShaderValue(sky->shader, sky->backBottomLoc, bottom, SHADER_UNIFORM_VEC4);

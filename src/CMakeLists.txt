@@ -94,6 +94,8 @@ set(SRC_CORE
     src/scenario/scnDisplay.h
     src/scenario/scnGoal.c
     src/scenario/scnGoal.h
+    src/scenario/scnMap.c
+    src/scenario/scnMap.h
     src/scenario/scnPair.c
     src/scenario/scnPair.h
     src/scenario/scnSky.c

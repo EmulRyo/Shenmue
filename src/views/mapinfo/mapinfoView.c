@@ -53,6 +53,7 @@ static const Color g_characterColor = { 90, 170, 255, 255 };
 
 MAPINFOView_State g_map;
 static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (its shader is created at the first draw)
+static SkyRender g_fadeRender;  // The sky that appears in a crossfade
 static bool g_skyRenderInit;
 MAPINFOView_Options g_mapOptions = {
     .layers = { [LAYER_MAP] = true, [LAYER_DOORS] = true, [LAYER_SHAPES] = true, [LAYER_CHARACTERS] = true },
@@ -224,6 +225,7 @@ void MAPINFOView_Close(void) {
     free(g_map.mapModelNames);
     free(g_map.mapModelSlots);
     free(g_map.mapModelPackages);
+    free(g_map.mapModelFiles);
     free(g_map.mapModelVariants);
     free(g_map.mapModelUnloaded);
     free((void*)g_map.doorErrors);
@@ -429,7 +431,7 @@ void MAPINFOView_Toolbar(void) {
         "ambient color and its point lights), else from the camera. The exteriors are always lit from the camera: the game "
         "also lights them by the hour and the weather", KEY_I, &g_mapOptions.lights);
     MAPINFO_Fog fog;
-    if (g_map.sky.source == SCNSKY_NONE && !MAPINFODate_Fog(&fog))
+    if (MAPINFODate_SkyFile() == NULL && !MAPINFODate_Fog(&fog))
         GuiDisable();
     Toolbar_Toggle(ICON_FILETYPE_IMAGE, "Sky", "Draw the sky of the map behind it (SCROLLnn.SPR of the sprite folder): the one of its "
         "SCRL chunk or of its program, or the one that the game chooses by the hour and the weather of the date. With it, the "
@@ -502,7 +504,10 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
     bool hasAir = g_mapOptions.sky && MAPINFODate_Air(&air);
     MAPINFO_Fog source = { 0 };
     MT5Render_Fog fog = { 0 };
-    if (g_mapOptions.sky && MAPINFODate_Fog(&source))
+    bool hasFog = changes != NULL && changes->fog != NULL ? changes->fog->present : MAPINFODate_Fog(&source);
+    if (changes != NULL && changes->fog != NULL)
+        source = *changes->fog;
+    if (g_mapOptions.sky && hasFog)
         fog = (MT5Render_Fog) { true, source.nearDistance, source.farDistance, source.density, { ((source.color >> 16) & 0xFF) / 255.0f,
             ((source.color >> 8) & 0xFF) / 255.0f, (source.color & 0xFF) / 255.0f } };
     MT5Render_SetFog(&g_map.render, &fog);
@@ -541,9 +546,16 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
     for (uint32_t i = 0; i < g_map.mapModelCount && g_mapOptions.layers[LAYER_MAP]; i++) {
         if (!MAPINFOView_IsItemVisible(ITEM_MAP_MODEL, i))
             continue;
-        bool shown = !MAPINFODate_IsHidden(i);
+        bool shown = !MAPINFODate_IsHidden(i), loaded;
         float fade = 0.0f;
-        int slot = g_map.mapModelSlots != NULL ? g_map.mapModelSlots[i] : -1;
+        int slot = MAPINFODate_ModelSlot(i, &loaded);
+        // The slot of the model in the state of the other view
+        if (changes != NULL && changes->mapModelSlot != NULL && g_map.mapModelFiles != NULL &&
+            changes->mapModelSlot(g_map.mapModelPackages[i], g_map.mapModelFiles[i], &slot)) {
+            if (slot < 0)
+                continue;
+            shown = !MAPINFODate_IsSlotHidden(slot);
+        }
         if (changes != NULL && changes->mapModel != NULL && slot >= 0)
             changes->mapModel(slot, &shown, &fade);
         if (!shown || fade >= 1.0f)
@@ -790,26 +802,61 @@ static bool SkyPath(const char* name, char* path, size_t size) {
     return FileExists(path);
 }
 
-// The sky of the map seen from the camera, in the view, if it is shown
-static void DrawSky(Camera3D camera, Rectangle view) {
-    const char* name = g_mapOptions.sky ? MAPINFODate_SkyFile() : NULL;
+// The file of a scroll of a state of the map (scnMap.h): SCROLLnn.SPR, or the one of the weather at the date. NULL for
+// none or if not known
+static const char* ScrollFile(int scroll) {
+    if (scroll >= 0)
+        return TextFormat("SCROLL%02d.SPR", scroll);
+    if (scroll == SCNMAP_SCROLL_WEATHER)
+        return SCNSky_WeatherFile(SCNSky_WeatherSky(MapDate_Weather(), &g_mapOptions.gameDate));
+    return NULL;
+}
+
+// The sky of the map seen from the camera, in the view, if it is shown: as a state of the map leaves it at a frame (the
+// scroll shown, and the one that appears in a crossfade over it), or as found in the program and the chunks of the map
+// (state NULL, or its scroll not known). Over it the colors of the background that the weather module sets every frame,
+// or else those of the state; below it, the clear color of the state if its flag is set
+static void DrawSky(Camera3D camera, Rectangle view, const SCNMap_State* state, int32_t frame) {
+    if (!g_mapOptions.sky || (state != NULL && state->skyHidden == SCNMAP_SET))
+        return;
+    const char* name = state != NULL ? ScrollFile(state->scroll) : NULL;
+    if (name == NULL)
+        name = MAPINFODate_SkyFile();
     char path[1200];
     if (name == NULL || !SkyPath(name, path, sizeof(path)))
         return;
     if (!g_skyRenderInit) {
         SkyRender_Init(&g_skyRender);
+        SkyRender_Init(&g_fadeRender);
         g_skyRenderInit = true;
     }
-    // The colors of the background that the weather module sets, over the sky
     SCNSky_Air air;
-    bool back = (g_map.sky.air & SCNSKY_AIR_BACK) && MAPINFODate_Air(&air);
-    if (SkyRender_Load(&g_skyRender, path))
-        SkyRender_Draw(&g_skyRender, camera, view, g_map.sky.offset, back ? air.fog.top : 0, back ? air.fog.bottom : 0);
+    uint32_t top = 0, bottom = 0;
+    if ((g_map.sky.air & SCNSKY_AIR_BACK) && MAPINFODate_Air(&air)) {
+        top = air.fog.top;
+        bottom = air.fog.bottom;
+    } else if (state != NULL && state->back == SCNMAP_SET) {
+        top = state->backColors[0];
+        bottom = state->backColors[2];
+    }
+    bool clear = state != NULL && state->clear == SCNMAP_SET && state->clearFlag && state->clearColorSet == SCNMAP_SET;
+    if (!SkyRender_Load(&g_skyRender, path))
+        return;
+    SkyRender_Draw(&g_skyRender, camera, view, g_map.sky.offset, top, bottom, 1.0f, clear ? &state->clearColor : NULL);
+    const char* fade = state != NULL && state->fading ? ScrollFile(state->fadeScroll) : NULL;
+    if (fade != NULL && SkyPath(fade, path, sizeof(path)) && SkyRender_Load(&g_fadeRender, path))
+        SkyRender_Draw(&g_fadeRender, camera, view, g_map.sky.offset, top, bottom, SCNMap_FadeAlpha(state, frame),
+            clear ? &state->clearColor : NULL);
 }
 
 void MAPINFOView_DrawSky(Camera3D camera, Rectangle area) {
     if (g_map.open)
-        DrawSky(camera, area);
+        DrawSky(camera, area, MAPINFODate_MapState(false), INT32_MIN);
+}
+
+void MAPINFOView_DrawSkyState(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame) {
+    if (g_map.open)
+        DrawSky(camera, area, state, (int32_t)frame);
 }
 
 static void DrawScene(Rectangle area, Font font, float fontSize) {
@@ -820,11 +867,11 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     if (source != NULL) {
         camera = MapCamera(source);
         view = Scene3D_Letterbox(area, SCENE3D_GAME_ASPECT);
-        DrawSky(camera, view);
+        DrawSky(camera, view, MAPINFODate_MapState(false), INT32_MIN);
         FreeCamera_BeginCamera3D(camera, view, 0.05, g_map.radius * 4.0 + 100.0);
     }
     else {
-        DrawSky(FreeCamera_Camera3D(&g_map.camera), area);
+        DrawSky(FreeCamera_Camera3D(&g_map.camera), area, MAPINFODate_MapState(false), INT32_MIN);
         camera = FreeCamera_Begin3D(&g_map.camera, area);
     }
 

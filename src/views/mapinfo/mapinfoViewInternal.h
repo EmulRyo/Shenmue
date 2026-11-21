@@ -143,6 +143,8 @@ typedef struct {
     int*                mapModelSlots;  // Slot of each model of the map for the program (MapModelDisplay, 0x098: 0 for
                                         // MAP.MT5, n for MAPnn.MT5), -1 if none
     char                (*mapModelPackages)[IPAC_FILENAME_SIZE]; // Package of each model of the map, empty if none
+    char                (*mapModelFiles)[SCNMAP_NAME_SIZE]; // Name of the file of each model of the map, without its
+                                        // extension, in upper case (e.g. "OMADO", "MAP01")
     bool*               mapModelVariants; // The program loads the package of the model: a variant of the map
     bool*               mapModelUnloaded; // The game doesn't load the model: MAPnn.MT5 with nn above the MAPR chunk (0+)
                                         // (e.g. map01.mt5 of scene/02/toki, whose MAPR is 0), hidden in the tree
@@ -240,6 +242,9 @@ const char* MAPINFODate_Hours(void);
 void MAPINFODate_NextEvents(void);
 const char* MAPINFODate_Text(const WEATHER_Date* date);
 bool MAPINFODate_IsHidden(uint32_t model);
+bool MAPINFODate_IsSlotHidden(int slot);
+const SCNMap_State* MAPINFODate_MapState(bool atDate);
+int MAPINFODate_ModelSlot(uint32_t model, bool* loaded);
 // The program closes the door at the date: its sign shows CLOSE (else OPEN)
 bool MAPINFODate_IsDoorClosed(uint32_t door);
 // The state of the door at the date, NULL if it has no record of the program

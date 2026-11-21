@@ -36,7 +36,8 @@ static const char* g_cameraCurves[AUTH_CAMERA_CURVES] = { "X", "Y", "Z", "Target
 
 // A model of the map: its slot and package, and what the program does with it at the date
 static void MapModelProperties(Properties* properties, uint32_t index) {
-    int slot = g_map.mapModelSlots != NULL ? g_map.mapModelSlots[index] : -1;
+    bool loaded;
+    int slot = MAPINFODate_ModelSlot(index, &loaded);
     const char* package = g_map.mapModelPackages != NULL ? g_map.mapModelPackages[index] : "";
     if (slot >= 0)
         Properties_Int(properties, "Slot", slot);

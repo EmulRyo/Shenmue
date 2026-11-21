@@ -18,7 +18,8 @@ add_executable(ShenmueTests
     testVm.c
     testDisplay.c
     testCutscene.c
-    testFaces.c)
+    testFaces.c
+    testMapState.c)
 
 # The formats, the programs and the emulation, with raylib (the gzipped files)
 target_link_libraries(ShenmueTests PRIVATE ShenmueCore)
@@ -26,11 +27,11 @@ set_target_properties(ShenmueTests PROPERTIES C_STANDARD 11 FOLDER tests)
 # The databases of resources/, read by the tests from the source tree
 target_compile_definitions(ShenmueTests PRIVATE SHENMUE_RESOURCES="${CMAKE_SOURCE_DIR}/resources")
 
-foreach(test mapinfo_chunks scn3_chunks scn_files scn_pairs sh4_encodings sh4_code sh4_program sh4_listing game_functions bc_encodings bc_files scn_pair decompile scn_data vm display cutscene faces lip_sync hands)
+foreach(test mapinfo_chunks scn3_chunks scn_files scn_pairs sh4_encodings sh4_code sh4_program sh4_listing game_functions bc_encodings bc_files scn_pair decompile scn_data vm display cutscene faces lip_sync hands map_state)
     add_test(NAME ${test} COMMAND ShenmueTests ${SHENMUE_CONTENT} ${test})
     set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 # The tests that emulate the programs, the longest ones, first when they run in parallel (until CTest knows their times)
 set_tests_properties(display PROPERTIES COST 100)
-set_tests_properties(cutscene scn_data PROPERTIES COST 60)
+set_tests_properties(cutscene scn_data map_state PROPERTIES COST 60)
 set_tests_properties(vm PROPERTIES COST 30)

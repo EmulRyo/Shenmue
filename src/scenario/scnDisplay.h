@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "scenario/scnBytecode.h"
+#include "scenario/scnMap.h"
 
 // What a scene program shows of its map at a date and an hour of the game, found by the emulation of its bytecode
 // (scnVm.h) in an environment that knows them: the function GetDate (0x059) writes the date and the hour, and Weather
@@ -17,7 +18,11 @@
 // The programs with a door table also open and close the doors at their hours (their sign shows OPEN or CLOSE): they
 // keep the state of each door in its record (MAPINFO_DoorTable of mapinfo.h), which they read and write with ArrayAccess
 // (0x09A), emulated on the records. A door is open if a path leaves it open: the programs open and close the doors after
-// the first frame, only those of the area where Ryo is (the paths of the other areas leave them closed)
+// the first frame, only those of the area where Ryo is (the paths of the other areas leave them closed).
+// With what the map loads at its start (scnMap.h), the state of the map is followed too: that of the first frame of the
+// thread of the entry point (its first path that yields), and, at any time, the slot that each MAP model of a package
+// takes the first time the program loads the package (e.g. the models of the packages of scene/01/op00/op99.afs, loaded
+// after the first frame), and the first scroll that it shows
 
 #define SCNDISPLAY_SLOTS        32
 #define SCNDISPLAY_PACKAGES     64
@@ -69,10 +74,17 @@ typedef struct {
     uint32_t    doorCount;                  // Door records of the program (MAPINFO_DoorTable), up to SCNDISPLAY_DOORS
     uint8_t     doors[SCNDISPLAY_DOORS];    // SCNDisplay_Door of each record
     uint32_t    doorWrites;                 // Writes of the state of a door
+    bool        mapFollowed;                // The state of the map is followed:
+    SCNMap_State map;                       // At the first frame of the thread of the entry point (its first path)
+    int8_t      modelSlots[SCNMAP_PACKAGES][SCNMAP_SLOTS]; // Slot of each model of each package of the setup the first
+                                            // time its package is loaded, -1 if never
+    int8_t      firstScroll;                // The first scroll that the program shows (SCNMAP_SCROLL_*: a number or the
+                                            // weather), SCNMAP_SCROLL_UNKNOWN if none
 } SCNDisplay;
 
-// Runs the program at a time. Returns false on memory error
-bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, SCNDisplay* display);
+// Runs the program at a time. map: what the map loads at its start, NULL not to follow the state of the map. Returns
+// false on memory error
+bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, const SCNMap_Setup* map, SCNDisplay* display);
 // The package was loaded (the name compared ignoring the case)
 bool SCNDisplay_Loads(const SCNDisplay* display, const char* package);
 // The slot of a MAP model file name ("MAP.MT5": 0, "map04.mt5": 4), -1 if it isn't one

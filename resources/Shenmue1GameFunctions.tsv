@@ -110,7 +110,7 @@ id	handler	arguments	name	description	character
 06C	0x0C16BA88	3	SoundCommand	A command to the sound driver: argument 0 is the command, its operation in the low byte (handled at 0x0C17B3CC), arguments 1 and 2 a slot of the sound banks and a value (masked with 0x7F). 0xA8 plays a music sequence and 0xA9 or 0xAB an effect sequence, by the ID of their group (low 16 bits, e.g. 0x3FA8, the music of the bank of the slot 2) and their index in it (high 16 bits), as the sound IDs of the AUTH files (e.g. 0x1D04A9); 0x4A0 sets the volume of the bank of the slot (0 to 127), 0xAA0 fades it out in value frames	
 06D	0x0C16BBF6	1	PlayVoice	Probably plays a voice clip, named in argument 0 (e.g. "SY11A006")	
 06E	0x0C1573B8	2, 4			
-06F	0x0C16B8B4	2	BackColors	The 4 colors of the background of the sky (as the BACK chunk of the FOG chunk of mapinfo.bin), the operation in argument 0: 0 sets them from argument 1, 1 copies them to it, 2 sets the color the screen is cleared with; 3 to 5 other values of the sky	
+06F	0x0C16B8B4	2	BackColors	The 4 colors of the background of the sky (as the BACK chunk of the FOG chunk of mapinfo.bin), the operation in argument 0: 0 sets them from argument 1, 1 copies them to it, 2 sets the color the screen is cleared with (argument 1) and the flag that uses it instead of the first pixel of the sky, 3 reads that color, 4 sets the flag (argument 1), 5 reads it	
 070	0x0C157E0E	4			yes
 071	0x0C1574D8	2			
 072	0x0C1586C8	2			yes
@@ -151,7 +151,7 @@ id	handler	arguments	name	description	character
 095	0x0C164C6C				
 096	0x0C174076	1			
 097	0x0C174098	0			
-098	0x0C1651D2	2	MapModelDisplay	Shows (argument 1: 1) or hides (0) the MAP model of the slot of argument 0, in a table of 32 (0x0C21E328, 0x60 bytes each): slot 0 is MAP.MT5 and slot n MAPnn.MT5. Returns the previous value	
+098	0x0C1651D2	2	MapModelDisplay	Shows (argument 1: 1) or hides (0) the MAP model of the slot of argument 0, in a table of 32 (0x0C21E328, 0x60 bytes each): MAP.MT5 and MAPnn.MT5 loaded by the map in the slots 0 and nn, the MAPM models of a package in the first free slots when it is loaded. Returns the previous value	
 099	0x0C1658B8	2-4	EyesLook	Where the eyes of the character of ID argument 0 look, the mode in argument 1: 0 to the front, 2 to the point of 3 floats pointed by argument 2 in argument 3 frames (within the limits of its FTBL file), 1 probably to a target chosen by the game in argument 2 frames	yes
 09A	0x0C17412C	3, 4	ArrayAccess	Operation chosen by argument 1 (18 operations) on the element of argument 2 of the array of argument 0, of bytes, halfwords or words	
 09B	0x0C1668C0	1			
@@ -179,7 +179,7 @@ id	handler	arguments	name	description	character
 0B1	0x0C1561E4	2			
 0B2	0x0C16BC32	1	VoicePlaying	Returns 1 while the voice of argument 0 is playing (a value returned by PlayVoice, 0x06D), or with 0, while any of the 2 voices is: the programs wait after PlayVoice until it returns 0	
 0B3	0x0C159104				yes
-0B4	0x0C16B98E	2-4	ScrollSprite	The sky of the map (SPR files of the sprite folder, e.g. sprite/scroll00.spr), the operation in argument 0: 0 loads the file of argument 2 from the folder of argument 1 ("sprite") as the sky, 1 loads it in the slot of argument 3 (0 to 2), 2 shows the sky of a slot, 3 shows it with a fade of argument 3 frames; 4 and 5 set two other values	
+0B4	0x0C16B98E	2-4	ScrollSprite	The sky of the map (SPR files of the sprite folder, e.g. sprite/scroll00.spr), the operation in argument 0: 0 loads the file of argument 2 from the folder of argument 1 ("sprite") as the sky, 1 loads it in the slot of argument 3 (0 to 2), 2 shows the sky of the slot of argument 2 (argument 1: 1 empties the slot), 3 crossfades to it in argument 3 frames (argument 1: 1 empties the slot at the end); 4 and 5 set two other values	
 0B5	0x0C16355C	2			
 0B6	0x0C1564E2	1			
 0B7	0x0C1564E8				
@@ -295,7 +295,7 @@ id	handler	arguments	name	description	character
 125					
 126	0x0C157976	2			
 127	0x0C157992	1			
-128	0x0C16BA1A	1	FogSet	Applies the set of argument 0 of the FOG chunk of mapinfo.bin (DEMO, FOG and BACK): the fog and the colors of the background	
+128	0x0C16BA1A	1	FogSet	Applies the set of argument 0 of the FOG chunk of mapinfo.bin (DEMO, FOG and BACK): the fog and whether it is enabled, the colors of the background, the clear color and its flag	
 129	0x0C165CA0				yes
 12A	0x0C157F3C	3			yes
 12B	0x0C156588	2			

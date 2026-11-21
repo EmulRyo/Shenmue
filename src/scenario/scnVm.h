@@ -18,7 +18,7 @@
 #define VM_STACK_BASE       0x30000000  // Of the stack of a thread
 #define VM_STACK_SIZE       0x4000
 #define VM_GAME_BASE        0x40000000  // Of the memory of the game kept by the environment (VM_GAME_SIZE bytes)
-#define VM_GAME_SIZE        0x800
+#define VM_GAME_SIZE        0x1000
 #define VM_DISTANCE_NONE    0xFFFFFFFFu // VM_Environment.distances
 #define VM_DISTANCE_RETURN  0xFFFFFFFEu
 #define VM_MAX_STEPS        200000      // Per thread
@@ -85,8 +85,8 @@ typedef struct {
     void        (*call)(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory,
                     VM_Answer* answer);
     // When a path yields for the first time or ends its thread before. thread: the index of the thread, in the order in
-    // which they are started (0 is the entry point). Can be NULL
-    void        (*settled)(void* context, uint32_t thread, const uint8_t* path);
+    // which they are started (0 is the entry point), and the memory of the path. Can be NULL
+    void        (*settled)(void* context, uint32_t thread, const uint8_t* path, VM_Memory* memory);
     // Before each call to the game run, with its arguments: returns true to keep the state of the path at the call and
     // stop the emulation (VM_Capture). Can be NULL
     bool        (*capture)(void* context, const VM_Call* call, const uint8_t* path);

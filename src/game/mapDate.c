@@ -13,6 +13,8 @@ static const char* const g_weatherFiles[] = { "misc/coldinit/WEATHER.bin", "misc
 
 typedef struct {
     MapBytecode     bytecode;
+    SCNMap_Setup    map;            // What the map loads at its start
+    bool            hasMap;
     char            content[MAPDATE_PATH_SIZE];     // Folder of the weather loaded
     WEATHER_File    weather;
     bool            hasWeather;
@@ -60,12 +62,18 @@ bool MapDate_Open(const char* mapinfoPath, const MAPINFO_File* file) {
     char content[MAPDATE_PATH_SIZE];
     if (MapProgram_ContentFolder(mapinfoPath, content, sizeof(content)))
         LoadWeather(content);
-    return MapProgram_LoadBytecode(mapinfoPath, file, &g_date.bytecode);
+    if (!MapProgram_LoadBytecode(mapinfoPath, file, &g_date.bytecode))
+        return false;
+    g_date.hasMap = SCNMap_LoadSetup(mapinfoPath, file, &g_date.bytecode.program, &g_date.map);
+    return true;
 }
 
 void MapDate_Close(void) {
     Join();
     MapProgram_FreeBytecode(&g_date.bytecode);
+    if (g_date.hasMap)
+        SCNMap_FreeSetup(&g_date.map);
+    g_date.hasMap = false;
     g_date.displayValid = false;
     g_date.hasRequest = false;
     Atomic_Store(&g_date.done, 0);
@@ -73,6 +81,10 @@ void MapDate_Close(void) {
 
 bool MapDate_HasProgram(void) {
     return g_date.bytecode.loaded;
+}
+
+const SCNMap_Setup* MapDate_Map(void) {
+    return g_date.hasMap ? &g_date.map : NULL;
 }
 
 const WEATHER_File* MapDate_Weather(void) {
@@ -88,7 +100,8 @@ uint8_t MapDate_Events(const WEATHER_Date* date) {
 
 static void Worker(void* arg) {
     (void)arg;
-    g_date.workerOk = SCNDisplay_Run(&g_date.bytecode.program, &g_date.workerTime, &g_date.worker);
+    g_date.workerOk = SCNDisplay_Run(&g_date.bytecode.program, &g_date.workerTime, g_date.hasMap ? &g_date.map : NULL,
+        &g_date.worker);
     Atomic_Store(&g_date.done, 1);
 }
 

@@ -106,6 +106,11 @@ typedef struct {
     float       farDistance;
     float       density;
     uint32_t    color;      // ARGB, the alpha is ignored
+    bool        enabled;    // The value after the color: the fog is enabled (always 1)
+    bool        hasBack;    // The BACK chunk of the set, and its values:
+    uint32_t    back[4];    // The 4 colors of the background of the sky (ARGB): 0 and 1 at the top, 2 and 3 at the bottom
+    uint32_t    clear;      // The color the screen is cleared with
+    uint32_t    clearFlag;  // Whether it is used instead of the first pixel of the sky (the value at 0x18 of the data)
 } MAPINFO_Fog;
 
 #define MAPINFO_FOG_SETS    2   // Sets of DEMO, FOG and BACK chunks in a FOG chunk at most

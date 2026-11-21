@@ -20,6 +20,8 @@ void MapDate_Close(void);
 bool MapDate_HasProgram(void);
 // The weather, NULL if no WEATHER.BIN was found
 const WEATHER_File* MapDate_Weather(void);
+// What the map loads at its start (scnMap.h), whose state the emulation follows: NULL if not loaded
+const SCNMap_Setup* MapDate_Map(void);
 // The events of a day (WEATHER_EVENT_*), 0 without weather or if the day has none
 uint8_t MapDate_Events(const WEATHER_Date* date);
 // Asks for the display at a date: the emulation starts if it isn't the one computed or being computed

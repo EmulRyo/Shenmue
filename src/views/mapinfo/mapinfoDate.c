@@ -114,9 +114,24 @@ const char* MAPINFODate_Text(const WEATHER_Date* date) {
         g_months[date->month >= 1 && date->month <= 12 ? date->month - 1 : 0], date->year, events[0] != '\0' ? ", " : "", events);
 }
 
+// The first scroll that the program shows (scnMap.h), for a map whose sky the program doesn't load nor choose by the
+// weather (e.g. the scroll of a slot of the SCLM chunk of scene/01/op00, shown by ScrollSprite): SCNMAP_SCROLL_UNKNOWN
+// if none, the sky of the map is then the one of the program and the chunks (g_map.sky)
+static int StartScroll(void) {
+    const SCNDisplay* display = g_map.hasDate ? MapDate_Display() : NULL;
+    if (display == NULL || !display->mapFollowed || g_map.sky.source == SCNSKY_PROGRAM || g_map.sky.source == SCNSKY_WEATHER)
+        return SCNMAP_SCROLL_UNKNOWN;
+    return display->firstScroll;
+}
+
 // The file of the sky of the map (e.g. "SCROLL61.SPR"), at the date for those whose sky the weather chooses. NULL if
 // it has none
 const char* MAPINFODate_SkyFile(void) {
+    int scroll = StartScroll();
+    if (scroll >= 0)
+        return TextFormat("SCROLL%02d.SPR", scroll);
+    if (scroll == SCNMAP_SCROLL_WEATHER)
+        return SCNSky_WeatherFile(SCNSky_WeatherSky(MapDate_Weather(), &g_mapOptions.gameDate));
     switch (g_map.sky.source) {
     case SCNSKY_WEATHER:
         return SCNSky_WeatherFile(SCNSky_WeatherSky(MapDate_Weather(), &g_mapOptions.gameDate));
@@ -140,8 +155,13 @@ bool MAPINFODate_Air(SCNSky_Air* air) {
 // program applies (0x128). Returns false if none, or if it has no density
 bool MAPINFODate_Fog(MAPINFO_Fog* fog) {
     SCNSky_Air air;
+    const SCNMap_State* state = MAPINFODate_MapState(false);
     if ((g_map.sky.air & SCNSKY_AIR_FOG) && MAPINFODate_Air(&air))
         *fog = (MAPINFO_Fog) { true, air.fog.nearDistance, air.fog.farDistance, air.fog.density, air.fog.color };
+    else if (state != NULL && state->fogEnabled == SCNMAP_SET && !state->fogOn)
+        return false;
+    else if (state != NULL && state->fog == SCNMAP_SET && state->fogEnabled == SCNMAP_SET)
+        *fog = (MAPINFO_Fog) { true, state->fogValues[0], state->fogValues[1], state->fogValues[2], state->fogColor };
     else if (g_map.sky.fogSet >= 0 && (uint32_t)g_map.sky.fogSet < g_map.file.fogSetCount)
         *fog = g_map.file.fogSets[g_map.sky.fogSet];
     else
@@ -176,6 +196,12 @@ const char* MAPINFODate_DoorText(uint32_t door) {
 
 // e.g. "SCROLL64.SPR (rain or snowfall), chosen by the hour and the weather"
 const char* MAPINFODate_SkyText(void) {
+    int scroll = StartScroll();
+    if (scroll >= 0)
+        return TextFormat("%s, shown by the program", MAPINFODate_SkyFile());
+    if (scroll == SCNMAP_SCROLL_WEATHER && g_map.sky.source != SCNSKY_WEATHER)
+        return TextFormat("%s (%s), chosen by the hour and the weather", MAPINFODate_SkyFile(),
+            SCNSky_WeatherName(SCNSky_WeatherSky(MapDate_Weather(), &g_mapOptions.gameDate)));
     switch (g_map.sky.source) {
     case SCNSKY_WEATHER:
         return TextFormat("%s (%s), chosen by the hour and the weather", MAPINFODate_SkyFile(),
@@ -203,13 +229,41 @@ typedef enum {
     DATE_NOT_LOADED,    // A variant whose package the program doesn't load at the date
 } DateState;
 
+// The state of the map at the first frame of its program (scnMap.h), at the date of the view (atDate, only when the date
+// is applied) or at the last date computed. NULL if not followed
+const SCNMap_State* MAPINFODate_MapState(bool atDate) {
+    const SCNDisplay* display = atDate ? DateDisplay() : g_map.hasDate ? MapDate_Display() : NULL;
+    return display != NULL && display->mapFollowed ? &display->map : NULL;
+}
+
+// The slot of a model of the map at the date: for a model of a package, the slot it takes the first time the program
+// loads the package, or that the map gives it at its start (*loaded false if never); else the slot of its name
+// (MAP.MT5 0, MAPnn.MT5 nn)
+int MAPINFODate_ModelSlot(uint32_t model, bool* loaded) {
+    *loaded = true;
+    if (g_map.mapModelSlots == NULL || model >= g_map.mapModelCount)
+        return -1;
+    const SCNDisplay* display = DateDisplay();
+    const SCNMap_Setup* setup = MapDate_Map();
+    int package = display != NULL && display->mapFollowed && g_map.mapModelFiles != NULL ?
+        SCNMap_FindPackage(setup, g_map.mapModelPackages[model]) : -1;
+    int index = package >= 0 ? SCNMap_ModelIndex(setup, package, g_map.mapModelFiles[model]) : -1;
+    if (index < 0 || package >= SCNMAP_PACKAGES || index >= SCNMAP_SLOTS)
+        return g_map.mapModelSlots[model];
+    int slot = display->modelSlots[package][index];
+    *loaded = slot >= 0;
+    return slot;
+}
+
 static DateState MapModelDate(uint32_t model) {
     const SCNDisplay* display = DateDisplay();
     if (display == NULL || g_map.mapModelSlots == NULL || model >= g_map.mapModelCount)
         return DATE_UNCHANGED;
-    if (g_map.mapModelVariants[model] && !SCNDisplay_Loads(display, g_map.mapModelPackages[model]))
+    bool loaded;
+    int slot = MAPINFODate_ModelSlot(model, &loaded);
+    if (!loaded || (g_map.mapModelVariants[model] && !display->mapFollowed &&
+        !SCNDisplay_Loads(display, g_map.mapModelPackages[model])))
         return DATE_NOT_LOADED;
-    int slot = g_map.mapModelSlots[model];
     if (slot < 0)
         return DATE_UNCHANGED;
     switch (display->slots[slot]) {
@@ -218,6 +272,12 @@ static DateState MapModelDate(uint32_t model) {
     case SCNDISPLAY_VARIES: return DATE_VARIES;
     default: return DATE_UNCHANGED;
     }
+}
+
+// The program hides the MAP model of a slot at its start, at the date
+bool MAPINFODate_IsSlotHidden(int slot) {
+    const SCNDisplay* display = DateDisplay();
+    return display != NULL && slot >= 0 && slot < SCNDISPLAY_SLOTS && display->slots[slot] == SCNDISPLAY_HIDDEN;
 }
 
 bool MAPINFODate_IsHidden(uint32_t model) {

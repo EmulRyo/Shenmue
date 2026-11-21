@@ -207,6 +207,8 @@ typedef struct {
     IPAC_FileList*  humanFiles; // Of each character: the files of its PKF/PKS pair in stream/humans if it isn't extracted
     MT5Render_Instance* instances; // Of the characters drawn with their model, filled before drawing them
     SCNCutscene     program;    // What the program of the map does with the cutscene (a cutscene of the table of a map)
+    SCNMap_Setup    mapSetup;   // What the map loads at its start, whose state the run of the program follows
+    bool            hasMapSetup;
     uint32_t        programItemCount;
     AUTHView_ProgramItem* programItems;
     char            (*programLabels)[AUTHVIEW_LABEL_SIZE];
@@ -250,6 +252,8 @@ static inline bool HasMovement(const AUTH_Character* character) {
 
 // authView.c: with movement, shown in the tree, and not hidden by the program of the map at the current frame
 bool AUTHView_IsCharacterShown(uint32_t character);
+// The state of the map at the current frame (scnMap.h), as the run of the program follows it. Returns false if not
+bool AUTHView_MapState(SCNMap_State* state);
 
 // authMotions.c: the MOTN banks and the motions that the commands play
 void AUTHMotions_LoadBanks(const char* filepath, const char* package);

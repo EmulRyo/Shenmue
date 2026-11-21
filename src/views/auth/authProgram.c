@@ -242,7 +242,13 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
         // What the cutscene tells of the game: Ryo where it starts, and its characters, which it moves
         const AUTH_Sequence* sequence = &g_auth.sequence;
         uint32_t* characters = malloc((sequence->characterCount + 1) * sizeof(uint32_t));
-        SCNCutscene_Scene scene = { false, { 0 }, { 0 }, 0, characters };
+        SCNCutscene_Scene scene = { false, { 0 }, { 0 }, 0, characters, NULL };
+        // What the map loads at its start, for the state of the map (its MAP models, its sky)
+        if (g_auth.hasMapSetup)
+            SCNMap_FreeSetup(&g_auth.mapSetup);
+        g_auth.hasMapSetup = SCNMap_LoadSetup(g_auth.mapinfoPath, &mapinfo, &bytecode.program, &g_auth.mapSetup);
+        if (g_auth.hasMapSetup)
+            scene.map = &g_auth.mapSetup;
         for (uint32_t i = 0; characters != NULL && i < sequence->characterCount; i++) {
             const AUTH_Character* character = &sequence->characters[i];
             characters[scene.characterCount++] = character->idValue;

@@ -1,0 +1,756 @@
+#include <ctype.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <raylib.h>
+#include "core/bytes.h"
+#include "core/file.h"
+#include "formats/archive/afs.h"
+#include "scenario/scnMap.h"
+
+#define SCNMAP_SKY_CHOOSE   27      // Operation of SkyWeather that shows the scroll of the hour and the weather
+#define SCNMAP_CHUNK_DATA   8       // Size of the header of a chunk
+
+// The setup
+
+void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
+    memset(setup, 0, sizeof(*setup));
+    // MAPR: 0 without it, at most 31, -1 for none (0x0C130EE2)
+    uint32_t value;
+    int32_t mapModels = MAPINFO_ChunkValue(file, "MAPR", &value) ? (int32_t)value : 0;
+    setup->mapModels = mapModels > 31 ? 31 : mapModels < 0 ? -1 : mapModels;
+    setup->mapPackages = MAPINFO_ChunkValue(file, "MAPT", &value) && value != 0;
+    // MAPE: the model of each slot until -1 (0x0C1309D0)
+    const MAPINFO_Chunk* table = MAPINFO_FindChunk(file, "MAPE");
+    for (uint32_t pos = table != NULL ? table->offset + SCNMAP_CHUNK_DATA : 0;
+         table != NULL && pos + 4 <= table->offset + table->size && setup->mapTableCount < SCNMAP_SLOTS; pos += 4) {
+        int32_t model = (int32_t)Bytes_ReadU32(file->data + pos);
+        if (model == -1)
+            break;
+        setup->mapTable[setup->mapTableCount++] = model;
+    }
+    // The scroll shown (0x0C09A022) and those of the slots (0x0C09B406)
+    setup->scroll = MAPINFO_ChunkValue(file, "SCRL", &value) && (int32_t)value >= 0 && (int32_t)value <= 99 ?
+        (int32_t)value : SCNMAP_SCROLL_NONE;
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+        setup->preloads[s] = SCNMAP_SCROLL_NONE;
+    const MAPINFO_Chunk* preloads = MAPINFO_FindChunk(file, "SCLM");
+    for (uint32_t pos = preloads != NULL ? preloads->offset + SCNMAP_CHUNK_DATA : 0, i = 0;
+         preloads != NULL && pos + 8 <= preloads->offset + preloads->size && i < SCNMAP_SCROLL_SLOTS; pos += 8, i++) {
+        int32_t slot = (int32_t)Bytes_ReadU32(file->data + pos), scroll = (int32_t)Bytes_ReadU32(file->data + pos + 4);
+        if (slot == -1)
+            break;
+        if (slot >= 0 && slot < SCNMAP_SCROLL_SLOTS && scroll >= 0 && scroll <= 99)
+            setup->preloads[slot] = scroll;
+    }
+    setup->fogSetCount = file->fogSetCount < MAPINFO_FOG_SETS ? file->fogSetCount : MAPINFO_FOG_SETS;
+    memcpy(setup->fogSets, file->fogSets, sizeof(setup->fogSets));
+}
+
+bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count) {
+    if (setup->packageCount == SCNMAP_PACKAGES)
+        return false;
+    SCNMap_Package* packages = realloc(setup->packages, (setup->packageCount + 1) * sizeof(SCNMap_Package));
+    if (packages == NULL)
+        return false;
+    setup->packages = packages;
+    SCNMap_Package* package = &packages[setup->packageCount];
+    memset(package, 0, sizeof(*package));
+    SCNMap_PackageName(name, package->name, sizeof(package->name));
+    package->models = count > 0 ? malloc(count * sizeof(*package->models)) : NULL;
+    if (count > 0 && package->models == NULL)
+        return false;
+    memcpy(package->models, models, count * sizeof(*package->models));
+    package->modelCount = count;
+    setup->packageCount++;
+    return true;
+}
+
+void SCNMap_FreeSetup(SCNMap_Setup* setup) {
+    for (uint32_t i = 0; i < setup->packageCount; i++)
+        free(setup->packages[i].models);
+    free(setup->packages);
+    memset(setup, 0, sizeof(*setup));
+}
+
+static bool SameName(const char* a, const char* b) {
+    for (; *a != '\0' && *b != '\0'; a++, b++) {
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
+            return false;
+    }
+    return *a == *b;
+}
+
+int SCNMap_FindPackage(const SCNMap_Setup* setup, const char* name) {
+    for (uint32_t i = 0; setup != NULL && i < setup->packageCount; i++) {
+        if (SameName(setup->packages[i].name, name))
+            return (int)i;
+    }
+    return -1;
+}
+
+// "OP99.afs#002#003" (the name of a pair of entries of an AFS file, as the game names the package) is "op99#002"
+void SCNMap_PackageName(const char* program, char* name, size_t size) {
+    if (size == 0)
+        return;
+    size_t length = 0;
+    const char* hash = strchr(program, '#');
+    const char* end = hash != NULL ? hash : program + strlen(program);
+    if (hash != NULL) {
+        // The name of the AFS file without its extension
+        const char* dot = NULL;
+        for (const char* p = program; p < hash; p++) {
+            if (*p == '.')
+                dot = p;
+        }
+        if (dot != NULL)
+            end = dot;
+    }
+    for (const char* p = program; p < end && length + 1 < size; p++)
+        name[length++] = (char)tolower((unsigned char)*p);
+    if (hash != NULL) {
+        int entry = atoi(hash + 1);
+        length += (size_t)snprintf(name + length, size - length, "#%03d", entry);
+        if (length >= size)
+            length = size - 1;
+    }
+    name[length] = '\0';
+}
+
+int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model) {
+    if (setup == NULL || package < 0 || (uint32_t)package >= setup->packageCount)
+        return -1;
+    const SCNMap_Package* p = &setup->packages[package];
+    for (uint32_t i = 0; i < p->modelCount; i++) {
+        if (SameName(p->models[i], model))
+            return (int)i;
+    }
+    return -1;
+}
+
+// The packages of the folder of the map
+
+// The models of type MAPM of the IPAC block of a PKF or PKS file in memory (its dictionary: 8 characters of name, 4 of
+// type), added to models in order
+static void AddMapModels(const uint8_t* data, size_t size, char (*models)[SCNMAP_NAME_SIZE], uint32_t* count) {
+    if (size < 8 || (memcmp(data, "PAKF", 4) != 0 && memcmp(data, "PAKS", 4) != 0))
+        return;
+    uint32_t ipac = Bytes_ReadU32(data + 4);
+    if (ipac > size || size - ipac < 16 || memcmp(data + ipac, "IPAC", 4) != 0)
+        return;
+    const uint8_t* block = data + ipac;
+    size_t blockSize = size - ipac;
+    uint32_t dictionary = Bytes_ReadU32(block + 4), entries = Bytes_ReadU32(block + 8);
+    for (uint32_t i = 0; i < entries && *count < SCNMAP_SLOTS; i++) {
+        size_t entry = (size_t)dictionary + (size_t)i * 20;
+        if (entry + 20 > blockSize)
+            return;
+        if (memcmp(block + entry + 8, "MAPM", 4) != 0)
+            continue;
+        char* name = models[(*count)++];
+        size_t length = 0;
+        for (; length < 8 && block[entry + length] != '\0' && block[entry + length] != ' '; length++)
+            name[length] = (char)toupper(block[entry + length]);
+        name[length] = '\0';
+    }
+}
+
+// The models of a PKF or PKS file of the folder
+static void AddFileMapModels(const char* path, char (*models)[SCNMAP_NAME_SIZE], uint32_t* count) {
+    size_t size = 0;
+    uint8_t* data = FileExists(path) ? File_LoadToMemoryDecompressed(path, &size) : NULL;
+    if (data != NULL)
+        AddMapModels(data, size, models, count);
+    free(data);
+}
+
+// The packages of the PKF/PKS files of the folder: each name once, its PKF then its PKS
+static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
+    FilePathList files = LoadDirectoryFilesEx(folder, ".pkf;.pks", false);
+    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
+    bool ok = models != NULL;
+    for (unsigned int i = 0; i < files.count && ok; i++) {
+        char name[SCNMAP_NAME_SIZE];
+        snprintf(name, sizeof(name), "%s", GetFileNameWithoutExt(files.paths[i]));
+        // The PKF and the PKS of a name once
+        bool seen = false;
+        for (unsigned int j = 0; j < i && !seen; j++)
+            seen = SameName(GetFileNameWithoutExt(files.paths[j]), name);
+        if (seen)
+            continue;
+        uint32_t count = 0;
+        char path[1200];
+        snprintf(path, sizeof(path), "%s/%s.pkf", folder, name);
+        AddFileMapModels(path, models, &count);
+        snprintf(path, sizeof(path), "%s/%s.pks", folder, name);
+        AddFileMapModels(path, models, &count);
+        if (count > 0)
+            ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+    }
+    free(models);
+    UnloadDirectoryFiles(files);
+    return ok;
+}
+
+// The packages of the AFS files of the folder without IDX file (e.g. scene/01/op00/op99.afs): a PKF entry and the PKS
+// entry after it, named <AFS>#<entry of the PKF>
+static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
+    FilePathList files = LoadDirectoryFilesEx(folder, ".afs", false);
+    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
+    bool ok = models != NULL;
+    for (unsigned int i = 0; i < files.count && ok; i++) {
+        char idx[1200];
+        snprintf(idx, sizeof(idx), "%s/%s.idx", folder, GetFileNameWithoutExt(files.paths[i]));
+        if (FileExists(idx))
+            continue;
+        uint32_t entries = 1, count = 0, pair = 0;
+        bool hasPair = false;
+        for (uint32_t e = 0; e < entries && ok; e++) {
+            size_t size = 0;
+            uint8_t* data = AFS_LoadEntry(files.paths[i], e, &size, &entries);
+            if (data != NULL && File_IsGzip(data, size)) {
+                size_t decompressedSize = 0;
+                uint8_t* decompressed = File_GzipDecompress(data, size, &decompressedSize);
+                free(data);
+                data = decompressed;
+                size = decompressedSize;
+            }
+            bool pkf = data != NULL && size >= 4 && memcmp(data, "PAKF", 4) == 0;
+            // A PKF starts a package: the previous one is complete
+            if (pkf || data == NULL) {
+                if (hasPair && count > 0) {
+                    char name[SCNMAP_NAME_SIZE];
+                    snprintf(name, sizeof(name), "%s#%03u", GetFileNameWithoutExt(files.paths[i]), pair);
+                    ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+                }
+                hasPair = pkf;
+                pair = e;
+                count = 0;
+            }
+            if (data != NULL && hasPair)
+                AddMapModels(data, size, models, &count);
+            free(data);
+        }
+        if (ok && hasPair && count > 0) {
+            char name[SCNMAP_NAME_SIZE];
+            snprintf(name, sizeof(name), "%s#%03u", GetFileNameWithoutExt(files.paths[i]), pair);
+            ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+        }
+    }
+    free(models);
+    UnloadDirectoryFiles(files);
+    return ok;
+}
+
+// The string at an offset of the data of a program, empty if none
+static void DataText(const BC_Program* program, uint32_t offset, char* text, size_t size) {
+    const SCN_Header* header = &program->scn->header;
+    const uint8_t* data = program->scn->data;
+    uint32_t end = header->end < header->size ? header->end : header->size;
+    size_t length = 0;
+    text[0] = 0;
+    for (uint32_t i = header->dataStart + offset; i < end && data[i] != 0 && length + 1 < size; i++) {
+        if (data[i] < 0x20 || data[i] > 0x7E) {
+            length = 0;
+            break;
+        }
+        text[length++] = (char)data[i];
+    }
+    text[length] = 0;
+}
+
+// The packages of other folders that the program loads by constant names (e.g. ALLMAP and PK_BOX of scene/03/ma00, loaded
+// by scene/03/m3fb, whose models take slots before those of its own package M3FB): from the content folder (that of the
+// scene folders)
+static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* program, SCNMap_Setup* setup) {
+    char content[1200];
+    snprintf(content, sizeof(content), "%s", GetDirectoryPath(mapinfoPath));
+    for (int level = 0; level < 3; level++)
+        snprintf(content, sizeof(content), "%s", GetPrevDirectoryPath(content));
+    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
+    bool ok = models != NULL;
+    for (uint32_t i = 0; program != NULL && i < program->callCount && ok; i++) {
+        const SH4_Call* call = &program->calls[i];
+        const SH4_Value* a = call->arguments;
+        if (call->kind != SH4_CALL_GAME || call->id != SCNMAP_PACKAGE || call->argumentCount < 4 ||
+            a[0].kind != SH4_VALUE_CONSTANT || a[0].value != 0 || a[1].kind != SH4_VALUE_CONSTANT || a[1].value != 0 ||
+            a[2].kind != SH4_VALUE_DATA || a[3].kind != SH4_VALUE_DATA)
+            continue;
+        char folderText[64], nameText[SCNMAP_NAME_SIZE];
+        DataText(program, a[2].value, folderText, sizeof(folderText));
+        DataText(program, a[3].value, nameText, sizeof(nameText));
+        const char* folder = folderText;
+        const char* name = nameText;
+        char lower[SCNMAP_NAME_SIZE];
+        if (folder[0] == 0 || name[0] == '\0')
+            continue;
+        SCNMap_PackageName(name, lower, sizeof(lower));
+        if (SCNMap_FindPackage(setup, lower) >= 0)
+            continue;
+        while (*folder == '/' || *folder == '\\')
+            folder++;
+        uint32_t count = 0;
+        char path[1400];
+        snprintf(path, sizeof(path), "%s/%s/%s.pkf", content, folder, TextToLower(name));
+        AddFileMapModels(path, models, &count);
+        snprintf(path, sizeof(path), "%s/%s/%s.pks", content, folder, TextToLower(name));
+        AddFileMapModels(path, models, &count);
+        if (count > 0)
+            ok = SCNMap_AddPackage(setup, lower, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+    }
+    free(models);
+    return ok;
+}
+
+bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const BC_Program* program, SCNMap_Setup* setup) {
+    SCNMap_SetupFromMapinfo(file, setup);
+    char folder[1200];
+    snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(mapinfoPath));
+    if (!AddFolderPackages(folder, setup) || !AddArchivePackages(folder, setup) ||
+        !AddProgramPackages(mapinfoPath, program, setup)) {
+        SCNMap_FreeSetup(setup);
+        return false;
+    }
+    return true;
+}
+
+// The state
+
+static bool IsLoaded(const SCNMap_State* state, int package) {
+    return (state->loaded[package / 32] >> (package % 32)) & 1;
+}
+
+// The models of a package take the first free slots, in order (0x0C13895E): hidden or shown as their slot is
+static void LoadPackage(const SCNMap_Setup* setup, SCNMap_State* state, int package) {
+    if (package < 0 || IsLoaded(state, package))
+        return;
+    state->loaded[package / 32] |= 1u << (package % 32);
+    const SCNMap_Package* p = &setup->packages[package];
+    for (uint32_t m = 0; m < p->modelCount; m++) {
+        int slot = 0;
+        while (slot < SCNMAP_SLOTS && state->slotPackages[slot] != SCNMAP_SLOT_FREE)
+            slot++;
+        if (slot == SCNMAP_SLOTS)
+            return;
+        state->slotPackages[slot] = (uint8_t)package;
+        state->slotModels[slot] = (uint8_t)m;
+    }
+}
+
+// A slot freed: emptied, shown and opaque (0x0C1308FE, 0x0C130704)
+static void FreeSlot(SCNMap_State* state, int slot) {
+    uint32_t bit = 1u << slot;
+    state->slotPackages[slot] = SCNMAP_SLOT_FREE;
+    state->slotModels[slot] = 0;
+    state->displaySet |= bit;
+    state->shown |= bit;
+    state->displayVaries &= ~bit;
+    state->opacitySet |= bit;
+    state->opacity[slot] = 1.0f;
+}
+
+static void FreePackage(SCNMap_State* state, int package) {
+    if (package < 0 || !IsLoaded(state, package))
+        return;
+    state->loaded[package / 32] &= ~(1u << (package % 32));
+    for (int s = 0; s < SCNMAP_SLOTS; s++) {
+        if (state->slotPackages[s] == (uint8_t)package)
+            FreeSlot(state, s);
+    }
+}
+
+void SCNMap_Init(const SCNMap_Setup* setup, SCNMap_State* state) {
+    memset(state, 0, sizeof(*state));
+    state->marker = SCNMAP_MARKER;
+    memset(state->slotPackages, SCNMAP_SLOT_FREE, sizeof(state->slotPackages));
+    for (int s = 0; s < SCNMAP_SLOTS; s++)
+        state->opacity[s] = 1.0f;
+    state->scroll = (int8_t)setup->scroll;
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+        state->preloads[s] = (int8_t)setup->preloads[s];
+    state->fadeScroll = SCNMAP_SCROLL_NONE;
+    // The models of the map (0x0C130B40)
+    if (setup->mapTableCount > 0) {
+        for (uint32_t s = 0; s < setup->mapTableCount; s++) {
+            state->slotPackages[s] = SCNMAP_SLOT_MAP;
+            state->slotModels[s] = (uint8_t)setup->mapTable[s];
+        }
+    } else if (setup->mapModels >= 0 && setup->mapPackages) {
+        int count = setup->mapModels > 0 ? setup->mapModels : 1;
+        for (int n = 0; n < count; n++) {
+            char name[16];
+            snprintf(name, sizeof(name), "mpk%02d", n);
+            LoadPackage(setup, state, SCNMap_FindPackage(setup, name));
+        }
+    } else if (setup->mapModels >= 0) {
+        for (int s = 0; s <= setup->mapModels; s++) {
+            state->slotPackages[s] = SCNMAP_SLOT_MAP;
+            state->slotModels[s] = (uint8_t)s;
+        }
+    }
+}
+
+bool SCNMap_Changes(int32_t id) {
+    switch (id) {
+    case SCNMAP_PACKAGE: case SCNMAP_MAP_DISPLAY: case SCNMAP_MAP_OPACITY: case SCNMAP_SCROLL: case SCNMAP_SKY_WEATHER:
+    case SCNMAP_BACK_COLORS: case SCNMAP_SKY_SHOWN: case SCNMAP_FOG: case SCNMAP_FOG_ENABLE: case SCNMAP_FOG_SET:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool Known(const SCNMap_Call* call, uint32_t argument) {
+    return argument < call->count && (call->known & (1u << argument));
+}
+
+// The end of a crossfade (0x0C09B5F8): the scroll that appeared is shown, and its slot is emptied if asked
+static void EndFade(SCNMap_State* state) {
+    if (!state->fading)
+        return;
+    state->scroll = state->fadeScroll;
+    if (state->fadeFree == SCNMAP_SET)
+        state->preloads[state->fadeSlot] = SCNMAP_SCROLL_NONE;
+    else if (state->fadeFree == SCNMAP_VARIES)
+        state->preloads[state->fadeSlot] = SCNMAP_SCROLL_UNKNOWN;
+    state->fading = 0;
+    state->fadeScroll = SCNMAP_SCROLL_NONE;
+}
+
+// The game counts the frames of a crossfade down every frame before it draws the sky, and ends it when the count goes
+// below 0 (0x0C09B6FA): frames + 1 frames after the call. A crossfade started before the run with time has ended
+void SCNMap_Advance(SCNMap_State* state, int32_t frame) {
+    if (!state->fading || frame == INT32_MIN)
+        return;
+    if (state->fadeStart == INT32_MIN || (int64_t)frame - state->fadeStart > state->fadeFrames)
+        EndFade(state);
+}
+
+float SCNMap_FadeAlpha(const SCNMap_State* state, int32_t frame) {
+    if (!state->fading || state->fadeStart == INT32_MIN || state->fadeFrames <= 0)
+        return 0.0f;
+    float alpha = (float)((int64_t)frame - state->fadeStart) / (float)state->fadeFrames;
+    return alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha;
+}
+
+// SCROLLnn.SPR: nn, SCNMAP_SCROLL_OTHER for another file, SCNMAP_SCROLL_UNKNOWN if the name isn't known
+static int8_t ScrollOfName(const char* name) {
+    if (name[0] == '\0')
+        return SCNMAP_SCROLL_UNKNOWN;
+    if (strlen(name) == 12 && SameName(name + 8, ".SPR") && toupper((unsigned char)name[0]) == 'S' &&
+        isdigit((unsigned char)name[6]) && isdigit((unsigned char)name[7])) {
+        char prefix[7];
+        memcpy(prefix, name, 6);
+        prefix[6] = '\0';
+        if (SameName(prefix, "SCROLL"))
+            return (int8_t)((name[6] - '0') * 10 + (name[7] - '0'));
+    }
+    return SCNMAP_SCROLL_OTHER;
+}
+
+// ScrollSprite (0x0B4, handler 0x0C16B98E)
+static void ScrollCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    uint32_t operation = call->values[0];
+    bool slotKnown = operation == 1 ? Known(call, 3) : Known(call, 2);
+    uint32_t slot = operation == 1 ? call->values[3] : call->values[2];
+    switch (operation) {
+    case 0:     // (folder, file): the scroll shown (0x0C099E06), after the end of a crossfade
+        EndFade(state);
+        state->scroll = ScrollOfName(call->name);
+        break;
+    case 1:     // (folder, file, slot): a slot (0x0C099EDE)
+        if (!slotKnown) {
+            for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+                state->preloads[s] = SCNMAP_SCROLL_UNKNOWN;
+        } else if (slot < SCNMAP_SCROLL_SLOTS)
+            state->preloads[slot] = ScrollOfName(call->name);
+        break;
+    case 2:     // (free, slot): shows the scroll of the slot if it has one (0x0C099F94), and empties it if free
+        EndFade(state);
+        if (!slotKnown)
+            state->scroll = SCNMAP_SCROLL_UNKNOWN;
+        else if (slot < SCNMAP_SCROLL_SLOTS && state->preloads[slot] != SCNMAP_SCROLL_NONE) {
+            state->scroll = state->preloads[slot];
+            if (!Known(call, 1))
+                state->preloads[slot] = SCNMAP_SCROLL_UNKNOWN;
+            else if (call->values[1] != 0)
+                state->preloads[slot] = SCNMAP_SCROLL_NONE;
+        }
+        break;
+    case 3:     // (free, slot, frames): crossfades to the scroll of the slot, unless one is going on (0x0C09B50E)
+        if (state->fading)
+            break;
+        if (!slotKnown)
+            state->scroll = SCNMAP_SCROLL_UNKNOWN;
+        else if (slot < SCNMAP_SCROLL_SLOTS && state->preloads[slot] != SCNMAP_SCROLL_NONE) {
+            state->fading = 1;
+            state->fadeScroll = state->preloads[slot];
+            state->fadeSlot = (uint8_t)slot;
+            state->fadeFree = !Known(call, 1) ? SCNMAP_VARIES : call->values[1] == 1 ? SCNMAP_SET : SCNMAP_UNSET;
+            state->fadeStart = call->frame;
+            state->fadeFrames = Known(call, 3) ? (int32_t)call->values[3] : 0;
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static float FloatOf(uint32_t bits) {
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+// FogSet (0x128, handler 0x0C16BA1A): the fog of the set and its enable flag, the colors of the background, the clear
+// color (0x0C09B366, which also sets the flag) and the flag (0x0C09B376, the value at 0x18 of the BACK chunk)
+static void FogSetCall(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0) || call->values[0] >= setup->fogSetCount)
+        return;
+    const MAPINFO_Fog* set = &setup->fogSets[call->values[0]];
+    state->fog = SCNMAP_SET;
+    state->fogValues[0] = set->nearDistance;
+    state->fogValues[1] = set->farDistance;
+    state->fogValues[2] = set->density;
+    state->fogColor = set->color;
+    state->fogEnabled = SCNMAP_SET;
+    state->fogOn = set->enabled;
+    if (set->hasBack) {
+        state->back = SCNMAP_SET;
+        memcpy(state->backColors, set->back, sizeof(state->backColors));
+        state->clearColorSet = SCNMAP_SET;
+        state->clearColor = set->clear;
+        state->clear = SCNMAP_SET;
+        state->clearFlag = set->clearFlag != 0;
+    }
+}
+
+void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
+    SCNMap_Advance(state, call->frame);
+    switch (call->id) {
+    case SCNMAP_PACKAGE:
+        if (!Known(call, 0) || !Known(call, 1) || call->values[0] != 0)
+            break;
+        if (call->values[1] == 0 || call->values[1] == 8) {
+            if (call->name[0] == '\0')
+                state->unknownLoads++;
+            else
+                LoadPackage(setup, state, SCNMap_FindPackage(setup, call->name));
+        } else if (call->values[1] == 6 && call->name[0] != '\0')
+            FreePackage(state, SCNMap_FindPackage(setup, call->name));
+        break;
+    case SCNMAP_MAP_DISPLAY:
+        if (Known(call, 0) && call->values[0] < SCNMAP_SLOTS) {
+            uint32_t bit = 1u << call->values[0];
+            state->displaySet |= bit;
+            state->displayVaries &= ~bit;
+            state->shown &= ~bit;
+            if (!Known(call, 1))
+                state->displayVaries |= bit;
+            else if (call->values[1] != 0)
+                state->shown |= bit;
+        }
+        break;
+    case SCNMAP_MAP_OPACITY:
+        if (Known(call, 0) && Known(call, 1) && call->values[0] < SCNMAP_SLOTS) {
+            float opacity = FloatOf(call->values[1]);
+            state->opacitySet |= 1u << call->values[0];
+            state->opacity[call->values[0]] = opacity > 1.0f ? 1.0f : opacity;
+        }
+        break;
+    case SCNMAP_SCROLL:
+        ScrollCall(state, call);
+        break;
+    case SCNMAP_SKY_WEATHER:
+        if (Known(call, 0) && call->values[0] == SCNMAP_SKY_CHOOSE) {
+            EndFade(state);
+            state->scroll = SCNMAP_SCROLL_WEATHER;
+        }
+        break;
+    case SCNMAP_BACK_COLORS:
+        if (!Known(call, 0))
+            break;
+        if (call->values[0] == 0) {
+            state->back = call->pointedKnown == 0xF ? SCNMAP_SET : SCNMAP_VARIES;
+            memcpy(state->backColors, call->pointed, sizeof(state->backColors));
+        } else if (call->values[0] == 2) {
+            state->clear = SCNMAP_SET;
+            state->clearFlag = 1;
+            state->clearColorSet = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->clearColor = call->values[1];
+        } else if (call->values[0] == 4) {
+            state->clear = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->clearFlag = Known(call, 1) && call->values[1] != 0;
+        }
+        break;
+    case SCNMAP_SKY_SHOWN:
+        state->skyHidden = !Known(call, 0) ? SCNMAP_VARIES : call->values[0] == 0 ? SCNMAP_SET : SCNMAP_UNSET;
+        break;
+    case SCNMAP_FOG:
+        state->fog = call->pointedKnown == 0xF ? SCNMAP_SET : SCNMAP_VARIES;
+        for (int v = 0; v < 3; v++)
+            state->fogValues[v] = FloatOf(call->pointed[v]);
+        state->fogColor = call->pointed[3];
+        state->fogEnabled = SCNMAP_SET;
+        state->fogOn = 1;
+        break;
+    case SCNMAP_FOG_ENABLE:
+        state->fogEnabled = Known(call, 0) ? SCNMAP_SET : SCNMAP_VARIES;
+        state->fogOn = Known(call, 0) && call->values[0] != 0;
+        break;
+    case SCNMAP_FOG_SET:
+        FogSetCall(setup, state, call);
+        break;
+    default:
+        break;
+    }
+}
+
+int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int package, const char* model) {
+    int index = SCNMap_ModelIndex(setup, package, model);
+    for (int s = 0; index >= 0 && s < SCNMAP_SLOTS; s++) {
+        if (state->slotPackages[s] == (uint8_t)package && state->slotModels[s] == (uint8_t)index)
+            return s;
+    }
+    return -1;
+}
+
+// The emulation
+
+// A string of the data of the program, empty if the value isn't the address of one
+static void ProgramString(const BC_Program* program, uint32_t value, char* text, size_t size) {
+    text[0] = '\0';
+    int64_t offset = VM_DataOffset(program, value);
+    if (offset < 0)
+        return;
+    const SCN_Header* header = &program->scn->header;
+    const uint8_t* data = program->scn->data;
+    uint32_t start = header->dataStart + (uint32_t)offset, end = header->end < header->size ? header->end : header->size;
+    size_t length = 0;
+    for (uint32_t i = start; i < end && data[i] != '\0' && length + 1 < size; i++) {
+        if (data[i] < 0x20 || data[i] > 0x7E) {
+            text[0] = '\0';
+            return;
+        }
+        text[length++] = (char)data[i];
+    }
+    text[length] = '\0';
+}
+
+// The 4 words pointed by an argument
+static void ReadPointed(const VM_Call* call, uint32_t argument, VM_Memory* memory, SCNMap_Call* out) {
+    if (argument >= call->count || !(call->known & (1u << argument)) || memory == NULL)
+        return;
+    uint8_t bytes[16];
+    uint32_t known = 0;
+    if (!VM_ReadMemory(memory, call->values[argument], sizeof(bytes), bytes, &known))
+        return;
+    for (int v = 0; v < 4; v++) {
+        memcpy(&out->pointed[v], bytes + v * 4, 4);
+        if (((known >> (v * 4)) & 0xF) == 0xF)
+            out->pointedKnown |= (uint8_t)(1 << v);
+    }
+}
+
+bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame, SCNMap_Call* out) {
+    if (!SCNMap_Changes(call->id))
+        return false;
+    memset(out, 0, sizeof(*out));
+    out->frame = frame;
+    out->address = call->address;
+    out->id = call->id;
+    out->count = call->count < 6 ? call->count : 6;
+    memcpy(out->values, call->values, out->count * sizeof(uint32_t));
+    out->known = (uint16_t)(call->known & ((1u << out->count) - 1));
+    bool known0 = (call->known & 1) != 0, known1 = (call->known & 2) != 0;
+    char text[SCNMAP_NAME_SIZE];
+    switch (call->id) {
+    case SCNMAP_PACKAGE:
+        if (!known0 || !known1 || call->values[0] != 0)
+            return true;
+        if ((call->values[1] == 0 && call->count > 3 && (call->known & 8)) || (call->values[1] == 6 && call->count > 2 && (call->known & 4))) {
+            ProgramString(program, call->values[call->values[1] == 0 ? 3 : 2], text, sizeof(text));
+            SCNMap_PackageName(text, out->name, sizeof(out->name));
+        } else if (call->values[1] == 8 && call->count > 3 && (call->known & 0xC) == 0xC) {
+            // The AFS file, by the address of its name (SCNMap_Answer), and the entry of the PKF
+            ProgramString(program, call->values[2], text, sizeof(text));
+            if (text[0] != '\0') {
+                char afs[SCNMAP_NAME_SIZE + 8];
+                snprintf(afs, sizeof(afs), "%s#%03u", text, call->values[3]);
+                SCNMap_PackageName(afs, out->name, sizeof(out->name));
+            }
+        }
+        break;
+    case SCNMAP_SCROLL:
+        if (known0 && (call->values[0] == 0 || call->values[0] == 1) && call->count > 2 && (call->known & 4))
+            ProgramString(program, call->values[2], out->name, sizeof(out->name));
+        break;
+    case SCNMAP_BACK_COLORS:
+        if (known0 && call->values[0] == 0)
+            ReadPointed(call, 1, memory, out);
+        break;
+    case SCNMAP_FOG:
+        ReadPointed(call, 0, memory, out);
+        break;
+    default:
+        break;
+    }
+    return true;
+}
+
+bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
+    if (call->id != SCNMAP_PACKAGE || call->count < 4 || (call->known & 0xB) != 0xB || call->values[0] != 1 ||
+        call->values[1] != 0)
+        return false;
+    *answer = (VM_Answer) { .known = true, .value = call->values[3] };
+    return true;
+}
+
+#define SCNMAP_CHUNK    32      // Bytes read or written at once in the memory of the emulation
+
+void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state) {
+    uint8_t* bytes = (uint8_t*)state;
+    bool known = true;
+    for (uint32_t offset = 0; offset < sizeof(*state) && known; offset += SCNMAP_CHUNK) {
+        uint32_t size = sizeof(*state) - offset < SCNMAP_CHUNK ? (uint32_t)(sizeof(*state) - offset) : SCNMAP_CHUNK, bits = 0;
+        known = VM_ReadMemory(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset, &bits) &&
+            bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
+    }
+    if (!known || state->marker != SCNMAP_MARKER)
+        SCNMap_Init(setup, state);
+}
+
+void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state) {
+    const uint8_t* bytes = (const uint8_t*)state;
+    for (uint32_t offset = 0; offset < sizeof(*state); offset += SCNMAP_CHUNK) {
+        uint32_t size = sizeof(*state) - offset < SCNMAP_CHUNK ? (uint32_t)(sizeof(*state) - offset) : SCNMAP_CHUNK;
+        VM_WriteMemory(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset,
+            size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
+    }
+}
+
+bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame,
+    SCNMap_Call* out) {
+    if (setup == NULL || !SCNMap_ReadCall(program, call, memory, frame, out))
+        return false;
+    SCNMap_State state;
+    SCNMap_Load(setup, memory, &state);
+    SCNMap_Apply(setup, &state, out);
+    SCNMap_Store(memory, &state);
+    return true;
+}
+
+void SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state) {
+    uint8_t* bytes = (uint8_t*)state;
+    bool known = true;
+    for (uint32_t offset = 0; offset < sizeof(*state) && known; offset += SCNMAP_CHUNK) {
+        uint32_t size = sizeof(*state) - offset < SCNMAP_CHUNK ? (uint32_t)(sizeof(*state) - offset) : SCNMAP_CHUNK, bits = 0;
+        known = VM_ReadSnapshotGame(snapshot, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset, &bits) &&
+            bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
+    }
+    if (!known || state->marker != SCNMAP_MARKER)
+        SCNMap_Init(setup, state);
+}

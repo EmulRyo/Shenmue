@@ -30,6 +30,7 @@ typedef struct {
     int         bandLoc;
     int         hasBandLoc;
     int         offsetLoc;
+    int         alphaLoc;
     Texture     texture;        // id 0 if none is loaded
     Texture     band;           // The second texture, id 0 if none
     float       below[3];       // Color of the first pixel of the first texture
@@ -47,8 +48,10 @@ void SkyRender_Unload(SkyRender* sky);
 // Draws the sky seen from the camera in area (pixels of the screen, with the aspect ratio of the camera), in 2D: before
 // the scene. offset is added to the angle of the camera from the horizon (degrees, the SCOF chunk of the map: negative
 // values raise the sky). backTop and backBottom are the ARGB colors of the background over the first texture, at its
-// top and its bottom as drawn (alpha 0: none)
+// top and its bottom as drawn (alpha 0: none). alpha: the opacity of the sky over what is drawn before it (1, or that of
+// the sky that appears in a crossfade). clear: the color the screen is cleared with instead of the first pixel of the
+// texture (RGB, the high byte ignored), NULL for none
 void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float offset, uint32_t backTop,
-    uint32_t backBottom);
+    uint32_t backBottom, float alpha, const uint32_t* clear);
 
 #endif

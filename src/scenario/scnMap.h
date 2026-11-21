@@ -1,0 +1,190 @@
+#ifndef __SCNMAP_H__
+#define __SCNMAP_H__
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "formats/map/mapinfo.h"
+#include "scenario/scnBytecode.h"
+#include "scenario/scnVm.h"
+
+// What the game keeps of the map that the scene programs change, as the emulations follow it (scnDisplay.h,
+// scnCutscene.h), from what the map loads at its start:
+// - The MAP models, in a table of 32 slots (0x60 bytes each at 0x0C21E328 in 1ST_READ.BIN PAL). At the start of the map
+//   every slot is emptied and shown (0x0C130704), then the map loads its models (0x0C130B40): with the chunk MAPT, the
+//   packages MPK00 to MPKnn (n + 1 the value of MAPR, at least MPK00); else, with MAPR at 0 or more, MAP.MT5 in the slot 0
+//   and MAP01.MT5 to MAPnn.MT5 in the slots 1 to nn (nn = MAPR); with MAPR at -1, none. Each model of type MAPM of a
+//   package (the IPAC dictionary of its PKF and PKS files, in order) takes the first free slot when the package is loaded
+//   (0x0C13895E, 0x0C130888), whatever its name (e.g. JIMENHAL, NAIB, NIWAKAL and OMADO of the entries 26 and 27 of
+//   scene/01/op00/op99.afs take the slots 0 to 3), and frees it when the package is freed (0x0C1387EC), which empties the
+//   slot and shows it again. MapModelDisplay (0x098) shows or hides a slot, MapModelOpacity (0x1A3) sets its opacity
+// - The sky, of the scroll module (state at 0x0C1F8D90): the scroll shown (a SCROLLnn.SPR file of the sprite folder, that
+//   of the SCRL chunk at the start) and 3 slots of scrolls loaded in advance (those of the SCLM chunk at the start, read
+//   by 0x0C09B406: pairs of slot and scroll number, ended by -1). ScrollSprite (0x0B4) loads the scroll shown (0), loads
+//   a slot (1), shows a slot (2) or crossfades to it (3); SkyWeather (0x175) operation 27 shows the scroll of the hour
+//   and the weather. The 4 colors of the background drawn over the scroll (BackColors 0x06F, operation 0), the color the
+//   screen is cleared with instead of the first pixel of the scroll (operation 2, used if the flag of operation 4 is
+//   set), and whether the sky is drawn (0x073)
+// - The fog: Fog (0x049) sets it and enables it, FogEnable (0x04B) enables or disables it, and FogSet (0x128) applies a
+//   set of the FOG chunk of the map: its fog, its 4 colors of the background and its clear color
+
+#define SCNMAP_SLOTS            32
+#define SCNMAP_SCROLL_SLOTS     3
+#define SCNMAP_NAME_SIZE        32
+#define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
+#define SCNMAP_GAME_OFFSET      0x800   // Of the state in the memory of the game of the emulation (VM_GAME_BASE)
+
+// Scrolls: a number nn of SCROLLnn.SPR, or one of these
+#define SCNMAP_SCROLL_NONE      (-1)
+#define SCNMAP_SCROLL_UNKNOWN   (-2)    // Loaded from a name or a slot that the emulation doesn't know
+#define SCNMAP_SCROLL_WEATHER   (-3)    // Chosen by the weather module by the hour and the weather (0x175, 27)
+#define SCNMAP_SCROLL_OTHER     (-4)    // A file not named SCROLLnn.SPR
+
+// The package of a slot of MAP model: an index in SCNMap_Setup.packages, or one of these
+#define SCNMAP_SLOT_FREE        0xFF
+#define SCNMAP_SLOT_MAP         0xFE    // MAP.MT5 or MAPnn.MT5 of the folder of the map, loaded in its slot (model: the slot)
+#define SCNMAP_SLOT_UNKNOWN     0xFD    // A model that the emulation doesn't know
+
+// Values of the flags of the state that can be set, not set or unknown
+#define SCNMAP_UNSET            0
+#define SCNMAP_SET              1
+#define SCNMAP_VARIES           2       // Set to a value that the emulation doesn't know
+
+// The functions of the game that change the state
+#define SCNMAP_PACKAGE          0x13C   // (0, 0, folder, name), (0, 8, AFS, entry, entry), (0, 6, name); (1, 0, ?, AFS)
+#define SCNMAP_MAP_DISPLAY      0x098   // (slot, 1 / 0)
+#define SCNMAP_MAP_OPACITY      0x1A3   // (slot, opacity)
+#define SCNMAP_SCROLL           0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free, slot, frames)
+#define SCNMAP_SKY_WEATHER      0x175   // (27): the sky of the hour and the weather
+#define SCNMAP_BACK_COLORS      0x06F   // (0, &colors), (2, clear color), (4, flag)
+#define SCNMAP_SKY_SHOWN        0x073   // (0 / 1)
+#define SCNMAP_FOG              0x049   // (&values): near, far, density, color
+#define SCNMAP_FOG_ENABLE       0x04B   // (0 / 1)
+#define SCNMAP_FOG_SET          0x128   // (set)
+
+// A package of the folder of a map with MAP models, as the programs name it (the PKF/PKS files, or the pair of entries
+// of an AFS file named <AFS>#<index of the PKF>, e.g. "op99#026"), in lower case
+typedef struct {
+    char        name[SCNMAP_NAME_SIZE];
+    uint32_t    modelCount;
+    char        (*models)[SCNMAP_NAME_SIZE]; // Names of its models of type MAPM (e.g. "OMADO"), in the order of the IPAC
+                                             // dictionaries, in upper case
+} SCNMap_Package;
+
+// What the map loads at its start, from its mapinfo.bin and its files
+typedef struct {
+    int32_t         mapModels;      // MAPR (0 without it, at most 31): MAP.MT5 to MAPnn.MT5 loaded in the slots 0 to nn,
+                                    // -1 for none
+    bool            mapPackages;    // MAPT (not 0): the packages MPK00 to MPKnn instead (n = MAPR - 1, MPK00 for 0)
+    uint32_t        mapTableCount;  // MAPE: the models of the slots 0, 1...: 0 for MAP.MT5, n for MAPnn.MT5, instead
+    int32_t         mapTable[SCNMAP_SLOTS];
+    int32_t         scroll;         // SCRL: the scroll shown, SCNMAP_SCROLL_NONE for none
+    int32_t         preloads[SCNMAP_SCROLL_SLOTS]; // SCLM: the scrolls of the slots
+    uint32_t        fogSetCount;
+    MAPINFO_Fog     fogSets[MAPINFO_FOG_SETS];  // Of the FOG chunk
+    uint32_t        packageCount;
+    SCNMap_Package* packages;
+} SCNMap_Setup;
+
+// The state, as the program has changed it. It fits in the memory of the game of the emulation, whose bytes it uses
+// all known (its fields say what isn't known)
+typedef struct {
+    uint32_t    marker;                         // SCNMAP_MARKER once set
+    // MAP models
+    uint8_t     slotPackages[SCNMAP_SLOTS];     // SCNMAP_SLOT_* or the index of the package
+    uint8_t     slotModels[SCNMAP_SLOTS];       // Index of the model in its package
+    uint32_t    displaySet;                     // Bit s: the display of the slot s is set by the path (else: as at the
+                                                // start of the map, shown, unless another thread changes it)
+    uint32_t    shown;                          // Bit s: shown, if set
+    uint32_t    displayVaries;                  // Bit s: set to a value that the emulation doesn't know
+    uint32_t    opacitySet;
+    float       opacity[SCNMAP_SLOTS];
+    uint32_t    loaded[(SCNMAP_PACKAGES + 31) / 32]; // Bit p: the package p is loaded
+    uint32_t    unknownLoads;                   // Packages loaded whose name the emulation doesn't know
+    // Sky
+    int8_t      scroll;                         // Shown: SCNMAP_SCROLL_* or its number
+    int8_t      preloads[SCNMAP_SCROLL_SLOTS];
+    int8_t      fadeScroll;                     // Crossfade (fading true): the scroll that appears
+    uint8_t     fadeSlot;
+    uint8_t     fadeFree;                       // The slot is emptied at the end
+    uint8_t     fading;
+    int32_t     fadeStart;                      // Frame of the call, INT32_MIN before the run with time
+    int32_t     fadeFrames;
+    uint8_t     skyHidden;                      // SCNMAP_UNSET (drawn), SCNMAP_SET (0x073 with 0), SCNMAP_VARIES
+    uint8_t     back;                           // The colors of the background: SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     clear;                          // The flag of the clear color: as back
+    uint8_t     clearFlag;                      // Its value, if set
+    uint32_t    backColors[4];                  // ARGB: 0 and 1 at the top, 2 and 3 at the bottom
+    uint32_t    clearColor;                     // RGB, the color the screen is cleared with when clearFlag is 1
+    uint8_t     clearColorSet;                  // SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
+    // Fog
+    uint8_t     fog;                            // The values: SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     fogEnabled;                     // SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     fogOn;                          // Its value, if set
+    uint8_t     pad;
+    float       fogValues[3];                   // Near, far, density
+    uint32_t    fogColor;
+} SCNMap_State;
+
+#define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
+
+// A call that changes the state, with its arguments read from the program (strings) and from the memory (colors, fog)
+typedef struct {
+    int32_t     frame;                          // Of the run with time, INT32_MIN before it
+    uint32_t    address;
+    int32_t     id;
+    uint32_t    count;
+    uint32_t    values[6];
+    uint16_t    known;                          // Bit i: values[i] is known
+    uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
+    uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog
+    char        name[SCNMAP_NAME_SIZE];         // The package (lower case, e.g. "op99#026", "map0") or the file (e.g.
+                                                // "SCROLL07.SPR")
+} SCNMap_Call;
+
+// The setup of a map, from its mapinfo.bin (MAPR, MAPT, SCRL, SCLM, FOG), without packages
+void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup);
+// Adds a package and its MAP models (names in upper case, without extension). Returns false on memory error or if there
+// are SCNMAP_PACKAGES already
+bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count);
+// The setup of a map from its mapinfo.bin and the MAP models (type MAPM) of the packages of its folder: its PKF/PKS files
+// and the pairs of PKF and PKS entries of its AFS files without IDX file; and of the packages of other folders that its
+// program (NULL if none) loads with constant names. Returns false on memory error
+bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const BC_Program* program, SCNMap_Setup* setup);
+void SCNMap_FreeSetup(SCNMap_Setup* setup);
+// Index of a package (name compared ignoring the case), -1 if none
+int SCNMap_FindPackage(const SCNMap_Setup* setup, const char* name);
+// The name of a package as the setup names them, from what the program gives: "OP99.afs#002#003" is "op99#002", "MPK00"
+// is "mpk00"
+void SCNMap_PackageName(const char* program, char* name, size_t size);
+
+// The state at the start of the map
+void SCNMap_Init(const SCNMap_Setup* setup, SCNMap_State* state);
+// Whether a function of the game changes the state
+bool SCNMap_Changes(int32_t id);
+// Applies a call to the state, at its frame
+void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call);
+// Ends the crossfade of the sky if its frames have passed at the frame
+void SCNMap_Advance(SCNMap_State* state, int32_t frame);
+// The alpha (0 to 1) of the scroll that appears in a crossfade at a frame (the game adds 255 / frames to it every frame)
+float SCNMap_FadeAlpha(const SCNMap_State* state, int32_t frame);
+// The slot of a MAP model of a package of the setup, -1 if it isn't loaded
+int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int package, const char* model);
+// The index of a model in a package (name without extension, compared ignoring the case), -1 if none
+int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model);
+
+// The emulation: a call of the program as a call that changes the state (false if it doesn't), with the strings of the
+// program and the values that it points to in the memory
+bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame, SCNMap_Call* out);
+// The answer of the game that the emulation knows: Package (1, 0, ?, AFS) opens an AFS file and returns a handle that
+// the program gives back to the operation 8, here the address of the name of the AFS. Returns false if none
+bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer);
+// The state in the memory of the game of a path (that at the start of the map if it isn't set), and its update
+void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state);
+void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state);
+// Applies a call of the program to the state in the memory, if it changes it. Returns true if it does (out: the call)
+bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame,
+    SCNMap_Call* out);
+// The state kept in a snapshot (that at the start of the map if it isn't set)
+void SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
+
+#endif

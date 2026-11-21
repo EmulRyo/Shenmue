@@ -247,7 +247,18 @@ static void ReadFog(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
         if (memcmp(file->data + pos, "FOG ", 4) == 0 && size >= 0x18 && file->fogSetCount < MAPINFO_FOG_SETS) {
             const uint8_t* p = file->data + pos + 8;
             file->fogSets[file->fogSetCount++] = (MAPINFO_Fog) { true, ReadFloat(p), ReadFloat(p + 4), ReadFloat(p + 8),
-                Bytes_ReadU32(p + 12) };
+                Bytes_ReadU32(p + 12), Bytes_ReadU32(p + 16) != 0 };
+            file->fog = file->fogSets[0];
+        }
+        // The BACK chunk after the FOG chunk of a set
+        else if (memcmp(file->data + pos, "BACK", 4) == 0 && size >= 0x28 && file->fogSetCount > 0) {
+            const uint8_t* p = file->data + pos + 8;
+            MAPINFO_Fog* fog = &file->fogSets[file->fogSetCount - 1];
+            fog->hasBack = true;
+            for (int c = 0; c < 4; c++)
+                fog->back[c] = Bytes_ReadU32(p + c * 4);
+            fog->clear = Bytes_ReadU32(p + 0x10);
+            fog->clearFlag = Bytes_ReadU32(p + 0x18);
             file->fog = file->fogSets[0];
         }
         pos += size;

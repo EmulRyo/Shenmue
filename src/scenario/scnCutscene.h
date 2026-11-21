@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "scenario/scnBytecode.h"
+#include "scenario/scnMap.h"
 #include "scenario/scnVm.h"
 
 // What a scene program does while one of the cutscenes of its table plays, found by the run with time of its bytecode
@@ -71,6 +72,11 @@
 //                 back to the front
 //   HandMotion (0x0DF), PlayHandMotion (0x0E7) and HandPose (0x05E): the detailed hands of a character, shown or not,
 //                 the motions of the HMOT files played on them and the poses of their fingers
+// The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
+// (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
+// background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
+// the map), then changed by the calls during the cutscene. The other threads of the program before the cutscene aren't
+// followed
 // The packages of the characters: a function of the program that loads a package (0x13C (0, 0, folder, name)) named by
 // one of its parameters until the character named by another one exists (0x166 (1, character)), called with the values
 // of two variables of the program (e.g. func(var_118, var_11C) of scenario/act01_d000.scn, the can CAN1 of the drink
@@ -299,6 +305,10 @@ typedef struct {
     SCNCutscene_Hand*   hands;      // In the order of the calls, those with all their arguments known
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
+    bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
+    SCNMap_State        mapStart;   // At the call that plays the cutscene
+    uint32_t            mapCallCount;
+    SCNMap_Call*        mapCalls;   // That change it during the cutscene (the frames grow)
 } SCNCutscene;
 
 // What the cutscene tells of the game when the program plays it
@@ -308,6 +318,8 @@ typedef struct {
     float           ryoAngle[3];    // Degrees
     uint32_t        characterCount; // Characters of the AUTH file, moved by it during the cutscene
     const uint32_t* characters;
+    const SCNMap_Setup* map;        // What the map loads at its start, NULL if not known (the state of the map isn't
+                                    // followed)
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node
@@ -337,6 +349,8 @@ bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t charact
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown);
 // The opacity of a character at a frame (CharacterOpacity), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float* opacity);
+// The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
+bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change
 // them up to the frame (the values not changed are left)
 bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t frame, bool* shown, float* opacity);

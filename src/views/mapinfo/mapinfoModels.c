@@ -230,6 +230,8 @@ static void PlaceModels(const char* folder, const MapFile* files, uint32_t count
             g_map.mapModelSlots[g_map.instanceCount] = SCNDisplay_SlotOfFile(files[i].name);
             g_map.mapModelUnloaded[g_map.instanceCount] = !IsLoadedMapModel(&files[i], g_map.mapModelSlots[g_map.instanceCount]);
             snprintf(g_map.mapModelPackages[g_map.instanceCount], IPAC_FILENAME_SIZE, "%s", files[i].package);
+            snprintf(g_map.mapModelFiles[g_map.instanceCount], SCNMAP_NAME_SIZE, "%s",
+                TextToUpper(GetFileNameWithoutExt(files[i].name)));
             AddInstance((uint32_t)fileModels[i], MatrixIdentity());
         }
     }
@@ -442,13 +444,15 @@ void MAPINFOModels_Load(const char* folder) {
     g_map.mapModelNames = calloc(count + 1, sizeof(*g_map.mapModelNames));
     g_map.mapModelSlots = calloc(count + 1, sizeof(int));
     g_map.mapModelPackages = calloc(count + 1, sizeof(*g_map.mapModelPackages));
+    g_map.mapModelFiles = calloc(count + 1, sizeof(*g_map.mapModelFiles));
     g_map.mapModelVariants = calloc(count + 1, sizeof(bool));
     g_map.mapModelUnloaded = calloc(count + 1, sizeof(bool));
     MapFiles doorMapFiles = { 0 };
     DoorFiles doorFiles = { 0 };
     bool borrowed = false;
     if (fileModels != NULL && g_map.scripts != NULL && g_map.mapModelNames != NULL && g_map.mapModelSlots != NULL &&
-        g_map.mapModelPackages != NULL && g_map.mapModelVariants != NULL && g_map.mapModelUnloaded != NULL) {
+        g_map.mapModelPackages != NULL && g_map.mapModelFiles != NULL && g_map.mapModelVariants != NULL &&
+        g_map.mapModelUnloaded != NULL) {
         for (uint32_t i = 0; i < count; i++)
             fileModels[i] = -1;
 

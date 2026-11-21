@@ -16,7 +16,7 @@
 // What the program has set of a character on a path, in the memory of the game (VM_GAME_BASE): the entries whose ID is
 // known are used. The values are known where the calls have set known values
 #define CHARACTER_SIZE          48
-#define CHARACTER_COUNT         (VM_GAME_SIZE / CHARACTER_SIZE)
+#define CHARACTER_COUNT         (SCNMAP_GAME_OFFSET / CHARACTER_SIZE) // Before the state of the map (scnMap.h)
 #define CHARACTER_ID            0       // 4 bytes
 #define CHARACTER_POSITION      4       // 3 floats
 #define CHARACTER_ANGLE         16      // 3 integers, 0x10000 = 360 degrees
@@ -64,6 +64,8 @@ typedef struct {
     uint32_t            lightCapacity;
     uint32_t            faceCapacity;
     uint32_t            handCapacity;
+    const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
+    uint32_t            mapCapacity;
 } Context;
 
 // A call to a function of the program that loads the package of a character (SCNCUTSCENE_PACKAGE until
@@ -322,11 +324,34 @@ static void Initialize(void* context, VM_Memory* memory) {
     }
 }
 
+// The state of the map (scnMap.h): changed by the calls on the path and during the cutscene, whose calls are kept
+static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
+    if (c->map == NULL)
+        return;
+    SCNMap_Answer(call, answer);
+    SCNMap_Call mapCall;
+    if (!SCNMap_Run(c->map, c->program, call, memory, frame, &mapCall) || frame == INT32_MIN)
+        return;
+    SCNCutscene* cutscene = c->cutscene;
+    if (cutscene->mapCallCount == c->mapCapacity) {
+        uint32_t capacity = c->mapCapacity > 0 ? c->mapCapacity * 2 : 32;
+        SCNMap_Call* calls = realloc(cutscene->mapCalls, capacity * sizeof(SCNMap_Call));
+        if (calls == NULL) {
+            c->ok = false;
+            return;
+        }
+        cutscene->mapCalls = calls;
+        c->mapCapacity = capacity;
+    }
+    cutscene->mapCalls[cutscene->mapCallCount++] = mapCall;
+}
+
 static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory, VM_Answer* answer) {
     Context* c = context;
     if (yielded)
         path[1] = 1;
     CharacterCall(c, memory, call, false, answer);
+    MapCall(c, INT32_MIN, call, memory, answer);
     // The cutscenes played before end at once: their loops (while Cutscene(-1) returns 1) don't fork at every frame
     if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] == 0xFFFFFFFF)
         *answer = (VM_Answer) { .known = true, .value = 0 };
@@ -916,6 +941,7 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         ReadPackages(c, memory);
     }
     CharacterCall(c, memory, call, true, answer);
+    MapCall(c, (int32_t)frame, call, memory, answer);
     switch (call->id) {
     case SCNCUTSCENE_PLAY:
         if (Known(call, 0) && call->values[0] == 0xFFFFFFFF)
@@ -986,6 +1012,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->lightCount = 0;
     cutscene->faceCount = 0;
     cutscene->handCount = 0;
+    cutscene->mapCallCount = 0;
 }
 
 // The run of a function that places a character
@@ -1111,6 +1138,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene) {
     memset(cutscene, 0, sizeof(*cutscene));
     Context context = { program, slot, file, frames, scene, cutscene, 0, 0, 0, 0, false, 0, 0, NULL, true };
+    context.map = scene != NULL ? scene->map : NULL;
     uint32_t* parameters = SCNGoal_SlotParameters(program);
     uint32_t* distances = parameters != NULL ? SCNGoal_Distances(program, parameters, slot) : NULL;
     if (distances == NULL) {
@@ -1172,6 +1200,11 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     VM_TimedEnvironment timed = { &context, OnTimedCall };
     FindLoaders(&context);
     AddSnapshotCharacters(&context, snapshot);
+    // The state of the map when the program plays the cutscene, as its path to the call leaves it
+    if (context.map != NULL) {
+        cutscene->mapFollowed = true;
+        SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart);
+    }
     bool ok = VM_RunTimed(program, snapshot, true, frames, &timed, &cutscene->run);
     if (ok && context.ok && !cutscene->run.started) {
         ClearCalls(cutscene);
@@ -1201,6 +1234,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->lights);
     free(cutscene->faces);
     free(cutscene->hands);
+    free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));
 }
 
@@ -1264,6 +1298,16 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
         }
     }
     return found;
+}
+
+bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state) {
+    if (!cutscene->mapFollowed || setup == NULL)
+        return false;
+    *state = cutscene->mapStart;
+    for (uint32_t i = 0; i < cutscene->mapCallCount && cutscene->mapCalls[i].frame <= (int32_t)frame; i++)
+        SCNMap_Apply(setup, state, &cutscene->mapCalls[i]);
+    SCNMap_Advance(state, (int32_t)frame);
+    return true;
 }
 
 bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t frame, bool* shown, float* opacity) {

@@ -31,6 +31,7 @@ void Test_Cutscene(const TestContext* context);
 void Test_Faces(const TestContext* context);
 void Test_LipSync(const TestContext* context);
 void Test_Hands(const TestContext* context);
+void Test_MapState(const TestContext* context);
 
 static const Test s_tests[] = {
     { "mapinfo_chunks", Test_MapinfoChunks, true },
@@ -53,6 +54,7 @@ static const Test s_tests[] = {
     { "faces",          Test_Faces,         true },
     { "lip_sync",       Test_LipSync,       true },
     { "hands",          Test_Hands,         true },
+    { "map_state",      Test_MapState,      true },
 };
 
 static int s_checks;

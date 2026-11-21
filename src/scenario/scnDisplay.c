@@ -19,6 +19,7 @@ _Static_assert(sizeof(PathSlots) <= VM_PATH_SIZE, "The state of a path must fit 
 typedef struct {
     const BC_Program*       program;
     const SCNDisplay_Time*  time;
+    const SCNMap_Setup*     map;
     SCNDisplay*             display;
     uint32_t*               shown;      // Per thread (VM_MAX_THREADS): bit s, the slot s is shown on a settled path
     uint32_t*               hidden;     // The same, hidden
@@ -103,6 +104,24 @@ static bool Known(const VM_Call* call, uint32_t argument) {
     return argument < call->count && (call->known & (1u << argument));
 }
 
+// The slots that the models of the packages take the first time they are loaded, and the first scroll shown
+static void NoteState(const SCNMap_Setup* map, const SCNMap_State* state, SCNDisplay* display) {
+    for (int s = 0; s < SCNMAP_SLOTS; s++) {
+        uint8_t package = state->slotPackages[s];
+        if (package < map->packageCount && package < SCNMAP_PACKAGES && state->slotModels[s] < SCNMAP_SLOTS &&
+            display->modelSlots[package][state->slotModels[s]] < 0)
+            display->modelSlots[package][state->slotModels[s]] = (int8_t)s;
+    }
+    if (display->firstScroll == SCNMAP_SCROLL_UNKNOWN && (state->scroll >= 0 || state->scroll == SCNMAP_SCROLL_WEATHER))
+        display->firstScroll = state->scroll;
+}
+
+static void NoteMap(Context* c, VM_Memory* memory) {
+    SCNMap_State state;
+    SCNMap_Load(c->map, memory, &state);
+    NoteState(c->map, &state, c->display);
+}
+
 static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory,
     VM_Answer* answer) {
     Context* c = context;
@@ -162,10 +181,28 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
     default:
         break;
     }
+    if (c->map != NULL) {
+        SCNMap_Answer(call, answer);
+        SCNMap_Call mapCall;
+        if (SCNMap_Run(c->map, c->program, call, memory, INT32_MIN, &mapCall) &&
+            (call->id == SCNMAP_PACKAGE || call->id == SCNMAP_SCROLL || call->id == SCNMAP_SKY_WEATHER))
+            NoteMap(c, memory);
+    }
 }
 
-static void OnSettled(void* context, uint32_t thread, const uint8_t* path) {
+// The state of the map at the first frame of the thread of the entry point: that of its first path
+static void SettleMap(Context* c, VM_Memory* memory) {
+    SCNDisplay* display = c->display;
+    if (display->mapFollowed)
+        return;
+    display->mapFollowed = true;
+    SCNMap_Load(c->map, memory, &display->map);
+}
+
+static void OnSettled(void* context, uint32_t thread, const uint8_t* path, VM_Memory* memory) {
     Context* c = context;
+    if (thread == 0 && c->map != NULL)
+        SettleMap(c, memory);
     if (thread >= VM_MAX_THREADS)
         return;
     PathSlots slots;
@@ -190,9 +227,18 @@ static void OnEnded(void* context, uint32_t thread, const uint8_t* path) {
         c->doorStates[d] |= (uint8_t)(1 << PathDoor(&slots, d));
 }
 
-bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, SCNDisplay* display) {
+bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, const SCNMap_Setup* map, SCNDisplay* display) {
     memset(display, 0, sizeof(*display));
-    Context context = { program, time, display, calloc(VM_MAX_THREADS, sizeof(uint32_t)), calloc(VM_MAX_THREADS, sizeof(uint32_t)), 0,
+    memset(display->modelSlots, -1, sizeof(display->modelSlots));
+    display->firstScroll = SCNMAP_SCROLL_UNKNOWN;
+    // The models and the scroll of the start of the map, before the program
+    if (map != NULL) {
+        SCNMap_State start;
+        SCNMap_Init(map, &start);
+        start.scroll = SCNMAP_SCROLL_UNKNOWN;
+        NoteState(map, &start, display);
+    }
+    Context context = { program, time, map, display, calloc(VM_MAX_THREADS, sizeof(uint32_t)), calloc(VM_MAX_THREADS, sizeof(uint32_t)), 0,
         -1, { 0 } };
     const SCN_Program* scn = program->scn;
     MAPINFO_DoorTable doors;
