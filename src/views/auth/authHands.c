@@ -149,7 +149,7 @@ static float MotionFrame(const SCNCutscene_Hand* call, const HMOT_Motion* motion
     bool back = (call->flags & SCNCUTSCENE_HAND_BACK) != 0;
     if (current < first || current > last)
         current = back ? last : first;
-    float m = (float)current + (frame - (float)call->frame) * call->speed * (back ? -1.0f : 1.0f);
+    float m = (float)current + (frame - (float)call->frame + (float)call->before) * call->speed * (back ? -1.0f : 1.0f);
     if (call->flags & SCNCUTSCENE_HAND_LOOP) {
         float span = (float)(last - first + 1);
         m = (float)first + fmodf(fmodf(m - (float)first, span) + span, span);
@@ -203,7 +203,7 @@ static void HandAngles(const AUTHView_Hands* hands, uint32_t idValue, uint32_t s
     float from[HM_NODES][3];
     HandAngles(hands, idValue, side, (uint32_t)last, (float)call->frame, from);
     int32_t frames = call->frames >> 1;
-    float t = Clamp((frame - (float)call->frame + 1.0f) / (float)(frames > 1 ? frames : 1), 0.0f, 1.0f);
+    float t = Clamp((frame - (float)call->frame + (float)call->before + 1.0f) / (float)(frames > 1 ? frames : 1), 0.0f, 1.0f);
     for (int n = 0; n < HM_NODES; n++) {
         const int32_t* pose = NULL;
         for (int k = 0; k < SCNCUTSCENE_POSE_JOINTS && pose == NULL; k++) {

@@ -3,6 +3,7 @@
 #include <string.h>
 #include <raylib.h>
 #include "corpus.h"
+#include "formats/animation/auth.h"
 #include "formats/map/mapinfo.h"
 #include "formats/script/scn.h"
 #include "scenario/scnCutscene.h"
@@ -13,8 +14,10 @@
 // The state of the maps that the scene programs change (scnMap.h): the MAP models of the packages take the first free
 // slots when the programs load them, whatever their names (the models of the packages of scene/01/op00/op99.afs, ALLMAP
 // of scene/03/ma00 loaded by scene/03/m3fb before its own package, SOKO_01 of scene/03/mksg after MPK00), the scrolls of
-// the slots of the SCLM chunk (SCROLL07 shown by scene/01/op00), and the cutscenes of scene/01/op00: OMADO hidden in the
-// cutscene 4, the colors of the background, OMO in the slot 5 in the cutscene 28
+// the slots of the SCLM chunk (SCROLL07 shown by scene/01/op00), and the cutscenes of scene/01/op00, played one after the
+// other (a chain): their order without skip, OMADO hidden in the cutscene 4, the colors of the background, the right
+// hand of Lan Di carried from the cutscene 19 to the 5, the music of bgm049.snd going on in the cutscenes 26, 27 and 25,
+// OMO in the slot 5 in the cutscene 28, the music of tsm006.snd started before the 30 going on in the 31
 
 static const SCNDisplay_Time g_time = { 1986, 12, 2, 10, 0, 0 };
 
@@ -54,14 +57,79 @@ static bool RunMap(const char* content, const CorpusFile* scnFile, const BC_Prog
     return true;
 }
 
-static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* setup) {
+// The frames of the cutscenes of the table of a mapinfo.bin (0 for those not loaded)
+static uint32_t* CutsceneFrames(const MAPINFO_File* mapinfo) {
+    uint32_t* frames = calloc(mapinfo->cutsceneCount + 1, sizeof(uint32_t));
+    for (uint32_t i = 0; frames != NULL && i < mapinfo->cutsceneCount; i++) {
+        AUTH_Sequence sequence;
+        if (AUTH_LoadFromMemory(mapinfo->data + mapinfo->cutscenes[i].offset, mapinfo->cutscenes[i].size, "cutscene",
+            &sequence)) {
+            frames[i] = sequence.duration;
+            AUTH_Free(&sequence);
+        }
+    }
+    return frames;
+}
+
+// The last call carried to a cutscene for a hand of a character, NULL if none
+static const SCNCutscene_Hand* CarriedHand(const SCNCutscene* cutscene, uint32_t character, uint32_t side) {
+    const SCNCutscene_Hand* last = NULL;
+    for (uint32_t i = 0; i < cutscene->handCount; i++) {
+        const SCNCutscene_Hand* hand = &cutscene->hands[i];
+        if (hand->carried && hand->character == character && hand->side == side && hand->function == SCNCUTSCENE_HAND)
+            last = hand;
+    }
+    return last;
+}
+
+// The frames since a music command carried to a cutscene, -1 if none
+static int32_t CarriedMusic(const SCNCutscene* cutscene, uint32_t command) {
+    int32_t before = -1;
+    for (uint32_t i = 0; i < cutscene->soundCount; i++) {
+        if (cutscene->sounds[i].carried && cutscene->sounds[i].command == command)
+            before = (int32_t)cutscene->sounds[i].before;
+    }
+    return before;
+}
+
+// The bank of a slot carried to a cutscene, "" if none
+static const char* CarriedBank(const SCNCutscene* cutscene, uint32_t slot) {
+    const char* name = "";
+    for (uint32_t i = 0; i < cutscene->bankCount; i++) {
+        if (cutscene->banks[i].carried && cutscene->banks[i].slot == slot)
+            name = cutscene->banks[i].name;
+    }
+    return name;
+}
+
+static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* setup, const MAPINFO_File* mapinfo) {
+    uint32_t* frames = CutsceneFrames(mapinfo);
+    if (frames == NULL || mapinfo->cutsceneCount != 47) {
+        CHECK(false, "op00: frames of the cutscenes");
+        free(frames);
+        return;
+    }
     SCNCutscene_Scene scene = { 0 };
     scene.map = setup;
+    scene.chain = SCNCutscene_NewChain(program, setup, frames, mapinfo->cutsceneCount);
     SCNCutscene cutscene;
     SCNMap_State state;
+    // The order of the cutscenes, as the program plays them without skip: 0 to 4, 18, 19, 5 to 13, 22, 23, 14 to 17, 20,
+    // 21, 24, then 26, 27, 25, 28, 30 to 46 and 29
+    const int32_t previous[47] = { -1, 0, 1, 2, 3, 19, 5, 6, 7, 8, 9, 10, 11, 12, 23, 14, 15, 16, 4, 18, 17, 20, 13, 22, 21,
+        27, 24, 26, 25, 46, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45 };
+    uint32_t chained = 0;
+    for (uint32_t slot = 0; slot < 47; slot++) {
+        if (SCNCutscene_Run(program, slot, NULL, frames[slot], &scene, &cutscene) && cutscene.found)
+            chained += cutscene.previous == previous[slot];
+        else
+            CHECK(false, "op00: cutscene %u not run", slot);
+        SCNCutscene_Free(&cutscene);
+    }
+    CHECK_EQ(chained, 47, "op00: cutscenes played after the one before");
     // Cutscene 4, in the dojo: JIMENHAL and OMADO hidden, NAIB and NIWAKAL shown, the sky SCROLL07 with the colors of the
     // background of the program
-    if (SCNCutscene_Run(program, 4, NULL, 400, &scene, &cutscene) && cutscene.found &&
+    if (SCNCutscene_Run(program, 4, NULL, frames[4], &scene, &cutscene) && cutscene.found &&
         SCNCutscene_MapAt(&cutscene, setup, 0, &state)) {
         int omado = SCNMap_SlotOf(setup, &state, SCNMap_FindPackage(setup, "op99#026"), "OMADO");
         CHECK_EQ(omado, 3, "op00 cutscene 4: slot of OMADO");
@@ -74,14 +142,44 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     } else
         CHECK(false, "op00: cutscene 4 not run");
     SCNCutscene_Free(&cutscene);
-    // Cutscene 28: OMO, loaded while the slots 0 to 4 were taken, stays in the slot 5
-    if (SCNCutscene_Run(program, 28, NULL, 300, &scene, &cutscene) && cutscene.found &&
+    // Cutscene 5: the right hand of Lan Di (SORY), shown at the frame 65 of the cutscene 19, is still shown
+    if (SCNCutscene_Run(program, 5, NULL, frames[5], &scene, &cutscene) && cutscene.found) {
+        const SCNCutscene_Hand* hand = CarriedHand(&cutscene, 0x59524F53, 1);   // SORY
+        CHECK(hand != NULL && hand->on == 1 && hand->frame == 0 && hand->before == frames[19] - 65,
+            "op00 cutscene 5: right hand of SORY carried from the cutscene 19");
+    } else
+        CHECK(false, "op00: cutscene 5 not run");
+    SCNCutscene_Free(&cutscene);
+    // Cutscenes 26, 27 and 25: the music of bgm049.snd (0x42A8), played before the 26, goes on
+    for (uint32_t i = 0; i < 3; i++) {
+        const uint32_t slots[3] = { 26, 27, 25 };
+        const int32_t before[3] = { 0, (int32_t)frames[26], (int32_t)(frames[26] + frames[27]) };
+        if (SCNCutscene_Run(program, slots[i], NULL, frames[slots[i]], &scene, &cutscene) && cutscene.found) {
+            int32_t carried = CarriedMusic(&cutscene, 0x42A8);
+            CHECK(carried == before[i], "op00 cutscene %u: frames of the music of bgm049.snd: %d, expected %d", slots[i],
+                carried, before[i]);
+            CHECK(strcmp(CarriedBank(&cutscene, 2), "bgm049.snd") == 0, "op00 cutscene %u: bank of the slot 2", slots[i]);
+        } else
+            CHECK(false, "op00: cutscene %u not run", slots[i]);
+        SCNCutscene_Free(&cutscene);
+    }
+    // Cutscene 28: OMO, loaded while the slots 0 to 4 were taken by the packages of the cutscenes before, in the slot 5
+    if (SCNCutscene_Run(program, 28, NULL, frames[28], &scene, &cutscene) && cutscene.found &&
         SCNCutscene_MapAt(&cutscene, setup, 0, &state)) {
         CHECK_EQ(SCNMap_SlotOf(setup, &state, SCNMap_FindPackage(setup, "op99#024"), "OMO"), 5, "op00 cutscene 28: slot of OMO");
         CHECK(state.clear == SCNMAP_SET && state.clearFlag && state.clearColor == 0, "op00 cutscene 28: clear color black");
     } else
         CHECK(false, "op00: cutscene 28 not run");
     SCNCutscene_Free(&cutscene);
+    // Cutscenes 30 to 46: tsm006.snd (0x12A8), played before the 30
+    if (SCNCutscene_Run(program, 31, NULL, frames[31], &scene, &cutscene) && cutscene.found) {
+        CHECK_EQ(CarriedMusic(&cutscene, 0x12A8), (int32_t)frames[30], "op00 cutscene 31: frames of the music of tsm006.snd");
+        CHECK(strcmp(CarriedBank(&cutscene, 2), "tsm006.snd") == 0, "op00 cutscene 31: bank of the slot 2");
+    } else
+        CHECK(false, "op00: cutscene 31 not run");
+    SCNCutscene_Free(&cutscene);
+    SCNCutscene_FreeChain(scene.chain);
+    free(frames);
 }
 
 void Test_MapState(const TestContext* context) {
@@ -133,7 +231,7 @@ void Test_MapState(const TestContext* context) {
                 FirstSlot(&setup, display, "op99#030", "JYUU") == 4 && FirstSlot(&setup, display, "op99#024", "OMO") == 5,
                 "op00: slots of the models of op99.afs");
             CHECK_EQ(display->firstScroll, 7, "op00: first scroll shown (the slot 0 of SCLM)");
-            CheckOp00Cutscenes(&program, &setup);
+            CheckOp00Cutscenes(&program, &setup, &mapinfo);
         }
         if (strcmp(name, "scenario/act03_m3fb.scn") == 0) {
             CHECK_EQ(FirstSlot(&setup, display, "allmap", "MAP_20"), 15, "m3fb: slot of MAP_20 of ALLMAP (scene/03/ma00)");

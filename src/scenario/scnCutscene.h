@@ -82,6 +82,17 @@
 // of two variables of the program (e.g. func(var_118, var_11C) of scenario/act01_d000.scn, the can CAN1 of the drink
 // chosen at the vending machine), loads that package for that character: the one of the values that the variables have
 // at the start of the cutscene (SPRT, the drink set by the program before the choice of the player)
+// The cutscenes played before (with a chain, SCNCutscene_NewChain): the programs play cutscenes one after the other
+// (e.g. the intro of scene/01/op00: 0 to 4, 18, 19, 5 to 17, 20, 21 and 24, then 26, 27 and 25 with the music of
+// bgm049.snd started before the 26, then 28 to 46 with tsm006.snd started before the 30), and what the earlier ones
+// leave goes on in the next ones: the detailed hands (the right hand of SORY shown at the frame 65 of the 19 is still
+// shown in the 5), the music that plays, the volume of the slots, the banks loaded, the MAP models, the sky and the
+// characters shown, hidden or placed. When the path of the program to the call that plays the cutscene plays another
+// one before (Cutscene with its slot), the calls of that one (run for the frames of its AUTH file, as the game plays
+// it) change the state there, and its frames pass; the calls of the path change it too. The hands, sounds and banks
+// that the state has at the call are given at the frame 0, before the calls of the cutscene, marked as carried, with
+// the frames that have passed since their call (before): a hand motion or a music sequence goes on from there. The waits
+// of the path between the cutscenes aren't counted, nor what the threads started by the earlier cutscenes do after them
 
 #define SCNCUTSCENE_PLAY        0x050   // (slot): plays a cutscene; (-1): 1 while it plays
 #define SCNCUTSCENE_SEQUENCE    0x13E   // (0, slot, file, package): loads an AUTH file in a slot
@@ -245,6 +256,8 @@ typedef struct {
     uint32_t    flags;      // SCNCUTSCENE_HAND_LOOP, SCNCUTSCENE_HAND_BACK
     float       speed;      // Frames of the motion per frame
     int32_t     frames;     // SCNCUTSCENE_HAND_POSE: frames to reach the pose (twice the frames it takes)
+    uint32_t    before;     // Carried from before the cutscene: the frames since the call (0 for the calls of the cutscene)
+    bool        carried;
     int32_t     pose[SCNCUTSCENE_POSE_JOINTS][3]; // Its angles around X, Y and Z (0x10000 = 360 degrees), read from the
                                                   // memory
 } SCNCutscene_Hand;
@@ -265,6 +278,8 @@ typedef struct {
     uint32_t    slot;       // Arguments 1 and 2
     uint32_t    value;
     uint8_t     known;      // Bit 0: slot is known, bit 1: value
+    bool        carried;    // From before the cutscene (music, volume and fades of the slots), at the frame 0
+    uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Sound;
 
 // A sound bank loaded in a slot
@@ -274,6 +289,8 @@ typedef struct {
     uint32_t    function;   // SCNCUTSCENE_SOUND_BANK or SCNCUTSCENE_SOUND_BANKS
     uint32_t    slot;
     char        name[SCNCUTSCENE_NAME_SIZE];    // e.g. "bgm013.snd", "FREE" or "SELECT"
+    bool        carried;    // Loaded before the cutscene, at the frame 0
+    uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Bank;
 
 typedef struct {
@@ -309,7 +326,12 @@ typedef struct {
     SCNMap_State        mapStart;   // At the call that plays the cutscene
     uint32_t            mapCallCount;
     SCNMap_Call*        mapCalls;   // That change it during the cutscene (the frames grow)
+    int32_t             previous;   // With a chain: the last cutscene played by the path before the call, -1 if none
+    uint32_t            carriedFrames; // The frames of the cutscenes played by the path before the call
 } SCNCutscene;
+
+// The cutscenes of a program played one after the other (an opaque cache of their runs)
+typedef struct SCNCutscene_Chain SCNCutscene_Chain;
 
 // What the cutscene tells of the game when the program plays it
 typedef struct {
@@ -320,6 +342,7 @@ typedef struct {
     const uint32_t* characters;
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if not known (the state of the map isn't
                                     // followed)
+    SCNCutscene_Chain*  chain;      // The cutscenes played before carry their state into it, NULL for none
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node
@@ -335,6 +358,13 @@ typedef struct {
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene);
 void SCNCutscene_Free(SCNCutscene* cutscene);
+// A chain of the cutscenes of a program: frames[slot] the frames of the AUTH file of each slot of the table (0 if not
+// known: the cutscene isn't carried), map as SCNCutscene_Scene.map. The program, the map and frames are used until it is
+// freed. The earlier cutscenes are run once, when a path plays them, without what their AUTH file tells of the game
+// (Ryo's position, its characters). NULL on memory error
+SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
+    uint32_t slotCount);
+void SCNCutscene_FreeChain(SCNCutscene_Chain* chain);
 // The program moves nodes of the character
 bool SCNCutscene_MovesCharacter(const SCNCutscene* cutscene, uint32_t character);
 // The program places the character (SetPosition or SetAngle)

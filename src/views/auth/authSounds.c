@@ -440,7 +440,7 @@ static void LoadEffects(const AUTH_Sequence* sequence, const char* sceneFolder, 
     }
     for (uint32_t i = 0; i < g_sounds.programCount; i++) {
         const SCNCutscene_Sound* command = &g_sounds.program->sounds[i];
-        const SND_Sequence* effects = ProgramSequence(&bank, command->command);
+        const SND_Sequence* effects = !command->carried ? ProgramSequence(&bank, command->command) : NULL;
         int sound = effects != NULL ? AddSequenceCues(&bank, effects, command->frame / AUTH_FRAME_RATE) : -1;
         g_sounds.programSounds[i] = sound;
         g_sounds.info.programEffects += sound >= 0;

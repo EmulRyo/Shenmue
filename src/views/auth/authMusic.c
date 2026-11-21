@@ -285,12 +285,17 @@ void AUTHMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char
             GetTime() - start);
 }
 
+// The time of a command (negative for one carried from before the cutscene)
+static float SoundTime(const SCNCutscene_Sound* sound) {
+    return ((float)sound->frame - (float)sound->before) / AUTH_FRAME_RATE;
+}
+
 // The volume (0 to 127) of the bank of a slot at a time, after its volume and fade commands
 static float SlotVolume(const SCNCutscene* program, int slot, float time) {
     float volume = AUTHMUSIC_FULL_VOLUME, fadeStart = -1.0f, fadeFrom = 0.0f, fadeTime = 0.0f;
     for (uint32_t i = 0; slot >= 0 && i < program->soundCount; i++) {
         const SCNCutscene_Sound* sound = &program->sounds[i];
-        float at = sound->frame / AUTH_FRAME_RATE;
+        float at = SoundTime(sound);
         if (at > time)
             break;
         if (Operation(sound->command) != SCNCUTSCENE_SOUND_SLOT || (sound->known & 3) != 3 || sound->slot != (uint32_t)slot)
@@ -327,17 +332,17 @@ static float Gain(float volume) {
 static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, float* start) {
     const MusicTrack* track = &g_music.tracks[t];
     int sequence = -1;
-    for (uint32_t i = 0; i < program->soundCount && program->sounds[i].frame / AUTH_FRAME_RATE <= time; i++) {
+    for (uint32_t i = 0; i < program->soundCount && SoundTime(&program->sounds[i]) <= time; i++) {
         const MusicCommand* command = &g_music.commands[i];
         if (command->track == (int)t) {
             sequence = command->sequence;
-            *start = program->sounds[i].frame / AUTH_FRAME_RATE;
+            *start = SoundTime(&program->sounds[i]);
         } else if (command->track >= 0 && track->slot >= 0 && g_music.tracks[command->track].slot == track->slot)
             sequence = -1;
     }
     for (uint32_t i = 0; sequence >= 0 && track->slot >= 0 && i < program->bankCount; i++) {
         const SCNCutscene_Bank* bank = &program->banks[i];
-        float at = bank->frame / AUTH_FRAME_RATE;
+        float at = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
         if (at > *start && at <= time && bank->slot == (uint32_t)track->slot &&
             !EqualsNoCase(bank->name, g_music.banks[track->bank].name))
             sequence = -1;

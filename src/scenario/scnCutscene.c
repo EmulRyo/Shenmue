@@ -66,6 +66,16 @@ typedef struct {
     uint32_t            handCapacity;
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
     uint32_t            mapCapacity;
+    // The calls carried to the cutscene by the paths (their before: the clock at the call)
+    uint32_t            poolHandCount;
+    uint32_t            poolHandCapacity;
+    SCNCutscene_Hand*   poolHands;
+    uint32_t            poolSoundCount;
+    uint32_t            poolSoundCapacity;
+    SCNCutscene_Sound*  poolSounds;
+    uint32_t            poolBankCount;
+    uint32_t            poolBankCapacity;
+    SCNCutscene_Bank*   poolBanks;
 } Context;
 
 // A call to a function of the program that loads the package of a character (SCNCUTSCENE_PACKAGE until
@@ -79,6 +89,7 @@ typedef struct LoaderCall {
 
 static void Initialize(void* context, VM_Memory* memory);
 static const Setter* SetterOf(Context* c, uint32_t character);
+static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory);
 
 // The state of a path for the capture: path[0], the AUTH file loaded in the slot; path[1], 1 once it has waited
 enum {
@@ -296,11 +307,49 @@ static bool OnCapture(void* context, const VM_Call* call, const uint8_t* path) {
         (!c->waitFirst || path[1] != 0);
 }
 
+// The intro of scene/01/op00 can be skipped: a thread asks Cutscene(-10) every frame (1 when the player presses the
+// button), then stops the cutscene (Cutscene(-6)) and sets a variable (var_2E) that the program tests after each
+// cutscene to skip the next ones. The cutscenes are played as without skip: the variables that the function of a call
+// Cutscene(-10) sets to a constant other than 0 after the call are 0 from the start (the other paths would skip the
+// cutscenes played before)
+#define SKIPPED     0xFFFFFFF6u     // Cutscene(-10)
+
+static void NotSkipped(const BC_Program* program, VM_Memory* memory) {
+    for (uint32_t i = 0; i < program->callCount; i++) {
+        const SH4_Call* call = &program->calls[i];
+        int function = BC_FunctionAt(program, call->address);
+        if (call->kind != SH4_CALL_GAME || call->id != SCNCUTSCENE_PLAY || call->argumentCount < 1 ||
+            call->arguments[0].kind != SH4_VALUE_CONSTANT || call->arguments[0].value != SKIPPED || function < 0)
+            continue;
+        // push &variable, push constant, store
+        BC_Instruction last[2] = { { 0 }, { 0 } };
+        uint32_t end = BC_FunctionEnd(program, (uint32_t)function);
+        for (uint32_t pc = call->address; pc < end && pc < program->codeEnd;) {
+            BC_Instruction ins;
+            if (!BC_Decode(program->scn->data, program->codeEnd, pc, &ins)) {
+                pc++;
+                continue;
+            }
+            const char* name = ins.kind == BC_OPERATOR ? BC_OperatorName(ins.byte) : NULL;
+            if (name != NULL && strncmp(name, "store", 5) == 0 && last[0].kind == BC_PUSH && last[0].area == BC_AREA_VARIABLE &&
+                last[0].width == 0 && last[1].kind == BC_PUSH && last[1].area == BC_AREA_CONSTANT && last[1].operand != 0) {
+                const uint8_t zeros[4] = { 0 };
+                uint32_t size = strcmp(name, "store.b") == 0 ? 1 : strcmp(name, "store.w") == 0 ? 2 : 4;
+                VM_WriteMemory(memory, VM_VARIABLES_BASE + (uint32_t)last[0].operand, size, zeros, (1u << size) - 1);
+            }
+            last[0] = last[1];
+            last[1] = ins;
+            pc += ins.size;
+        }
+    }
+}
+
 // The variables in which the program reads Ryo's position and angles (GetPosition and GetAngle of AKIR to a variable,
 // e.g. var_D4 of scenario/act01_d000.scn, read by the thread of the loop of the game and used by that of the loop of
 // the map to know where Ryo is): his position and angles at the start of the cutscene
 static void Initialize(void* context, VM_Memory* memory) {
     const Context* c = context;
+    NotSkipped(c->program, memory);
     if (c->scene == NULL || !c->scene->ryo)
         return;
     for (uint32_t i = 0; i < c->program->callCount; i++) {
@@ -352,6 +401,7 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         path[1] = 1;
     CharacterCall(c, memory, call, false, answer);
     MapCall(c, INT32_MIN, call, memory, answer);
+    CarryCall(c, call, memory);
     // The cutscenes played before end at once: their loops (while Cutscene(-1) returns 1) don't fork at every frame
     if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] == 0xFFFFFFFF)
         *answer = (VM_Answer) { .known = true, .value = 0 };
@@ -428,23 +478,32 @@ static bool ProgramString(const BC_Program* program, const VM_Call* call, uint32
     return false;
 }
 
-// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot)
-static void BankCall(Context* c, uint32_t frame, const VM_Call* call) {
+// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot): the banks loaded. Returns their number
+static uint32_t ReadBanks(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS]) {
     SCNCutscene_Bank bank = { frame, call->address, (uint32_t)call->id, 0, { 0 } };
+    uint32_t count = 0;
     if (call->id == SCNCUTSCENE_SOUND_BANK) {
         if (Known(call, 0) && call->values[0] == 0 && Known(call, 1) && call->values[1] < SCNCUTSCENE_SOUND_SLOTS &&
             ProgramString(c->program, call, 2, bank.name, sizeof(bank.name))) {
             bank.slot = call->values[1];
-            AddBank(c, &bank);
+            banks[count++] = bank;
         }
-        return;
+        return count;
     }
     for (uint32_t slot = 0; slot < SCNCUTSCENE_SOUND_SLOTS; slot++) {
         if (ProgramString(c->program, call, slot, bank.name, sizeof(bank.name))) {
             bank.slot = slot;
-            AddBank(c, &bank);
+            banks[count++] = bank;
         }
     }
+    return count;
+}
+
+static void BankCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS];
+    uint32_t count = ReadBanks(c, frame, call, banks);
+    for (uint32_t i = 0; i < count; i++)
+        AddBank(c, &banks[i]);
 }
 
 static void AddPlace(Context* c, const SCNCutscene_Place* place) {
@@ -554,13 +613,14 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
 }
 
 // A call that changes a hand of a character, with all its arguments known
-static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+// HandMotion, PlayHandMotion and HandPose with all their arguments known (and the angles of the pose)
+static bool ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out) {
     uint32_t count = call->id == SCNCUTSCENE_HAND_MOTION ? 9 : 4;
     if (call->count < count)
-        return;
+        return false;
     for (uint32_t a = 0; a < count; a++) {
         if (!Known(call, a))
-            return;
+            return false;
     }
     SCNCutscene_Hand hand = { frame, call->address, call->id, call->values[0], 1, 0, 0, 0, 0, 0, SCNCUTSCENE_HAND_LOOP, 1.0f };
     if (call->id == SCNCUTSCENE_HAND_POSE) {
@@ -569,7 +629,7 @@ static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
         for (uint32_t j = 0; j < SCNCUTSCENE_POSE_JOINTS; j++) {
             uint32_t known;
             if (!VM_ReadMemory(memory, call->values[2] + j * 12, 12, (uint8_t*)hand.pose[j], &known) || known != 0xFFF)
-                return;
+                return false;
         }
     }
     else if (call->id == SCNCUTSCENE_HAND) {
@@ -586,8 +646,13 @@ static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
         hand.flags = call->values[6];
         memcpy(&hand.speed, &call->values[7], sizeof(float));
         if (!isfinite(hand.speed))
-            return;
+            return false;
     }
+    *out = hand;
+    return true;
+}
+
+static void AddHand(Context* c, const SCNCutscene_Hand* hand) {
     SCNCutscene* cutscene = c->cutscene;
     if (cutscene->handCount == c->handCapacity) {
         uint32_t capacity = c->handCapacity == 0 ? 16 : c->handCapacity * 2;
@@ -599,7 +664,13 @@ static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
         cutscene->hands = hands;
         c->handCapacity = capacity;
     }
-    cutscene->hands[cutscene->handCount++] = hand;
+    cutscene->hands[cutscene->handCount++] = *hand;
+}
+
+static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Hand hand;
+    if (ReadHand(frame, call, memory, &hand))
+        AddHand(c, &hand);
 }
 
 // A call that changes the lights, unless the last one of the same function (and light and operation) leaves the same
@@ -1001,6 +1072,367 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
     }
 }
 
+// The chain of the cutscenes of a program (scnCutscene.h): the run of each one, done once, when a path plays it
+#define CHAIN_NONE      0
+#define CHAIN_RUNNING   1
+#define CHAIN_DONE      2
+
+struct SCNCutscene_Chain {
+    const BC_Program*   program;
+    const SCNMap_Setup* map;
+    const uint32_t*     frames;
+    uint32_t            slotCount;
+    uint8_t*            states;     // CHAIN_*
+    SCNCutscene*        cutscenes;
+    bool                ok;
+};
+
+SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
+    uint32_t slotCount) {
+    SCNCutscene_Chain* chain = calloc(1, sizeof(SCNCutscene_Chain));
+    if (chain == NULL)
+        return NULL;
+    *chain = (SCNCutscene_Chain) { program, map, frames, slotCount, calloc(slotCount + 1, 1),
+        calloc(slotCount + 1, sizeof(SCNCutscene)), true };
+    if (chain->states == NULL || chain->cutscenes == NULL) {
+        SCNCutscene_FreeChain(chain);
+        return NULL;
+    }
+    return chain;
+}
+
+void SCNCutscene_FreeChain(SCNCutscene_Chain* chain) {
+    if (chain == NULL)
+        return;
+    for (uint32_t s = 0; chain->states != NULL && chain->cutscenes != NULL && s < chain->slotCount; s++) {
+        if (chain->states[s] == CHAIN_DONE)
+            SCNCutscene_Free(&chain->cutscenes[s]);
+    }
+    free(chain->states);
+    free(chain->cutscenes);
+    free(chain);
+}
+
+// The run of the cutscene of a slot played before, NULL if its frames aren't known, the program doesn't play it or it is
+// being run (a path that plays it on the way to it)
+static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot) {
+    if (slot >= chain->slotCount || chain->frames[slot] == 0 || chain->states[slot] == CHAIN_RUNNING)
+        return NULL;
+    SCNCutscene* cutscene = &chain->cutscenes[slot];
+    if (chain->states[slot] == CHAIN_NONE) {
+        chain->states[slot] = CHAIN_RUNNING;
+        SCNCutscene_Scene scene = { 0 };
+        scene.map = chain->map;
+        scene.chain = chain;
+        if (!SCNCutscene_Run(chain->program, slot, NULL, chain->frames[slot], &scene, cutscene)) {
+            chain->ok = false;
+            memset(cutscene, 0, sizeof(*cutscene));
+        }
+        chain->states[slot] = CHAIN_DONE;
+    }
+    return cutscene->found ? cutscene : NULL;
+}
+
+// What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
+// the cutscenes played), the last music and volume commands, the bank of each slot, and the last calls for each hand.
+// The calls are in the pools of the context (their before: the clock at the call)
+#define CARRY_OFFSET    0xC00
+#define CARRY_MARKER    0x59525243u     // "CRRY"
+#define CARRY_HANDS     16
+#define CARRY_SOUNDS    24
+#define CARRY_CHUNK     32
+
+typedef struct {
+    uint32_t    character;      // 0 for a free entry
+    uint32_t    side;
+    int32_t     on;             // Index of the last HandMotion in the pool, -1 if none
+    int32_t     last;           // Of the last call for the hand
+} CarryHand;
+
+typedef struct {
+    uint32_t    marker;
+    int32_t     previous;       // The last cutscene played, -1 if none
+    uint32_t    clock;
+    uint32_t    soundCount;
+    int32_t     sounds[CARRY_SOUNDS];   // The oldest first
+    int32_t     banks[SCNCUTSCENE_SOUND_SLOTS];
+    CarryHand   hands[CARRY_HANDS];
+} Carry;
+
+_Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
+_Static_assert(CARRY_OFFSET + sizeof(Carry) <= VM_GAME_SIZE, "the carried state in the memory of the game");
+
+static void InitCarry(Carry* carry) {
+    memset(carry, 0, sizeof(*carry));
+    carry->marker = CARRY_MARKER;
+    carry->previous = -1;
+    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS; s++)
+        carry->banks[s] = -1;
+    for (int h = 0; h < CARRY_HANDS; h++)
+        carry->hands[h].on = carry->hands[h].last = -1;
+}
+
+static void LoadCarry(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
+    uint8_t* bytes = (uint8_t*)carry;
+    bool known = true;
+    for (uint32_t offset = 0; offset < sizeof(*carry) && known; offset += CARRY_CHUNK) {
+        uint32_t size = sizeof(*carry) - offset < CARRY_CHUNK ? (uint32_t)(sizeof(*carry) - offset) : CARRY_CHUNK, bits = 0;
+        uint32_t address = VM_GAME_BASE + CARRY_OFFSET + offset;
+        known = (snapshot != NULL ? VM_ReadSnapshotGame(snapshot, address, size, bytes + offset, &bits) :
+            VM_ReadMemory(memory, address, size, bytes + offset, &bits)) && bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
+    }
+    if (!known || carry->marker != CARRY_MARKER)
+        InitCarry(carry);
+}
+
+static void StoreCarry(VM_Memory* memory, const Carry* carry) {
+    const uint8_t* bytes = (const uint8_t*)carry;
+    for (uint32_t offset = 0; offset < sizeof(*carry); offset += CARRY_CHUNK) {
+        uint32_t size = sizeof(*carry) - offset < CARRY_CHUNK ? (uint32_t)(sizeof(*carry) - offset) : CARRY_CHUNK;
+        VM_WriteMemory(memory, VM_GAME_BASE + CARRY_OFFSET + offset, size, bytes + offset,
+            size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
+    }
+}
+
+// Adds an element to a pool. Returns its index, -1 on memory error
+static int32_t Pool(Context* c, void** pool, uint32_t* count, uint32_t* capacity, size_t size, const void* element) {
+    if (*count == *capacity) {
+        uint32_t grown = *capacity > 0 ? *capacity * 2 : 32;
+        void* elements = realloc(*pool, grown * size);
+        if (elements == NULL) {
+            c->ok = false;
+            return -1;
+        }
+        *pool = elements;
+        *capacity = grown;
+    }
+    memcpy((uint8_t*)*pool + *count * size, element, size);
+    return (int32_t)(*count)++;
+}
+
+// A call for a hand at a clock: the last one of the hand, and the last HandMotion
+static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call, uint32_t clock) {
+    SCNCutscene_Hand hand = *call;
+    hand.before = clock;
+    int32_t index = Pool(c, (void**)&c->poolHands, &c->poolHandCount, &c->poolHandCapacity, sizeof(hand), &hand);
+    CarryHand* entry = NULL;
+    for (int h = 0; h < CARRY_HANDS && index >= 0; h++) {
+        CarryHand* candidate = &carry->hands[h];
+        if (candidate->character == hand.character && candidate->side == hand.side) {
+            entry = candidate;
+            break;
+        }
+        if (candidate->character == 0 && entry == NULL)
+            entry = candidate;
+    }
+    if (entry == NULL)
+        return;
+    entry->character = hand.character;
+    entry->side = hand.side;
+    if (hand.function == SCNCUTSCENE_HAND)
+        entry->on = index;
+    entry->last = index;
+}
+
+// A music command or a command of the value of a slot, at a clock
+static void CarrySoundCall(Context* c, Carry* carry, const SCNCutscene_Sound* call, uint32_t clock) {
+    uint32_t operation = call->command & 0xFF;
+    if (operation != SCNCUTSCENE_SOUND_MUSIC && operation != SCNCUTSCENE_SOUND_SLOT)
+        return;
+    SCNCutscene_Sound sound = *call;
+    sound.before = clock;
+    int32_t index = Pool(c, (void**)&c->poolSounds, &c->poolSoundCount, &c->poolSoundCapacity, sizeof(sound), &sound);
+    if (index < 0)
+        return;
+    if (carry->soundCount == CARRY_SOUNDS) {
+        memmove(carry->sounds, carry->sounds + 1, (CARRY_SOUNDS - 1) * sizeof(int32_t));
+        carry->soundCount--;
+    }
+    carry->sounds[carry->soundCount++] = index;
+}
+
+static void CarryBankCall(Context* c, Carry* carry, const SCNCutscene_Bank* call, uint32_t clock) {
+    SCNCutscene_Bank bank = *call;
+    bank.before = clock;
+    int32_t index = Pool(c, (void**)&c->poolBanks, &c->poolBankCount, &c->poolBankCapacity, sizeof(bank), &bank);
+    if (index >= 0 && bank.slot < SCNCUTSCENE_SOUND_SLOTS)
+        carry->banks[bank.slot] = index;
+}
+
+// What a cutscene played before leaves: its calls change the carried state, the state of the map and the characters,
+// and its frames pass
+static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
+    const SCNCutscene* played = ChainCutscene(c->scene->chain, slot);
+    Carry carry;
+    LoadCarry(memory, NULL, &carry);
+    carry.previous = (int32_t)slot;
+    uint32_t frames = slot < c->scene->chain->slotCount ? c->scene->chain->frames[slot] : 0;
+    for (uint32_t i = 0; played != NULL && i < played->handCount; i++) {
+        if (!played->hands[i].carried)
+            CarryHandCall(c, &carry, &played->hands[i], carry.clock + played->hands[i].frame);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->soundCount; i++) {
+        if (!played->sounds[i].carried)
+            CarrySoundCall(c, &carry, &played->sounds[i], carry.clock + played->sounds[i].frame);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->bankCount; i++) {
+        if (!played->banks[i].carried)
+            CarryBankCall(c, &carry, &played->banks[i], carry.clock + played->banks[i].frame);
+    }
+    // The map: its calls at their frames before the end of the cutscene
+    if (played != NULL && c->map != NULL && played->mapFollowed && played->mapCallCount > 0) {
+        SCNMap_State state;
+        SCNMap_Load(c->map, memory, &state);
+        for (uint32_t i = 0; i < played->mapCallCount; i++) {
+            SCNMap_Call call = played->mapCalls[i];
+            call.frame = (int32_t)call.frame - (int32_t)frames;
+            SCNMap_Apply(c->map, &state, &call);
+        }
+        SCNMap_Advance(&state, 0);
+        SCNMap_Store(memory, &state);
+    }
+    // The characters: shown or hidden, woken or put to sleep, placed, attached
+    const uint32_t selected[3] = { SCNCUTSCENE_PLACE_X, SCNCUTSCENE_PLACE_Y, SCNCUTSCENE_PLACE_Z };
+    for (uint32_t i = 0; played != NULL && i < played->placeCount; i++) {
+        const SCNCutscene_Place* place = &played->places[i];
+        uint32_t entry = CharacterEntry(memory, place->character, true);
+        if (entry == 0)
+            continue;
+        uint32_t field = entry + (place->angle ? CHARACTER_ANGLE : CHARACTER_POSITION);
+        for (int v = 0; v < 3; v++) {
+            if (!(place->flags & selected[v]))
+                continue;
+            uint32_t value = place->values[v];
+            bool known = (place->known >> v) & 1;
+            if (place->flags & SCNCUTSCENE_PLACE_ADD) {
+                bool currentKnown;
+                uint32_t current = ReadWord(memory, field + v * 4, &currentKnown);
+                known &= currentKnown;
+                if (place->angle)
+                    value += current;
+                else {
+                    float a, b;
+                    memcpy(&a, &current, 4);
+                    memcpy(&b, &value, 4);
+                    a += b;
+                    memcpy(&value, &a, 4);
+                }
+            }
+            WriteWord(memory, field + v * 4, value, known);
+        }
+        WriteWord(memory, entry + (place->angle ? CHARACTER_ANGLE_CALL : CHARACTER_POSITION_CALL), place->address, true);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->displayCount; i++) {
+        const SCNCutscene_Display* display = &played->displays[i];
+        uint32_t entry = CharacterEntry(memory, display->character, true);
+        if (entry == 0)
+            continue;
+        uint8_t byte = display->on ? 1 : 0;
+        VM_WriteMemory(memory, entry + (display->active ? CHARACTER_ACTIVE : CHARACTER_DISPLAY), 1, &byte, 1);
+        WriteWord(memory, entry + (display->active ? CHARACTER_ACTIVE_CALL : CHARACTER_DISPLAY_CALL), display->address, true);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->attachCount; i++) {
+        if (played->attaches[i].parent != 0)
+            Attaches(memory, &(VM_Call) { .id = SCNCUTSCENE_ATTACH, .count = 1, .known = 1,
+                .values = { played->attaches[i].character } });
+    }
+    carry.clock += frames;
+    StoreCarry(memory, &carry);
+}
+
+// A call of the path (without time) that changes what is carried to the cutscene
+static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
+    if (c->scene == NULL || c->scene->chain == NULL)
+        return;
+    switch (call->id) {
+    case SCNCUTSCENE_PLAY:
+        if (Known(call, 0) && call->values[0] != c->slot && call->values[0] < c->scene->chain->slotCount)
+            PlayedBefore(c, call->values[0], memory);
+        return;
+    case SCNCUTSCENE_HAND:
+    case SCNCUTSCENE_HAND_MOTION:
+    case SCNCUTSCENE_HAND_POSE: {
+        SCNCutscene_Hand hand;
+        if (!ReadHand(0, call, memory, &hand))
+            return;
+        Carry carry;
+        LoadCarry(memory, NULL, &carry);
+        CarryHandCall(c, &carry, &hand, carry.clock);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNCUTSCENE_SOUND: {
+        if (!Known(call, 0))
+            return;
+        SCNCutscene_Sound sound = { 0, call->address, call->values[0], call->values[1], call->values[2],
+            (uint8_t)((Known(call, 1) ? 1 : 0) | (Known(call, 2) ? 2 : 0)) };
+        Carry carry;
+        LoadCarry(memory, NULL, &carry);
+        CarrySoundCall(c, &carry, &sound, carry.clock);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNCUTSCENE_SOUND_BANK:
+    case SCNCUTSCENE_SOUND_BANKS: {
+        SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS];
+        uint32_t count = ReadBanks(c, 0, call, banks);
+        if (count == 0)
+            return;
+        Carry carry;
+        LoadCarry(memory, NULL, &carry);
+        for (uint32_t i = 0; i < count; i++)
+            CarryBankCall(c, &carry, &banks[i], carry.clock);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+// The carried state at the call, at the frame 0 before the calls of the cutscene. skipFrom to skipTo: the calls of the
+// path that the run with time runs again (the start of the function of the call), not carried
+static void AddCarried(Context* c, const Carry* carry, uint32_t skipFrom, uint32_t skipTo) {
+    SCNCutscene* cutscene = c->cutscene;
+    cutscene->previous = carry->previous;
+    cutscene->carriedFrames = carry->clock;
+    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS; s++) {
+        if (carry->banks[s] < 0)
+            continue;
+        SCNCutscene_Bank bank = c->poolBanks[carry->banks[s]];
+        if (bank.address >= skipFrom && bank.address < skipTo)
+            continue;
+        bank.before = carry->clock - bank.before;
+        bank.frame = 0;
+        bank.carried = true;
+        AddBank(c, &bank);
+    }
+    for (uint32_t i = 0; i < carry->soundCount; i++) {
+        SCNCutscene_Sound sound = c->poolSounds[carry->sounds[i]];
+        if (sound.address >= skipFrom && sound.address < skipTo)
+            continue;
+        sound.before = carry->clock - sound.before;
+        sound.frame = 0;
+        sound.carried = true;
+        AddSound(c, &sound);
+    }
+    for (int h = 0; h < CARRY_HANDS; h++) {
+        const CarryHand* entry = &carry->hands[h];
+        int32_t calls[2] = { entry->on, entry->last != entry->on ? entry->last : -1 };
+        for (int k = 0; k < 2; k++) {
+            if (entry->character == 0 || calls[k] < 0)
+                continue;
+            SCNCutscene_Hand hand = c->poolHands[calls[k]];
+            if (hand.address >= skipFrom && hand.address < skipTo)
+                continue;
+            hand.before = carry->clock - hand.before;
+            hand.frame = 0;
+            hand.carried = true;
+            AddHand(c, &hand);
+        }
+    }
+}
+
 static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->nodeCount = 0;
     cutscene->soundCount = 0;
@@ -1137,6 +1569,7 @@ static uint32_t Callers(const BC_Program* program, uint32_t function, uint32_t* 
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene) {
     memset(cutscene, 0, sizeof(*cutscene));
+    cutscene->previous = -1;
     Context context = { program, slot, file, frames, scene, cutscene, 0, 0, 0, 0, false, 0, 0, NULL, true };
     context.map = scene != NULL ? scene->map : NULL;
     uint32_t* parameters = SCNGoal_SlotParameters(program);
@@ -1188,6 +1621,9 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     free(distances);
     if (snapshot == NULL) {
         free(context.setters);
+        free(context.poolHands);
+        free(context.poolSounds);
+        free(context.poolBanks);
         return context.ok;
     }
     cutscene->found = true;
@@ -1205,16 +1641,29 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         cutscene->mapFollowed = true;
         SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart);
     }
+    // What the cutscenes played before and the path carry to it, before its calls (those of the start of the function
+    // are run again)
+    Carry carry;
+    bool carrying = scene != NULL && scene->chain != NULL;
+    if (carrying) {
+        LoadCarry(NULL, snapshot, &carry);
+        AddCarried(&context, &carry, cutscene->function, cutscene->address);
+    }
     bool ok = VM_RunTimed(program, snapshot, true, frames, &timed, &cutscene->run);
     if (ok && context.ok && !cutscene->run.started) {
         ClearCalls(cutscene);
         cutscene->function = cutscene->address;
         AddSnapshotCharacters(&context, snapshot);
+        if (carrying)
+            AddCarried(&context, &carry, 0, 0);
         ok = VM_RunTimed(program, snapshot, false, frames, &timed, &cutscene->run);
     }
     VM_FreeSnapshot(snapshot);
     free(context.setters);
     free(context.loaders);
+    free(context.poolHands);
+    free(context.poolSounds);
+    free(context.poolBanks);
     if (!ok || !context.ok) {
         SCNCutscene_Free(cutscene);
         return false;

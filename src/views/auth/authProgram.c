@@ -193,6 +193,11 @@ static bool CreateProgramItems(void) {
         char* label = g_auth.programLabels[i];
         const char* frames = item->lastFrame != item->firstFrame ? TextFormat("%u-%u", item->firstFrame, item->lastFrame) :
             TextFormat("%u", item->firstFrame);
+        // Carried from before the cutscene: the frames since the call
+        if (item->kind == PROGRAM_SOUND && program->sounds[item->first].carried)
+            frames = TextFormat("-%u", program->sounds[item->first].before);
+        else if (item->kind == PROGRAM_BANK && program->banks[item->first].carried)
+            frames = TextFormat("-%u", program->banks[item->first].before);
         if (item->kind == PROGRAM_SOUND)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s", frames, SoundText(item->first));
         else if (item->kind == PROGRAM_BANK)
@@ -227,8 +232,22 @@ static bool CreateProgramItems(void) {
     return true;
 }
 
+// The frames of the cutscenes of the table of the map (the TRCK chunks of its SCEX chunk), 0 for the empty ones
+static uint32_t* CutsceneFrames(const MAPINFO_File* mapinfo) {
+    uint32_t* frames = calloc(mapinfo->cutsceneCount + 1, sizeof(uint32_t));
+    for (uint32_t i = 0; frames != NULL && i < mapinfo->cutsceneCount; i++) {
+        AUTH_Sequence sequence;
+        if (mapinfo->cutscenes[i].size > 0 && AUTH_LoadFromMemory(mapinfo->data + mapinfo->cutscenes[i].offset,
+            mapinfo->cutscenes[i].size, TextFormat("%s #%u", g_auth.mapinfoPath, i), &sequence)) {
+            frames[i] = sequence.duration;
+            AUTH_Free(&sequence);
+        }
+    }
+    return frames;
+}
+
 // Runs the program of the map for a cutscene of its table: the slot cutscene, loaded from file (NULL for a cutscene of
-// the SCEX chunk)
+// the SCEX chunk), after those that the program plays before it (their hands, music and map go on in it)
 bool AUTHProgram_Run(int cutscene, const char* file) {
     g_auth.selectedProgram = -1;
     if (cutscene < 0 || !g_auth.hasMapinfo)
@@ -261,8 +280,12 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
             }
         }
         double start = GetTime();
+        uint32_t* frames = CutsceneFrames(&mapinfo);
+        scene.chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, scene.map, frames, mapinfo.cutsceneCount) : NULL;
         ok = characters != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene, file, sequence->duration, &scene,
             &g_auth.program);
+        SCNCutscene_FreeChain(scene.chain);
+        free(frames);
         free(characters);
         const SCNCutscene* program = &g_auth.program;
         if (ok && program->found)
@@ -271,6 +294,9 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
                 program->address, program->function, program->start, program->levels, program->run.threads,
                 program->run.frames, program->nodeCount, program->placeCount, program->displayCount, program->soundCount,
                 GetTime() - start);
+        if (ok && program->found && program->previous >= 0)
+            Log_Info("[AUTHView_Open]: played after the cutscene %d (%u frames of cutscenes before)\n", program->previous,
+                program->carriedFrames);
         else if (ok)
             Log_Info("[AUTHView_Open]: the program of the map doesn't play the cutscene %d\n", cutscene);
         MapProgram_FreeBytecode(&bytecode);
