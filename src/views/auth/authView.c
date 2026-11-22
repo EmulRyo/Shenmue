@@ -63,7 +63,10 @@ typedef struct {
     bool            labels;         // Name, sound and motion over the characters
     bool            map;            // The models of the map of the cutscene, as its view shows them
     bool            lights;         // The characters are lit by the lights of the map, as the program changes them
+    bool            chain;          // At the end of a cutscene of a map, play the one that its program plays next
 } AUTHView_Options;
+
+static bool g_openNext;             // The next cutscene is opened at the next frame
 
 AUTHView_State g_auth;
 static AUTHView_Options g_options = {
@@ -233,6 +236,7 @@ static void ResetCamera(void) {
 }
 
 void AUTHView_Close(void) {
+    g_openNext = false;
     if (g_auth.open)
         g_options.fly = g_auth.camera.fly;
     AUTHSounds_Free();
@@ -581,6 +585,20 @@ static void SeekCommand(int direction) {
     }
 }
 
+// The cutscene of the table of the map that its program plays after this one, -1 if none
+static int NextCutscene(void) {
+    return g_auth.cutscene >= 0 && g_auth.program.found ? g_auth.program.next : -1;
+}
+
+// Opens the next cutscene, which plays from its start with what this one leaves
+static void OpenNext(void) {
+    char path[AUTHVIEW_PATH_SIZE];
+    snprintf(path, sizeof(path), "%s", g_auth.path);
+    int next = NextCutscene();
+    if (next >= 0 && !AUTHView_OpenMapCutscene(path, (uint32_t)next))
+        Log_Error("[AUTHView_Open]: Failed to load the cutscene %d\n", next);
+}
+
 static void TogglePlay(void) {
     if (!g_auth.playing && g_auth.time >= Duration())
         Seek(0.0f);
@@ -617,6 +635,20 @@ void AUTHView_Toolbar(void) {
         SeekCommand(-1);
     if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Next command", TOOLBAR_REPEAT | KEY_RIGHT))
         SeekCommand(1);
+    if (NextCutscene() < 0)
+        GuiDisable();
+    if (Toolbar_Button(ICON_PLAYER_NEXT, NULL, "Next cutscene: the one that the program of the map plays after this one",
+        KEY_PAGE_DOWN)) {
+        OpenNext();
+        GuiEnable();
+        return;
+    }
+    GuiEnable();
+    if (g_auth.cutscene < 0)
+        GuiDisable();
+    Toolbar_Toggle(ICON_REPEAT_FILL, "Chain", "At the end of the cutscene, play the one that the program of the map plays "
+        "after it, as the game does", KEY_N, &g_options.chain);
+    GuiEnable();
     Toolbar_Separator();
     int mode = g_options.cutsceneCamera ? 1 : 0;
     if (Toolbar_Choice("Free camera;Cutscene camera", "Show the scene from the free camera or from the camera of the cutscene", KEY_C, &mode))
@@ -654,6 +686,7 @@ static void UpdateInput(Rectangle scene) {
         if (g_auth.time >= Duration()) {
             g_auth.time = Duration();
             g_auth.playing = false;
+            g_openNext = g_options.chain && NextCutscene() >= 0;
         }
     }
     AUTHSounds_Update(g_auth.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
@@ -1156,6 +1189,10 @@ static void DrawProperties(Rectangle bounds) {
 }
 
 void AUTHView_Draw(Rectangle area) {
+    if (g_openNext && g_auth.open) {
+        g_openNext = false;
+        OpenNext();
+    }
     if (!g_auth.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 

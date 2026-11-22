@@ -282,6 +282,7 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
         double start = GetTime();
         uint32_t* frames = CutsceneFrames(&mapinfo);
         scene.chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, scene.map, frames, mapinfo.cutsceneCount) : NULL;
+        scene.next = true;
         ok = characters != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene, file, sequence->duration, &scene,
             &g_auth.program);
         SCNCutscene_FreeChain(scene.chain);
@@ -297,6 +298,8 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
         if (ok && program->found && program->previous >= 0)
             Log_Info("[AUTHView_Open]: played after the cutscene %d (%u frames of cutscenes before)\n", program->previous,
                 program->carriedFrames);
+        if (ok && program->found && program->next >= 0)
+            Log_Info("[AUTHView_Open]: the cutscene %d is played next\n", program->next);
         else if (ok)
             Log_Info("[AUTHView_Open]: the program of the map doesn't play the cutscene %d\n", cutscene);
         MapProgram_FreeBytecode(&bytecode);
@@ -500,4 +503,6 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
     Properties_Int(properties, "Levels up", program->levels);
     Properties_Int(properties, "Threads", program->run.threads);
     Properties_Int(properties, "Frames run", program->run.frames);
+    Properties_Text(properties, "Played after", program->previous >= 0 ? TextFormat("Cutscene %d", program->previous) : "None");
+    Properties_Text(properties, "Played next", program->next >= 0 ? TextFormat("Cutscene %d", program->next) : "None");
 }

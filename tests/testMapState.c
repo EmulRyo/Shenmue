@@ -118,15 +118,27 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     // 21, 24, then 26, 27, 25, 28, 30 to 46 and 29
     const int32_t previous[47] = { -1, 0, 1, 2, 3, 19, 5, 6, 7, 8, 9, 10, 11, 12, 23, 14, 15, 16, 4, 18, 17, 20, 13, 22, 21,
         27, 24, 26, 25, 46, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45 };
-    uint32_t chained = 0;
+    // And the one played next: the cutscene played after it, none after the 29
+    uint32_t chained = 0, followed = 0;
+    scene.next = true;
     for (uint32_t slot = 0; slot < 47; slot++) {
-        if (SCNCutscene_Run(program, slot, NULL, frames[slot], &scene, &cutscene) && cutscene.found)
+        int32_t next = -1;
+        for (uint32_t k = 0; k < 47; k++) {
+            if (previous[k] == (int32_t)slot)
+                next = (int32_t)k;
+        }
+        if (SCNCutscene_Run(program, slot, NULL, frames[slot], &scene, &cutscene) && cutscene.found) {
             chained += cutscene.previous == previous[slot];
-        else
+            followed += cutscene.next == next;
+            if (cutscene.next != next)
+                printf("op00: cutscene %u played before %d, not %d\n", slot, cutscene.next, next);
+        } else
             CHECK(false, "op00: cutscene %u not run", slot);
         SCNCutscene_Free(&cutscene);
     }
+    scene.next = false;
     CHECK_EQ(chained, 47, "op00: cutscenes played after the one before");
+    CHECK_EQ(followed, 47, "op00: cutscenes played before the one after");
     // Cutscene 4, in the dojo: JIMENHAL and OMADO hidden, NAIB and NIWAKAL shown, the sky SCROLL07 with the colors of the
     // background of the program
     if (SCNCutscene_Run(program, 4, NULL, frames[4], &scene, &cutscene) && cutscene.found &&

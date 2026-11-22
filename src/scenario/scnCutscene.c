@@ -1011,6 +1011,20 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         c->packagesRead = true;
         ReadPackages(c, memory);
     }
+    // After its end, only the first cutscene played next (the calls aren't the cutscene's)
+    if (frame >= c->frames) {
+        CharacterCall(c, memory, call, true, answer);
+        SCNMap_Answer(call, answer);
+        // The packages loaded (Package (0, 2): the programs wait while it isn't 0, e.g. op00 between its cutscenes 0 and 1)
+        if (call->id == SCNCUTSCENE_PACKAGE && Known(call, 0) && Known(call, 1) && call->values[0] == 0 && call->values[1] == 2)
+            *answer = (VM_Answer) { .known = true, .value = 0 };
+        else if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] == 0xFFFFFFFF)
+            *answer = (VM_Answer) { .known = true, .value = 0 };
+        else if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] < 0x80000000 &&
+            call->values[0] != c->slot && c->cutscene->next < 0)
+            c->cutscene->next = (int32_t)call->values[0];
+        return;
+    }
     CharacterCall(c, memory, call, true, answer);
     MapCall(c, (int32_t)frame, call, memory, answer);
     switch (call->id) {
@@ -1570,6 +1584,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene) {
     memset(cutscene, 0, sizeof(*cutscene));
     cutscene->previous = -1;
+    cutscene->next = -1;
     Context context = { program, slot, file, frames, scene, cutscene, 0, 0, 0, 0, false, 0, 0, NULL, true };
     context.map = scene != NULL ? scene->map : NULL;
     uint32_t* parameters = SCNGoal_SlotParameters(program);
@@ -1649,15 +1664,20 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         LoadCarry(NULL, snapshot, &carry);
         AddCarried(&context, &carry, cutscene->function, cutscene->address);
     }
-    bool ok = VM_RunTimed(program, snapshot, true, frames, &timed, &cutscene->run);
+    // Past its end, to find the cutscene played next
+    uint32_t runFrames = frames + (scene != NULL && scene->next ? SCNCUTSCENE_NEXT_FRAMES : 0);
+    bool ok = VM_RunTimed(program, snapshot, true, runFrames, &timed, &cutscene->run);
     if (ok && context.ok && !cutscene->run.started) {
         ClearCalls(cutscene);
         cutscene->function = cutscene->address;
         AddSnapshotCharacters(&context, snapshot);
         if (carrying)
             AddCarried(&context, &carry, 0, 0);
-        ok = VM_RunTimed(program, snapshot, false, frames, &timed, &cutscene->run);
+        cutscene->next = -1;
+        ok = VM_RunTimed(program, snapshot, false, runFrames, &timed, &cutscene->run);
     }
+    if (cutscene->run.frames > frames)
+        cutscene->run.frames = frames;
     VM_FreeSnapshot(snapshot);
     free(context.setters);
     free(context.loaders);

@@ -328,7 +328,11 @@ typedef struct {
     SCNMap_Call*        mapCalls;   // That change it during the cutscene (the frames grow)
     int32_t             previous;   // With a chain: the last cutscene played by the path before the call, -1 if none
     uint32_t            carriedFrames; // The frames of the cutscenes played by the path before the call
+    int32_t             next;       // With a scene that asks for it: the cutscene that the program plays after it, at
+                                    // most SCNCUTSCENE_NEXT_FRAMES after its end, -1 if none
 } SCNCutscene;
+
+#define SCNCUTSCENE_NEXT_FRAMES 600 // Run after the end of a cutscene to find the next one
 
 // The cutscenes of a program played one after the other (an opaque cache of their runs)
 typedef struct SCNCutscene_Chain SCNCutscene_Chain;
@@ -343,6 +347,7 @@ typedef struct {
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if not known (the state of the map isn't
                                     // followed)
     SCNCutscene_Chain*  chain;      // The cutscenes played before carry their state into it, NULL for none
+    bool                next;       // Find the cutscene played after it (SCNCutscene.next)
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node
