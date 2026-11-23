@@ -15,7 +15,13 @@ static Vector3 CurvePoint(const AUTH_Curve* curves, float time) {
         AUTH_CurveValue(&curves[2], time, 0.0f) };
 }
 
-Camera3D Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float time, float defaultFovy) {
+// Vertical field of view of the screen of the game for a horizontal one: the game takes the field of view of its cameras
+// as the horizontal angle of its 4:3 screen
+static float VerticalFov(float horizontal) {
+    return 2.0f * atanf(tanf(horizontal * 0.5f * DEG2RAD) / SCENE3D_GAME_ASPECT) * RAD2DEG;
+}
+
+Camera3D Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float time, float defaultFov) {
     Vector3 position = CurvePoint(&curves[AUTH_CAMERA_X], time);
     Vector3 target = CurvePoint(&curves[AUTH_CAMERA_TARGET_X], time);
     if (Vector3Equals(position, target))
@@ -23,8 +29,8 @@ Camera3D Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float 
     Vector3 forward = Vector3Normalize(Vector3Subtract(target, position));
     float roll = AUTH_CurveValue(&curves[AUTH_CAMERA_ROLL], time, 0.0f);
     Vector3 up = Vector3RotateByAxisAngle((Vector3) { 0.0f, 1.0f, 0.0f }, forward, roll * DEG2RAD);
-    float fovy = AUTH_CurveValue(&curves[AUTH_CAMERA_FOV], time, defaultFovy);
-    return (Camera3D) { position, target, up, fovy > 1.0f && fovy < 179.0f ? fovy : defaultFovy, CAMERA_PERSPECTIVE };
+    float fov = AUTH_CurveValue(&curves[AUTH_CAMERA_FOV], time, defaultFov);
+    return (Camera3D) { position, target, up, VerticalFov(fov > 1.0f && fov < 179.0f ? fov : defaultFov), CAMERA_PERSPECTIVE };
 }
 
 Rectangle Scene3D_Letterbox(Rectangle area, float aspect) {

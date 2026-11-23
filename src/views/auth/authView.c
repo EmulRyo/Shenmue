@@ -40,6 +40,7 @@
 #define AUTHVIEW_SOUND_TIME     0.5f    // Seconds a sound with no length is shown
 #define AUTHVIEW_NEAR           0.05    // Planes of the camera of the cutscene, and of the free camera with the map
 #define AUTHVIEW_FAR            2000.0
+#define AUTHVIEW_CAMERA_FOV     55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
 
 // Groups of the tree: the characters, then the commands in the lanes of the timeline
 typedef enum {
@@ -607,7 +608,7 @@ static void TogglePlay(void) {
 
 // The camera of the cutscene at the current time, with its roll
 static Camera3D CutsceneCamera(void) {
-    return Scene3D_CurveCamera(g_auth.sequence.camera, g_auth.time, SCENE3D_FOVY);
+    return Scene3D_CurveCamera(g_auth.sequence.camera, g_auth.time, AUTHVIEW_CAMERA_FOV);
 }
 
 void AUTHView_Look(Vector3 position, Vector3 target) {

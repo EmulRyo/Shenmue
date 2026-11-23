@@ -221,7 +221,7 @@ Most keys are stored twice, with the same time, value and tangent; the two keys 
 | 4     | Target Y                                                       |
 | 5     | Target Z                                                       |
 | 6     | Probably the roll in degrees (0 in most files, between -17 and 25) |
-| 7     | Field of view in degrees (usually 55.4; between 32 and 92)     |
+| 7     | Horizontal field of view in degrees, of the 4:3 screen (usually 55.4, a vertical one of about 43; between 32 and 92). The vertical one is `2 × atan(0.75 × tan(fov / 2))` |
 
 The time of the last key of curve 0 is usually the `duration` of `ASEQ` (in seconds instead of frames).
 

@@ -33,7 +33,7 @@
 #include "views/program/programView.h"
 
 #define MAPINFOVIEW_LIST_WIDTH   420.0f
-#define MAPINFOVIEW_CAMERA_FOVY  60.0f   // Of the cameras without a field of view curve
+#define MAPINFOVIEW_CAMERA_FOVY  60.0f   // Horizontal, of the cameras without a field of view curve
 #define MAPINFOVIEW_CIRCLE_SIDES 24
 
 const char* g_mapLayerNames[LAYER_COUNT] = {

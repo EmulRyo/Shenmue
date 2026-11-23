@@ -14,9 +14,10 @@
 
 // Time to advance the animations: the time of the last frame, without skipping frames after a long one (loading)
 float       Scene3D_FrameTime(void);
-// Camera of the curves of an AUTH camera (position, target, roll and field of view) at a time, with defaultFovy when
-// the field of view is missing or invalid
-Camera3D    Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float time, float defaultFovy);
+// Camera of the curves of an AUTH camera (position, target, roll and field of view) at a time, with defaultFov when
+// the field of view is missing or invalid. The fields of view are horizontal, in degrees, as the game takes them; the
+// camera has the vertical one of the screen of the game (SCENE3D_GAME_ASPECT)
+Camera3D    Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float time, float defaultFov);
 // Draws the screen of the game, with the given aspect ratio, letterboxed in area. Returns the screen
 Rectangle   Scene3D_Letterbox(Rectangle area, float aspect);
 // Frustum of a camera to the given depth, for a screen with the given aspect ratio. With up, a triangle over its top
