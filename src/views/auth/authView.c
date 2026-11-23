@@ -65,7 +65,11 @@ typedef struct {
     bool            map;            // The models of the map of the cutscene, as its view shows them
     bool            lights;         // The characters are lit by the lights of the map, as the program changes them
     bool            chain;          // At the end of a cutscene of a map, play the one that its program plays next
+    int             screen;         // Screen of the camera of the cutscene: AUTHVIEW_SCREEN_*
 } AUTHView_Options;
+
+// Screens of the camera of the cutscene. All of them keep the vertical field of view of the 4:3 screen of the game
+enum { AUTHVIEW_SCREEN_GAME, AUTHVIEW_SCREEN_WIDE, AUTHVIEW_SCREEN_FILL };
 
 static bool g_openNext;             // The next cutscene is opened at the next frame
 
@@ -654,6 +658,8 @@ void AUTHView_Toolbar(void) {
     int mode = g_options.cutsceneCamera ? 1 : 0;
     if (Toolbar_Choice("Free camera;Cutscene camera", "Show the scene from the free camera or from the camera of the cutscene", KEY_C, &mode))
         g_options.cutsceneCamera = mode == 1;
+    Toolbar_Choice("4:3;16:9;Fill", "Screen of the camera of the cutscene: 4:3 as the game, 16:9 or the whole view, with "
+        "the vertical field of view of the game", KEY_V, &g_options.screen);
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
         ResetCamera();
         g_options.cutsceneCamera = false;
@@ -741,9 +747,18 @@ bool AUTHView_IsCharacterShown(uint32_t character) {
         (!SCNCutscene_ShownAt(&g_auth.program, c->idValue, CurrentFrame(), &shown) || shown) && ProgramFade(c->idValue) < 1.0f;
 }
 
-static void DrawCameraGizmo(void) {
+// Aspect ratio of the screen of the camera of the cutscene in a view
+static float ScreenAspect(Rectangle area) {
+    switch (g_options.screen) {
+    case AUTHVIEW_SCREEN_WIDE: return 16.0f / 9.0f;
+    case AUTHVIEW_SCREEN_FILL: return area.height > 0.0f ? area.width / area.height : SCENE3D_GAME_ASPECT;
+    default: return SCENE3D_GAME_ASPECT;
+    }
+}
+
+static void DrawCameraGizmo(float aspect) {
     Camera3D camera = CutsceneCamera();
-    Scene3D_DrawCameraGizmo(camera, fmaxf(g_auth.radius * 0.15f, 0.5f), SCENE3D_GAME_ASPECT, true, g_cameraColor);
+    Scene3D_DrawCameraGizmo(camera, fmaxf(g_auth.radius * 0.15f, 0.5f), aspect, true, g_cameraColor);
     DrawLine3D(camera.position, camera.target, Fade(g_cameraColor, 0.3f));
     DrawSphere(camera.target, 0.05f, g_cameraColor);
 }
@@ -894,7 +909,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     }
     if (g_options.cutsceneCamera) {
         camera = CutsceneCamera();
-        view = Scene3D_Letterbox(area, SCENE3D_GAME_ASPECT);
+        view = Scene3D_Letterbox(area, ScreenAspect(area));
         if (hasState)
             MAPINFOView_DrawSkyState(camera, view, &mapState, CurrentFrame());
         else if (map)
@@ -924,7 +939,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
             if (AUTHView_IsCharacterShown(i))
                 DrawPath(&g_auth.sequence.characters[i].curves[AUTH_CHARACTER_X], Fade(CharacterColor((int)i), 0.5f));
         }
-        DrawCameraGizmo();
+        DrawCameraGizmo(ScreenAspect(area));
     }
     DrawCharacters(camera);
     FreeCamera_End3D();
