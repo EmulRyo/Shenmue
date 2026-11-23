@@ -219,12 +219,14 @@ typedef struct {
     int32_t mode;       // Of Eyelids; 4 or 5 once a mode 1 to 3 is applied: the eyes stay as they are
     int32_t transition; // AUTHFACES_TRANSITION_*
     bool    closed;     // Where the eyes go
-    int32_t lock;       // Argument 3 of Eyelids: at 2 or more the eyes stay as they are after the transition
+    int32_t lock;       // Argument 3 of Eyelids: at 2 or more the eyes go only 1/lock of the way to where they go,
+                        // and stay there after the transition
     int32_t counter;    // Frames since the last blink, up to interval
     int32_t interval;
     int32_t frames;     // Of the transition
     int32_t step;
     float   from;
+    float   to;
     float   value;      // 0 open, 1 closed
     bool    frozen;
 } AUTHFaces_Eyelids;
@@ -261,7 +263,8 @@ static void EyelidsExpression(AUTHFaces_Eyelids* e, int32_t frames) {
 }
 
 // A frame of the game: the eyes blink when the counter reaches the interval (closing in 2 frames, then opening in 4),
-// and go linearly from where they are to where they go over the frames of the transition
+// and go linearly from where they are to where they go over the frames of the transition; with a lock of 2 or more,
+// only 1/lock of the way (0x0C0902F8: Eyelids(1, 3, 4) leaves the eyes a quarter closed, a frown)
 static void EyelidsUpdate(AUTHFaces_Eyelids* e, uint32_t* random) {
     if (e->frozen) {
         e->transition = AUTHFACES_TRANSITION_NONE;
@@ -288,11 +291,14 @@ static void EyelidsUpdate(AUTHFaces_Eyelids* e, uint32_t* random) {
     if (e->transition == AUTHFACES_TRANSITION_START) {
         e->transition = AUTHFACES_TRANSITION_RUNNING;
         e->from = e->value;
+        e->to = e->closed ? 1.0f : 0.0f;
+        if (e->lock >= 2)
+            e->to = e->from + (e->to - e->from) / (float)e->lock;
         e->step = 0;
     }
     if (e->transition == AUTHFACES_TRANSITION_RUNNING) {
         e->step++;
-        e->value = Lerp(e->from, e->closed ? 1.0f : 0.0f, fminf((float)e->step / (float)e->frames, 1.0f));
+        e->value = Lerp(e->from, e->to, fminf((float)e->step / (float)e->frames, 1.0f));
         if (e->step >= e->frames)
             e->transition = e->lock >= 2 ? AUTHFACES_TRANSITION_LOCKED : AUTHFACES_TRANSITION_NONE;
     }
