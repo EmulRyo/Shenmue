@@ -213,7 +213,7 @@ void SCNSky_AirAt(const WEATHER_File* weather, const WEATHER_Date* date, SCNSky_
     float total = clear + clouds + rain + snow;
     float weights[SCNSKY_TABLE_COUNT] = { clear / total, clouds / total, rain / total, snow / total };
     uint32_t seconds = (uint32_t)(date->hour * 3600 + date->minute * 60) % SCNSKY_DAY_SECONDS;
-    float fogColor[4] = { 0 }, top[4] = { 0 }, bottom[4] = { 0 };
+    float fogColor[4] = { 0 }, top[4] = { 0 }, bottom[4] = { 0 }, particles[3][4] = { { 0 } };
     for (int t = 0; t < SCNSKY_TABLE_COUNT; t++) {
         air->weights[t] = weights[t];
         if (weights[t] <= 0.0f)
@@ -235,6 +235,8 @@ void SCNSky_AirAt(const WEATHER_File* weather, const WEATHER_Date* date, SCNSky_
             fogColor[c] += (float)((fog->color >> (c * 8)) & 0xFF) * w;
             top[c] += (float)((fog->top >> (c * 8)) & 0xFF) * w;
             bottom[c] += (float)((fog->bottom >> (c * 8)) & 0xFF) * w;
+            for (int p = 0; p < 3; p++)
+                particles[p][c] += (float)(int8_t)(key.colors[p] >> (c * 8)) * w;
         }
     }
     for (int c = 0; c < 4; c++) {
@@ -243,4 +245,9 @@ void SCNSky_AirAt(const WEATHER_File* weather, const WEATHER_Date* date, SCNSky_
         air->fog.bottom |= (uint32_t)fminf(bottom[c] + 0.5f, 255.0f) << (c * 8);
     }
     air->fog.color &= 0xFFFFFF;
+    // The colors of the particles, mixed with signed bytes
+    for (int p = 0; p < 3; p++) {
+        for (int c = 0; c < 4; c++)
+            air->particles[p] |= (uint32_t)(uint8_t)(int8_t)lroundf(fminf(fmaxf(particles[p][c], -128.0f), 127.0f)) << (c * 8);
+    }
 }

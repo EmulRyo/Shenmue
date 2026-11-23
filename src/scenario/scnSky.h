@@ -70,7 +70,8 @@ typedef struct {
     float           light[4];       // 1, red, green, blue
     float           ambient;        // Gray level of the ambient light (operation 25)
     float           intensity;      // Intensity of the light 0 (operation 25)
-    uint32_t        colors[3];      // Unknown colors with signed bytes
+    uint32_t        colors[3];      // ARGB colors of the rain, the snowfall and the ripples of the rain (scnWeather.h),
+                                    // mixed with signed bytes
     SCNSky_Fog      fog[2];         // The second one (thicker) with the fourth curve of the weather, which is always 0
 } SCNSky_Key;
 
@@ -90,6 +91,7 @@ typedef struct {
     float           light[3];       // Red, green, blue
     float           ambient;
     float           intensity;
+    uint32_t        particles[3];   // ARGB colors of the rain, the snowfall and the ripples of the rain
 } SCNSky_Air;
 
 // The sky of a map, from what its program does (scnData.h, NULL if it has no program) and from its SCRL chunk

@@ -28,6 +28,7 @@
 #include "scenario/scnData.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnSky.h"
+#include "scenario/scnWeather.h"
 #include "ui/properties.h"
 #include "ui/tree.h"
 
@@ -195,6 +196,7 @@ typedef struct {
     bool                fly;
     bool                date;                   // The models of the map are those that the program shows at the date
     bool                sky;                    // The sky of the map is drawn behind it
+    bool                weather;                // The rain and the snow of the weather module are drawn
     bool                dateSet;                // The date is set (at the first map with weather)
     WEATHER_Date        gameDate;               // Its hour is one of g_hours
     int                 hour;                   // In g_hours
@@ -254,6 +256,13 @@ void MAPINFODate_Properties(Properties* properties);
 const char* MAPINFODate_SkyFile(void);
 const char* MAPINFODate_SkyText(void);
 bool MAPINFODate_Air(SCNSky_Air* air);
+// The rain and the snow that the weather module draws at the date for a state of the map at a frame (scnWeather.h;
+// state NULL: the one of the program at the date). Returns false if the program doesn't enable the module
+bool MAPINFODate_Weather(const SCNMap_State* state, int32_t frame, SCNWeather* weather);
+// The state of the map for the weather module (state NULL: the one of the program at the date), with what the emulation
+// finds the program does at any time: it enables the module, and gives its tables of volumes without particles (e.g. in
+// a thread started after the first frame). Returns state, merged (filled) or NULL
+const SCNMap_State* MAPINFODate_WeatherState(const SCNMap_State* state, SCNMap_State* merged);
 bool MAPINFODate_Fog(MAPINFO_Fog* fog);
 
 // mapinfoItems.c

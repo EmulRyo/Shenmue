@@ -80,6 +80,10 @@ typedef struct {
                                             // time its package is loaded, -1 if never
     int8_t      firstScroll;                // The first scroll that the program shows (SCNMAP_SCROLL_*: a number or the
                                             // weather), SCNMAP_SCROLL_UNKNOWN if none
+    bool        weatherLater;               // The program enables the weather module (0x174) on a path, at any time
+    SCNMap_Volume volumes[SCNMAP_VOLUMES];  // The first volumes without particles that it sets (0x179, 38 and 43) and
+    SCNMap_VolumeTable volumeTables[SCNMAP_VOLUMES]; // tables of them that it gives (39 and 44), at any time (e.g. by a
+                                            // thread started later)
 } SCNDisplay;
 
 // Runs the program at a time. map: what the map loads at its start, NULL not to follow the state of the map. Returns

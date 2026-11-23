@@ -21,6 +21,7 @@
 #include "render/freeCamera.h"
 #include "render/scene3D.h"
 #include "render/skyRender.h"
+#include "render/weatherRender.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
@@ -55,6 +56,8 @@ MAPINFOView_State g_map;
 static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (its shader is created at the first draw)
 static SkyRender g_fadeRender;  // The sky that appears in a crossfade
 static bool g_skyRenderInit;
+static WeatherRender g_weatherRender;   // The particles of the rain and the snow, kept from a map to the next
+static bool g_weatherRenderInit;
 MAPINFOView_Options g_mapOptions = {
     .layers = { [LAYER_MAP] = true, [LAYER_DOORS] = true, [LAYER_SHAPES] = true, [LAYER_CHARACTERS] = true },
     .expanded = { [LAYER_INFO] = true, [LAYER_CAMERAS] = true, [LAYER_CHARACTERS] = true, [LAYER_CUTSCENES] = true },
@@ -62,6 +65,7 @@ MAPINFOView_Options g_mapOptions = {
     .lights = true,
     .date = true,
     .sky = true,
+    .weather = true,
 };
 
 // The eye of the item in the tree. All of them are visible before the tree is created
@@ -438,6 +442,13 @@ void MAPINFOView_Toolbar(void) {
         "fog and the light that the game sets by the hour and the weather in the maps whose program lets it, or the fog of the "
         "set of the FOG chunk that the program applies", KEY_Y,
         &g_mapOptions.sky);
+    GuiEnable();
+    SCNWeather weather;
+    if (!MAPINFODate_Weather(NULL, INT32_MIN, &weather))
+        GuiDisable();
+    Toolbar_Toggle(ICON_WATER_DROP, "Weather", "Draw the rain and the snowfall of the weather module of the game around the camera, "
+        "in the maps whose program enables it: as much as the weather of the date (WEATHER.BIN) or the program gives, out "
+        "of the volumes that the program keeps dry (the rooms, the places under roofs)", KEY_U, &g_mapOptions.weather);
     GuiEnable();
     Toolbar_Separator();
     // The date: the program of the map shows its models then
@@ -849,6 +860,43 @@ static void DrawSky(Camera3D camera, Rectangle view, const SCNMap_State* state, 
             clear ? &state->clearColor : NULL);
 }
 
+// The rain and the snow of a state of the map at a frame (NULL, INT32_MIN: those of the program at the date), seen from
+// camera in a view of an aspect ratio, inside the 3D mode, the particles moved by a number of frames
+static void DrawWeather(Camera3D camera, float aspect, const SCNMap_State* state, int32_t frame, float frames) {
+    SCNWeather weather;
+    if (!g_mapOptions.weather || !MAPINFODate_Weather(state, frame, &weather))
+        return;
+    SCNMap_State merged;
+    state = MAPINFODate_WeatherState(state, &merged);
+    if (!g_weatherRenderInit) {
+        WeatherRender_Init(&g_weatherRender);
+        g_weatherRenderInit = true;
+    }
+    char path[1200];
+    if (SkyPath("W_SNOW.PVR", path, sizeof(path)))
+        WeatherRender_LoadSnow(&g_weatherRender, path);
+    // The volumes without particles, in the coordinates of the game (those of the scene)
+    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    float position[3] = { camera.position.x, camera.position.y, camera.position.z };
+    float look[3] = { forward.x, forward.y, forward.z }, up[3] = { camera.up.x, camera.up.y, camera.up.z };
+    float tanY = tanf(camera.fovy * DEG2RAD * 0.5f);
+    SCNMap_Volume volumes[SCNMAP_VOLUMES];
+    uint32_t count = SCNWeather_Volumes(state, MapDate_Program(), position, look, up, tanY * aspect, tanY, volumes);
+    SCNMap_Volume set[SCNMAP_VOLUMES];
+    uint32_t setCount = 0;
+    for (int v = 0; v < SCNMAP_VOLUMES && count > 0; v++) {
+        if (volumes[v].set == SCNMAP_SET)
+            set[setCount++] = volumes[v];
+    }
+    WeatherRender_Update(&g_weatherRender, &weather, frames);
+    WeatherRender_Draw(&g_weatherRender, camera, &weather, set, setCount);
+}
+
+void MAPINFOView_DrawWeather(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame, float frames) {
+    if (g_map.open)
+        DrawWeather(camera, area.height > 0.0f ? area.width / area.height : 1.0f, state, (int32_t)frame, frames);
+}
+
 void MAPINFOView_DrawSky(Camera3D camera, Rectangle area) {
     if (g_map.open)
         DrawSky(camera, area, MAPINFODate_MapState(false), INT32_MIN);
@@ -876,6 +924,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     }
 
     DrawModels(camera, NULL);
+    DrawWeather(camera, view.height > 0.0f ? view.width / view.height : 1.0f, NULL, INT32_MIN, Scene3D_FrameTime() * 30.0f);
     DrawOverlays();
     FreeCamera_End3D();
     if (g_mapOptions.labels)

@@ -9,6 +9,7 @@
 #include "scenario/scnCutscene.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnMap.h"
+#include "scenario/scnWeather.h"
 #include "test.h"
 
 // The state of the maps that the scene programs change (scnMap.h): the MAP models of the packages take the first free
@@ -198,6 +199,7 @@ void Test_MapState(const TestContext* context) {
     SetTraceLogLevel(LOG_WARNING);  // The decompression of the PKF/PKS files
     CorpusList list = Corpus_ScnFiles(context->content);
     uint32_t maps = 0, withPackages = 0, models = 0, loaded = 0, renamed = 0, withScroll = 0, backs = 0;
+    uint32_t withWeather = 0, withLater = 0, withVolume = 0, withTable = 0, entries = 0;
     SCNDisplay* display = malloc(sizeof(SCNDisplay));
     for (uint32_t i = 0; i < list.count && display != NULL; i++) {
         uint8_t* data;
@@ -222,6 +224,23 @@ void Test_MapState(const TestContext* context) {
                 list.files[i].name, f);
         }
         withScroll += display->firstScroll != SCNMAP_SCROLL_UNKNOWN;
+        // The weather module at the first frame: enabled, its volumes without particles and its tables of them
+        const SCNMap_State* state = &display->map;
+        withWeather += display->mapFollowed && state->weather == SCNMAP_SET && state->weatherOn;
+        withVolume += display->volumes[0].set == SCNMAP_SET;
+        withLater += display->weatherLater;
+        for (int t = 0; t < SCNMAP_VOLUMES; t++) {
+            const SCNMap_VolumeTable* table = &display->volumeTables[t];
+            withTable += table->count > 0;
+            for (uint32_t e = 0; e < table->count; e++) {
+                SCNMap_Volume volume;
+                float center[3], radius;
+                bool read = SCNWeather_TableEntry(&program, table, e, &volume, center, &radius);
+                entries += read;
+                CHECK(read && radius > 0.0f && volume.top > volume.bottom, "%s: entry %u of the table %d of volumes",
+                    list.files[i].name, e, t);
+            }
+        }
         // The models whose slot isn't the number of their name (MAPnn)
         for (uint32_t p = 0; p < setup.packageCount && p < SCNMAP_PACKAGES; p++) {
             for (uint32_t m = 0; m < setup.packages[p].modelCount && m < SCNMAP_SLOTS; m++) {
@@ -255,6 +274,15 @@ void Test_MapState(const TestContext* context) {
             CHECK_EQ(FirstSlot(&setup, display, "endmap", "MAP01"), 0, "mend: slot of MAP01 of ENDMAP");
         if (strcmp(name, "scenario/act03_msbs.scn") == 0)
             CHECK_EQ(setup.preloads[0], 99, "msbs: SCLM");
+        if (strcmp(name, "scenario/act01_dbyo.scn") == 0) {
+            // The bar is kept dry: a point in the room, one outside
+            CHECK(state->weather == SCNMAP_SET && state->weatherOn, "dbyo: weather module enabled");
+            CHECK(SCNWeather_Inside(&state->volumes[0], 2.3f, 1.4f, -1.3f) && !SCNWeather_Inside(&state->volumes[0], 2.3f, 1.4f, 3.0f),
+                "dbyo: volume without particles of the room");
+        }
+        if (strcmp(name, "scenario/act01_d000.scn") == 0)
+            CHECK(display->volumeTables[0].count == 85 && display->volumeTables[1].count == 14, "d000: tables of volumes (%u, %u)",
+                display->volumeTables[0].count, display->volumeTables[1].count);
         SCNMap_FreeSetup(&setup);
         MAPINFO_Free(&mapinfo);
         BC_FreeProgram(&program);
@@ -263,6 +291,8 @@ void Test_MapState(const TestContext* context) {
     free(display);
     Corpus_Free(&list);
     CHECK_EQ(maps, 136, "maps emulated");
+    Test_Info("%u maps enable the weather module at their first frame (%u at any time), %u set a volume without particles, "
+        "%u give tables of volumes (%u entries)", withWeather, withLater, withVolume, withTable, entries);
     Test_Info("%u sets of FOG chunks with their BACK chunk", backs);
     Test_Info("%u maps, %u with packages of MAP models: %u models, %u loaded by the programs or the maps, %u in a slot "
         "other than the number of their name; %u programs show a scroll", maps, withPackages, models, loaded, renamed,

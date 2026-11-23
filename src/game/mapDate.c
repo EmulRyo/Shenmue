@@ -83,6 +83,10 @@ bool MapDate_HasProgram(void) {
     return g_date.bytecode.loaded;
 }
 
+const BC_Program* MapDate_Program(void) {
+    return g_date.bytecode.loaded ? &g_date.bytecode.program : NULL;
+}
+
 const SCNMap_Setup* MapDate_Map(void) {
     return g_date.hasMap ? &g_date.map : NULL;
 }

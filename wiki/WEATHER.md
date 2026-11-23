@@ -99,3 +99,5 @@ E.g. 24 and 25 December have the bits 1 and 2 (snow at Christmas), and 1 and 2 J
 ## Use by the game
 
 The function `0x176` of the game (Weather) reads the file; its operation 12 returns, for the current date, whether a bit of `events` is set, and the scene programs choose with it the models and the packages of their map: see [Date, weather and variants of the map](MAPINFO#date-weather-and-variants-of-the-map).
+
+The curves give the falling rain and snow of the maps whose program enables the weather module: the levels of the rain, the snowfall and the clouds take the intensities (/ 255) of `RAIN`, `SNOW` and `CLUD` at the date and the minute of the game, and move to the new values in 2 seconds each time the minute changes; the programs can override them, e.g. to remove the rain during a cutscene. See [rain and snow](MAPINFO#rain-and-snow). The snow on the ground of `FCAS` is independent of the falling snow: it chooses models of the maps, while `SNOW` only gives the flakes and the sky.

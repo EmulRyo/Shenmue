@@ -20,6 +20,8 @@ void MapDate_Close(void);
 bool MapDate_HasProgram(void);
 // The weather, NULL if no WEATHER.BIN was found
 const WEATHER_File* MapDate_Weather(void);
+// The bytecode of the program, NULL if none
+const BC_Program* MapDate_Program(void);
 // What the map loads at its start (scnMap.h), whose state the emulation follows: NULL if not loaded
 const SCNMap_Setup* MapDate_Map(void);
 // The events of a day (WEATHER_EVENT_*), 0 without weather or if the day has none

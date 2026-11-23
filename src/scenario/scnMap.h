@@ -26,6 +26,10 @@
 //   set), and whether the sky is drawn (0x073)
 // - The fog: Fog (0x049) sets it and enables it, FogEnable (0x04B) enables or disables it, and FogSet (0x128) applies a
 //   set of the FOG chunk of the map: its fog, its 4 colors of the background and its clear color
+// - The rain and the snow of the weather module (state at 0x0C227F50, see scnWeather.h): WeatherEnable (0x174) enables
+//   it; Weather (0x176) makes the levels follow the date (operation 1) or overrides one (13); RainSnow (0x179) sets the
+//   levels, the colors, the sizes and the velocities of the particles, and the volumes without particles; SkyWeather
+//   (0x175) operation 15 stops or lets the module give the colors of its tables of the hours to the particles
 
 #define SCNMAP_SLOTS            32
 #define SCNMAP_SCROLL_SLOTS     3
@@ -60,6 +64,61 @@
 #define SCNMAP_FOG              0x049   // (&values): near, far, density, color
 #define SCNMAP_FOG_ENABLE       0x04B   // (0 / 1)
 #define SCNMAP_FOG_SET          0x128   // (set)
+#define SCNMAP_WEATHER_ENABLE   0x174   // (1, 1 / 0)
+#define SCNMAP_WEATHER          0x176   // (1, 0 / 1): follow the date or not; (13, kind, back, frames, value)
+#define SCNMAP_RAIN_SNOW        0x179   // (operation, ...)
+
+// The levels of the weather module (0 to 1)
+typedef enum {
+    SCNMAP_CLOUDS,
+    SCNMAP_RAIN,
+    SCNMAP_SNOW,
+    SCNMAP_RIPPLES,     // Of the rain on the ground
+    SCNMAP_LEVELS,
+} SCNMap_LevelKind;
+
+// The particles of the weather module (the layers of rain, snowfall and ripples)
+typedef enum {
+    SCNMAP_PARTICLE_RAIN,
+    SCNMAP_PARTICLE_SNOW,
+    SCNMAP_PARTICLE_RIPPLES,
+    SCNMAP_PARTICLES,
+} SCNMap_ParticleKind;
+
+#define SCNMAP_VOLUMES          2       // Volumes without particles of the first object of the weather module
+#define SCNMAP_VOLUME_ENTRIES   128     // Entries of a table of volumes followed, at most
+
+// A level as the program leaves it: it goes in frames from a source to a target, each the curve of WEATHER.BIN at the
+// date (curve true) or a value
+typedef struct {
+    uint8_t     set;            // SCNMAP_UNSET: the curve, as the game follows the date (or SCNMAP_SET, SCNMAP_VARIES)
+    uint8_t     fromCurve;
+    uint8_t     toCurve;
+    uint8_t     pad;
+    float       from;
+    float       to;
+    int32_t     start;          // Frame of the call, INT32_MIN before the run with time
+    int32_t     frames;         // 0: at once
+} SCNMap_Level;
+
+// A volume without particles: a quadrilateral of 4 points (x, z) between two heights, in the coordinates of the game
+typedef struct {
+    uint8_t     set;            // SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     pad[3];
+    float       points[8];
+    float       bottom;
+    float       top;
+} SCNMap_Volume;
+
+// A table of volumes of the data of the program (0x38 bytes each: the 4 points, the bottom, the top, the center and the
+// radius of a sphere); every frame the game takes the enabled entry nearest to the camera whose sphere is in view
+typedef struct {
+    uint32_t    address;        // Of the entries in the program (its value for VM_DataOffset), 0 for none
+    uint16_t    count;
+    uint8_t     enabled;        // The whole table (0x179, operation 41 / 46)
+    uint8_t     pad;
+    uint32_t    disabled[SCNMAP_VOLUME_ENTRIES / 32]; // Bit e: entry e disabled (operation 42 / 47 with 0)
+} SCNMap_VolumeTable;
 
 // A package of the folder of a map with MAP models, as the programs name it (the PKF/PKS files, or the pair of entries
 // of an AFS file named <AFS>#<index of the PKF>, e.g. "op99#026"), in lower case
@@ -123,6 +182,25 @@ typedef struct {
     uint8_t     pad;
     float       fogValues[3];                   // Near, far, density
     uint32_t    fogColor;
+    // Weather module
+    uint8_t     weather;                        // 0x174: SCNMAP_UNSET (not called), SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     weatherOn;                      // Its value, if set
+    uint8_t     tableColors;                    // 0x175, 15: SCNMAP_UNSET (the colors of the tables are given), SCNMAP_SET
+    uint8_t     tableColorsOn;                  // (0 with 15, 0) or SCNMAP_VARIES
+    SCNMap_Level levels[SCNMAP_LEVELS];
+    uint8_t     levelsOverridden;               // Bit l: the level l overridden by 0x176 13 (the game sets it again every
+                                                // frame, so that following the date or 0x179 do not change it)
+    uint8_t     pad2[3];
+    uint8_t     particlesRemoved;              // Bit p: the layers of the particles p removed (0x179, 3 / 12 / 21)
+    uint8_t     colorSet;                       // Bit p: the color of the particles p set (7 / 16 / 25)
+    uint8_t     sizeSet;                        // Bit p: the size set (9 / 18 / 27)
+    uint8_t     motionSet;                      // Bit p: the velocity set (36 / 37)
+    uint32_t    colors[SCNMAP_PARTICLES];       // ARGB
+    float       sizes[SCNMAP_PARTICLES][2];     // The rain has two (width and length of a drop), the others one
+    float       velocities[2][3];               // Of the rain and the snowfall, per frame
+    float       randomVelocities[2][3];
+    SCNMap_Volume volumes[SCNMAP_VOLUMES];
+    SCNMap_VolumeTable tables[SCNMAP_VOLUMES];
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -133,7 +211,7 @@ typedef struct {
     uint32_t    address;
     int32_t     id;
     uint32_t    count;
-    uint32_t    values[6];
+    uint32_t    values[VM_MAX_ARGUMENTS];
     uint16_t    known;                          // Bit i: values[i] is known
     uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
     uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog

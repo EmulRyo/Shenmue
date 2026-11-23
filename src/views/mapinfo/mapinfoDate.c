@@ -151,6 +151,32 @@ bool MAPINFODate_Air(SCNSky_Air* air) {
     return true;
 }
 
+const SCNMap_State* MAPINFODate_WeatherState(const SCNMap_State* state, SCNMap_State* merged) {
+    if (state == NULL)
+        state = MAPINFODate_MapState(false);
+    const SCNDisplay* display = g_map.hasDate ? MapDate_Display() : NULL;
+    if (state == NULL || display == NULL)
+        return state;
+    *merged = *state;
+    if (display->weatherLater && merged->weather == SCNMAP_UNSET) {
+        merged->weather = SCNMAP_SET;
+        merged->weatherOn = 1;
+    }
+    for (int t = 0; t < SCNMAP_VOLUMES; t++) {
+        if (merged->tables[t].count == 0)
+            merged->tables[t] = display->volumeTables[t];
+        if (merged->volumes[t].set != SCNMAP_SET)
+            merged->volumes[t] = display->volumes[t];
+    }
+    return merged;
+}
+
+bool MAPINFODate_Weather(const SCNMap_State* state, int32_t frame, SCNWeather* weather) {
+    SCNMap_State merged;
+    SCNWeather_At(MAPINFODate_WeatherState(state, &merged), MapDate_Weather(), &g_mapOptions.gameDate, frame, weather);
+    return weather->enabled;
+}
+
 // The fog of the map at the date: the one of the weather module if it sets it, or else the set of the FOG chunk that the
 // program applies (0x128). Returns false if none, or if it has no density
 bool MAPINFODate_Fog(MAPINFO_Fog* fog) {
@@ -316,6 +342,24 @@ void MAPINFODate_Properties(Properties* properties) {
     }
     if (g_map.sky.source == SCNSKY_WEATHER)
         Properties_Text(properties, "Sky", MAPINFODate_SkyText());
+    SCNWeather particles;
+    if (MAPINFODate_Weather(NULL, INT32_MIN, &particles)) {
+        Properties_Text(properties, "Rain and snow", TextFormat("rain %.0f%%, snowfall %.0f%% (#%08X, #%08X)",
+            particles.levels[SCNMAP_RAIN] * 100.0f, particles.levels[SCNMAP_SNOW] * 100.0f,
+            particles.colors[SCNMAP_PARTICLE_RAIN], particles.colors[SCNMAP_PARTICLE_SNOW]));
+        SCNMap_State merged;
+        const SCNMap_State* state = MAPINFODate_WeatherState(NULL, &merged);
+        uint32_t volumes = 0, varies = 0, entries = 0;
+        for (int v = 0; v < SCNMAP_VOLUMES; v++) {
+            volumes += state->volumes[v].set == SCNMAP_SET;
+            varies += state->volumes[v].set == SCNMAP_VARIES;
+            entries += state->tables[v].count;
+        }
+        Properties_Text(properties, "Dry volumes", TextFormat("%u set by the program, %u not known, %u in tables", volumes,
+            varies, entries));
+    }
+    else if (MapDate_Current())
+        Properties_Text(properties, "Rain and snow", "none: the program doesn't enable the weather module");
     SCNSky_Air air;
     if (MAPINFODate_Air(&air)) {
         Properties_Text(properties, "Tables of the hours", TextFormat("clear %.0f%%, clouds %.0f%%, rain %.0f%%, snowfall %.0f%%",

@@ -76,5 +76,9 @@ void MAPINFOView_DrawSky(Camera3D camera, Rectangle area);
 // The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
 // background and the clear color, or the sky of the view if its scroll isn't known
 void MAPINFOView_DrawSkyState(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame);
+// Draws the rain and the snow of a state of the map at a frame (scnWeather.h) seen from camera in area, inside a 3D mode
+// begun by another view, the particles moved by a number of frames of the game since the previous draw (0 when paused),
+// as the view shows them (its Weather toggle and its date). Does nothing if the view isn't open
+void MAPINFOView_DrawWeather(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame, float frames);
 
 #endif

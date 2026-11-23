@@ -929,8 +929,14 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
     g_mapChanges.lighting = CutsceneLighting();
-    if (map)
+    if (map) {
         MAPINFOView_DrawMap(camera, &g_mapChanges);
+        // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
+        static float lastTime = -1.0f;
+        float frames = lastTime < 0.0f ? 0.0f : (g_auth.time - lastTime) * AUTH_FRAME_RATE;
+        lastTime = g_auth.time;
+        MAPINFOView_DrawWeather(camera, view, hasState ? &mapState : NULL, CurrentFrame(), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
+    }
     else
         DrawGround();
     if (!g_options.cutsceneCamera) {

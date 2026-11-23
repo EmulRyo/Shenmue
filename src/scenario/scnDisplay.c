@@ -114,6 +114,13 @@ static void NoteState(const SCNMap_Setup* map, const SCNMap_State* state, SCNDis
     }
     if (display->firstScroll == SCNMAP_SCROLL_UNKNOWN && (state->scroll >= 0 || state->scroll == SCNMAP_SCROLL_WEATHER))
         display->firstScroll = state->scroll;
+    display->weatherLater |= state->weather == SCNMAP_SET && state->weatherOn;
+    for (int t = 0; t < SCNMAP_VOLUMES; t++) {
+        if (display->volumeTables[t].count == 0 && state->tables[t].count > 0)
+            display->volumeTables[t] = state->tables[t];
+        if (display->volumes[t].set != SCNMAP_SET && state->volumes[t].set == SCNMAP_SET)
+            display->volumes[t] = state->volumes[t];
+    }
 }
 
 static void NoteMap(Context* c, VM_Memory* memory) {
@@ -185,7 +192,8 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         SCNMap_Answer(call, answer);
         SCNMap_Call mapCall;
         if (SCNMap_Run(c->map, c->program, call, memory, INT32_MIN, &mapCall) &&
-            (call->id == SCNMAP_PACKAGE || call->id == SCNMAP_SCROLL || call->id == SCNMAP_SKY_WEATHER))
+            (call->id == SCNMAP_PACKAGE || call->id == SCNMAP_SCROLL || call->id == SCNMAP_SKY_WEATHER ||
+            call->id == SCNMAP_WEATHER_ENABLE || call->id == SCNMAP_RAIN_SNOW))
             NoteMap(c, memory);
     }
 }

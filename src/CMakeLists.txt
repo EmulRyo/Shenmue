@@ -102,6 +102,8 @@ set(SRC_CORE
     src/scenario/scnSky.h
     src/scenario/scnVm.c
     src/scenario/scnVm.h
+    src/scenario/scnWeather.c
+    src/scenario/scnWeather.h
 
     src/sh4/sh4.c
     src/sh4/sh4.h
@@ -165,6 +167,8 @@ set(SRC
     src/render/scene3D.h
     src/render/skyRender.c
     src/render/skyRender.h
+    src/render/weatherRender.c
+    src/render/weatherRender.h
 
     src/ui/input.c
     src/ui/input.h

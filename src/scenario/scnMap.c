@@ -395,6 +395,7 @@ bool SCNMap_Changes(int32_t id) {
     switch (id) {
     case SCNMAP_PACKAGE: case SCNMAP_MAP_DISPLAY: case SCNMAP_MAP_OPACITY: case SCNMAP_SCROLL: case SCNMAP_SKY_WEATHER:
     case SCNMAP_BACK_COLORS: case SCNMAP_SKY_SHOWN: case SCNMAP_FOG: case SCNMAP_FOG_ENABLE: case SCNMAP_FOG_SET:
+    case SCNMAP_WEATHER_ENABLE: case SCNMAP_WEATHER: case SCNMAP_RAIN_SNOW:
         return true;
     default:
         return false;
@@ -528,6 +529,162 @@ static void FogSetCall(const SCNMap_Setup* setup, SCNMap_State* state, const SCN
     }
 }
 
+// A level goes in frames from where the previous change takes it to the curve of the date or to a value
+static void SetLevel(SCNMap_State* state, SCNMap_LevelKind kind, const SCNMap_Call* call, bool toCurve, float value,
+    bool known, int32_t frames) {
+    SCNMap_Level* level = &state->levels[kind];
+    bool fromCurve = level->set == SCNMAP_UNSET || level->toCurve;
+    float from = level->to;
+    *level = (SCNMap_Level) { known ? SCNMAP_SET : SCNMAP_VARIES, fromCurve, toCurve, 0, from,
+        value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value, call->frame, frames < 0 ? 0 : frames };
+}
+
+// An override of 0x176 13 of a level, or its end (back to the curve of the date)
+static void OverrideLevel(SCNMap_State* state, SCNMap_LevelKind kind, const SCNMap_Call* call, bool back, float value,
+    bool known, int32_t frames) {
+    SetLevel(state, kind, call, back, value, known, frames);
+    if (back)
+        state->levelsOverridden &= (uint8_t)~(1u << kind);
+    else
+        state->levelsOverridden |= (uint8_t)(1u << kind);
+}
+
+// Weather (0x176): operation 1 makes the levels follow the date of the game (argument 0: they take at once the curves at
+// the date, 0x0C1BC556) or stop following it (1); 2 makes them go in frames to the curves (0x0C1BC640, the rain without
+// the ripples); 13 (kind, back, frames, value) overrides one (0x0C1BBDB2): 0 the clouds, 1 the rain and the ripples, 2 the
+// snowfall, 3 the rain and the snowfall, to the value or, with back, to the curve. While a level is overridden, the
+// module sets it again every frame to the value of the override (0x0C1BC836, flags at 0x0C228020), so that following the
+// date does not change it: d000 removes the rain (13, 1, 0, 1, 0) just before following the date again
+static void WeatherCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == 1 && Known(call, 1) && call->values[1] <= 1) {
+        // Stop following it: the levels stay as they are. The two programs that call it, op00 (the prologue, played when
+        // the game starts) and msbs, call it at their start, where the levels are still those of the start of the game, 0
+        bool follow = call->values[1] == 0;
+        for (int l = 0; l < SCNMAP_LEVELS; l++) {
+            if (state->levelsOverridden & (1u << l))
+                continue;
+            if (follow)
+                state->levels[l] = (SCNMap_Level) { 0 };
+            else if (state->levels[l].set == SCNMAP_UNSET)
+                state->levels[l] = (SCNMap_Level) { SCNMAP_SET, 0, 0, 0, 0.0f, 0.0f, call->frame, 0 };
+        }
+    } else if (call->values[0] == 2 && Known(call, 1) && call->values[1] == 0) {
+        int32_t frames = Known(call, 2) ? (int32_t)call->values[2] : 0;
+        static const SCNMap_LevelKind kinds[] = { SCNMAP_CLOUDS, SCNMAP_RAIN, SCNMAP_SNOW };
+        for (int k = 0; k < 3; k++) {
+            if ((state->levelsOverridden & (1u << kinds[k])) == 0)
+                SetLevel(state, kinds[k], call, true, 0.0f, true, frames);
+        }
+    } else if (call->values[0] == 13 && Known(call, 1) && call->values[1] <= 3) {
+        bool back = Known(call, 2) && call->values[2] != 0;
+        bool known = Known(call, 2) && (back || Known(call, 4));
+        int32_t frames = Known(call, 3) ? (int32_t)call->values[3] : 0;
+        float value = Known(call, 4) ? FloatOf(call->values[4]) : 0.0f;
+        uint32_t kind = call->values[1];
+        if (kind == 0)
+            OverrideLevel(state, SCNMAP_CLOUDS, call, back, value, known, frames);
+        if (kind == 1 || kind == 3) {
+            OverrideLevel(state, SCNMAP_RAIN, call, back, value, known, frames);
+            OverrideLevel(state, SCNMAP_RIPPLES, call, back, value, known, frames);
+        }
+        if (kind == 2 || kind == 3)
+            OverrideLevel(state, SCNMAP_SNOW, call, back, value, known, frames);
+    }
+}
+
+// RainSnow (0x179, handler 0x0C173638): the operations of the rain, those of the snowfall 9 after them (11 to 18) and those
+// of the ripples 18 after them (20 to 27): 2 / 3 add / remove the layers, 4 sets the level at once, 5 in frames, 7 the
+// color, 9 the size; 36 / 37 the velocity and its random part of the rain / the snowfall; 38 / 43 a volume without
+// particles, 39 / 44 a table of them (40 / 45 deletes it, 41 / 46 enables it, 42 / 47 an entry)
+static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    uint32_t op = call->values[0];
+    if (op >= 2 && op <= 27 && (op - 2) % 9 <= 7) {
+        SCNMap_ParticleKind particle = (SCNMap_ParticleKind)((op - 2) / 9);
+        static const SCNMap_LevelKind levels[] = { SCNMAP_RAIN, SCNMAP_SNOW, SCNMAP_RIPPLES };
+        uint8_t bit = (uint8_t)(1u << particle);
+        switch ((op - 2) % 9) {
+        case 0:
+            state->particlesRemoved &= (uint8_t)~bit;
+            break;
+        case 1:
+            state->particlesRemoved |= bit;
+            break;
+        case 2:
+        case 3: {
+            if (state->levelsOverridden & (1u << levels[particle]))
+                break;      // The override sets the level again at the next frame
+            bool timed = (op - 2) % 9 == 3;
+            int32_t frames = timed && Known(call, 2) ? (int32_t)call->values[2] : 0;
+            SetLevel(state, levels[particle], call, false, Known(call, 1) ? FloatOf(call->values[1]) : 0.0f, Known(call, 1),
+                frames);
+            break;
+        }
+        case 5:
+            if (Known(call, 1)) {
+                state->colorSet |= bit;
+                state->colors[particle] = call->values[1];
+            }
+            break;
+        case 7:
+            if (Known(call, 1)) {
+                state->sizeSet |= bit;
+                state->sizes[particle][0] = FloatOf(call->values[1]);
+                state->sizes[particle][1] = Known(call, 2) ? FloatOf(call->values[2]) : 0.0f;
+            }
+            break;
+        default:
+            break;
+        }
+    } else if ((op == 36 || op == 37) && (call->known & 0x7E) == 0x7E) {
+        int p = op == 36 ? 0 : 1;
+        state->motionSet |= (uint8_t)(1u << p);
+        for (int c = 0; c < 3; c++) {
+            state->velocities[p][c] = FloatOf(call->values[1 + c]);
+            state->randomVelocities[p][c] = FloatOf(call->values[4 + c]);
+        }
+    } else if (op == 38 || op == 43) {
+        SCNMap_Volume* volume = &state->volumes[op == 38 ? 0 : 1];
+        volume->set = (call->known & 0x7FE) == 0x7FE ? SCNMAP_SET : SCNMAP_VARIES;
+        for (int v = 0; v < 8; v++)
+            volume->points[v] = FloatOf(call->values[1 + v]);
+        volume->bottom = FloatOf(call->values[9]);
+        volume->top = FloatOf(call->values[10]);
+    } else if (op >= 39 && op <= 47 && op != 43) {
+        SCNMap_VolumeTable* table = &state->tables[op < 43 ? 0 : 1];
+        switch (op < 43 ? op - 39 : op - 44) {
+        case 0:
+            *table = (SCNMap_VolumeTable) { 0 };
+            if (Known(call, 1) && Known(call, 2) && call->values[2] > 0) {
+                table->address = call->values[1];
+                table->count = (uint16_t)(call->values[2] < SCNMAP_VOLUME_ENTRIES ? call->values[2] : SCNMAP_VOLUME_ENTRIES);
+                table->enabled = 1;
+            }
+            break;
+        case 1:
+            *table = (SCNMap_VolumeTable) { 0 };
+            break;
+        case 2:
+            table->enabled = !Known(call, 1) || call->values[1] != 0;
+            break;
+        case 3:
+            if (Known(call, 1) && call->values[1] < SCNMAP_VOLUME_ENTRIES) {
+                uint32_t e = call->values[1];
+                if (Known(call, 2) && call->values[2] == 0)
+                    table->disabled[e / 32] |= 1u << (e % 32);
+                else
+                    table->disabled[e / 32] &= ~(1u << (e % 32));
+            }
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -568,7 +725,23 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         if (Known(call, 0) && call->values[0] == SCNMAP_SKY_CHOOSE) {
             EndFade(state);
             state->scroll = SCNMAP_SCROLL_WEATHER;
+        } else if (Known(call, 0) && call->values[0] == 15) {
+            // Whether the module gives the colors of its tables to the particles every frame (0x0C1BCB68)
+            state->tableColors = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->tableColorsOn = Known(call, 1) && call->values[1] != 0;
         }
+        break;
+    case SCNMAP_WEATHER_ENABLE:
+        if (Known(call, 0) && call->values[0] == 1) {
+            state->weather = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->weatherOn = Known(call, 1) && call->values[1] != 0;
+        }
+        break;
+    case SCNMAP_WEATHER:
+        WeatherCall(state, call);
+        break;
+    case SCNMAP_RAIN_SNOW:
+        RainSnowCall(state, call);
         break;
     case SCNMAP_BACK_COLORS:
         if (!Known(call, 0))
@@ -662,7 +835,7 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
     out->frame = frame;
     out->address = call->address;
     out->id = call->id;
-    out->count = call->count < 6 ? call->count : 6;
+    out->count = call->count < VM_MAX_ARGUMENTS ? call->count : VM_MAX_ARGUMENTS;
     memcpy(out->values, call->values, out->count * sizeof(uint32_t));
     out->known = (uint16_t)(call->known & ((1u << out->count) - 1));
     bool known0 = (call->known & 1) != 0, known1 = (call->known & 2) != 0;
