@@ -610,7 +610,7 @@ A list of fixed or animated cameras, each one with a 4-digit ID. The game files 
 |------:|------------------|-------------|
 | 0–2   | Always           | Position X, Y, Z |
 | 3–5   | Always           | Target X, Y, Z (the point the camera looks at) |
-| next  | If `flags & 0x20` | Roll in degrees (usually 0) |
+| next  | If `flags & 0x20` | Roll in degrees, as in [AUTH](AUTH): a positive one turns the picture clockwise (usually 0) |
 | next  | If `flags & 0x40` | Horizontal field of view in degrees, as in the [AUTH cameras](AUTH#acam--camera) (usually 60) |
 
 Most cameras have curves of one key (a fixed camera). The camera of the `ACAM` chunk of [AUTH](AUTH) has the same curves, with the value `0x61` in the place of `flags`.

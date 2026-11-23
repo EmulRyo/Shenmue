@@ -27,8 +27,9 @@ Camera3D Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float 
     if (Vector3Equals(position, target))
         target.z -= 1.0f;
     Vector3 forward = Vector3Normalize(Vector3Subtract(target, position));
+    // A positive roll turns the picture clockwise, as in the game
     float roll = AUTH_CurveValue(&curves[AUTH_CAMERA_ROLL], time, 0.0f);
-    Vector3 up = Vector3RotateByAxisAngle((Vector3) { 0.0f, 1.0f, 0.0f }, forward, roll * DEG2RAD);
+    Vector3 up = Vector3RotateByAxisAngle((Vector3) { 0.0f, 1.0f, 0.0f }, forward, -roll * DEG2RAD);
     float fov = AUTH_CurveValue(&curves[AUTH_CAMERA_FOV], time, defaultFov);
     return (Camera3D) { position, target, up, VerticalFov(fov > 1.0f && fov < 179.0f ? fov : defaultFov), CAMERA_PERSPECTIVE };
 }

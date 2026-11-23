@@ -26,7 +26,7 @@ typedef enum {
 typedef enum {
     AUTH_CAMERA_X, AUTH_CAMERA_Y, AUTH_CAMERA_Z,
     AUTH_CAMERA_TARGET_X, AUTH_CAMERA_TARGET_Y, AUTH_CAMERA_TARGET_Z,
-    AUTH_CAMERA_ROLL,   // Probably the roll, in degrees
+    AUTH_CAMERA_ROLL,   // Roll, in degrees: a positive one turns the picture clockwise
     AUTH_CAMERA_FOV,    // Degrees
 } AUTH_CameraCurve;
 
