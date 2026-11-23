@@ -21,7 +21,9 @@
 #include "render/freeCamera.h"
 #include "render/scene3D.h"
 #include "render/skyRender.h"
+#include "render/waterRender.h"
 #include "render/weatherRender.h"
+#include "game/lineWalk.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
@@ -57,6 +59,9 @@ static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (i
 static SkyRender g_fadeRender;  // The sky that appears in a crossfade
 static bool g_skyRenderInit;
 static WeatherRender g_weatherRender;   // The particles of the rain and the snow, kept from a map to the next
+static WaterRender g_waterRender;       // The surface of water of the program
+static LineWalk g_walks[SCNDISPLAY_WALKS];          // Of the characters that follow a path, by path of the display
+static SCNDisplay_Walk g_walkPaths[SCNDISPLAY_WALKS]; // Their path, to start again when it changes
 static bool g_weatherRenderInit;
 MAPINFOView_Options g_mapOptions = {
     .layers = { [LAYER_MAP] = true, [LAYER_DOORS] = true, [LAYER_SHAPES] = true, [LAYER_CHARACTERS] = true },
@@ -505,6 +510,50 @@ static void UpdateInput(Rectangle scene) {
     g_map.time += Scene3D_FrameTime();
 }
 
+bool MAPINFOView_WalkTransform(uint32_t id, float y, float frame, Matrix* transform) {
+    const SCNDisplay* display = MapDate_Display();
+    for (uint32_t i = 0; display != NULL && i < display->walkCount; i++) {
+        const SCNDisplay_Walk* path = &display->walks[i];
+        if (path->character != id || path->speed <= 0.0f)
+            continue;
+        // From the start again for another path (another map or date)
+        LineWalk* walk = &g_walks[i];
+        if (memcmp(&g_walkPaths[i], path, sizeof(*path)) != 0) {
+            g_walkPaths[i] = *path;
+            LineWalk_Start(walk, path, y);
+        }
+        LineWalk_Advance(walk, path, frame > 0.0f ? (uint32_t)frame : 0);
+        float angles[3], position[3] = { walk->position[0], y, walk->position[2] };
+        LineWalk_Angles(walk, angles);
+        *transform = Scene3D_PlaceTransform(0.0f, angles, position);
+        return true;
+    }
+    return false;
+}
+
+// The instance of a character of the map that follows a path of the program, at the height of its script
+static void WalkInstance(const MapCharacter* character, float frame, MT5Render_Instance* instance) {
+    const char* id = character->info.id;
+    if (strlen(id) != 4 || character->info.human)
+        return;
+    uint32_t idValue = (uint32_t)(uint8_t)id[0] | (uint32_t)(uint8_t)id[1] << 8 | (uint32_t)(uint8_t)id[2] << 16 |
+        (uint32_t)(uint8_t)id[3] << 24;
+    if (MAPINFOView_WalkTransform(idValue, character->info.position[1], frame, &instance->transform))
+        instance->center = Vector3Transform(instance->model->mesh.center, instance->transform);
+}
+
+// The surface of water of the program, if any
+static void DrawWater(float frame) {
+    const SCNDisplay* display = MapDate_Display();
+    if (display == NULL || !display->water.present)
+        return;
+    char content[1024];
+    if (!MapProgram_ContentFolder(g_map.filename, content, sizeof(content)) ||
+        !WaterRender_Load(&g_waterRender, TextFormat("%s/%s", content, display->water.texture)))
+        return;
+    WaterRender_Draw(&g_waterRender, &display->water, frame);
+}
+
 // The visible instances: the models of the map, the doors and the characters (only the visible ones have an instance),
 // with the changes of another view if it isn't NULL
 static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
@@ -582,7 +631,9 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
             g_map.visibleInstances[count++].lighting = mapLighting;
         }
     }
-    // In the order of MAPINFOModels_ShowCharacters, which gives an instance to the shown characters with a model
+    // In the order of MAPINFOModels_ShowCharacters, which gives an instance to the shown characters with a model; those
+    // that follow a path placed at the frame
+    float frame = changes != NULL ? changes->frame : g_map.time * 30.0f;
     uint32_t instance = g_map.characterInstances;
     for (uint32_t i = 0; i < g_map.characterCount && instance < g_map.instanceCount && g_mapOptions.layers[LAYER_CHARACTERS]; i++) {
         const MapCharacter* character = &g_map.characters[i];
@@ -591,6 +642,7 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
         float fade = changes != NULL && changes->characterFade != NULL ? changes->characterFade(character->info.id) : 0.0f;
         if (fade < 1.0f) {
             g_map.visibleInstances[count] = g_map.instances[instance];
+            WalkInstance(character, frame, &g_map.visibleInstances[count]);
             // The objects (e.g. the doors DOOR and DOR2 of scene/02/toki) are lit as the map, without the light of the people
             g_map.visibleInstances[count].lighting = character->info.human || mapLighting == NULL ? lighting : mapLighting;
             g_map.visibleInstances[count++].fade = fade;
@@ -599,6 +651,8 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
     }
     if (count > 0)
         MT5Render_DrawInstances(&g_map.render, g_map.visibleInstances, count, camera);
+    if (g_mapOptions.layers[LAYER_MAP])
+        DrawWater(frame);
 }
 
 bool MAPINFOView_LightsShown(void) {

@@ -199,7 +199,7 @@ void Test_MapState(const TestContext* context) {
     SetTraceLogLevel(LOG_WARNING);  // The decompression of the PKF/PKS files
     CorpusList list = Corpus_ScnFiles(context->content);
     uint32_t maps = 0, withPackages = 0, models = 0, loaded = 0, renamed = 0, withScroll = 0, backs = 0;
-    uint32_t withWeather = 0, withLater = 0, withVolume = 0, withTable = 0, entries = 0;
+    uint32_t withWeather = 0, withLater = 0, withVolume = 0, withTable = 0, entries = 0, withWalks = 0, walks = 0, withWater = 0;
     SCNDisplay* display = malloc(sizeof(SCNDisplay));
     for (uint32_t i = 0; i < list.count && display != NULL; i++) {
         uint8_t* data;
@@ -224,6 +224,9 @@ void Test_MapState(const TestContext* context) {
                 list.files[i].name, f);
         }
         withScroll += display->firstScroll != SCNMAP_SCROLL_UNKNOWN;
+        withWalks += display->walkCount > 0;
+        walks += display->walkCount;
+        withWater += display->water.present;
         // The weather module at the first frame: enabled, its volumes without particles and its tables of them
         const SCNMap_State* state = &display->map;
         withWeather += display->mapFollowed && state->weather == SCNMAP_SET && state->weatherOn;
@@ -262,6 +265,16 @@ void Test_MapState(const TestContext* context) {
                 FirstSlot(&setup, display, "op99#030", "JYUU") == 4 && FirstSlot(&setup, display, "op99#024", "OMO") == 5,
                 "op00: slots of the models of op99.afs");
             CHECK_EQ(display->firstScroll, 7, "op00: first scroll shown (the slot 0 of SCLM)");
+            // The carps KOI0 to KOI5 swim around the pond, in its water
+            const SCNDisplay_Walk* koi = SCNDisplay_FindWalk(display, 0x30494F4B);  // 'KOI0'
+            CHECK(display->walkCount == 6 && koi != NULL && koi->pointCount == 7 && koi->loops && koi->speed > 0.0079f &&
+                koi->speed < 0.0081f && koi->points[0][0] == 9.2f && koi->points[0][1] == 7.2f && koi->points[0][2] == 0.4f,
+                "op00: paths of the carps");
+            const SCNDisplay_Water* water = &display->water;
+            CHECK(water->present && strcmp(water->texture, "model/object/trlake1.pvr") == 0 &&
+                strcmp(water->model, "model/object/trsea025.mt6") == 0 && water->position[0] == 9.3f &&
+                water->position[1] == -0.08f && water->position[2] == 11.0f && water->scale == 0.25f && water->color[0] == 255 &&
+                water->color[1] == 169 && water->color[2] == 190 && water->color[3] == 125, "op00: water of the pond");
             CheckOp00Cutscenes(&program, &setup, &mapinfo);
         }
         if (strcmp(name, "scenario/act03_m3fb.scn") == 0) {
@@ -294,6 +307,7 @@ void Test_MapState(const TestContext* context) {
     Test_Info("%u maps enable the weather module at their first frame (%u at any time), %u set a volume without particles, "
         "%u give tables of volumes (%u entries)", withWeather, withLater, withVolume, withTable, entries);
     Test_Info("%u sets of FOG chunks with their BACK chunk", backs);
+    Test_Info("%u maps give %u paths to characters, %u create a surface of water", withWalks, walks, withWater);
     Test_Info("%u maps, %u with packages of MAP models: %u models, %u loaded by the programs or the maps, %u in a slot "
         "other than the number of their name; %u programs show a scroll", maps, withPackages, models, loaded, renamed,
         withScroll);

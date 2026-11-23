@@ -36,6 +36,24 @@
 #define SCNDISPLAY_READ_WORD    4
 #define SCNDISPLAY_WRITE_WORD   14
 #define SCNDISPLAY_DOORS        128     // Door records at most
+// The paths that the characters follow (e.g. the carps KOI0 to KOI5 in the pond of scene/01/op00): LineWalk (0x04C)
+// with the operation 'LW' << 16 | n gives a character a list of points to go through (module LNWK of 1ST_READ.BIN PAL,
+// 0x0C0EE758), that it follows every frame (0x0C0ED832)
+#define SCNDISPLAY_LINE_WALK    0x04C
+#define SCNDISPLAY_WALK_START   0x4C570000  // (operation, character, &points, value, flags): follows the points
+#define SCNDISPLAY_WALK_SPEED   0x4C570001  // (operation, character, speed): its distance per frame (float)
+#define SCNDISPLAY_WALKS        16
+#define SCNDISPLAY_WALK_POINTS  32
+#define SCNDISPLAY_WALK_POINT_SIZE 16       // short ?, short type, X, Z, radius (floats)
+#define SCNDISPLAY_WALK_NEXT    0           // Types of the points: go on to the next point
+#define SCNDISPLAY_WALK_LOOP    3           // End of the list (4 bytes), back to the first point
+#define SCNDISPLAY_WALK_STOP    5           // Stop there
+// The water of the module 0x163 (0x0C160B5C, its operations at 0x0C18A410 to 0x0C18D600): operation 0 creates a
+// surface of water (&position, folder, texture, folder, model, scale, flags), 24 gives its color (?, R, G, B)
+#define SCNDISPLAY_WATER        0x163
+#define SCNDISPLAY_WATER_CREATE 0
+#define SCNDISPLAY_WATER_COLOR  24
+#define SCNDISPLAY_WATER_NAME   32
 
 typedef enum {
     SCNDISPLAY_UNSET,       // The program doesn't show or hide the slot at the start
@@ -61,6 +79,26 @@ typedef struct {
     uint8_t     events;     // Of the day (WEATHER_EVENT_* of weather.h)
 } SCNDisplay_Time;
 
+// A path given to a character (the first one given to it, at any time)
+typedef struct {
+    uint32_t    character;  // Its ID ('KOI0')
+    uint32_t    pointCount;
+    float       points[SCNDISPLAY_WALK_POINTS][3];  // X, Z, and the distance at which the point is reached
+    bool        loops;      // Back to the first point after the last one, else it stops there
+    float       speed;      // Distance per frame of the game (1/30 s), 0 if not given
+} SCNDisplay_Walk;
+
+// The surface of water that the program creates first, at any time
+typedef struct {
+    bool        present;
+    float       position[3];
+    char        texture[SCNDISPLAY_WATER_NAME]; // e.g. "model/object/trlake1.pvr"
+    char        model[SCNDISPLAY_WATER_NAME];   // e.g. "model/object/trsea025.mt6"
+    float       scale;
+    uint8_t     color[4];   // ?, R, G, B (255, 169, 190, 125 for the pond of scene/01/op00, 0 then the color of the
+                            // sea for the harbor); 255 if not given
+} SCNDisplay_Water;
+
 typedef struct {
     uint8_t     slots[SCNDISPLAY_SLOTS];    // SCNDisplay_Slot of each MAP model
     uint32_t    slotCalls;                  // Calls to 0x098 run before the first yield, with a known slot
@@ -84,7 +122,13 @@ typedef struct {
     SCNMap_Volume volumes[SCNMAP_VOLUMES];  // The first volumes without particles that it sets (0x179, 38 and 43) and
     SCNMap_VolumeTable volumeTables[SCNMAP_VOLUMES]; // tables of them that it gives (39 and 44), at any time (e.g. by a
                                             // thread started later)
+    uint32_t    walkCount;                  // The paths of the characters, at any time
+    SCNDisplay_Walk walks[SCNDISPLAY_WALKS];
+    SCNDisplay_Water water;
 } SCNDisplay;
+
+// The path given to a character, NULL if none
+const SCNDisplay_Walk* SCNDisplay_FindWalk(const SCNDisplay* display, uint32_t character);
 
 // Runs the program at a time. map: what the map loads at its start, NULL not to follow the state of the map. Returns
 // false on memory error

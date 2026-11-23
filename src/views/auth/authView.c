@@ -806,6 +806,9 @@ static void DrawCharacters(Camera3D camera) {
         float fade = ProgramFade(placed->idValue);
         if (fade >= 1.0f)
             continue;
+        // Along the path that the program gives it, at the height where it places it (e.g. the carps of scene/01/op00)
+        if (!placed->human)
+            MAPINFOView_WalkTransform(placed->idValue, transform.m13, g_auth.time * AUTH_FRAME_RATE, &transform);
         AUTHPose_PosePlaced(placed);
         MT5Render_Model* instanced = &g_auth.models[placed->model].model;
         g_auth.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
@@ -929,6 +932,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
     g_mapChanges.lighting = CutsceneLighting();
+    g_mapChanges.frame = g_auth.time * AUTH_FRAME_RATE;
     if (map) {
         MAPINFOView_DrawMap(camera, &g_mapChanges);
         // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second

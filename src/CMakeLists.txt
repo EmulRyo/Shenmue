@@ -145,6 +145,8 @@ set(SRC
     src/audio/sndSynth.h
     src/audio/sndSynthInternal.h
 
+    src/game/lineWalk.c
+    src/game/lineWalk.h
     src/game/mapDate.c
     src/game/mapDate.h
     src/game/mapFiles.c
@@ -167,6 +169,8 @@ set(SRC
     src/render/scene3D.h
     src/render/skyRender.c
     src/render/skyRender.h
+    src/render/waterRender.c
+    src/render/waterRender.h
     src/render/weatherRender.c
     src/render/weatherRender.h
 

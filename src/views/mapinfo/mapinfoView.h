@@ -44,6 +44,9 @@ typedef struct {
     const MAPINFO_Fog* fog;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
+    // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
+    // time of the view
+    float   frame;
 } MAPINFOView_Changes;
 
 // Whether the characters are lit by the lights of the map (the Lights toggle), else from the camera (always for the
@@ -69,6 +72,11 @@ bool MAPINFOView_CharacterLight(uint32_t group, float color[3]);
 // eyes of its tree), from camera, inside a 3D mode begun by another view (the cutscenes of the map), with the changes of
 // that view (NULL for none). Does nothing if the view isn't open
 void MAPINFOView_DrawMap(Camera3D camera, const MAPINFOView_Changes* changes);
+// The transform of a character (its ID, e.g. 'KOI0') that follows a path given by the program of the map (lineWalk.h),
+// at a height and at a frame of the game (1/30 s): from the first point of the path at the frame 0. Returns false if
+// the program gives it no path, or no speed. The paths of the persons (e.g. Ryo, AKIR, in scene/01/d000) are given by
+// the programs for their events: the callers don't move them
+bool MAPINFOView_WalkTransform(uint32_t id, float y, float frame, Matrix* transform);
 // Draws the sky of the open map seen from camera in area (pixels of the screen, with the aspect ratio of the camera), as
 // the view shows it (its Sky toggle and its date), before a 3D mode begun by another view. Does nothing if the view isn't
 // open or the map has no sky

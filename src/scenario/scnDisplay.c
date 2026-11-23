@@ -123,6 +123,100 @@ static void NoteState(const SCNMap_Setup* map, const SCNMap_State* state, SCNDis
     }
 }
 
+static float FloatOf(uint32_t bits) {
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+static uint32_t WordAt(const uint8_t* bytes) {
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+const SCNDisplay_Walk* SCNDisplay_FindWalk(const SCNDisplay* display, uint32_t character) {
+    for (uint32_t i = 0; i < display->walkCount; i++) {
+        if (display->walks[i].character == character)
+            return &display->walks[i];
+    }
+    return NULL;
+}
+
+static bool IsConstantArgument(const SH4_Call* call, uint32_t index) {
+    return index < call->argumentCount && call->arguments[index].kind == SH4_VALUE_CONSTANT;
+}
+
+// The paths given to the characters by the calls with constant arguments, the first one of each character, with the
+// points of its list in the data up to its end (a point of another type than the next one). Read from the calls
+// rather than from the emulation, whose limits may leave the threads that give them unrun (e.g. the thread of the
+// carps of scene/01/op00, started after the packages of op99.afs are loaded)
+static void ReadWalks(const BC_Program* program, SCNDisplay* display) {
+    const SCN_Header* header = &program->scn->header;
+    if (header->end <= header->dataStart || header->end > header->size)
+        return;
+    const uint8_t* data = program->scn->data + header->dataStart;
+    uint32_t size = header->end - header->dataStart;
+    for (uint32_t c = 0; c < program->callCount; c++) {
+        const SH4_Call* call = &program->calls[c];
+        if (call->kind != SH4_CALL_GAME || call->id != SCNDISPLAY_LINE_WALK || !IsConstantArgument(call, 0) ||
+            call->arguments[0].value != SCNDISPLAY_WALK_START || !IsConstantArgument(call, 1) || call->argumentCount < 3 ||
+            call->arguments[2].kind != SH4_VALUE_DATA || display->walkCount >= SCNDISPLAY_WALKS ||
+            SCNDisplay_FindWalk(display, call->arguments[1].value) != NULL)
+            continue;
+        SCNDisplay_Walk path = { call->arguments[1].value, 0, { { 0 } }, false, 0.0f };
+        bool ended = false;
+        for (uint32_t i = 0, offset = call->arguments[2].value; i <= SCNDISPLAY_WALK_POINTS && offset + 4 <= size;
+            i++, offset += SCNDISPLAY_WALK_POINT_SIZE) {
+            uint32_t type = (uint32_t)data[offset + 2] | (uint32_t)data[offset + 3] << 8;
+            if (type != SCNDISPLAY_WALK_NEXT) {
+                path.loops = type == SCNDISPLAY_WALK_LOOP;
+                ended = type == SCNDISPLAY_WALK_LOOP || type == SCNDISPLAY_WALK_STOP;
+                break;
+            }
+            if (i == SCNDISPLAY_WALK_POINTS || offset + SCNDISPLAY_WALK_POINT_SIZE > size)
+                break;
+            for (int v = 0; v < 3; v++)
+                path.points[i][v] = FloatOf(WordAt(data + offset + 4 + v * 4));
+            path.pointCount++;
+        }
+        if (ended && path.pointCount > 0)
+            display->walks[display->walkCount++] = path;
+    }
+    for (uint32_t c = 0; c < program->callCount; c++) {
+        const SH4_Call* call = &program->calls[c];
+        if (call->kind != SH4_CALL_GAME || call->id != SCNDISPLAY_LINE_WALK || !IsConstantArgument(call, 0) ||
+            call->arguments[0].value != SCNDISPLAY_WALK_SPEED || !IsConstantArgument(call, 1) || !IsConstantArgument(call, 2))
+            continue;
+        SCNDisplay_Walk* walk = (SCNDisplay_Walk*)SCNDisplay_FindWalk(display, call->arguments[1].value);
+        if (walk != NULL && walk->speed == 0.0f)
+            walk->speed = FloatOf(call->arguments[2].value);
+    }
+}
+
+static void Water(Context* c, const VM_Call* call, const VM_Memory* memory) {
+    SCNDisplay_Water* water = &c->display->water;
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == SCNDISPLAY_WATER_CREATE && !water->present && call->count >= 8 && (call->known & 0x7E) == 0x7E) {
+        uint8_t bytes[12];
+        uint32_t known = 0;
+        if (!VM_ReadMemory(memory, call->values[1], sizeof(bytes), bytes, &known) || known != 0xFFF)
+            return;
+        char folder[SCNDISPLAY_WATER_NAME], name[SCNDISPLAY_WATER_NAME];
+        *water = (SCNDisplay_Water) { true, { 0 }, "", "", FloatOf(call->values[6]), { 255, 255, 255, 255 } };
+        for (int v = 0; v < 3; v++)
+            water->position[v] = FloatOf(WordAt(bytes + v * 4));
+        ProgramString(c->program, call->values[2], folder, sizeof(folder));
+        ProgramString(c->program, call->values[3], name, sizeof(name));
+        snprintf(water->texture, sizeof(water->texture), "%s/%s", folder, name);
+        ProgramString(c->program, call->values[4], folder, sizeof(folder));
+        ProgramString(c->program, call->values[5], name, sizeof(name));
+        snprintf(water->model, sizeof(water->model), "%s/%s", folder, name);
+    } else if (call->values[0] == SCNDISPLAY_WATER_COLOR && water->present && call->count >= 6 && (call->known & 0x3C) == 0x3C) {
+        for (int i = 0; i < 4; i++)
+            water->color[i] = (uint8_t)call->values[2 + i];
+    }
+}
+
 static void NoteMap(Context* c, VM_Memory* memory) {
     SCNMap_State state;
     SCNMap_Load(c->map, memory, &state);
@@ -184,6 +278,9 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         break;
     case SCNDISPLAY_ARRAY_ACCESS:
         AccessRecords(c, call, path, memory, answer);
+        break;
+    case SCNDISPLAY_WATER:
+        Water(c, call, memory);
         break;
     default:
         break;
@@ -283,6 +380,7 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
     }
     free(context.shown);
     free(context.hidden);
+    ReadWalks(program, display);
     return ok;
 }
 
