@@ -432,10 +432,9 @@ static void EyeLimits(const AUTHView_Face* face, bool left, float limits[4]) {
 
 // The angles of an eye (its node of the face model, whose parent is in a pose) that look at a point of the map, in
 // degrees: around its Y axis (down, the top of the head is Z) and its Z axis (to the left of the face, +Y), within its
-// limits. The eye looks to its X axis
-static Vector2 EyeAngles(const AUTHView_Face* face, const MT5Mesh_Node* node, Matrix parent, Matrix transform, const float point[3]) {
-    Matrix world = MatrixMultiply(parent, transform);
-    Vector3 local = Vector3Subtract(Vector3Transform((Vector3) { point[0], point[1], point[2] }, MatrixInvert(world)), node->position);
+// limits. The eye looks to its X axis; inverse is the inverse of the matrix of its parent in the map
+static Vector2 EyeAngles(const AUTHView_Face* face, const MT5Mesh_Node* node, Matrix inverse, const float point[3]) {
+    Vector3 local = Vector3Subtract(Vector3Transform((Vector3) { point[0], point[1], point[2] }, inverse), node->position);
     float limits[4];
     EyeLimits(face, (node->id & 0xFFFF) == AUTHFACES_EYE_LEFT, limits);
     float down = atan2f(-local.z, sqrtf(local.x * local.x + local.y * local.y)) * RAD2DEG;
@@ -444,31 +443,58 @@ static Vector2 EyeAngles(const AUTHView_Face* face, const MT5Mesh_Node* node, Ma
 }
 
 // Where the eyes look by a call of EyesLook of the program of the map: the front (modes 0 and 1), or a point
-static Vector2 CallAngles(const AUTHView_Face* face, const SCNCutscene_Face* call, const MT5Mesh_Node* node, Matrix parent,
-    Matrix transform) {
+static Vector2 CallAngles(const AUTHView_Face* face, const SCNCutscene_Face* call, const MT5Mesh_Node* node, Matrix inverse) {
     if (call == NULL || call->values[0] != SCNCUTSCENE_EYES_POINT || !(call->known & 8))
         return (Vector2) { 0.0f, 0.0f };
-    return EyeAngles(face, node, parent, transform, call->point);
+    return EyeAngles(face, node, inverse, call->point);
 }
 
-// The angles of an eye at a frame: from where the previous call of EyesLook for the character makes it look to where
-// the last one does, over the frames of the last one (the eyes follow the point)
+// The angles of an eye at a frame, simulated frame by frame as the game does (0x0C0BC3F4, 0x0C0BC494, 0x0C0BC75C): each
+// call of EyesLook for the character sets its target and restarts a count of its frames; each frame the eye moves by
+// what is left to the target divided by the frames left, and reaches it when the count ends. Looking at a point, the
+// target is recomputed every frame, and the programs that call it every frame (with 4 frames) make the eyes approach
+// the point by a quarter of what is left each frame. The targets use the pose of the head at the frame shown
 static Vector2 EyeAt(const AUTHView_Face* face, uint32_t idValue, float frame, const MT5Mesh_Node* node, Matrix parent, Matrix transform) {
     const SCNCutscene* program = &g_auth.program;
-    const SCNCutscene_Face* last = NULL, * before = NULL;
-    for (uint32_t i = 0; i < program->faceCount && (float)program->faces[i].frame <= frame; i++) {
-        const SCNCutscene_Face* call = &program->faces[i];
-        if (call->function == SCNCUTSCENE_EYES && call->character == idValue && (call->known & 1)) {
-            before = last;
-            last = call;
+    int32_t last = (int32_t)floorf(frame);
+    Vector2 eye = { 0.0f, 0.0f }, target = eye, step = eye, shown = eye;
+    const SCNCutscene_Face* look = NULL;
+    int32_t frames = 0, count = 0;
+    uint32_t i = 0;
+    while (i < program->faceCount && !(program->faces[i].function == SCNCUTSCENE_EYES && program->faces[i].character == idValue &&
+        (program->faces[i].known & 1)))
+        i++;
+    if (i == program->faceCount || (int32_t)program->faces[i].frame > last + 1)
+        return eye;
+    Matrix inverse = MatrixInvert(MatrixMultiply(parent, transform));
+    for (int32_t f = (int32_t)program->faces[i].frame; f <= last + 1; f++) {
+        bool point = look != NULL && look->values[0] == SCNCUTSCENE_EYES_POINT;
+        for (; i < program->faceCount && (int32_t)program->faces[i].frame <= f; i++) {
+            const SCNCutscene_Face* call = &program->faces[i];
+            if (call->function != SCNCUTSCENE_EYES || call->character != idValue || !(call->known & 1))
+                continue;
+            look = call;
+            point = call->values[0] == SCNCUTSCENE_EYES_POINT;
+            frames = point ? (int32_t)call->values[2] : (int32_t)AUTHFACES_FRONT_FRAMES;
+            count = 0;
+            target = CallAngles(face, call, node, inverse);
+            step = Vector2Scale(Vector2Subtract(target, eye), 1.0f / (float)(frames > 1 ? frames : 1));
         }
+        if (point) {
+            int32_t left = frames - count;
+            step = Vector2Scale(Vector2Subtract(target, eye), 1.0f / (float)(left > 1 ? left : 1));
+        }
+        if (++count > frames) {
+            count = frames;
+            eye = target;
+        }
+        else
+            eye = Vector2Add(eye, step);
+        if (f == last)
+            shown = eye;
     }
-    Vector2 to = CallAngles(face, last, node, parent, transform);
-    if (last == NULL)
-        return to;
-    float frames = last->values[0] == SCNCUTSCENE_EYES_POINT ? (float)last->values[2] : AUTHFACES_FRONT_FRAMES;
-    float t = Clamp((frame - (float)last->frame) / fmaxf(frames, 1.0f), 0.0f, 1.0f);
-    return Vector2Lerp(CallAngles(face, before, node, parent, transform), to, t);
+    // Between two frames of the game, the eyes go from where the first one leaves them to where the next one does
+    return Vector2Lerp(shown, eye, frame - (float)last);
 }
 
 MT5Render_Model* AUTHFaces_Pose(uint32_t character, const Matrix* body, Matrix transform) {
