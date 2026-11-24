@@ -21,6 +21,8 @@ void SCNWeather_Defaults(SCNWeather* out) {
     memcpy(out->farSizes, farSizes, sizeof(farSizes));
     memcpy(out->farVelocities, farVelocities, sizeof(farVelocities));
     memcpy(out->farRandomVelocities, farRandomVelocities, sizeof(farRandomVelocities));
+    static const float densities[SCNMAP_PARTICLES] = { 1.5f, 1.15f, 0.95f };
+    memcpy(out->densities, densities, sizeof(densities));
 }
 
 // The value of a curve of WEATHER.BIN at the date for a level (the ripples follow the rain, the clouds CLUD)
@@ -59,8 +61,25 @@ void SCNWeather_At(const SCNMap_State* state, const WEATHER_File* weather, const
         SCNSky_AirAt(weather, date, &air);
         memcpy(out->colors, air.particles, sizeof(out->colors));
     }
+    // The layers of the objects around the camera (the first one unless it was taken out, and those of the program),
+    // and the boxes
+    uint8_t cameraLayers = state->defaultOff ? 0 : (uint8_t)~state->particlesRemoved;
+    for (int a = 0; a < SCNMAP_AREAS; a++) {
+        const SCNMap_Area* area = &state->areas[a];
+        if (area->handle == 0 || area->layers == 0)
+            continue;
+        if (!area->box)
+            cameraLayers |= area->layers;
+        else
+            out->boxes[out->boxCount++] = *area;
+    }
+    static const float caps[SCNMAP_PARTICLES] = { 2.5f, 4.0f, 4.0f };
     for (int p = 0; p < SCNMAP_PARTICLES; p++) {
-        out->shown[p] = (state->particlesRemoved & (1u << p)) == 0;
+        if (state->densitySet & (1u << p))
+            out->densities[p] = state->densities[p] < 0.0f ? 0.0f : state->densities[p] > caps[p] ? caps[p] : state->densities[p];
+    }
+    for (int p = 0; p < SCNMAP_PARTICLES; p++) {
+        out->shown[p] = (cameraLayers & (1u << p)) != 0;
         if (state->colorSet & (1u << p))
             out->colors[p] = state->colors[p];
         if (state->sizeSet & (1u << p)) {

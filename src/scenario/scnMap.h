@@ -67,6 +67,7 @@
 #define SCNMAP_WEATHER_ENABLE   0x174   // (1, 1 / 0)
 #define SCNMAP_WEATHER          0x176   // (1, 0 / 1): follow the date or not; (13, kind, back, frames, value)
 #define SCNMAP_RAIN_SNOW        0x179   // (operation, ...)
+#define SCNMAP_WEATHER_AREA     0x178   // (1, n), (6, x, y, z, width, height, depth), (7, object), (8, n), (9), (10), (11)
 
 // The levels of the weather module (0 to 1)
 typedef enum {
@@ -119,6 +120,18 @@ typedef struct {
     uint8_t     pad;
     uint32_t    disabled[SCNMAP_VOLUME_ENTRIES / 32]; // Bit e: entry e disabled (operation 42 / 47 with 0)
 } SCNMap_VolumeTable;
+
+#define SCNMAP_AREAS            6       // Objects of the particles created by the program (0x178 1, 6 and 8), at most
+
+// An object of the particles created by the program: around the camera, or in a fixed box
+typedef struct {
+    uint32_t    handle;         // Returned to the program (SCNMap_Answer), 0 if free
+    uint8_t     box;            // Fixed box (0x178 6, objects GBLS), else around the camera (1 and 8)
+    uint8_t     layers;         // Bit p: it has the layer of the particles p (0x179 2 / 11 / 20 add it to every object)
+    uint8_t     pad[2];
+    float       center[3];      // Of the box, in the coordinates of the game
+    float       size[3];        // Its full sides
+} SCNMap_Area;
 
 // A package of the folder of a map with MAP models, as the programs name it (the PKF/PKS files, or the pair of entries
 // of an AFS file named <AFS>#<index of the PKF>, e.g. "op99#026"), in lower case
@@ -201,6 +214,14 @@ typedef struct {
     float       randomVelocities[2][3];
     SCNMap_Volume volumes[SCNMAP_VOLUMES];
     SCNMap_VolumeTable tables[SCNMAP_VOLUMES];
+    // The objects of the particles (0x178): the first one, around the camera from the start of the map, is taken out of
+    // the module by 10 (it keeps no layer then) and put back by 11, with the three layers in every object; particlesRemoved
+    // above are those of this first object
+    uint8_t     defaultOff;
+    uint8_t     densitySet;                     // Bit p: the density of the particles p given by 0x179 2 / 11 / 20
+    uint8_t     pad3[2];
+    float       densities[SCNMAP_PARTICLES];    // Particles per cube of the volume of a layer, as given (capped when used)
+    SCNMap_Area areas[SCNMAP_AREAS];
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -254,7 +275,9 @@ int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model)
 // program and the values that it points to in the memory
 bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame, SCNMap_Call* out);
 // The answer of the game that the emulation knows: Package (1, 0, ?, AFS) opens an AFS file and returns a handle that
-// the program gives back to the operation 8, here the address of the name of the AFS. Returns false if none
+// the program gives back to the operation 8, here the address of the name of the AFS; WeatherArea (1 / 6 / 8) creates
+// an object of the particles that the program deletes with 7, here a handle made of the address of the call. Returns
+// false if none
 bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer);
 // The state in the memory of the game of a path (that at the start of the map if it isn't set), and its update
 void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state);

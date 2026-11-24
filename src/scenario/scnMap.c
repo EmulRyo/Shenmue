@@ -395,7 +395,7 @@ bool SCNMap_Changes(int32_t id) {
     switch (id) {
     case SCNMAP_PACKAGE: case SCNMAP_MAP_DISPLAY: case SCNMAP_MAP_OPACITY: case SCNMAP_SCROLL: case SCNMAP_SKY_WEATHER:
     case SCNMAP_BACK_COLORS: case SCNMAP_SKY_SHOWN: case SCNMAP_FOG: case SCNMAP_FOG_ENABLE: case SCNMAP_FOG_SET:
-    case SCNMAP_WEATHER_ENABLE: case SCNMAP_WEATHER: case SCNMAP_RAIN_SNOW:
+    case SCNMAP_WEATHER_ENABLE: case SCNMAP_WEATHER: case SCNMAP_RAIN_SNOW: case SCNMAP_WEATHER_AREA:
         return true;
     default:
         return false;
@@ -608,10 +608,21 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
         uint8_t bit = (uint8_t)(1u << particle);
         switch ((op - 2) % 9) {
         case 0:
+            // Added to every object in the module, with a density (0x0C1BD320)
             state->particlesRemoved &= (uint8_t)~bit;
+            for (int a = 0; a < SCNMAP_AREAS; a++) {
+                if (state->areas[a].handle != 0)
+                    state->areas[a].layers |= bit;
+            }
+            if (Known(call, 1)) {
+                state->densitySet |= bit;
+                state->densities[particle] = FloatOf(call->values[1]);
+            }
             break;
         case 1:
             state->particlesRemoved |= bit;
+            for (int a = 0; a < SCNMAP_AREAS; a++)
+                state->areas[a].layers &= (uint8_t)~bit;
             break;
         case 2:
         case 3: {
@@ -685,6 +696,66 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
     }
 }
 
+// The handle of the object of the particles created by a call to WeatherArea
+static uint32_t AreaHandle(uint32_t address) {
+    return 0x8C000000u | (address & 0x00FFFFFFu);
+}
+
+// WeatherArea (0x178, handler 0x0C173504): 1 and 8 create an object of the particles around the camera (0x0C1C3398,
+// 0x0C1C33C4), 6 one in a fixed box (objects GBLS, 0x0C1C0704: center and full sides), 7 deletes one; 9 deletes the
+// first object (0x0C1BDCC0), 10 takes it out of the module (0x0C1BDD4E), 11 puts it back if it is out (0x0C1BDD10), which
+// adds the three layers with their default densities to every object (0x0C1BC322). The new objects have no layer
+static void WeatherAreaCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    switch (call->values[0]) {
+    case 1:
+    case 6:
+    case 8: {
+        bool box = call->values[0] == 6;
+        if (box && (call->known & 0x7E) != 0x7E)
+            return;
+        for (int a = 0; a < SCNMAP_AREAS; a++) {
+            SCNMap_Area* area = &state->areas[a];
+            if (area->handle != 0)
+                continue;
+            *area = (SCNMap_Area) { .handle = AreaHandle(call->address), .box = box };
+            for (int c = 0; box && c < 3; c++) {
+                area->center[c] = FloatOf(call->values[1 + c]);
+                area->size[c] = FloatOf(call->values[4 + c]);
+            }
+            break;
+        }
+        break;
+    }
+    case 7:
+        for (int a = 0; a < SCNMAP_AREAS && Known(call, 1); a++) {
+            if (state->areas[a].handle == call->values[1]) {
+                state->areas[a] = (SCNMap_Area) { 0 };
+                break;
+            }
+        }
+        break;
+    case 9:
+    case 10:
+        state->defaultOff = 1;
+        break;
+    case 11:
+        if (state->defaultOff) {
+            state->defaultOff = 0;
+            state->particlesRemoved = 0;
+            state->densitySet = 0;
+            for (int a = 0; a < SCNMAP_AREAS; a++) {
+                if (state->areas[a].handle != 0)
+                    state->areas[a].layers = (1u << SCNMAP_PARTICLES) - 1;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -742,6 +813,9 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         break;
     case SCNMAP_RAIN_SNOW:
         RainSnowCall(state, call);
+        break;
+    case SCNMAP_WEATHER_AREA:
+        WeatherAreaCall(state, call);
         break;
     case SCNMAP_BACK_COLORS:
         if (!Known(call, 0))
@@ -875,6 +949,11 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
 }
 
 bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
+    if (call->id == SCNMAP_WEATHER_AREA && call->count > 0 && (call->known & 1) &&
+        (call->values[0] == 1 || call->values[0] == 6 || call->values[0] == 8)) {
+        *answer = (VM_Answer) { .known = true, .value = AreaHandle(call->address) };
+        return true;
+    }
     if (call->id != SCNMAP_PACKAGE || call->count < 4 || (call->known & 0xB) != 0xB || call->values[0] != 1 ||
         call->values[1] != 0)
         return false;

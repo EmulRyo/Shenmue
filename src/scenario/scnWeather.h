@@ -34,6 +34,13 @@ typedef struct {
     float       farSizes[2][2];
     float       farVelocities[2][3];
     float       farRandomVelocities[2][3];
+    // The particles created per cube of the volume of a layer: 1.5, 1.15 and 0.95 when the map starts (0x0C1BC322), or
+    // those given by the program, at most 2.5 for the rain and 4 for the snowfall (0x0C1BF324)
+    float       densities[SCNMAP_PARTICLES];
+    // The fixed boxes of particles (0x178 6), with the parameters of the near layers; shown above are the layers around
+    // the camera
+    uint32_t    boxCount;
+    SCNMap_Area boxes[SCNMAP_AREAS];
 } SCNWeather;
 
 // The weather of a state of the map (NULL: none, the module isn't enabled) at a date and a frame of a run with time
