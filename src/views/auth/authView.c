@@ -814,6 +814,8 @@ static void DrawCharacters(Camera3D camera) {
         g_auth.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
             fade, CharacterLighting(placed->human) };
     }
+    // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
+    MT5Render_SetFog(&g_auth.render, ShowsMap() ? MAPINFOView_Fog() : NULL);
     MT5Render_DrawInstances(&g_auth.render, g_auth.instances, count, camera);
 
     for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {

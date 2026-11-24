@@ -72,6 +72,9 @@ bool MAPINFOView_CharacterLight(uint32_t group, float color[3]);
 // eyes of its tree), from camera, inside a 3D mode begun by another view (the cutscenes of the map), with the changes of
 // that view (NULL for none). Does nothing if the view isn't open
 void MAPINFOView_DrawMap(Camera3D camera, const MAPINFOView_Changes* changes);
+// The fog that the last call to MAPINFOView_DrawMap gave to the models (off if it drew none or the sky is hidden): the
+// game fogs the people and the objects of the cutscenes as the map, with the same fog table of the frame
+const MT5Render_Fog* MAPINFOView_Fog(void);
 // The transform of a character (its ID, e.g. 'KOI0') that follows a path given by the program of the map (lineWalk.h),
 // at a height and at a frame of the game (1/30 s): from the first point of the path at the frame 0. Returns false if
 // the program gives it no path, or no speed. The paths of the persons (e.g. Ryo, AKIR, in scene/01/d000) are given by

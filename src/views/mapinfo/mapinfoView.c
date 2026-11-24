@@ -571,6 +571,7 @@ static void DrawModels(Camera3D camera, const MAPINFOView_Changes* changes) {
         fog = (MT5Render_Fog) { true, source.nearDistance, source.farDistance, source.density, { ((source.color >> 16) & 0xFF) / 255.0f,
             ((source.color >> 8) & 0xFF) / 255.0f, (source.color & 0xFF) / 255.0f } };
     MT5Render_SetFog(&g_map.render, &fog);
+    g_map.fog = fog;
     // The characters lit by the lights of the other view, by the weather module (its ambient light and the intensity of
     // its light 0, shown with the direction and the color of its tables, which the game doesn't set), or by the map.
     // The models of the map and the doors are lit by the lights of the interiors too, else from the camera: only their
@@ -713,8 +714,13 @@ const char* MAPINFOView_Path(void) {
 }
 
 void MAPINFOView_DrawMap(Camera3D camera, const MAPINFOView_Changes* changes) {
+    g_map.fog = (MT5Render_Fog) { 0 };
     if (g_map.open)
         DrawModels(camera, changes);
+}
+
+const MT5Render_Fog* MAPINFOView_Fog(void) {
+    return &g_map.fog;
 }
 
 static void DrawShape(const MAPINFO_Shape* shape, Color color) {
