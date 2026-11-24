@@ -1011,12 +1011,16 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         c->packagesRead = true;
         ReadPackages(c, memory);
     }
+    // The packages are loaded (Package (0, 2) answers 0): the programs wait while it isn't 0, between the cutscenes (e.g.
+    // op00 between its cutscenes 0 and 1) and during them (e.g. the thread of the cutscene 1 of op00 waits for a package
+    // before it loads OOSAKI, the tree in front of the camera of the cutscene 2). The loads end at once
+    bool loaded = call->id == SCNCUTSCENE_PACKAGE && Known(call, 0) && Known(call, 1) && call->values[0] == 0 &&
+        call->values[1] == 2;
     // After its end, only the first cutscene played next (the calls aren't the cutscene's)
     if (frame >= c->frames) {
         CharacterCall(c, memory, call, true, answer);
         SCNMap_Answer(call, answer);
-        // The packages loaded (Package (0, 2): the programs wait while it isn't 0, e.g. op00 between its cutscenes 0 and 1)
-        if (call->id == SCNCUTSCENE_PACKAGE && Known(call, 0) && Known(call, 1) && call->values[0] == 0 && call->values[1] == 2)
+        if (loaded)
             *answer = (VM_Answer) { .known = true, .value = 0 };
         else if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] == 0xFFFFFFFF)
             *answer = (VM_Answer) { .known = true, .value = 0 };
@@ -1027,6 +1031,8 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
     }
     CharacterCall(c, memory, call, true, answer);
     MapCall(c, (int32_t)frame, call, memory, answer);
+    if (loaded)
+        *answer = (VM_Answer) { .known = true, .value = 0 };
     switch (call->id) {
     case SCNCUTSCENE_PLAY:
         if (Known(call, 0) && call->values[0] == 0xFFFFFFFF)

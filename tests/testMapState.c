@@ -83,21 +83,22 @@ static const SCNCutscene_Hand* CarriedHand(const SCNCutscene* cutscene, uint32_t
     return last;
 }
 
-// The frames since a music command carried to a cutscene, -1 if none
+// The frames since a music command at the start of a cutscene: carried to it, or called at its frame 0 (0). -1 if none
 static int32_t CarriedMusic(const SCNCutscene* cutscene, uint32_t command) {
     int32_t before = -1;
     for (uint32_t i = 0; i < cutscene->soundCount; i++) {
-        if (cutscene->sounds[i].carried && cutscene->sounds[i].command == command)
-            before = (int32_t)cutscene->sounds[i].before;
+        const SCNCutscene_Sound* sound = &cutscene->sounds[i];
+        if (sound->command == command && (sound->carried || sound->frame == 0))
+            before = sound->carried ? (int32_t)sound->before : 0;
     }
     return before;
 }
 
-// The bank of a slot carried to a cutscene, "" if none
+// The bank of a slot at the start of a cutscene, carried to it or loaded at its frame 0, "" if none
 static const char* CarriedBank(const SCNCutscene* cutscene, uint32_t slot) {
     const char* name = "";
     for (uint32_t i = 0; i < cutscene->bankCount; i++) {
-        if (cutscene->banks[i].carried && cutscene->banks[i].slot == slot)
+        if ((cutscene->banks[i].carried || cutscene->banks[i].frame == 0) && cutscene->banks[i].slot == slot)
             name = cutscene->banks[i].name;
     }
     return name;
@@ -155,6 +156,16 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     } else
         CHECK(false, "op00: cutscene 4 not run");
     SCNCutscene_Free(&cutscene);
+    // Cutscene 2: OOSAKI, the tree in front of the camera, loaded by the thread of the cutscene 1 (after a wait for a
+    // package during the cutscene) in the slot 4 that JYUU left, shown
+    if (SCNCutscene_Run(program, 2, NULL, frames[2], &scene, &cutscene) && cutscene.found &&
+        SCNCutscene_MapAt(&cutscene, setup, 0, &state)) {
+        CHECK_EQ(SCNMap_SlotOf(setup, &state, SCNMap_FindPackage(setup, "op99#028"), "OOSAKI"), 4,
+            "op00 cutscene 2: slot of OOSAKI");
+        CHECK((state.shown & 0x1F) == 0x11, "op00 cutscene 2: slots 0 and 4 shown (0x%X)", state.shown);
+    } else
+        CHECK(false, "op00: cutscene 2 not run");
+    SCNCutscene_Free(&cutscene);
     // Cutscene 5: the right hand of Lan Di (SORY), shown at the frame 65 of the cutscene 19, is still shown
     if (SCNCutscene_Run(program, 5, NULL, frames[5], &scene, &cutscene) && cutscene.found) {
         const SCNCutscene_Hand* hand = CarriedHand(&cutscene, 0x59524F53, 1);   // SORY
@@ -163,7 +174,8 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     } else
         CHECK(false, "op00: cutscene 5 not run");
     SCNCutscene_Free(&cutscene);
-    // Cutscenes 26, 27 and 25: the music of bgm049.snd (0x42A8), played before the 26, goes on
+    // Cutscenes 26, 27 and 25: the music of bgm049.snd (0x42A8), played before the 26 (at its frame 0: the run from the
+    // start of its function gets past the loads), goes on
     for (uint32_t i = 0; i < 3; i++) {
         const uint32_t slots[3] = { 26, 27, 25 };
         const int32_t before[3] = { 0, (int32_t)frames[26], (int32_t)(frames[26] + frames[27]) };
