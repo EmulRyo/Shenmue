@@ -49,9 +49,12 @@
 #define SCNDISPLAY_WALK_LOOP    3           // End of the list (4 bytes), back to the first point
 #define SCNDISPLAY_WALK_STOP    5           // Stop there
 // The water of the module 0x163 (0x0C160B5C, its operations at 0x0C18A410 to 0x0C18D600): operation 0 creates a
-// surface of water (&position, folder, texture, folder, model, scale, flags), 24 gives its color (?, R, G, B)
+// surface of water (&position, folder, texture, folder, model, scale, flags), drawn as a single tile of its model
+// centered on the position unless 10 gives the spacing of the tiles and how many are drawn around it (spacing X,
+// spacing Z, after X, before X, after Z, before Z), 24 gives its color (?, R, G, B)
 #define SCNDISPLAY_WATER        0x163
 #define SCNDISPLAY_WATER_CREATE 0
+#define SCNDISPLAY_WATER_TILES  10
 #define SCNDISPLAY_WATER_COLOR  24
 #define SCNDISPLAY_WATER_NAME   32
 
@@ -95,6 +98,9 @@ typedef struct {
     char        texture[SCNDISPLAY_WATER_NAME]; // e.g. "model/object/trlake1.pvr"
     char        model[SCNDISPLAY_WATER_NAME];   // e.g. "model/object/trsea025.mt6"
     float       scale;
+    float       spacing[2]; // Between the tiles along X and Z: 16 if not given
+    int32_t     tiles[4];   // Tiles drawn after and before the one at the position along X, then along Z: 0 if
+                            // not given (a single tile, as the pond of scene/01/op00)
     uint8_t     color[4];   // ?, R, G, B (255, 169, 190, 125 for the pond of scene/01/op00, 0 then the color of the
                             // sea for the harbor); 255 if not given
 } SCNDisplay_Water;

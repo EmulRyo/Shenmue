@@ -275,6 +275,8 @@ void Test_MapState(const TestContext* context) {
                 strcmp(water->model, "model/object/trsea025.mt6") == 0 && water->position[0] == 9.3f &&
                 water->position[1] == -0.08f && water->position[2] == 11.0f && water->scale == 0.25f && water->color[0] == 255 &&
                 water->color[1] == 169 && water->color[2] == 190 && water->color[3] == 125, "op00: water of the pond");
+            CHECK(water->spacing[0] == 4.0f && water->spacing[1] == 4.0f && water->tiles[0] == 0 && water->tiles[1] == 1 &&
+                water->tiles[2] == 0 && water->tiles[3] == 1, "op00: tiles of the water of the pond");
             CheckOp00Cutscenes(&program, &setup, &mapinfo);
         }
         if (strcmp(name, "scenario/act03_m3fb.scn") == 0) {

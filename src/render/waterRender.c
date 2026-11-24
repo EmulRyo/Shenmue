@@ -32,22 +32,26 @@ bool WaterRender_Load(WaterRender* render, const char* path) {
 }
 
 void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, float frame) {
-    float side = (WATERRENDER_POINTS - 1) * water->scale;
+    float side = (WATERRENDER_POINTS - 1) * water->scale, half = side * 0.5f;
     if (!water->present || render->texture.id == 0 || !(side > 0.0f))
         return;
-    float half = WATERRENDER_TILES * side * 0.5f, y = water->position[1];
-    float x0 = water->position[0] - half, z0 = water->position[2] - half;
-    float scroll = fmodf(frame * WATERRENDER_SCROLL, 1.0f);
+    int32_t after[2] = { water->tiles[0], water->tiles[2] }, before[2] = { water->tiles[1], water->tiles[3] };
+    for (int a = 0; a < 2; a++) {
+        after[a] = after[a] < 0 ? 0 : after[a] > WATERRENDER_TILES ? WATERRENDER_TILES : after[a];
+        before[a] = before[a] < 0 ? 0 : before[a] > WATERRENDER_TILES ? WATERRENDER_TILES : before[a];
+    }
+    float y = water->position[1], scroll = fmodf(frame * WATERRENDER_SCROLL, 1.0f);
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
-    rlCheckRenderBatchLimit(WATERRENDER_TILES * WATERRENDER_TILES * 4);
     rlSetTexture(render->texture.id);
-    rlBegin(RL_QUADS);
-    rlColor4ub(water->color[1], water->color[2], water->color[3], 255);
-    for (int i = 0; i < WATERRENDER_TILES; i++) {
-        for (int j = 0; j < WATERRENDER_TILES; j++) {
-            float x = x0 + i * side, z = z0 + j * side, s = side;
+    for (int i = -before[1]; i <= after[1]; i++) {
+        for (int j = -before[0]; j <= after[0]; j++) {
+            float x = water->position[0] + j * water->spacing[0] - half, z = water->position[2] + i * water->spacing[1] - half;
+            float s = side;
+            rlCheckRenderBatchLimit(4);
+            rlBegin(RL_QUADS);
+            rlColor4ub(water->color[1], water->color[2], water->color[3], 255);
             rlTexCoord2f(scroll, scroll * 0.5f);
             rlVertex3f(x, y, z);
             rlTexCoord2f(scroll, 1.0f + scroll * 0.5f);
@@ -56,9 +60,9 @@ void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, 
             rlVertex3f(x + s, y, z + s);
             rlTexCoord2f(1.0f + scroll, scroll * 0.5f);
             rlVertex3f(x + s, y, z);
+            rlEnd();
         }
     }
-    rlEnd();
     rlSetTexture(0);
     rlDrawRenderBatchActive();
     rlEnableDepthMask();

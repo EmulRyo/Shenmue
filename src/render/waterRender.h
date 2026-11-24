@@ -6,13 +6,13 @@
 #include "scenario/scnDisplay.h"
 
 // Drawing of the surface of water that a program creates with the module 0x163 (scnDisplay.h, e.g. the pond of the
-// garden of scene/01/op00, the sea of the harbor of scene/03/ma00): a flat surface centered on its position, of
-// WATERRENDER_TILES by WATERRENDER_TILES tiles of the side of its model, a grid of 17 by 17 points spaced by its scale
-// (trsea025.mt6 and grid025.bin by 0.25, TRSEA4.MT6 by 4), with its texture (e.g. trlake1.pvr, translucent) repeated
-// on each tile, tinted by the red, green and blue of its color, and moved slowly. The map hides it where its ground is
-// above it. The game makes waves on the grid and draws textures that it generates every frame: not done here
+// garden of scene/01/op00, the sea of the harbor of scene/03/ma00): flat tiles of the side of its model, a grid of 17
+// by 17 points spaced by its scale (trsea025.mt6 and grid025.bin by 0.25, TRSEA4.MT6 by 4), the first one centered on
+// its position and the others around it as the program gives them, with its texture (e.g. trlake1.pvr, translucent)
+// on each tile, tinted by the red, green and blue of its color, and moved slowly. The game makes waves on the grid and
+// draws textures that it generates every frame: not done here
 
-#define WATERRENDER_TILES   8       // Per side (the table of 8 by 8 of the module, 0x0C18B958)
+#define WATERRENDER_TILES   64      // At most around the first tile, along each direction
 #define WATERRENDER_POINTS  17      // Per side of the grid of a tile
 #define WATERRENDER_SCROLL  0.0004f // Of the texture, in tiles per frame of the game (1/30 s)
 
