@@ -76,6 +76,7 @@ typedef struct {
     uint32_t            poolBankCount;
     uint32_t            poolBankCapacity;
     SCNCutscene_Bank*   poolBanks;
+    bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
 } Context;
 
 // A call to a function of the program that loads the package of a character (SCNCUTSCENE_PACKAGE until
@@ -346,9 +347,17 @@ static void NotSkipped(const BC_Program* program, VM_Memory* memory) {
 
 // The variables in which the program reads Ryo's position and angles (GetPosition and GetAngle of AKIR to a variable,
 // e.g. var_D4 of scenario/act01_d000.scn, read by the thread of the loop of the game and used by that of the loop of
-// the map to know where Ryo is): his position and angles at the start of the cutscene
+// the map to know where Ryo is): his position and angles at the start of the cutscene. From the entry point, the others
+// are 0: the game clears the area of the variables when it loads the program of the map (in the work area of the scene,
+// 0x0C0BAD94 of 1ST_READ.BIN)
 static void Initialize(void* context, VM_Memory* memory) {
     const Context* c = context;
+    static const uint8_t zeros[32] = { 0 };
+    uint32_t size = c->fromEntry ? c->program->scn->header.variableSize : 0;
+    for (uint32_t offset = 0; offset < size; offset += sizeof(zeros)) {
+        uint32_t count = size - offset < sizeof(zeros) ? size - offset : sizeof(zeros);
+        VM_WriteMemory(memory, VM_VARIABLES_BASE + offset, count, zeros, count == 32 ? 0xFFFFFFFFu : (1u << count) - 1);
+    }
     NotSkipped(c->program, memory);
     if (c->scene == NULL || !c->scene->ryo)
         return;
@@ -1600,7 +1609,9 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         return false;
     }
     VM_Environment environment = { &context, OnCall, NULL, OnCapture, true, distances, SCNCUTSCENE_MAX_WAITS, Initialize, 0, NULL };
+    context.fromEntry = true;
     VM_Snapshot* snapshot = VM_Capture(program, &environment);
+    context.fromEntry = false;
     int start = snapshot != NULL ? BC_FunctionAt(program, program->scn->header.entry) : -1;
     // From the functions that give the slot as a constant to a call that plays it, when the emulation from the entry
     // point doesn't get to it (a call deep in the loops of the map, e.g. the cutscene 16 of scene/01/d000, played by

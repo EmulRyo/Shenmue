@@ -16,9 +16,10 @@
 // slots when the programs load them, whatever their names (the models of the packages of scene/01/op00/op99.afs, ALLMAP
 // of scene/03/ma00 loaded by scene/03/m3fb before its own package, SOKO_01 of scene/03/mksg after MPK00), the scrolls of
 // the slots of the SCLM chunk (SCROLL07 shown by scene/01/op00), and the cutscenes of scene/01/op00, played one after the
-// other (a chain): their order without skip, OMADO hidden in the cutscene 4, the colors of the background, the right
-// hand of Lan Di carried from the cutscene 19 to the 5, the music of bgm049.snd going on in the cutscenes 26, 27 and 25,
-// OMO in the slot 5 in the cutscene 28, the music of tsm006.snd started before the 30 going on in the 31
+// other (a chain): their order without skip, the fog of the cutscene 0 (set by a thread that tests a variable, 0 at the
+// start), OMADO hidden in the cutscene 4, the colors of the background, the right hand of Lan Di carried from the
+// cutscene 19 to the 5, the music of bgm049.snd going on in the cutscenes 26, 27 and 25, OMO in the slot 5 in the
+// cutscene 28, the music of tsm006.snd started before the 30 going on in the 31
 
 static const SCNDisplay_Time g_time = { 1986, 12, 2, 10, 0, 0 };
 
@@ -155,6 +156,16 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
             "op00 cutscene 4: colors of the background");
     } else
         CHECK(false, "op00: cutscene 4 not run");
+    SCNCutscene_Free(&cutscene);
+    // Cutscene 0: the fog of the snowy morning, set by func_2F29, a thread started before it
+    // if var_4 (0 at the start) isn't 1
+    if (SCNCutscene_Run(program, 0, NULL, frames[0], &scene, &cutscene) && cutscene.found &&
+        SCNCutscene_MapAt(&cutscene, setup, 0, &state)) {
+        CHECK(state.fog == SCNMAP_SET && state.fogEnabled == SCNMAP_SET && state.fogOn && state.fogValues[1] == 190.0f &&
+            state.fogColor == 0xFF515767, "op00 cutscene 0: fog (%g to %g, #%08X)", state.fogValues[0], state.fogValues[1],
+            state.fogColor);
+    } else
+        CHECK(false, "op00: cutscene 0 not run");
     SCNCutscene_Free(&cutscene);
     // Cutscene 2: OOSAKI, the tree in front of the camera, loaded by the thread of the cutscene 1 (after a wait for a
     // package during the cutscene) in the slot 4 that JYUU left, shown

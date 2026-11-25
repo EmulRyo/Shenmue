@@ -76,7 +76,9 @@
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
 // the map), then changed by the calls during the cutscene. The other threads of the program before the cutscene aren't
-// followed
+// followed. The variables of the program are 0 at the start of the map, as the game clears its area (e.g. var_4 of
+// scene/01/op00, the lighting set last, which func_2F29 tests before it sets the fog, the colors of the background and
+// the lights of the snowy morning of the cutscene 0)
 // The packages of the characters: a function of the program that loads a package (0x13C (0, 0, folder, name)) named by
 // one of its parameters until the character named by another one exists (0x166 (1, character)), called with the values
 // of two variables of the program (e.g. func(var_118, var_11C) of scenario/act01_d000.scn, the can CAN1 of the drink
