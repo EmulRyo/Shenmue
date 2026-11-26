@@ -18,7 +18,8 @@
 // the slots of the SCLM chunk (SCROLL07 shown by scene/01/op00), and the cutscenes of scene/01/op00, played one after the
 // other (a chain): their order without skip, the fog of the cutscene 0 (set by a thread that tests a variable, 0 at the
 // start), OMADO hidden in the cutscene 4, the colors of the background, the right hand of Lan Di carried from the
-// cutscene 19 to the 5, the music of bgm049.snd going on in the cutscenes 26, 27 and 25, OMO in the slot 5 in the
+// cutscene 19 to the 5, the streamed music OPEN1 going on in the cutscenes 0 to 3 and OPEN2 started before the 4, the
+// music of bgm049.snd going on in the cutscenes 26, 27 and 25, OMO in the slot 5 in the
 // cutscene 28, the music of tsm006.snd started before the 30 going on in the 31
 
 static const SCNDisplay_Time g_time = { 1986, 12, 2, 10, 0, 0 };
@@ -185,6 +186,27 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     } else
         CHECK(false, "op00: cutscene 5 not run");
     SCNCutscene_Free(&cutscene);
+    // Cutscenes 0 to 3: the streamed music OPEN1, played before the 0 (at its frame 0), goes on; OPEN2 before the 4
+    for (uint32_t slot = 0; slot <= 4; slot++) {
+        if (SCNCutscene_Run(program, slot, NULL, frames[slot], &scene, &cutscene) && cutscene.found) {
+            uint32_t before = 0;
+            for (uint32_t s = 0; s < slot && slot < 4; s++)
+                before += frames[s];
+            const char* expected = slot < 4 ? "OPEN1" : "OPEN2";
+            const SCNCutscene_Bank* stream = NULL;
+            for (uint32_t i = 0; i < cutscene.bankCount; i++) {
+                const SCNCutscene_Bank* bank = &cutscene.banks[i];
+                if (bank->function == SCNCUTSCENE_STREAM && bank->slot == SCNCUTSCENE_STREAM_SLOT &&
+                    (bank->carried || bank->frame == 0))
+                    stream = bank;
+            }
+            CHECK(stream != NULL && strcmp(stream->name, expected) == 0 && (stream->carried ? stream->before : 0) == before,
+                "op00 cutscene %u: streamed music %s %u frames before, expected %s %u", slot, stream != NULL ? stream->name : "none",
+                stream != NULL && stream->carried ? stream->before : 0, expected, before);
+        } else
+            CHECK(false, "op00: cutscene %u not run", slot);
+        SCNCutscene_Free(&cutscene);
+    }
     // Cutscenes 26, 27 and 25: the music of bgm049.snd (0x42A8), played before the 26 (at its frame 0: the run from the
     // start of its function gets past the loads), goes on
     for (uint32_t i = 0; i < 3; i++) {

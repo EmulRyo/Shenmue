@@ -33,7 +33,11 @@
 //                 it, "SELECT" loads the music chosen by the game); SoundBanks (0x0F3): the banks of the 8 slots at
 //                 once, a name per argument (0 keeps the slot). The music is usually in the slot 2, the ambient sounds
 //                 (amb*.snd) in the slots 1 and 3
-//   SetPosition   (0x018) and SetAngle (0x01D): (character, flags, &vector) place a character of the map or of the
+//   StreamMusic   (0x15C): (name, 0) plays a music clip streamed from the disc, by its name among the entries of the
+//                 music AFS files of the stream folder of the scene (bgm01.afs to bgm03.afs, xWMA clips on PC): the
+//                 prologue of scene/01/op00 plays OPEN1 before its first cutscene and OPEN2 before the cutscene 4. It is
+//                 given as a bank (function 0x15C) of the slot SCNCUTSCENE_STREAM_SLOT, the clip in its name
+//   SetPosition  (0x018) and SetAngle (0x01D): (character, flags, &vector) place a character of the map or of the
 //                 package of the cutscene that the AUTH file doesn't declare (e.g. the phone books TBK1 and TBK2 of the
 //                 cutscene of scene/01/d000/auth.pks). The flags 0x20000000, 0x10000000 and 0x08000000 select X, Y and Z,
 //                 0x80000000 adds the vector. The angles are integers (0x10000 = 360°). The flag 0x40000000 transforms
@@ -85,7 +89,8 @@
 // chosen at the vending machine), loads that package for that character: the one of the values that the variables have
 // at the start of the cutscene (SPRT, the drink set by the program before the choice of the player)
 // The cutscenes played before (with a chain, SCNCutscene_NewChain): the programs play cutscenes one after the other
-// (e.g. the intro of scene/01/op00: 0 to 4, 18, 19, 5 to 17, 20, 21 and 24, then 26, 27 and 25 with the music of
+// (e.g. the intro of scene/01/op00: 0 to 3 with the streamed music OPEN1 started before the 0, 4, 18, 19, 5 to 17, 20,
+// 21 and 24 with OPEN2 started before the 4, then 26, 27 and 25 with the music of
 // bgm049.snd started before the 26, then 28 to 46 with tsm006.snd started before the 30), and what the earlier ones
 // leave goes on in the next ones: the detailed hands (the right hand of SORY shown at the frame 65 of the 19 is still
 // shown in the 5), the music that plays, the volume of the slots, the banks loaded, the MAP models, the sky and the
@@ -103,6 +108,8 @@
 #define SCNCUTSCENE_SOUND_BANK  0x16D   // (0, slot, name, 0)
 #define SCNCUTSCENE_SOUND_BANKS 0x0F3   // (8 names)
 #define SCNCUTSCENE_SOUND_SLOTS 8
+#define SCNCUTSCENE_STREAM      0x15C   // (name, 0): plays a streamed music clip
+#define SCNCUTSCENE_STREAM_SLOT SCNCUTSCENE_SOUND_SLOTS // The slot of the streamed music among the banks
 #define SCNCUTSCENE_SOUND_MUSIC 0xA8    // Low byte of a command that plays a music sequence
 #define SCNCUTSCENE_SOUND_SLOT  0xA0    // Low byte of a command that sets a value of a slot
 #define SCNCUTSCENE_SLOT_VOLUME 0x04    // Bits 8 to 15 of a command of a slot: its volume
@@ -288,9 +295,9 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNCUTSCENE_SOUND_BANK or SCNCUTSCENE_SOUND_BANKS
-    uint32_t    slot;
-    char        name[SCNCUTSCENE_NAME_SIZE];    // e.g. "bgm013.snd", "FREE" or "SELECT"
+    uint32_t    function;   // SCNCUTSCENE_SOUND_BANK, SCNCUTSCENE_SOUND_BANKS or SCNCUTSCENE_STREAM
+    uint32_t    slot;       // SCNCUTSCENE_STREAM_SLOT for a streamed music clip
+    char        name[SCNCUTSCENE_NAME_SIZE];    // e.g. "bgm013.snd", "FREE" or "SELECT", or the clip ("OPEN1")
     bool        carried;    // Loaded before the cutscene, at the frame 0
     uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Bank;

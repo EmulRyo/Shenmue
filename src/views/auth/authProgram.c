@@ -200,6 +200,8 @@ static bool CreateProgramItems(void) {
             frames = TextFormat("-%u", program->banks[item->first].before);
         if (item->kind == PROGRAM_SOUND)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s", frames, SoundText(item->first));
+        else if (item->kind == PROGRAM_BANK && program->banks[item->first].function == SCNCUTSCENE_STREAM)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Music stream %s", frames, program->banks[item->first].name);
         else if (item->kind == PROGRAM_BANK)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Bank %u %s", frames, program->banks[item->first].slot,
                 program->banks[item->first].name);
@@ -373,10 +375,16 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
         Properties_Hex(properties, "Address", sound->address);
     } else if (item->kind == PROGRAM_BANK) {
         const SCNCutscene_Bank* bank = &program->banks[item->first];
-        Properties_Text(properties, "Function", bank->function == SCNCUTSCENE_SOUND_BANK ?
-            TextFormat("SoundBank (0x%03X)", SCNCUTSCENE_SOUND_BANK) : TextFormat("SoundBanks (0x%03X)", SCNCUTSCENE_SOUND_BANKS));
-        Properties_Int(properties, "Slot", (int)bank->slot);
-        Properties_Text(properties, "Bank", bank->name);
+        if (bank->function == SCNCUTSCENE_STREAM) {
+            Properties_Text(properties, "Function", TextFormat("StreamMusic (0x%03X)", SCNCUTSCENE_STREAM));
+            Properties_Text(properties, "Clip", bank->name);
+            Properties_Text(properties, "Audio", AUTHMusic_HasStream(item->first) ? "found" : "not found");
+        } else {
+            Properties_Text(properties, "Function", bank->function == SCNCUTSCENE_SOUND_BANK ?
+                TextFormat("SoundBank (0x%03X)", SCNCUTSCENE_SOUND_BANK) : TextFormat("SoundBanks (0x%03X)", SCNCUTSCENE_SOUND_BANKS));
+            Properties_Int(properties, "Slot", (int)bank->slot);
+            Properties_Text(properties, "Bank", bank->name);
+        }
         Properties_Hex(properties, "Address", bank->address);
     } else if (item->kind == PROGRAM_LIGHT) {
         const SCNCutscene_Light* first = &program->lights[item->first];

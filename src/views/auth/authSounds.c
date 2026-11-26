@@ -187,6 +187,27 @@ static bool LoadLipSync(const FilePathList* roots, const char* scene, const char
     return false;
 }
 
+int16_t* AUTHSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate) {
+    FilePathList roots = AudioRoots(sceneFolder);
+    const char* scene = Path_LastComponent(sceneFolder);
+    int16_t* pcm = NULL;
+    XWM_Info info = { 0 };
+    for (int n = 1; n <= 9 && pcm == NULL; n++) {
+        char afs[AUTHSOUNDS_NAME_SIZE];
+        snprintf(afs, sizeof(afs), "bgm%02d", n);
+        pcm = DecodeVoice(&roots, scene, afs, clip, &info);
+    }
+    FreeRoots(&roots);
+    // The clips are mono: the first channel of another
+    if (pcm != NULL && info.channels > 1) {
+        for (uint32_t i = 0; i < info.frameCount; i++)
+            pcm[i] = pcm[i * info.channels];
+    }
+    *frameCount = pcm != NULL ? info.frameCount : 0;
+    *sampleRate = pcm != NULL ? info.sampleRate : 0;
+    return pcm;
+}
+
 static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
     FilePathList roots = AudioRoots(sceneFolder);
     const char* scene = Path_LastComponent(sceneFolder);
@@ -456,7 +477,7 @@ static int CompareCues(const void* a, const void* b) {
 // The music of the program of the map: the banks of its music commands, with the names of the cutscene
 static void LoadMusic(const AUTH_Sequence* sequence, const char* sceneFolder, const char* mapinfo, const char* name,
     const SCNCutscene* program) {
-    if (program == NULL || program->soundCount == 0)
+    if (program == NULL || (program->soundCount == 0 && program->bankCount == 0))
         return;
     char keys[AUTHSOUNDS_PROGRAM_BANKS][AUTHSOUNDS_NAME_SIZE];
     const char* keyPointers[AUTHSOUNDS_PROGRAM_BANKS];

@@ -487,10 +487,19 @@ static bool ProgramString(const BC_Program* program, const VM_Call* call, uint32
     return false;
 }
 
-// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot): the banks loaded. Returns their number
+// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot): the banks loaded; StreamMusic (name, 0): the
+// streamed music clip. Returns their number
 static uint32_t ReadBanks(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS]) {
     SCNCutscene_Bank bank = { frame, call->address, (uint32_t)call->id, 0, { 0 } };
     uint32_t count = 0;
+    if (call->id == SCNCUTSCENE_STREAM) {
+        // StreamMusic (name, 0): the clip in the slot of the streamed music
+        if (ProgramString(c->program, call, 0, bank.name, sizeof(bank.name))) {
+            bank.slot = SCNCUTSCENE_STREAM_SLOT;
+            banks[count++] = bank;
+        }
+        return count;
+    }
     if (call->id == SCNCUTSCENE_SOUND_BANK) {
         if (Known(call, 0) && call->values[0] == 0 && Known(call, 1) && call->values[1] < SCNCUTSCENE_SOUND_SLOTS &&
             ProgramString(c->program, call, 2, bank.name, sizeof(bank.name))) {
@@ -1065,6 +1074,7 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         break;
     case SCNCUTSCENE_SOUND_BANK:
     case SCNCUTSCENE_SOUND_BANKS:
+    case SCNCUTSCENE_STREAM:
         BankCall(c, frame, call);
         break;
     case SCNCUTSCENE_OPACITY:
@@ -1169,6 +1179,7 @@ static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot)
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
 #define CARRY_SOUNDS    24
+#define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -1184,7 +1195,7 @@ typedef struct {
     uint32_t    clock;
     uint32_t    soundCount;
     int32_t     sounds[CARRY_SOUNDS];   // The oldest first
-    int32_t     banks[SCNCUTSCENE_SOUND_SLOTS];
+    int32_t     banks[CARRY_BANKS];     // Of the slots, and the streamed music
     CarryHand   hands[CARRY_HANDS];
 } Carry;
 
@@ -1195,7 +1206,7 @@ static void InitCarry(Carry* carry) {
     memset(carry, 0, sizeof(*carry));
     carry->marker = CARRY_MARKER;
     carry->previous = -1;
-    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS; s++)
+    for (int s = 0; s < CARRY_BANKS; s++)
         carry->banks[s] = -1;
     for (int h = 0; h < CARRY_HANDS; h++)
         carry->hands[h].on = carry->hands[h].last = -1;
@@ -1284,7 +1295,7 @@ static void CarryBankCall(Context* c, Carry* carry, const SCNCutscene_Bank* call
     SCNCutscene_Bank bank = *call;
     bank.before = clock;
     int32_t index = Pool(c, (void**)&c->poolBanks, &c->poolBankCount, &c->poolBankCapacity, sizeof(bank), &bank);
-    if (index >= 0 && bank.slot < SCNCUTSCENE_SOUND_SLOTS)
+    if (index >= 0 && bank.slot < CARRY_BANKS)
         carry->banks[bank.slot] = index;
 }
 
@@ -1402,7 +1413,8 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         return;
     }
     case SCNCUTSCENE_SOUND_BANK:
-    case SCNCUTSCENE_SOUND_BANKS: {
+    case SCNCUTSCENE_SOUND_BANKS:
+    case SCNCUTSCENE_STREAM: {
         SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS];
         uint32_t count = ReadBanks(c, 0, call, banks);
         if (count == 0)
@@ -1425,7 +1437,7 @@ static void AddCarried(Context* c, const Carry* carry, uint32_t skipFrom, uint32
     SCNCutscene* cutscene = c->cutscene;
     cutscene->previous = carry->previous;
     cutscene->carriedFrames = carry->clock;
-    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS; s++) {
+    for (int s = 0; s < CARRY_BANKS; s++) {
         if (carry->banks[s] < 0)
             continue;
         SCNCutscene_Bank bank = c->poolBanks[carry->banks[s]];

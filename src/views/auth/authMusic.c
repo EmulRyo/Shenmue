@@ -9,6 +9,7 @@
 #include "formats/animation/auth.h"
 #include "formats/sound/snd.h"
 #include "views/auth/authMusic.h"
+#include "views/auth/authSounds.h"
 
 #define AUTHMUSIC_MAX_BANKS     128     // Banks named by the program of a map (77 at most)
 #define AUTHMUSIC_NAME_SIZE     32
@@ -42,12 +43,26 @@ typedef struct {
     int         sequence;
 } MusicCommand;
 
+// A music clip streamed by the program (StreamMusic), played from its call to its end
+typedef struct {
+    uint32_t    bank;           // Index of the banks of the program
+    int16_t*    pcm;            // Mono
+    uint32_t    frameCount;
+    uint32_t    sampleRate;
+    AudioStream stream;
+    float       start;          // Time of the call
+    uint64_t    position;       // Next frame given to the stream
+    bool        streaming;
+} MusicStream;
+
 static struct {
     const SCNCutscene*  program;
     uint32_t            bankCount;
     MusicBank*          banks;
     uint32_t            trackCount;
     MusicTrack*         tracks;
+    uint32_t            streamCount;
+    MusicStream*        streams;
     MusicCommand*       commands;   // One per sound command of the program
     uint32_t            commandCount;
     float               lastTime;
@@ -170,8 +185,10 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
     MusicCommand* command = &g_music.commands[sound];
     // The banks of the slots up to the command
     const char* slots[SCNCUTSCENE_SOUND_SLOTS] = { NULL };
-    for (uint32_t i = 0; i < program->bankCount && program->banks[i].frame <= music->frame; i++)
-        slots[program->banks[i].slot] = program->banks[i].name;
+    for (uint32_t i = 0; i < program->bankCount && program->banks[i].frame <= music->frame; i++) {
+        if (program->banks[i].slot < SCNCUTSCENE_SOUND_SLOTS)
+            slots[program->banks[i].slot] = program->banks[i].name;
+    }
     int bank = -1, slot = -1;
     for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS && bank < 0; s++) {
         int candidate = slots[s] != NULL ? LoadBank(sceneFolder, slots[s]) : -1;
@@ -221,6 +238,15 @@ void AUTHMusic_Free(void) {
         }
         SND_SynthDestroy(track->synth);
     }
+    for (uint32_t i = 0; i < g_music.streamCount; i++) {
+        MusicStream* stream = &g_music.streams[i];
+        if (IsAudioStreamValid(stream->stream)) {
+            StopAudioStream(stream->stream);
+            UnloadAudioStream(stream->stream);
+        }
+        free(stream->pcm);
+    }
+    free(g_music.streams);
     for (uint32_t i = 0; i < g_music.bankCount; i++) {
         if (g_music.banks[i].valid)
             SND_Free(&g_music.banks[i].bank);
@@ -248,13 +274,14 @@ static void FreeUnusedBanks(void) {
 void AUTHMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     const SCNCutscene* program) {
     AUTHMusic_Free();
-    if (sceneFolder == NULL || program == NULL || program->soundCount == 0)
+    if (sceneFolder == NULL || program == NULL || (program->soundCount == 0 && program->bankCount == 0))
         return;
     g_music.program = program;
     g_music.commandCount = program->soundCount;
-    g_music.commands = malloc(program->soundCount * sizeof(MusicCommand));
+    g_music.commands = malloc((program->soundCount + 1) * sizeof(MusicCommand));
+    g_music.streams = calloc(program->bankCount + 1, sizeof(MusicStream));
     g_music.buffer = malloc(AUTHMUSIC_BUFFER * 2 * sizeof(int16_t));
-    if (g_music.commands == NULL || g_music.buffer == NULL) {
+    if (g_music.commands == NULL || g_music.streams == NULL || g_music.buffer == NULL) {
         AUTHMusic_Free();
         return;
     }
@@ -277,6 +304,33 @@ void AUTHMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char
         if (track->synth == NULL || !IsAudioStreamValid(track->stream))
             Log_Error("[AUTHMusic_Load]: Failed to create the synthesizer of %s\n", g_music.banks[track->bank].name);
         Log_Info("[AUTHMusic_Load]: music of %s in the slot %d\n", g_music.banks[track->bank].name, track->slot);
+    }
+    // The streamed music clips
+    for (uint32_t i = 0; i < program->bankCount; i++) {
+        const SCNCutscene_Bank* bank = &program->banks[i];
+        if (bank->function != SCNCUTSCENE_STREAM)
+            continue;
+        g_music.info.music++;
+        MusicStream* stream = &g_music.streams[g_music.streamCount];
+        stream->bank = i;
+        stream->start = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
+        stream->pcm = AUTHSounds_DecodeMusicClip(sceneFolder, bank->name, &stream->frameCount, &stream->sampleRate);
+        if (stream->pcm == NULL || stream->frameCount == 0) {
+            Log_Warning("[AUTHMusic_Load]: The streamed music %s isn't in the music AFS files of the scene\n", bank->name);
+            free(stream->pcm);
+            stream->pcm = NULL;
+            continue;
+        }
+        stream->stream = LoadAudioStream(stream->sampleRate, 16, 1);
+        if (!IsAudioStreamValid(stream->stream)) {
+            free(stream->pcm);
+            stream->pcm = NULL;
+            continue;
+        }
+        g_music.info.found++;
+        g_music.streamCount++;
+        Log_Info("[AUTHMusic_Load]: streamed music %s (%.1f s) from %.2f s\n", bank->name,
+            (float)stream->frameCount / (float)stream->sampleRate, stream->start);
     }
     SetAudioStreamBufferSizeDefault(0);
     g_music.lastTime = -1.0f;
@@ -372,8 +426,39 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
     }
 }
 
+// Plays a streamed music clip at a time: from the frame of the time after a jump, else on from where it was, and stops
+// it out of the clip
+static void UpdateStream(MusicStream* stream, float time, bool jumped) {
+    float offset = time - stream->start;
+    if (offset < 0.0f || offset >= (float)stream->frameCount / (float)stream->sampleRate) {
+        if (stream->streaming)
+            StopAudioStream(stream->stream);
+        stream->streaming = false;
+        return;
+    }
+    if (jumped || !stream->streaming) {
+        StopAudioStream(stream->stream);
+        stream->streaming = false;
+        stream->position = (uint64_t)(offset * (float)stream->sampleRate);
+    }
+    int16_t* buffer = g_music.buffer;
+    for (int b = 0; b < 2 && IsAudioStreamProcessed(stream->stream); b++) {
+        uint64_t left = stream->position < stream->frameCount ? stream->frameCount - stream->position : 0;
+        uint32_t frames = left < AUTHMUSIC_BUFFER ? (uint32_t)left : AUTHMUSIC_BUFFER;
+        memcpy(buffer, stream->pcm + stream->position, frames * sizeof(int16_t));
+        memset(buffer + frames, 0, (AUTHMUSIC_BUFFER - frames) * sizeof(int16_t));
+        UpdateAudioStream(stream->stream, buffer, AUTHMUSIC_BUFFER);
+        stream->position += frames;
+    }
+    if (!stream->streaming) {
+        PlayAudioStream(stream->stream);
+        stream->streaming = true;
+    } else if (!IsAudioStreamPlaying(stream->stream))
+        ResumeAudioStream(stream->stream);
+}
+
 void AUTHMusic_Update(float time, bool playing, bool jumped) {
-    if (g_music.trackCount == 0)
+    if (g_music.trackCount == 0 && g_music.streamCount == 0)
         return;
     jumped |= time < g_music.lastTime || time - g_music.lastTime > AUTHMUSIC_JUMP;
     if (!playing) {
@@ -384,11 +469,17 @@ void AUTHMusic_Update(float time, bool playing, bool jumped) {
             if (IsAudioStreamValid(g_music.tracks[t].stream) && IsAudioStreamPlaying(g_music.tracks[t].stream))
                 PauseAudioStream(g_music.tracks[t].stream);
         }
+        for (uint32_t s = 0; s < g_music.streamCount; s++) {
+            if (IsAudioStreamPlaying(g_music.streams[s].stream))
+                PauseAudioStream(g_music.streams[s].stream);
+        }
         return;
     }
     jumped |= g_music.restart;
     g_music.restart = false;
     g_music.lastTime = time;
+    for (uint32_t s = 0; s < g_music.streamCount; s++)
+        UpdateStream(&g_music.streams[s], time, jumped);
     for (uint32_t t = 0; t < g_music.trackCount; t++) {
         MusicTrack* track = &g_music.tracks[t];
         if (track->synth == NULL || !IsAudioStreamValid(track->stream))
@@ -416,6 +507,14 @@ void AUTHMusic_Update(float time, bool playing, bool jumped) {
 
 void AUTHMusic_GetInfo(AUTHMusic_Info* info) {
     *info = g_music.info;
+}
+
+bool AUTHMusic_HasStream(uint32_t bank) {
+    for (uint32_t i = 0; i < g_music.streamCount; i++) {
+        if (g_music.streams[i].bank == bank)
+            return true;
+    }
+    return false;
 }
 
 const char* AUTHMusic_BankOf(uint32_t sound) {

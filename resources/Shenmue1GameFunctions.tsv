@@ -347,7 +347,7 @@ id	handler	arguments	name	description	character
 159	0x0C16BB80	6			
 15A	0x0C16BCB0				
 15B	0x0C1608C6	2			yes
-15C	0x0C16BC14	2			
+15C	0x0C16BC14	2	StreamMusic	Plays a music clip streamed from the disc: the entry named argument 0 (e.g. "OPEN1") of the music AFS files of the stream folder of the scene (bgm01.afs...), searched by 0x0C0B4370 among the open archives, in one of 2 stream players; argument 1 is 0. Returns a handle of the player	
 15D	0x0C1742C8	1			
 15E	0x0C160B40	0			
 15F	0x0C158CC8	2			yes

@@ -12,11 +12,13 @@
 // only one with that group among the banks loaded by the functions of the program with the names of the cutscene, the
 // banks of the SNDD chunk of the map, or all the banks of the program (e.g. 0x3FA8, the group of almost all the bgm*.snd
 // banks, plays bgm127.snd in the cutscene of scene/01/betd). Each bank plays in its slot: the commands 0xA0 of the slot
-// set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it
+// set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it. The music
+// clips that the program streams (StreamMusic 0x15C, e.g. OPEN1 in scene/01/op00) are the xWMA entries with their name
+// in the music AFS files of the scene (bgm01.afs...), played from their call to their end
 
 typedef struct {
-    uint32_t    music;          // Commands that play a music sequence
-    uint32_t    found;          // With the bank of their sequence
+    uint32_t    music;          // Commands that play a music sequence, and streamed music clips
+    uint32_t    found;          // With the bank of their sequence, or their clip
 } AUTHMusic_Info;
 
 // Finds the banks of the music commands of the program of the map with a cutscene, replacing the previous ones:
@@ -31,5 +33,7 @@ void AUTHMusic_Update(float time, bool playing, bool jumped);
 void AUTHMusic_GetInfo(AUTHMusic_Info* info);
 // The bank of a music command of the program (an index of its sounds), NULL if it isn't one or the bank wasn't found
 const char* AUTHMusic_BankOf(uint32_t sound);
+// Whether the clip of a streamed music of the program (an index of its banks) was found
+bool AUTHMusic_HasStream(uint32_t bank);
 
 #endif

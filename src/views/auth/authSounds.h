@@ -43,5 +43,9 @@ bool AUTHSounds_HasSound(uint32_t command);
 bool AUTHSounds_HasProgramSound(uint32_t sound);
 // The shapes of the mouth of the voice of a command (its lip-sync record), NULL if none
 const LIPSYNC_Record* AUTHSounds_LipSync(uint32_t command);
+// Decodes a music clip streamed by the program (StreamMusic, e.g. OPEN1): the entry with its name in the music AFS files
+// of the stream folder of the scene (bgm01.afs to bgm09.afs, extracted or not), in English or else in Japanese. Returns
+// the mono 16-bit samples (to be freed with free) and their count and rate, NULL if not found
+int16_t* AUTHSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate);
 
 #endif
