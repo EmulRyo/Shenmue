@@ -715,16 +715,26 @@ static void WeatherAreaCall(SCNMap_State* state, const SCNMap_Call* call) {
         bool box = call->values[0] == 6;
         if (box && (call->known & 0x7E) != 0x7E)
             return;
+        // A call that creates an object again replaces the one it created: the calls of a cutscene played before are
+        // applied again over those of the path of the program, which may have run them (e.g. the camera object of the
+        // cutscenes 0 to 2 of scene/01/op00, which a second copy would keep after its deletion, in the dojo)
+        uint32_t handle = AreaHandle(call->address);
+        int slot = -1;
         for (int a = 0; a < SCNMAP_AREAS; a++) {
-            SCNMap_Area* area = &state->areas[a];
-            if (area->handle != 0)
-                continue;
-            *area = (SCNMap_Area) { .handle = AreaHandle(call->address), .box = box };
-            for (int c = 0; box && c < 3; c++) {
-                area->center[c] = FloatOf(call->values[1 + c]);
-                area->size[c] = FloatOf(call->values[4 + c]);
+            if (state->areas[a].handle == handle) {
+                slot = a;
+                break;
             }
+            if (slot < 0 && state->areas[a].handle == 0)
+                slot = a;
+        }
+        if (slot < 0)
             break;
+        SCNMap_Area* area = &state->areas[slot];
+        *area = (SCNMap_Area) { .handle = handle, .box = box };
+        for (int c = 0; box && c < 3; c++) {
+            area->center[c] = FloatOf(call->values[1 + c]);
+            area->size[c] = FloatOf(call->values[4 + c]);
         }
         break;
     }
