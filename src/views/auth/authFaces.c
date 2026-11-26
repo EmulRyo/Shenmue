@@ -97,7 +97,14 @@ bool AUTHFaces_Load(uint32_t character, const char* face, const char* body, cons
         AUTHFaces_Free(character);
         return false;
     }
+    // The game skips the meshes of the head (0xFFBD) and of the low detail jaw (0xFFBC), whose strips the lip-sync of
+    // the bodies swaps, while the face is on (node callback 0x0C0ACC88); their children are still drawn
+    const MT5Mesh* bodyMesh = &model->model.mesh;
     result->hidden[head] = true;
+    for (uint32_t n = 0; n < bodyMesh->nodeCount; n++) {
+        if ((bodyMesh->nodes[n].id & 0xFFFF) == 0xFFBC)
+            result->hidden[n] = true;
+    }
     Log_Debug("    face %s%s\n", result->name, result->set != NULL ? "" : " (not animated)");
     return true;
 }
