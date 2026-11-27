@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 #include "core/bytes.h"
 #include "core/file.h"
@@ -171,6 +172,15 @@ static bool ReadSequence(AUTH_Sequence* sequence, const char* name) {
         AUTH_Free(sequence);
         return false;
     }
+    // The game plays the curves of the characters with the jumps of the map, and their rotations as angles
+    AUTH_Jumps jumps = AUTH_JumpsOfPath(name);
+    AUTH_SetCameraCurves(sequence->camera, jumps);
+    for (uint32_t i = 0; i < sequence->characterCount; i++) {
+        for (int c = 0; c < AUTH_CHARACTER_CURVES; c++) {
+            sequence->characters[i].curves[c].angle = c >= AUTH_CHARACTER_ROTATION_X && c <= AUTH_CHARACTER_ROTATION_Z;
+            sequence->characters[i].curves[c].jumps = (uint8_t)jumps;
+        }
+    }
     return true;
 }
 
@@ -190,59 +200,150 @@ bool AUTH_LoadFromMemory(const uint8_t* data, size_t size, const char* name, AUT
     return ReadSequence(sequence, name);
 }
 
-// Longest span between two keys that is a jump: one frame, with a margin for the rounding of the times
-#define AUTH_JUMP_SPAN (1.5f / AUTH_FRAME_RATE)
+// Most keys of a section: the game stops on a section of 200 keys
+#define AUTH_SECTION_KEYS 199
 
-// A span of one frame is a jump when its value changes this many times more than in a frame of the spans around it: most
-// spans of one frame change 1 to 2 times as much as their neighbours, few 4 to 8 times, and the jumps more
-#define AUTH_JUMP_RATIO 8.0f
-
-// Change of the value per frame in the span that ends at the first key with the time of times[key], 0 if there is none
-static float RateBefore(const AUTH_Curve* curve, uint32_t key) {
-    while (key > 0 && curve->times[key - 1] == curve->times[key])
-        key--;
-    if (key == 0)
-        return 0.0f;
-    return fabsf(curve->values[key] - curve->values[key - 1]) / ((curve->times[key] - curve->times[key - 1]) * AUTH_FRAME_RATE);
+// Number of keys of the section that starts at the key first: up to the first key with the same time as the next one
+static uint32_t SectionKeys(const AUTH_Curve* curve, uint32_t first) {
+    uint32_t count = curve->count - first;
+    for (uint32_t i = 0; i + 1 < count; i++) {
+        if (curve->times[first + i] == curve->times[first + i + 1])
+            return i + 1;
+    }
+    return count < AUTH_SECTION_KEYS ? count : AUTH_SECTION_KEYS;
 }
 
-// Change of the value per frame in the span that starts at the last key with the time of times[key], 0 if there is none
-static float RateAfter(const AUTH_Curve* curve, uint32_t key) {
-    while (key + 1 < curve->count && curve->times[key + 1] == curve->times[key])
-        key++;
-    if (key + 1 >= curve->count)
-        return 0.0f;
-    return fabsf(curve->values[key + 1] - curve->values[key]) / ((curve->times[key + 1] - curve->times[key]) * AUTH_FRAME_RATE);
+// Slopes at the keys of a section of count keys from first: the tangents of its first and last keys, and at the others
+// the slopes of a cubic spline through the keys (continuous second derivative), computed as the game does: the equations
+// of the inner keys ignore the tangents of the ends, and the elimination uses the span 1 for the second inner key and the
+// span 0 for the third (instead of the opposite)
+static void SectionSlopes(const AUTH_Curve* curve, uint32_t first, uint32_t count, float* slopes) {
+    const float* t = curve->times + first;
+    const float* v = curve->values + first;
+    slopes[0] = curve->tangents != NULL ? curve->tangents[first] : 0.0f;
+    slopes[count - 1] = curve->tangents != NULL ? curve->tangents[first + count - 1] : 0.0f;
+    if (count < 3)
+        return;
+    float h[AUTH_SECTION_KEYS], e[AUTH_SECTION_KEYS], c[AUTH_SECTION_KEYS], f[AUTH_SECTION_KEYS];
+    for (uint32_t i = 0; i + 1 < count; i++) {
+        h[i] = t[i + 1] - t[i];
+        e[i] = v[i + 1] - v[i];
+    }
+    // Tridiagonal system of the inner keys r + 1: h[r + 1] m[r] + 2 (h[r] + h[r + 1]) m[r + 1] + h[r] m[r + 2] =
+    // 3 (h[r + 1] e[r] / h[r] + h[r] e[r + 1] / h[r + 1]), solved without the terms of m[0] and m[count - 1]
+    uint32_t rows = count - 2;
+    c[0] = 2.0f * (t[2] - t[0]);
+    float sum = h[0] * e[1] / h[1] + h[1] * e[0] / h[0];
+    f[0] = sum + sum + sum;
+    for (uint32_t r = 1; r < rows; r++) {
+        float above = r == 1 ? h[1] : r == 2 ? h[0] : h[r - 1];
+        float ratio = h[r + 1] / c[r - 1];
+        c[r] = 2.0f * (t[r + 2] - t[r]) - ratio * above;
+        sum = h[r] * e[r + 1] / h[r + 1] + h[r + 1] * e[r] / h[r];
+        f[r] = sum + sum + sum - ratio * f[r - 1];
+    }
+    slopes[rows] = f[rows - 1] / c[rows - 1];
+    for (uint32_t r = rows - 1; r-- > 0;)
+        slopes[r + 1] = (f[r] - h[r] * slopes[r + 2]) / c[r];
+}
+
+// Whether the span of a section that ends at its key end (time > AUTH_JUMP_SPAN, span shorter than it) is a jump. The
+// spans around it are taken from the keys of the curve that aren't the twins of its keys
+static bool IsJump(const AUTH_Curve* curve, uint32_t first, uint32_t count, uint32_t end) {
+    uint32_t key = first + end - 1;
+    if (curve->jumps == AUTH_JUMPS_ALL)
+        return true;
+    int64_t previous = (int64_t)end - 2;
+    previous = first + (previous < 0 ? previous - 1 : previous);
+    uint64_t next = end + 1 >= count ? end + 2 : end + 1;
+    next += first;
+    bool hasPrevious = previous >= 0, hasNext = next < curve->count;
+    float previousSpan = hasPrevious ? curve->times[key] - curve->times[previous] : 0.0f;
+    if (curve->jumps == AUTH_JUMPS_AFTER_LONG)
+        return hasPrevious && previousSpan > AUTH_JUMP_SPAN;
+    float large = curve->angle ? AUTH_JUMP_ANGLE : AUTH_JUMP_CHANGE;
+    if (fabsf(curve->values[key + 1] - curve->values[key]) > large)
+        return true;
+    if (hasPrevious && previousSpan < AUTH_JUMP_SPAN && fabsf(curve->values[key] - curve->values[previous]) > large)
+        return true;
+    return hasNext && curve->times[next] - curve->times[key + 1] < AUTH_JUMP_SPAN &&
+        fabsf(curve->values[next] - curve->values[key + 1]) > large;
 }
 
 float AUTH_CurveValue(const AUTH_Curve* curve, float time, float fallback) {
     if (curve->count == 0)
         return fallback;
-    if (time <= curve->times[0])
-        return curve->values[0];
-    // Last key at or before the time: after a jump, the value of the second key
-    uint32_t low = 0, high = curve->count; // times[low] <= time < times[high]
-    while (high - low > 1) {
-        uint32_t middle = low + (high - low) / 2;
-        if (curve->times[middle] <= time)
-            low = middle;
-        else
-            high = middle;
+    // The section of the time: the game moves to the next section when the time reaches the last key of one
+    uint32_t first = 0, count;
+    for (;;) {
+        count = SectionKeys(curve, first);
+        // The game stays on a section of one key (none in the files)
+        if (count < 2 || time < curve->times[first])
+            return curve->values[first];
+        if (time < curve->times[first + count - 1])
+            break;
+        if (first + count >= curve->count)
+            return curve->values[first + count - 1];
+        first += count;
     }
-    uint32_t key = low;
-    if (key + 1 >= curve->count)
-        return curve->values[key];
+    uint32_t end = 1; // Key that ends the span of the time
+    while (curve->times[first + end] <= time)
+        end++;
+    float slopes[AUTH_SECTION_KEYS];
+    SectionSlopes(curve, first, count, slopes);
+    // Cubic Hermite curve between the two keys, as the game writes it (Bernstein form)
+    uint32_t key = first + end - 1;
     float t0 = curve->times[key], t1 = curve->times[key + 1];
-    // A span of one frame that changes much more than the spans around it is a jump at its end: there is no frame between
-    // its keys (e.g. a character placed where its motion left the hips when the next motion starts). Inside a movement,
-    // keys one frame apart are interpolated as the others (e.g. an object carried by a character)
-    if (t1 - t0 < AUTH_JUMP_SPAN) {
-        float change = fabsf(curve->values[key + 1] - curve->values[key]);
-        if (change > AUTH_JUMP_RATIO * fmaxf(RateBefore(curve, key), RateAfter(curve, key + 1)))
-            return curve->values[key];
+    float v0 = curve->values[key], v1 = curve->values[key + 1];
+    float span = t1 - t0, a = time - t0, b = t1 - time;
+    float control0 = slopes[end - 1] * span + (v0 + v0 + v0);
+    float control1 = (v1 + v1 + v1) - slopes[end] * span;
+    float value = control1 * (b * (a * a)) + (b * b) * a * control0 + b * (b * b) * v0 + a * (a * a) * v1;
+    value /= span * span * span;
+    if (time > AUTH_JUMP_SPAN && span < AUTH_JUMP_SPAN && IsJump(curve, first, count, end))
+        return v0;
+    return value;
+}
+
+static bool IsSeparator(char c) {
+    return c == '/' || c == '\\';
+}
+
+// Whether the 4 characters at text are id (uppercase), in any case
+static bool SameID(const char* text, const char* id) {
+    for (int i = 0; i < 4; i++) {
+        if (toupper((unsigned char)text[i]) != id[i])
+            return false;
     }
-    float t = (time - t0) / (t1 - t0);
-    return curve->values[key] + (curve->values[key + 1] - curve->values[key]) * t;
+    return true;
+}
+
+AUTH_Jumps AUTH_JumpsOfPath(const char* path) {
+    static const char* all[] = { "MA00", "OP00", "MS8A", "YDMA", "M3FB", "TOKI", "DXMS", "MFSY" };
+    for (const char* c = path; *c != '\0'; c++) {
+        if ((c != path && !IsSeparator(c[-1])) || toupper((unsigned char)c[0]) != 'S' || !SameID(c + 1, "CENE") ||
+            !IsSeparator(c[5]))
+            continue;
+        const char* map = strpbrk(c + 6, "/\\");
+        if (map == NULL || strcspn(map + 1, "/\\") != 4)
+            break;
+        map++;
+        if (SameID(map, "NBIK"))
+            return AUTH_JUMPS_LARGE;
+        for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+            if (SameID(map, all[i]))
+                return AUTH_JUMPS_ALL;
+        }
+        break;
+    }
+    return AUTH_JUMPS_AFTER_LONG;
+}
+
+void AUTH_SetCameraCurves(AUTH_Curve curves[AUTH_CAMERA_CURVES], AUTH_Jumps jumps) {
+    for (int c = 0; c < AUTH_CAMERA_CURVES; c++) {
+        curves[c].angle = c == AUTH_CAMERA_ROLL || c == AUTH_CAMERA_FOV;
+        curves[c].jumps = (uint8_t)jumps;
+    }
 }
 
 int AUTH_FindCharacter(const AUTH_Sequence* sequence, uint32_t idValue) {

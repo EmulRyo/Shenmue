@@ -520,6 +520,9 @@ bool MAPINFO_Load(const char* filepath, MAPINFO_File* file) {
         return false;
     }
     ReadArrays(file, filepath);
+    AUTH_Jumps jumps = AUTH_JumpsOfPath(filepath);
+    for (uint32_t i = 0; i < file->cameraCount; i++)
+        AUTH_SetCameraCurves(file->cameras[i].curves, jumps);
 
     const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "FOG ");
     if (chunk != NULL)

@@ -36,12 +36,28 @@ typedef enum {
     // Curves 6 to 8 are unknown, usually empty
 } AUTH_CharacterCurve;
 
-// Keys of an animated value. Two keys with the same time make a jump (the cuts of the camera)
+// Spans shorter than AUTH_JUMP_SPAN that are jumps (the value of their first key until their second key), by map
+typedef enum {
+    AUTH_JUMPS_AFTER_LONG,  // A short span after a span of at least AUTH_JUMP_SPAN (most maps)
+    AUTH_JUMPS_ALL,         // Every short span (OP00, MA00, MS8A, YDMA, M3FB, TOKI, DXMS, MFSY)
+    AUTH_JUMPS_LARGE,       // A short span whose value changes more than AUTH_JUMP_CHANGE, or next to a short span that
+                            // does (NBIK)
+} AUTH_Jumps;
+
+#define AUTH_JUMP_SPAN          0.04f   // Seconds
+#define AUTH_JUMP_CHANGE        1.0f    // Change of the value of a large jump, AUTH_JUMP_ANGLE for the angles
+#define AUTH_JUMP_ANGLE         5.0f
+
+// Keys of an animated value. The keys are split in sections at the keys with the same time as the next one (most keys
+// are stored twice, and two keys with the same time and different values make a jump): each section is a cubic spline,
+// with the tangents at its ends and slopes computed at its other keys
 typedef struct {
     uint32_t        count;
     const float*    times;      // Seconds, growing
     const float*    values;
-    const float*    tangents;   // Unknown, probably the slope at each key
+    const float*    tangents;   // Slope at each key, in units per second; only the first and last of a section are used
+    bool            angle;      // Degrees: changes up to AUTH_JUMP_ANGLE aren't large jumps
+    uint8_t         jumps;      // AUTH_Jumps
 } AUTH_Curve;
 
 typedef struct {
@@ -76,9 +92,13 @@ bool AUTH_Load(const char* filepath, AUTH_Sequence* sequence);
 // errors. Returns false if it is not a valid AUTH file
 bool AUTH_LoadFromMemory(const uint8_t* data, size_t size, const char* name, AUTH_Sequence* sequence);
 void AUTH_Free(AUTH_Sequence* sequence);
-// Value of a curve at a time in seconds, interpolated linearly between the keys, except between keys one frame apart
-// whose value changes much more than around them, where it jumps at the second key. fallback if the curve has no key
+// Value of a curve at a time in seconds, as the game computes it (see AUTH_Curve and AUTH_Jumps). fallback if the curve
+// has no key
 float AUTH_CurveValue(const AUTH_Curve* curve, float time, float fallback);
+// Rule of the jumps of the cutscenes played in the map of a path (the folder after "scene/NN/", e.g. "op00")
+AUTH_Jumps AUTH_JumpsOfPath(const char* path);
+// Marks the angles among the curves of a camera (roll and field of view) and sets their rule of the jumps
+void AUTH_SetCameraCurves(AUTH_Curve curves[AUTH_CAMERA_CURVES], AUTH_Jumps jumps);
 // Index of the character with this ID (the first argument of the commands), -1 if none
 int AUTH_FindCharacter(const AUTH_Sequence* sequence, uint32_t idValue);
 // Argument of a command as a float
