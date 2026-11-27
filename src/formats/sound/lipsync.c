@@ -40,25 +40,3 @@ void LIPSYNC_Free(LIPSYNC_Record* record) {
     free(record->keys);
     memset(record, 0, sizeof(*record));
 }
-
-uint16_t LIPSYNC_MouthAt(const LIPSYNC_Record* record, float time, float* start, uint16_t* previous) {
-    float end = 0.0f;
-    uint16_t before = 0;
-    for (uint32_t i = 0; i < record->keyCount; i++) {
-        float keyStart = end;
-        end += (float)record->keys[i].duration;
-        if (time >= keyStart && time < end) {
-            if (start != NULL)
-                *start = keyStart;
-            if (previous != NULL)
-                *previous = before;
-            return record->keys[i].mouth;
-        }
-        before = record->keys[i].mouth;
-    }
-    if (start != NULL)
-        *start = end;
-    if (previous != NULL)
-        *previous = before;
-    return 0;
-}

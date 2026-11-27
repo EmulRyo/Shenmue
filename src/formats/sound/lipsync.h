@@ -26,8 +26,5 @@ typedef struct {
 // Reads the record at offset of a lip-sync table. Returns false if it is out of the table or invalid
 bool LIPSYNC_Read(const uint8_t* table, size_t size, uint32_t offset, LIPSYNC_Record* record);
 void LIPSYNC_Free(LIPSYNC_Record* record);
-// Shape of the mouth at a time (1/60 s) from the start of the clip, 0 after the end. *start receives the time at which
-// that key starts (NULL to ignore), and *previous the shape of the key before it (0 for the first one)
-uint16_t LIPSYNC_MouthAt(const LIPSYNC_Record* record, float time, float* start, uint16_t* previous);
 
 #endif

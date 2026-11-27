@@ -8,10 +8,13 @@
 #define AUTHFACES_FOLDER        "model/face"
 #define AUTHFACES_CHAIN         "talk_n00.bin"  // The sets s, m, b and ss, by the talk set of the FTBL files
 #define AUTHFACES_KC            "talk_kc.bin"   // The face KC1 (the game gives it its own set)
-#define AUTHFACES_MOUTH_AHEAD   8.0f            // 1/60 s before its key that the game starts to move to a shape
-#define AUTHFACES_MOUTH_OPEN    8.0f            // 1/60 s to reach a shape of the mouth of the lip-sync
-#define AUTHFACES_MOUTH_CLOSE   16.0f           // To reach the shape 0 (closed), and the rest after the last key
-#define AUTHFACES_KEEP          INT32_MIN       // The mouth of a change of expression: unchanged
+#define AUTHFACES_MOUTH_AHEAD   5               // The game moves to the next shape of the lip-sync when its key is
+                                                // fewer frames (1/30 s) away
+#define AUTHFACES_MOUTH_OPEN    4               // Frames to reach a shape of the mouth of the lip-sync
+#define AUTHFACES_MOUTH_CLOSE   8               // To reach the shape 0 (closed), and the rest after the last key
+#define AUTHFACES_MOUTH_POSES   8               // Poses of the mouth from the first of the expression: the 6 of the
+                                                // lip-sync, and the mouths up to 7 of the changes of expression
+#define AUTHFACES_KEEP         INT32_MIN       // The mouth of a change of expression: unchanged
 #define AUTHFACES_BLINK_CLOSE   2               // Frames (1/30 s) to close the eyes, and to open them, when blinking
 #define AUTHFACES_BLINK_OPEN    4
 #define AUTHFACES_BLINK_MIN     60              // Frames between two blinks: 60 + 10 x (random & 3)
@@ -135,53 +138,68 @@ typedef struct {
     float   frames;
 } AUTHFaces_Change;
 
-// The changes of the expression of a character up to a frame, the AUTH commands and the calls of the program in the
-// order of their frames (the calls first at the same frame): the last one, the one before it, and the last two that
-// change the mouth. Each is expression 0 with the mouth at rest at frame 0 if there is none
-static void ExpressionAt(uint32_t idValue, float frame, AUTHFaces_Change* last, AUTHFaces_Change* before, AUTHFaces_Change* mouth,
-    AUTHFaces_Change* mouthBefore) {
-    AUTHFaces_Change none = { 0.0f, 0, -1, 1.0f };
-    *last = *before = *mouth = *mouthBefore = none;
+// The next event of the face of a character up to a frame, from the positions *c in the AUTH commands and *p in the
+// calls of the program, in the order of their frames (the calls first at the same frame): a change of expression, or a
+// voice with lip-sync (*voice, NULL for a change). Returns false if there is no other one up to the frame
+static bool NextEvent(uint32_t idValue, float limit, uint32_t* c, uint32_t* p, AUTHFaces_Change* change, const LIPSYNC_Record** voice) {
     const SCNCutscene* program = &g_auth.program;
-    uint32_t c = 0, p = 0;
     for (;;) {
-        const AUTH_Command* command = c < g_auth.sequence.commandCount ? &g_auth.sequence.commands[c] : NULL;
-        const SCNCutscene_Face* call = p < program->faceCount ? &program->faces[p] : NULL;
+        const AUTH_Command* command = *c < g_auth.sequence.commandCount ? &g_auth.sequence.commands[*c] : NULL;
+        const SCNCutscene_Face* call = *p < program->faceCount ? &program->faces[*p] : NULL;
+        if (call == NULL && command == NULL)
+            return false;
         bool useCall = call != NULL && (command == NULL || call->frame <= command->frame);
-        float at = useCall ? (float)call->frame : command != NULL ? (float)command->frame : frame + 1.0f;
-        if (at > frame)
-            break;
-        AUTHFaces_Change change = { at, 0, AUTHFACES_KEEP, 1.0f };
+        float at = useCall ? (float)call->frame : (float)command->frame;
+        if (at > limit)
+            return false;
+        *change = (AUTHFaces_Change) { at, 0, AUTHFACES_KEEP, 1.0f };
+        *voice = NULL;
         if (useCall) {
-            p++;
+            (*p)++;
             if (call->character != idValue || (call->known & 7) != 7)
                 continue;
             if (call->function == SCNCUTSCENE_EXPRESSION) {
-                change.expression = (int32_t)call->values[0];
-                change.mouth = (int32_t)call->values[1];
-                change.frames = (float)(int32_t)call->values[2];
+                change->expression = (int32_t)call->values[0];
+                change->mouth = (int32_t)call->values[1];
+                change->frames = (float)(int32_t)call->values[2];
             }
             else if (call->function == SCNCUTSCENE_FACE && call->values[0] != 0) {
-                change.expression = (int32_t)call->values[1];
-                change.frames = (float)(int32_t)call->values[2];
+                change->expression = (int32_t)call->values[1];
+                change->frames = (float)(int32_t)call->values[2];
             }
             else
                 continue;
         }
         else {
-            c++;
+            uint32_t index = (*c)++;
+            if (command->opcode == AUTH_COMMAND_VOICE && Arg(command, 0) == idValue) {
+                *voice = AUTHSounds_LipSync(index);
+                if (*voice == NULL)
+                    continue;
+                return true;
+            }
             if (command->opcode != AUTH_COMMAND_EXPRESSION || Arg(command, 0) != idValue)
                 continue;
-            change.expression = (int32_t)Arg(command, 1);
-            change.mouth = (int32_t)Arg(command, 2);
-            change.frames = (float)(int32_t)Arg(command, 3);
+            change->expression = (int32_t)Arg(command, 1);
+            change->mouth = (int32_t)Arg(command, 2);
+            change->frames = (float)(int32_t)Arg(command, 3);
         }
-        change.frames = fmaxf(change.frames, 1.0f);
-        *before = *last;
-        *last = change;
-        if (change.mouth != AUTHFACES_KEEP) {
-            *mouthBefore = *mouth;
-            *mouth = change;
+        change->frames = fmaxf(change->frames, 1.0f);
+        return true;
+    }
+}
+
+// The changes of the expression of a character up to a frame: the last one and the one before it. Each is expression
+// 0 at frame 0 if there is none
+static void ExpressionAt(uint32_t idValue, float frame, AUTHFaces_Change* last, AUTHFaces_Change* before) {
+    AUTHFaces_Change none = { 0.0f, 0, -1, 1.0f }, change;
+    const LIPSYNC_Record* voice;
+    uint32_t c = 0, p = 0;
+    *last = *before = none;
+    while (NextEvent(idValue, frame, &c, &p, &change, &voice)) {
+        if (voice == NULL) {
+            *before = *last;
+            *last = change;
         }
     }
 }
@@ -190,34 +208,117 @@ static int32_t MouthPose(uint16_t shape) {
     return shape < sizeof(g_mouthPoses) / sizeof(g_mouthPoses[0]) ? g_mouthPoses[shape] : 0;
 }
 
-// The pose of the mouth of a character at a frame by the lip-sync of its voices (within the expression), the one before
-// it, and *alpha from 0 to 1 while it goes from one to the other. The game starts to move to each shape 4 frames before
-// its key, and closes the mouth after the last one. Returns false if it isn't speaking; *ended receives the frame at
-// which the last voice before the frame ended (-1 if none)
-static bool MouthAt(uint32_t idValue, float frame, int32_t* previous, int32_t* current, float* alpha, float* ended) {
-    *previous = *current = 0;
-    *alpha = 1.0f;
-    *ended = -1.0f;
-    for (uint32_t i = 0; i < g_auth.sequence.commandCount && g_auth.sequence.commands[i].frame <= frame; i++) {
-        const AUTH_Command* command = &g_auth.sequence.commands[i];
-        const LIPSYNC_Record* record = command->opcode == AUTH_COMMAND_VOICE && Arg(command, 0) == idValue ? AUTHSounds_LipSync(i) : NULL;
-        if (record == NULL)
-            continue;
-        float time = (frame - (float)command->frame) / AUTH_FRAME_RATE * LIPSYNC_FRAME_RATE, start;
-        float duration = (float)record->duration;
-        if (time > duration + AUTHFACES_MOUTH_CLOSE) {
-            *ended = fmaxf(*ended, (float)command->frame + duration / LIPSYNC_FRAME_RATE * AUTH_FRAME_RATE);
-            continue;
-        }
-        float ahead = time < duration ? fminf(time + AUTHFACES_MOUTH_AHEAD, duration - 0.01f) : time;
-        uint16_t before;
-        uint16_t shape = LIPSYNC_MouthAt(record, ahead, &start, &before);
-        *current = MouthPose(shape);
-        *previous = MouthPose(before);
-        *alpha = Clamp((ahead - start) / (shape == 0 ? AUTHFACES_MOUTH_CLOSE : AUTHFACES_MOUTH_OPEN), 0.0f, 1.0f);
-        return true;
+// Weights of the poses of the mouth within the expression: the mouth is their weighted sum
+typedef float AUTHFaces_Mouth[AUTHFACES_MOUTH_POSES];
+
+// The mouth of a character as the game moves it (CLIP component: start of a voice 0x0C0AC82A, its keys 0x0C0AC6FA,
+// expression 0x0C0BC2F8, update 0x0C0ACBC4, blend 0x0C0902F8 and 0x0C0903EC), frame by frame (1/30 s). Each move goes
+// from where the mouth is to a pose by equal steps over its frames, and a new move starts from where the previous one
+// left the mouth, so the moves replaced early barely move it:
+// - A change of expression with a mouth moves to that pose (-1: the rest) in the frames of the change. Some programs
+//   call it at every frame, so that the mouth only gets 1/frames closer at each call.
+// - A voice moves the mouth to the pose of each shape of its lip-sync in 4 frames (8 to the shape 0). Each key holds
+//   half of its duration (1/60 s), with the carry of the game; the mouth starts to move to the next shape when its key
+//   is fewer than 5 frames away, and moves to it again when it starts. After the last key it goes to the rest in 8.
+typedef struct {
+    const LIPSYNC_Record* record;   // Of the voice, NULL if it isn't speaking
+    uint32_t        key;
+    int32_t         counter;        // Frames left in the key
+    int32_t         carry;
+    bool            ahead;          // Moving to the next key already
+    bool            moved;          // A new move in this frame
+    int32_t         target;         // Pose
+    int32_t         frames;         // Of the move
+    int32_t         count;          // Frames of the move done
+    AUTHFaces_Mouth step;
+    AUTHFaces_Mouth value;
+} AUTHFaces_Clip;
+
+static void ClipMove(AUTHFaces_Clip* s, int32_t pose, int32_t frames) {
+    s->target = pose < 0 ? 0 : pose < AUTHFACES_MOUTH_POSES ? pose : AUTHFACES_MOUTH_POSES - 1;
+    s->frames = frames < 1 ? 1 : frames;
+    s->moved = true;
+}
+
+static void ClipShape(AUTHFaces_Clip* s, uint16_t shape) {
+    shape = shape > 5 ? 0 : shape;
+    ClipMove(s, MouthPose(shape), shape == 0 ? AUTHFACES_MOUTH_CLOSE : AUTHFACES_MOUTH_OPEN);
+}
+
+// Goes to the key s->key of the voice, or to the rest after the last one
+static void ClipKey(AUTHFaces_Clip* s) {
+    if (s->key >= s->record->keyCount) {
+        s->record = NULL;
+        ClipMove(s, 0, AUTHFACES_MOUTH_CLOSE);
+        return;
     }
-    return false;
+    int32_t duration = (int16_t)s->record->keys[s->key].duration, sum = s->carry + duration;
+    ClipShape(s, s->record->keys[s->key].mouth);
+    s->counter = sum / 2 < 1 ? 1 : sum / 2;
+    s->carry = duration - s->counter * 2;
+    s->ahead = false;
+}
+
+// An event of a frame: a change of expression, or the start of a voice
+static void ClipEvent(AUTHFaces_Clip* s, const AUTHFaces_Change* change, const LIPSYNC_Record* voice) {
+    if (voice != NULL) {
+        s->record = voice;
+        s->key = 0;
+        s->carry = 0;
+        ClipKey(s);
+        s->frames = AUTHFACES_MOUTH_OPEN;
+    }
+    else if (change->mouth != AUTHFACES_KEEP)
+        ClipMove(s, change->mouth, (int32_t)change->frames);
+}
+
+// The end of a frame, after its events: the keys of the voice, then the blend
+static void ClipFrame(AUTHFaces_Clip* s) {
+    if (s->record != NULL) {
+        if (--s->counter < 1) {
+            s->key++;
+            ClipKey(s);
+        }
+        else if (s->counter < AUTHFACES_MOUTH_AHEAD && !s->ahead && s->key + 1 < s->record->keyCount) {
+            s->ahead = true;
+            ClipShape(s, s->record->keys[s->key + 1].mouth);
+        }
+    }
+    if (s->moved) {
+        s->moved = false;
+        s->count = 0;
+        for (int p = 0; p < AUTHFACES_MOUTH_POSES; p++)
+            s->step[p] = ((p == s->target ? 1.0f : 0.0f) - s->value[p]) / (float)s->frames;
+    }
+    if (s->count < s->frames) {
+        s->count++;
+        for (int p = 0; p < AUTHFACES_MOUTH_POSES; p++)
+            s->value[p] = s->count < s->frames ? s->value[p] + s->step[p] : p == s->target ? 1.0f : 0.0f;
+    }
+}
+
+// The mouth of a character at a frame, between two frames of the game: from the rest at the start of the cutscene,
+// moved by all the events up to it
+static void MouthAt(uint32_t idValue, float frame, AUTHFaces_Mouth mouth) {
+    AUTHFaces_Clip s = { 0 };
+    s.value[0] = 1.0f;
+    AUTHFaces_Change change;
+    const LIPSYNC_Record* voice;
+    uint32_t c = 0, p = 0;
+    int32_t whole = (int32_t)floorf(frame);
+    bool pending = NextEvent(idValue, (float)(whole + 1), &c, &p, &change, &voice);
+    for (int32_t f = 0; f <= whole + 1; f++) {
+        if (f == whole + 1)
+            memcpy(mouth, s.value, sizeof(s.value));
+        while (pending && change.frame <= (float)f) {
+            ClipEvent(&s, &change, voice);
+            pending = NextEvent(idValue, (float)(whole + 1), &c, &p, &change, &voice);
+        }
+        ClipFrame(&s);
+    }
+    float t = frame - (float)whole;
+    for (int i = 0; i < AUTHFACES_MOUTH_POSES; i++)
+        mouth[i] += (s.value[i] - mouth[i]) * t;
 }
 
 // The eyelids of a face as the game moves them (at 0x44 of its FACE component; code at 0x0C0BBB60, 0x0C0BC38A and
@@ -423,6 +524,21 @@ static void ExpressionOffsets(const AUTHView_Face* face, TALK_Layer layer, int32
     }
 }
 
+// Offsets of the mouth for an expression: the weighted sum of its poses
+static void MouthOffsets(const AUTHView_Face* face, int32_t expression, const AUTHFaces_Mouth mouth, AUTHFaces_Offsets offsets) {
+    AUTHFaces_Offsets pose;
+    memset(offsets, 0, sizeof(AUTHFaces_Offsets));
+    for (int p = 0; p < AUTHFACES_MOUTH_POSES; p++) {
+        if (mouth[p] == 0.0f)
+            continue;
+        PoseOffsets(face, TALK_LAYER_MOUTH, expression * TALK_POSES_PER_EXPRESSION + p, pose);
+        for (int b = 0; b < FTBL_BONES; b++) {
+            for (int v = 0; v < 3; v++)
+                offsets[b][v] += pose[b][v] * mouth[p];
+        }
+    }
+}
+
 // Limits of the rotation of an eye in degrees, from the FTBL file: around Y (both eyes) and around Z (its own)
 static void EyeLimits(const AUTHView_Face* face, bool left, float limits[4]) {
     const int32_t* l = face->skin.eyeLimits;
@@ -532,27 +648,22 @@ MT5Render_Model* AUTHFaces_Pose(uint32_t character, const Matrix* body, Matrix t
         return &face->model;
     }
 
-    // The expression, the mouth (by the lip-sync while the character speaks, else the one of the last change of
-    // expression, or rest if a voice ended after it), and the eyelids
-    AUTHFaces_Change last, before, mouthChange, mouthBefore;
-    ExpressionAt(idValue, frame, &last, &before, &mouthChange, &mouthBefore);
-    int32_t previous = before.expression, current = last.expression, mouthFrom, mouthTo;
-    float expressionAlpha = Clamp((frame - last.frame) / last.frames, 0.0f, 1.0f), mouthAlpha, ended;
-    if (!MouthAt(idValue, frame, &mouthFrom, &mouthTo, &mouthAlpha, &ended)) {
-        bool rest = ended >= mouthChange.frame;
-        mouthFrom = rest || ended >= mouthBefore.frame || mouthBefore.mouth < 0 ? 0 : mouthBefore.mouth;
-        mouthTo = rest || mouthChange.mouth < 0 ? 0 : mouthChange.mouth;
-        mouthAlpha = rest ? 1.0f : Clamp((frame - mouthChange.frame) / mouthChange.frames, 0.0f, 1.0f);
-    }
+    // The expression, the mouth and the eyelids
+    AUTHFaces_Change last, before;
+    ExpressionAt(idValue, frame, &last, &before);
+    int32_t previous = before.expression, current = last.expression;
+    float expressionAlpha = Clamp((frame - last.frame) / last.frames, 0.0f, 1.0f);
+    AUTHFaces_Mouth mouthPoses;
+    MouthAt(idValue, frame, mouthPoses);
     float blink = EyelidsAt(face, frame);
 
     // Each bone is moved by one part of the face: the eyes or the mouth
     AUTHFaces_Offsets eyes, eyesNext, mouth, mouthNext, total;
     ExpressionOffsets(face, TALK_LAYER_EYES, previous, 0, 1, blink, eyes);
-    ExpressionOffsets(face, TALK_LAYER_MOUTH, previous, mouthFrom, mouthTo, mouthAlpha, mouth);
+    MouthOffsets(face, previous, mouthPoses, mouth);
     if (current != previous) {
         ExpressionOffsets(face, TALK_LAYER_EYES, current, 0, 1, blink, eyesNext);
-        ExpressionOffsets(face, TALK_LAYER_MOUTH, current, mouthFrom, mouthTo, mouthAlpha, mouthNext);
+        MouthOffsets(face, current, mouthPoses, mouthNext);
         LerpOffsets(eyes, eyesNext, expressionAlpha);
         LerpOffsets(mouth, mouthNext, expressionAlpha);
     }
@@ -564,7 +675,9 @@ MT5Render_Model* AUTHFaces_Pose(uint32_t character, const Matrix* body, Matrix t
     MT5Mesh_PoseOptions options = { NULL, 0, face->skin.vertexCount, face->offsets };
     MT5Render_PoseWith(&face->model, face->pose, &options);
     face->expression = current;
-    face->mouth = mouthTo;
+    face->mouth = 0;
+    for (int p = 1; p < AUTHFACES_MOUTH_POSES; p++)
+        face->mouth = mouthPoses[p] > mouthPoses[face->mouth] ? p : face->mouth;
     face->eyelids = blink;
     return &face->model;
 }
