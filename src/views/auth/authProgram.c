@@ -94,7 +94,8 @@ static const char* LightText(const AUTHView_ProgramItem* item) {
 static bool CreateProgramItems(void) {
     const SCNCutscene* program = &g_auth.program;
     uint32_t capacity = program->nodeCount + program->placeCount + program->displayCount + program->attachCount +
-        program->soundCount + program->bankCount + program->fadeCount + program->lightCount;
+        program->soundCount + program->bankCount + program->fadeCount + program->lightCount + program->shakeCount +
+        program->scaleCount;
     if (capacity == 0)
         return true;
     g_auth.programItems = malloc(capacity * sizeof(AUTHView_ProgramItem));
@@ -177,6 +178,12 @@ static bool CreateProgramItems(void) {
     for (uint32_t i = 0; i < program->displayCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_DISPLAY, i, i, 1, program->displays[i].frame,
             program->displays[i].frame };
+    for (uint32_t i = 0; i < program->scaleCount; i++)
+        g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SCALE, i, i, 1, program->scales[i].frame,
+            program->scales[i].frame };
+    for (uint32_t i = 0; i < program->shakeCount; i++)
+        g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SHAKE, i, i, 1, program->shakes[i].frame,
+            program->shakes[i].frame };
     for (uint32_t i = 0; i < program->attachCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_ATTACH, i, i, 1, program->attaches[i].frame,
             program->attaches[i].frame };
@@ -209,6 +216,10 @@ static bool CreateProgramItems(void) {
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s", frames, FadeText(item));
         else if (item->kind == PROGRAM_LIGHT)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s", frames, LightText(item));
+        else if (item->kind == PROGRAM_SHAKE)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Shake camera", frames);
+        else if (item->kind == PROGRAM_SCALE)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Scale %s", frames, IDText(program->scales[item->first].character));
         else if (item->kind == PROGRAM_DISPLAY) {
             const SCNCutscene_Display* display = &program->displays[item->first];
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s %s", frames, display->active ? (display->on ? "Wake" : "Sleep") :
@@ -429,6 +440,18 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
                 Properties_Text(properties, "Last", TextFormat("%g", last->value));
         }
         Properties_Hex(properties, "Address", first->address);
+    } else if (item->kind == PROGRAM_SCALE) {
+        const SCNCutscene_Scale* scale = &program->scales[item->first];
+        Properties_Text(properties, "Function", TextFormat("CharacterScale (0x%03X)", SCNCUTSCENE_CHARACTER_SCALE));
+        Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(scale->character)));
+        Properties_Text(properties, "Scale", TextFormat("%g, %g, %g", scale->scale[0], scale->scale[1], scale->scale[2]));
+        Properties_Hex(properties, "Address", scale->address);
+    } else if (item->kind == PROGRAM_SHAKE) {
+        const SCNCutscene_Shake* shake = &program->shakes[item->first];
+        Properties_Text(properties, "Function", TextFormat("CameraShake (0x%03X)", SCNCUTSCENE_SHAKE));
+        Properties_Text(properties, "Move", TextFormat("%g, %g", shake->x, shake->y));
+        Properties_Text(properties, "Damping", TextFormat("%g", shake->damping));
+        Properties_Hex(properties, "Address", shake->address);
     } else if (item->kind == PROGRAM_DISPLAY) {
         const SCNCutscene_Display* display = &program->displays[item->first];
         Properties_Text(properties, "Function", display->active ? TextFormat("CharacterActive (0x%03X)", SCNCUTSCENE_ACTIVE) :

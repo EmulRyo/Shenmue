@@ -76,6 +76,9 @@ typedef struct {
     uint32_t            lightCapacity;
     uint32_t            faceCapacity;
     uint32_t            handCapacity;
+    uint32_t            shakeCapacity;
+    uint32_t            scaleCapacity;
+    uint32_t            random;     // State of the random numbers answered to FloatMath (0x009) 16
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
     uint32_t            mapCapacity;
     // The calls carried to the cutscene by the paths (their before: the clock at the call)
@@ -113,6 +116,23 @@ enum {
 
 static bool Known(const VM_Call* call, uint32_t argument) {
     return argument < call->count && (call->known & (1u << argument));
+}
+
+// The random numbers of the game (0x0C1CFE80 of 1ST_READ.BIN): 15 bits
+static uint32_t GameRandom(uint32_t* state) {
+    *state = *state * 1103515245u + 12345u;
+    return (*state >> 16) & 0x7FFF;
+}
+
+// A random float from 0 to 1 (0x0C1CFEA0)
+static float GameRandomFloat(uint32_t* state) {
+    return (float)GameRandom(state) * (1.0f / 32768.0f);
+}
+
+static float FloatOf(uint32_t bits) {
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 
 // Compares a string of the data of the program with a name, ignoring the case
@@ -571,6 +591,46 @@ static void AddDisplay(Context* c, const SCNCutscene_Display* display) {
         c->displayCapacity = capacity;
     }
     cutscene->displays[cutscene->displayCount++] = *display;
+}
+
+static void AddShake(Context* c, const SCNCutscene_Shake* shake) {
+    SCNCutscene* cutscene = c->cutscene;
+    if (cutscene->shakeCount == c->shakeCapacity) {
+        uint32_t capacity = c->shakeCapacity == 0 ? 8 : c->shakeCapacity * 2;
+        SCNCutscene_Shake* shakes = realloc(cutscene->shakes, capacity * sizeof(SCNCutscene_Shake));
+        if (shakes == NULL) {
+            c->ok = false;
+            return;
+        }
+        cutscene->shakes = shakes;
+        c->shakeCapacity = capacity;
+    }
+    cutscene->shakes[cutscene->shakeCount++] = *shake;
+}
+
+// A call that scales a character with a known character and vector
+static void ScaleCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Scale scale = { frame, call->address, call->values[0], { 0 } };
+    uint32_t known;
+    if (call->count < 2 || !Known(call, 0) || !Known(call, 1) ||
+        !VM_ReadMemory(memory, call->values[1], 12, (uint8_t*)scale.scale, &known) || known != 0xFFF)
+        return;
+    for (uint32_t i = 0; i < 3; i++) {
+        if (!isfinite(scale.scale[i]))
+            return;
+    }
+    SCNCutscene* cutscene = c->cutscene;
+    if (cutscene->scaleCount == c->scaleCapacity) {
+        uint32_t capacity = c->scaleCapacity == 0 ? 8 : c->scaleCapacity * 2;
+        SCNCutscene_Scale* scales = realloc(cutscene->scales, capacity * sizeof(SCNCutscene_Scale));
+        if (scales == NULL) {
+            c->ok = false;
+            return;
+        }
+        cutscene->scales = scales;
+        c->scaleCapacity = capacity;
+    }
+    cutscene->scales[cutscene->scaleCount++] = scale;
 }
 
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
@@ -1195,6 +1255,23 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
     case SCNCUTSCENE_BODY_HAND:
         HandCall(c, frame, call, memory);
         break;
+    case SCNCUTSCENE_SHAKE:
+        if (Known(call, 0) && Known(call, 1) && Known(call, 2))
+            AddShake(c, &(SCNCutscene_Shake) { frame, call->address, FloatOf(call->values[0]), FloatOf(call->values[1]),
+                FloatOf(call->values[2]) });
+        break;
+    case SCNCUTSCENE_CHARACTER_SCALE:
+        ScaleCall(c, frame, call, memory);
+        break;
+    case SCNCUTSCENE_FLOAT_MATH:
+        // A random float from 0 to the maximum, from the generator of the game (its state in the game isn't known)
+        if (Known(call, 0) && Known(call, 1) && call->values[0] == SCNCUTSCENE_RANDOM) {
+            float value = GameRandomFloat(&c->random) * FloatOf(call->values[1]);
+            uint32_t bits;
+            memcpy(&bits, &value, sizeof(bits));
+            *answer = (VM_Answer) { .known = true, .value = bits };
+        }
+        break;
     case SCNCUTSCENE_DISPLAY:
     case SCNCUTSCENE_ACTIVE: {
         int on = SetsDisplay(memory, call);
@@ -1272,7 +1349,7 @@ static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot)
 // What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
 // the cutscenes played), the last music and volume commands, the bank of each slot, and the last calls for each hand.
 // The calls are in the pools of the context (their before: the clock at the call)
-#define CARRY_OFFSET    0xC00
+#define CARRY_OFFSET    0x1400
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
 #define CARRY_SOUNDS    24
@@ -1604,6 +1681,8 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->lightCount = 0;
     cutscene->faceCount = 0;
     cutscene->handCount = 0;
+    cutscene->shakeCount = 0;
+    cutscene->scaleCount = 0;
     cutscene->mapCallCount = 0;
 }
 
@@ -1852,8 +1931,40 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->lights);
     free(cutscene->faces);
     free(cutscene->hands);
+    free(cutscene->shakes);
+    free(cutscene->scales);
     free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));
+}
+
+bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]) {
+    const SCNCutscene_Shake* shake = NULL;
+    for (uint32_t i = 0; i < cutscene->shakeCount && cutscene->shakes[i].frame <= frame; i++)
+        shake = &cutscene->shakes[i];
+    if (shake == NULL || shake->damping <= 0.0f)
+        return false;
+    // The frames of the game since the call (0x0C09F586), with random numbers that depend only on the call
+    float x = shake->x, y = shake->y;
+    uint32_t random = shake->address * 31u + shake->frame;
+    for (uint32_t k = shake->frame;; k++) {
+        if (fabsf(x) < 0.003f)
+            x = 0.0f;
+        if (fabsf(y) < 0.003f)
+            y = 0.0f;
+        if (x == 0.0f && y == 0.0f)
+            return false;
+        float moveY = y * (1.0f + (0.5f - GameRandomFloat(&random)) / 2.0f);
+        float moveX = x * (1.0f + (0.5f - GameRandomFloat(&random)) / 2.0f);
+        if (k == frame) {
+            offset[0] = moveX;
+            offset[1] = moveY;
+            return true;
+        }
+        x *= shake->damping;
+        y *= -shake->damping;
+        if (y == 0.0f || (GameRandom(&random) & 1))
+            x = -x;
+    }
 }
 
 bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t character) {
@@ -1899,7 +2010,7 @@ bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t charact
 }
 
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown) {
-    bool found = false, display = true, active = true;
+    bool found = false, display = *shown, active = true;
     for (uint32_t i = 0; i < cutscene->displayCount && cutscene->displays[i].frame <= frame; i++) {
         const SCNCutscene_Display* d = &cutscene->displays[i];
         if (d->character != character)
@@ -1921,6 +2032,17 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
         const SCNCutscene_Fade* f = &cutscene->fades[i];
         if (f->kind == SCNCUTSCENE_FADE_CHARACTER && f->target == character) {
             *opacity = f->value;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]) {
+    bool found = false;
+    for (uint32_t i = 0; i < cutscene->scaleCount && cutscene->scales[i].frame <= frame; i++) {
+        if (cutscene->scales[i].character == character) {
+            memcpy(scale, cutscene->scales[i].scale, sizeof(cutscene->scales[i].scale));
             found = true;
         }
     }

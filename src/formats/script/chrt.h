@@ -41,6 +41,9 @@ typedef struct {
     const char*     image;          // Name of its first Image, NULL if none. Points into the buffer of the script
     char            face[32];       // Model of its detailed face (Face command, e.g. "KAS_F.MT5"), empty if none
     bool            sleep;          // SLEEP flag
+    bool            flags;          // Has a Flags command
+    bool            display;        // DISP flag: with a Flags command without it, hidden when the game creates it until
+                                    // the program shows it (CharacterDisplay)
     bool            human;          // Human command: a person, whose body model has its origin at the hips
     bool            arm;            // Object and Hand commands: an arm of Ryo for the close-ups (e.g. putting a coin
                                     // in a jukebox), whose model is scaled 10 times

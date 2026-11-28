@@ -292,14 +292,23 @@ const Matrix* AUTHPose_BodyWorld(uint32_t index) {
 
 // As the nodes of the models: rotation around X, Y and Z, and translation, at the current time. The models of the persons
 // are raised to stand at their position, unless a motion poses them, with the feet on the floor
+// A transform with the scale that the program gives to the character at the current frame (CharacterScale), in the space
+// of its model (e.g. the bolts of the cutscene 24 of scene/01/op00)
+static Matrix ProgramScale(uint32_t idValue, Matrix transform) {
+    float scale[3];
+    if (!SCNCutscene_ScaleAt(&g_auth.program, idValue, CurrentFrame(), scale))
+        return transform;
+    return MatrixMultiply(MatrixScale(scale[0], scale[1], scale[2]), transform);
+}
+
 Matrix AUTHPose_CharacterTransform(uint32_t index) {
     const AUTH_Character* character = &g_auth.sequence.characters[index];
     const AUTHView_CharacterModel* characterModel = &g_auth.characterModels[index];
     const AUTHView_Model* model = &g_auth.models[characterModel->model];
     Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
     Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.time);
-    return Scene3D_PlaceTransform(characterModel->human && !model->posed ? model->lift : 0.0f,
-        (const float[3]) { rotation.x, rotation.y, rotation.z }, (const float[3]) { position.x, position.y, position.z });
+    return ProgramScale(character->idValue, Scene3D_PlaceTransform(characterModel->human && !model->posed ? model->lift : 0.0f,
+        (const float[3]) { rotation.x, rotation.y, rotation.z }, (const float[3]) { position.x, position.y, position.z }));
 }
 
 // Height of the top of a character above its position: of its model, or of the cylinder
@@ -412,5 +421,5 @@ bool AUTHPose_ProgramTransform(const AUTHView_Placed* placed, Matrix* transform)
 // stand at their position
 static Matrix PlacedTransform(const AUTHView_Placed* placed, const float position[3], const float angle[3]) {
     const AUTHView_Model* model = &g_auth.models[placed->model];
-    return Scene3D_PlaceTransform(placed->human ? model->lift : 0.0f, angle, position);
+    return ProgramScale(placed->idValue, Scene3D_PlaceTransform(placed->human ? model->lift : 0.0f, angle, position));
 }

@@ -81,6 +81,16 @@
 //                 and how they turn at the wrist (kept by the hand until another HandTurn, also in the next cutscenes).
 //                 BodyHand (0x081): the shape of the fingers of the hands of the body (kept by the model, also in the
 //                 next cutscenes), one call per hand
+//   CameraShake   (0x0D8): (x, y, damping) shakes the camera (0x0C09F544 of 1ST_READ.BIN): every frame the game moves
+//                 the view by (x, y, 0) in the space of the camera, each one times a random factor from 0.75 to 1.25,
+//                 then multiplies x by damping and y by -damping, and changes the sign of x at random (always when y is
+//                 0), until both are below 0.003 (0x0C09F586); a damping of 0 or less stops it. The lightning of the
+//                 cutscene 24 of scene/01/op00 shakes it 6 frames after a bolt, with the thunder, with random values from
+//                 FloatMath (0x009) 16 (a random float from 0 to argument 1, from the random numbers of the game,
+//                 answered by the run with the same generator)
+//   CharacterScale (0x027): (character, &scale) scales the model of a character by the 3 floats of the vector (words
+//                 0x34 to 0x3C of the character, setter 0x0C0AB2D8 of 1ST_READ.BIN), kept until another call: the
+//                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
@@ -159,6 +169,10 @@
 #define SCNCUTSCENE_EYES_FRONT  0       // Modes of EyesLook: to the front, in 16 frames
 #define SCNCUTSCENE_EYES_GAME   1       // To a point chosen by the game
 #define SCNCUTSCENE_EYES_POINT  2       // To the point of the call
+#define SCNCUTSCENE_SHAKE       0x0D8   // (x, y, damping)
+#define SCNCUTSCENE_FLOAT_MATH  0x009   // (operation, ...)
+#define SCNCUTSCENE_CHARACTER_SCALE 0x027 // (character, &scale)
+#define SCNCUTSCENE_RANDOM      16      // Operation of FloatMath: (16, maximum) a random float from 0 to maximum
 #define SCNCUTSCENE_PACKAGE     0x13C   // (0, 0, folder, name): loads a package
 #define SCNCUTSCENE_EXISTS      0x166   // (1, character): the character exists
 #define SCNCUTSCENE_FOLDER_SIZE 48
@@ -329,6 +343,23 @@ typedef struct {
     uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Bank;
 
+// A call that shakes the camera, with its arguments known
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    float       x;          // Moves of the view in the space of the camera, at the first frame
+    float       y;
+    float       damping;    // Factor applied to them every frame (0 or less: stops the shake)
+} SCNCutscene_Shake;
+
+// A call that scales a character, with its vector known
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    float       scale[3];
+} SCNCutscene_Scale;
+
 typedef struct {
     bool                found;      // The program plays the slot
     uint32_t            function;   // Start of the function that plays it, in the bytecode
@@ -358,6 +389,10 @@ typedef struct {
     SCNCutscene_Face*   faces;      // In the order of the calls
     uint32_t            handCount;
     SCNCutscene_Hand*   hands;      // In the order of the calls, those with all their arguments known
+    uint32_t            shakeCount;
+    SCNCutscene_Shake*  shakes;     // In the order of the calls
+    uint32_t            scaleCount;
+    SCNCutscene_Scale*  scales;     // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
     bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
@@ -417,11 +452,17 @@ bool SCNCutscene_PlacesCharacter(const SCNCutscene* cutscene, uint32_t character
 bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float position[3], float angle[3]);
 // The program shows, hides, wakes or puts to sleep the character
 bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t character);
-// Whether the character is drawn at a frame (included) by the calls up to it: shown and awake. Returns false if no call
-// sets one of its flags up to it (shown is then left)
+// Whether the character is drawn at a frame (included) by the calls up to it: shown and awake. shown: in, whether the
+// character is shown before the calls (the DISP flag of its CHRT script). Returns false if no call sets one of its flags
+// up to it (shown is then left)
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown);
 // The opacity of a character at a frame (CharacterOpacity), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float* opacity);
+// The move of the view by the shake of the camera at a frame (included), in the space of the camera (x, y). Returns
+// false if the camera doesn't shake at that frame
+bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]);
+// The scale of a character at a frame (CharacterScale), returns false if the program doesn't set it up to the frame
+bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change

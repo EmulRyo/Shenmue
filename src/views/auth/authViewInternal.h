@@ -116,6 +116,10 @@ typedef struct {
 typedef struct {
     int             model;      // Index in the models, -1 if none
     bool            human;      // Person, whose model is raised to stand at its position
+    bool            displayed;  // Shown before the calls of the program (CharacterDisplay): the DISP flag of its script,
+                                // or no Flags command
+                                // (e.g. the lightning bolts THN1 to THN5 of the cutscene 24 of scene/01/op00, without it,
+                                // shown by the program only while the thunder is heard)
     const char*     source;     // Script where the character was found, NULL if none
 } AUTHView_CharacterModel;
 
@@ -132,6 +136,7 @@ typedef struct {
     char            id[5];
     int             model;      // Index in the models, -1 if none
     bool            human;
+    bool            displayed;  // The DISP flag of its script (see AUTHView_CharacterModel)
     const char*     source;     // Script where it was found (allocated), NULL if none
     float           position[3]; // Of its script, which the calls change
     float           angle[3];   // Degrees
@@ -141,8 +146,8 @@ typedef struct {
 // What the program of the map does while the cutscene plays (scnCutscene.h), in the tree: the calls that move a node of
 // a character, place a character, show, hide, wake or put to sleep one, or attach or detach one, grouped while they follow each other frame
 // after frame, the sound commands and the sound banks loaded, and the calls that fade a character or a MAP model (grouped
-// as the nodes) or show or hide a MAP model, and those that change the lights (grouped as the nodes). Those before the
-// cutscene are at its frame 0
+// as the nodes) or show or hide a MAP model, those that change the lights (grouped as the nodes) and those that shake
+// the camera. Those before the cutscene are at its frame 0
 typedef enum {
     PROGRAM_NODE,
     PROGRAM_PLACE,
@@ -152,6 +157,8 @@ typedef enum {
     PROGRAM_BANK,
     PROGRAM_FADE,
     PROGRAM_LIGHT,
+    PROGRAM_SHAKE,
+    PROGRAM_SCALE,
 } ProgramKind;
 
 typedef struct {

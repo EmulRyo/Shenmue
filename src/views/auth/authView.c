@@ -610,9 +610,20 @@ static void TogglePlay(void) {
     g_auth.playing = !g_auth.playing;
 }
 
-// The camera of the cutscene at the current time, with its roll
+// The camera of the cutscene at the current time, with its roll, and shaken by the program of the map (CameraShake, e.g.
+// by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
 static Camera3D CutsceneCamera(void) {
-    return Scene3D_CurveCamera(g_auth.sequence.camera, g_auth.time, AUTHVIEW_CAMERA_FOV);
+    Camera3D camera = Scene3D_CurveCamera(g_auth.sequence.camera, g_auth.time, AUTHVIEW_CAMERA_FOV);
+    float shake[2];
+    if (SCNCutscene_ShakeAt(&g_auth.program, CurrentFrame(), shake)) {
+        Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+        Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
+        Vector3 up = Vector3CrossProduct(right, forward);
+        Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
+        camera.position = Vector3Add(camera.position, move);
+        camera.target = Vector3Add(camera.target, move);
+    }
+    return camera;
 }
 
 void AUTHView_Look(Vector3 position, Vector3 target) {
@@ -742,9 +753,10 @@ static Vector3 CharacterForward(const AUTH_Character* character) {
 // invisible by it (CharacterOpacity 0)
 bool AUTHView_IsCharacterShown(uint32_t character) {
     const AUTH_Character* c = &g_auth.sequence.characters[character];
-    bool shown = true;
-    return HasMovement(c) && g_options.charactersShown && g_auth.shownCharacters[character] &&
-        (!SCNCutscene_ShownAt(&g_auth.program, c->idValue, CurrentFrame(), &shown) || shown) && ProgramFade(c->idValue) < 1.0f;
+    bool shown = g_auth.characterModels[character].displayed;
+    SCNCutscene_ShownAt(&g_auth.program, c->idValue, CurrentFrame(), &shown);
+    return HasMovement(c) && g_options.charactersShown && g_auth.shownCharacters[character] && shown &&
+        ProgramFade(c->idValue) < 1.0f;
 }
 
 // Aspect ratio of the screen of the camera of the cutscene in a view
@@ -798,9 +810,10 @@ static void DrawCharacters(Camera3D camera) {
     }
     for (uint32_t i = 0; i < g_auth.placedCount && g_options.charactersShown; i++) {
         const AUTHView_Placed* placed = &g_auth.placed[i];
-        bool shown = true;
+        bool shown = placed->displayed;
         Matrix transform;
-        if (placed->model < 0 || (SCNCutscene_ShownAt(&g_auth.program, placed->idValue, CurrentFrame(), &shown) && !shown) ||
+        SCNCutscene_ShownAt(&g_auth.program, placed->idValue, CurrentFrame(), &shown);
+        if (placed->model < 0 || !shown ||
             !AUTHPose_ProgramTransform(placed, &transform))
             continue;
         float fade = ProgramFade(placed->idValue);

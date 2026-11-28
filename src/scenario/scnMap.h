@@ -35,7 +35,7 @@
 #define SCNMAP_SCROLL_SLOTS     3
 #define SCNMAP_NAME_SIZE        32
 #define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
-#define SCNMAP_GAME_OFFSET      0x800   // Of the state in the memory of the game of the emulation (VM_GAME_BASE)
+#define SCNMAP_GAME_OFFSET      0x1000  // Of the state in the memory of the game of the emulation (VM_GAME_BASE)
 
 // Scrolls: a number nn of SCROLLnn.SPR, or one of these
 #define SCNMAP_SCROLL_NONE      (-1)

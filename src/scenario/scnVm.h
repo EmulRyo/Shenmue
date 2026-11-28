@@ -18,7 +18,7 @@
 #define VM_STACK_BASE       0x30000000  // Of the stack of a thread
 #define VM_STACK_SIZE       0x4000
 #define VM_GAME_BASE        0x40000000  // Of the memory of the game kept by the environment (VM_GAME_SIZE bytes)
-#define VM_GAME_SIZE        0x1000
+#define VM_GAME_SIZE        0x2000
 #define VM_DISTANCE_NONE    0xFFFFFFFFu // VM_Environment.distances
 #define VM_DISTANCE_RETURN  0xFFFFFFFEu
 #define VM_MAX_STEPS        200000      // Per thread

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -157,6 +158,35 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
             "op00 cutscene 4: colors of the background");
     } else
         CHECK(false, "op00: cutscene 4 not run");
+    SCNCutscene_Free(&cutscene);
+    // Cutscene 24: the lightning bolts THN1 to THN5 (without the flag DISP in their script) shown by func_608A, a thread
+    // started before it, only while the thunder is heard (THN1 at 308 to 311 and 317 to 319), in a map with more than
+    // 42 characters; the camera shaken 6 frames after each bolt, with random values of FloatMath 16
+    if (SCNCutscene_Run(program, 24, NULL, frames[24], &scene, &cutscene) && cutscene.found) {
+        uint32_t bolt = 0x314E4854; // 'THN1'
+        bool shown[4] = { true, true, true, true };
+        const uint32_t at[4] = { 307, 308, 312, 317 };
+        for (uint32_t i = 0; i < 4; i++) {
+            shown[i] = false;
+            SCNCutscene_ShownAt(&cutscene, bolt, at[i], &shown[i]);
+        }
+        CHECK(!shown[0] && shown[1] && !shown[2] && shown[3], "op00 cutscene 24: THN1 shown at 308 and 317 only");
+        const uint32_t shakes[5] = { 144, 152, 298, 306, 323 };
+        bool shaken = cutscene.shakeCount == 5;
+        for (uint32_t i = 0; shaken && i < 5; i++)
+            shaken = cutscene.shakes[i].frame == shakes[i] && cutscene.shakes[i].damping >= 0.35f &&
+                cutscene.shakes[i].damping < 0.55f && fabsf(cutscene.shakes[i].x) <= 0.16f && fabsf(cutscene.shakes[i].y) <= 0.16f;
+        float offset[2];
+        CHECK(shaken && SCNCutscene_ShakeAt(&cutscene, 152, offset) && !SCNCutscene_ShakeAt(&cutscene, 143, offset) &&
+            !SCNCutscene_ShakeAt(&cutscene, 200, offset), "op00 cutscene 24: camera shaken at 144, 152, 298, 306 and 323 (%u)",
+            cutscene.shakeCount);
+        float early[3], first[3], last[3];
+        CHECK(!SCNCutscene_ScaleAt(&cutscene, bolt, 141, early) && SCNCutscene_ScaleAt(&cutscene, bolt, 310, first) &&
+            SCNCutscene_ScaleAt(&cutscene, bolt, 317, last) && fabsf(first[0] - 3.6f) < 1e-5f &&
+            fabsf(first[1] - 5.6f) < 1e-5f && fabsf(last[0] - 1.4f) < 1e-5f && fabsf(last[1] - 4.1f) < 1e-5f &&
+            fabsf(last[2] - 2.0f) < 1e-5f, "op00 cutscene 24: THN1 scaled by 3.6, 5.6, 3.6 at 308 and 1.4, 4.1, 2 at 317");
+    } else
+        CHECK(false, "op00: cutscene 24 not run");
     SCNCutscene_Free(&cutscene);
     // Cutscene 0: the fog of the snowy morning, set by func_2F29, a thread started before it
     // if var_4 (0 at the start) isn't 1

@@ -307,6 +307,7 @@ bool AUTHModels_LoadCharacters(void) {
         const AUTH_Character* character = &sequence->characters[i];
         AUTHView_CharacterModel* characterModel = &g_auth.characterModels[i];
         characterModel->model = -1;
+        characterModel->displayed = true;
         if (!HasMovement(character))
             continue;
         char path[AUTHVIEW_PATH_SIZE];
@@ -322,6 +323,7 @@ bool AUTHModels_LoadCharacters(void) {
                 strcpy(source, characterModel->source);
             characterModel->source = source;
             characterModel->model = LoadModelFile(path, packed, textures);
+            characterModel->displayed = !info.flags || info.display;
         }
         if (characterModel->model < 0)
             Log_Warning("[AUTHView_Open]: No model for %s (%s)\n", character->id, characterModel->source != NULL ? "invalid model file" : "not found");
@@ -410,6 +412,7 @@ bool AUTHModels_LoadPlaced(void) {
         if (copy != NULL)
             strcpy(copy, source);
         placed->source = copy;
+        placed->displayed = !info.flags || info.display;
         memcpy(placed->position, info.position, sizeof(placed->position));
         memcpy(placed->angle, info.angle, sizeof(placed->angle));
         placed->model = LoadModelFile(path, packed, textures);

@@ -125,8 +125,12 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
         else if (CHRT_IsCommand(child, "Hand"))
             hand = true;
         else if (CHRT_IsCommand(child, "Flags")) {
-            for (uint32_t i = 0; i < child->argCount; i++)
-                character->sleep |= child->args[i].type == CHRT_ARG_STRING && Text_EqualsIgnoreCase(child->args[i].string, "SLEEP");
+            character->flags = true;
+            for (uint32_t i = 0; i < child->argCount; i++) {
+                bool string = child->args[i].type == CHRT_ARG_STRING;
+                character->sleep |= string && Text_EqualsIgnoreCase(child->args[i].string, "SLEEP");
+                character->display |= string && Text_EqualsIgnoreCase(child->args[i].string, "DISP");
+            }
         }
     }
     character->arm = object && hand;
