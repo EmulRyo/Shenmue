@@ -45,7 +45,7 @@ id	handler	arguments	name	description	character
 02B	0x0C1666F0	1			yes
 02C	0x0C1667AC	4			yes
 02D	0x0C1696B8	1-3			yes
-02E	0x0C16B6C0	1, 9	Fade	Probably a fade of the screen: a duration in argument 0 and two colors (red, green, blue, alpha) in the next 8 arguments. With -1, returns its state	
+02E	0x0C16B6C0	1, 9	Fade	Fades the screen: a number of frames in argument 0 and two colors (alpha, red, green, blue) in the next 8 arguments; the color goes from the first one to the second in the frames (with 0, the first one stays) and is drawn over the screen. With -1, returns whether it is still going	
 02F	0x0C16B7AE	2			
 030	0x0C16BE0A	3			
 031	0x0C16BE40	1			

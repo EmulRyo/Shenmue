@@ -91,6 +91,13 @@
 //   CharacterScale (0x027): (character, &scale) scales the model of a character by the 3 floats of the vector (words
 //                 0x34 to 0x3C of the character, setter 0x0C0AB2D8 of 1ST_READ.BIN), kept until another call: the
 //                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size
+//   Fade          (0x02E): (frames, A, R, G, B, A, R, G, B) covers the screen with a color that goes from the first
+//                 one to the second in the frames (0x0C1745B8 of 1ST_READ.BIN): every frame the game adds the step to
+//                 the color and sets the second one at the last frame (0x0C17451C), and draws it over the screen while
+//                 its alpha isn't 0; with 0 frames the first color stays. (-1) answers whether it is still going. The
+//                 program of scene/01/op00 fades to black in 80 frames after the end of its cutscene 24, and its thread
+//                 fades in from black in the first 80 frames of the cutscene 26. The run goes on after the end of the
+//                 cutscene until the next cutscene is played, so the fades after it are kept
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
@@ -170,6 +177,7 @@
 #define SCNCUTSCENE_EYES_GAME   1       // To a point chosen by the game
 #define SCNCUTSCENE_EYES_POINT  2       // To the point of the call
 #define SCNCUTSCENE_SHAKE       0x0D8   // (x, y, damping)
+#define SCNCUTSCENE_SCREEN_FADE 0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
 #define SCNCUTSCENE_FLOAT_MATH  0x009   // (operation, ...)
 #define SCNCUTSCENE_CHARACTER_SCALE 0x027 // (character, &scale)
 #define SCNCUTSCENE_RANDOM      16      // Operation of FloatMath: (16, maximum) a random float from 0 to maximum
@@ -352,6 +360,15 @@ typedef struct {
     float       damping;    // Factor applied to them every frame (0 or less: stops the shake)
 } SCNCutscene_Shake;
 
+// A call that fades the screen (Fade), with its arguments known
+typedef struct {
+    uint32_t    frame;      // Can be after the end of the cutscene, before the next one is played
+    uint32_t    address;
+    uint32_t    frames;     // 0: the first color stays
+    uint8_t     from[4];    // Alpha, red, green, blue
+    uint8_t     to[4];
+} SCNCutscene_Screen;
+
 // A call that scales a character, with its vector known
 typedef struct {
     uint32_t    frame;
@@ -393,6 +410,8 @@ typedef struct {
     SCNCutscene_Shake*  shakes;     // In the order of the calls
     uint32_t            scaleCount;
     SCNCutscene_Scale*  scales;     // In the order of the calls
+    uint32_t            screenCount;
+    SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
     bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
@@ -461,6 +480,12 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
 // The move of the view by the shake of the camera at a frame (included), in the space of the camera (x, y). Returns
 // false if the camera doesn't shake at that frame
 bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]);
+// The color over the screen at a frame (included) by the fades of the screen up to it (alpha, red, green, blue), also
+// after the end of the cutscene. Returns false if it is clear (no fade, or an alpha of 0)
+bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]);
+// The frame after the last one of the fades of the screen (the end of a fade that starts at or after the end of the
+// cutscene), 0 if none
+uint32_t SCNCutscene_ScreenEnd(const SCNCutscene* cutscene);
 // The scale of a character at a frame (CharacterScale), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed

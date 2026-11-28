@@ -78,6 +78,7 @@ typedef struct {
     uint32_t            handCapacity;
     uint32_t            shakeCapacity;
     uint32_t            scaleCapacity;
+    uint32_t            screenCapacity;
     uint32_t            random;     // State of the random numbers answered to FloatMath (0x009) 16
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
     uint32_t            mapCapacity;
@@ -606,6 +607,37 @@ static void AddShake(Context* c, const SCNCutscene_Shake* shake) {
         c->shakeCapacity = capacity;
     }
     cutscene->shakes[cutscene->shakeCount++] = *shake;
+}
+
+// A call that fades the screen (Fade) with its arguments known, or that asks whether the last fade is going (-1)
+static void ScreenCall(Context* c, uint32_t frame, const VM_Call* call, VM_Answer* answer) {
+    SCNCutscene* cutscene = c->cutscene;
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == 0xFFFFFFFF) {
+        if (cutscene->screenCount > 0) {
+            const SCNCutscene_Screen* last = &cutscene->screens[cutscene->screenCount - 1];
+            *answer = (VM_Answer) { .known = true, .value = frame < last->frame + last->frames ? 1 : 0 };
+        }
+        return;
+    }
+    SCNCutscene_Screen screen = { frame, call->address, call->values[0], { 0 }, { 0 } };
+    for (int i = 0; i < 8; i++) {
+        if (!Known(call, 1 + i))
+            return;
+        (i < 4 ? screen.from : screen.to)[i & 3] = (uint8_t)call->values[1 + i];
+    }
+    if (cutscene->screenCount == c->screenCapacity) {
+        uint32_t capacity = c->screenCapacity == 0 ? 8 : c->screenCapacity * 2;
+        SCNCutscene_Screen* screens = realloc(cutscene->screens, capacity * sizeof(SCNCutscene_Screen));
+        if (screens == NULL) {
+            c->ok = false;
+            return;
+        }
+        cutscene->screens = screens;
+        c->screenCapacity = capacity;
+    }
+    cutscene->screens[cutscene->screenCount++] = screen;
 }
 
 // A call that scales a character with a known character and vector
@@ -1197,6 +1229,10 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         else if (call->id == SCNCUTSCENE_PLAY && Known(call, 0) && call->values[0] < 0x80000000 &&
             call->values[0] != c->slot && c->cutscene->next < 0)
             c->cutscene->next = (int32_t)call->values[0];
+        // The fades of the screen until the next cutscene is played (e.g. the fade to black after the cutscene 24 of
+        // scene/01/op00)
+        else if (call->id == SCNCUTSCENE_SCREEN_FADE && c->cutscene->next < 0)
+            ScreenCall(c, frame, call, answer);
         return;
     }
     CharacterCall(c, memory, call, true, answer);
@@ -1262,6 +1298,9 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
         break;
     case SCNCUTSCENE_CHARACTER_SCALE:
         ScaleCall(c, frame, call, memory);
+        break;
+    case SCNCUTSCENE_SCREEN_FADE:
+        ScreenCall(c, frame, call, answer);
         break;
     case SCNCUTSCENE_FLOAT_MATH:
         // A random float from 0 to the maximum, from the generator of the game (its state in the game isn't known)
@@ -1683,6 +1722,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->handCount = 0;
     cutscene->shakeCount = 0;
     cutscene->scaleCount = 0;
+    cutscene->screenCount = 0;
     cutscene->mapCallCount = 0;
 }
 
@@ -1933,6 +1973,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->hands);
     free(cutscene->shakes);
     free(cutscene->scales);
+    free(cutscene->screens);
     free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));
 }
@@ -1965,6 +2006,35 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
         if (y == 0.0f || (GameRandom(&random) & 1))
             x = -x;
     }
+}
+
+bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]) {
+    const SCNCutscene_Screen* screen = NULL;
+    for (uint32_t i = 0; i < cutscene->screenCount && cutscene->screens[i].frame <= frame; i++)
+        screen = &cutscene->screens[i];
+    if (screen == NULL)
+        return false;
+    // The game adds the step every frame from the one of the call (0x0C17451C), the second color at the last one
+    uint32_t steps = frame - screen->frame + 1;
+    for (int i = 0; i < 4; i++) {
+        if (screen->frames == 0)
+            color[i] = screen->from[i];
+        else if (steps >= screen->frames)
+            color[i] = screen->to[i];
+        else
+            color[i] = (uint8_t)(screen->from[i] + ((int32_t)screen->to[i] - screen->from[i]) * (int32_t)steps /
+                (int32_t)screen->frames);
+    }
+    return color[0] != 0;
+}
+
+uint32_t SCNCutscene_ScreenEnd(const SCNCutscene* cutscene) {
+    uint32_t end = 0;
+    for (uint32_t i = 0; i < cutscene->screenCount; i++) {
+        uint32_t last = cutscene->screens[i].frame + cutscene->screens[i].frames;
+        end = last > end ? last : end;
+    }
+    return end;
 }
 
 bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t character) {

@@ -159,6 +159,7 @@ typedef enum {
     PROGRAM_LIGHT,
     PROGRAM_SHAKE,
     PROGRAM_SCALE,
+    PROGRAM_SCREEN,
 } ProgramKind;
 
 typedef struct {
@@ -186,6 +187,7 @@ typedef struct {
     int             selectedCharacter; // -1 if none: the properties are those of the current command
     Properties      properties;
     float           time;       // Seconds
+    float           after;      // Seconds played after the end (time at the end), while the screen fades after it
     bool            playing;
     bool            seeking;    // Dragging on the timeline
     bool            jumped;     // The time was changed by a seek, not by playing

@@ -137,6 +137,22 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
             followed += cutscene.next == next;
             if (cutscene.next != next)
                 printf("op00: cutscene %u played before %d, not %d\n", slot, cutscene.next, next);
+            // The screen faded to black in 80 frames after the end of the cutscene 24 (500 frames), until the next one
+            // is played; faded in from black in the first 80 frames of the cutscene 26
+            uint8_t first[4] = { 0 }, half[4] = { 0 }, last[4] = { 0 };
+            if (slot == 24) {
+                bool clear = !SCNCutscene_ScreenAt(&cutscene, 499, first);
+                CHECK(clear && SCNCutscene_ScreenAt(&cutscene, 539, half) && half[0] == 127 &&
+                    SCNCutscene_ScreenAt(&cutscene, 579, last) && last[0] == 255 && last[1] == 0 &&
+                    SCNCutscene_ScreenEnd(&cutscene) == 580, "op00 cutscene 24: screen faded to black from 500 to 580 "
+                    "(alpha %u at 539, %u at 579, end %u)", half[0], last[0], SCNCutscene_ScreenEnd(&cutscene));
+            } else if (slot == 26) {
+                SCNCutscene_ScreenAt(&cutscene, 0, first);
+                bool clear = !SCNCutscene_ScreenAt(&cutscene, 79, last);
+                CHECK(first[0] >= 250 && first[1] == 0 && clear && SCNCutscene_ScreenEnd(&cutscene) == 80,
+                    "op00 cutscene 26: screen faded in from black from 0 to 80 (alpha %u at 0, end %u)", first[0],
+                    SCNCutscene_ScreenEnd(&cutscene));
+            }
         } else
             CHECK(false, "op00: cutscene %u not run", slot);
         SCNCutscene_Free(&cutscene);

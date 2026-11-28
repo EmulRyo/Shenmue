@@ -103,6 +103,18 @@ static float Duration(void) {
     return g_auth.sequence.duration / AUTH_FRAME_RATE;
 }
 
+// The seconds the screen goes on fading after the end of the cutscene, as the program fades it (e.g. to black after the
+// cutscene 24 of scene/01/op00): the last frame stays under the fade
+static float Tail(void) {
+    uint32_t end = g_auth.program.found ? SCNCutscene_ScreenEnd(&g_auth.program) : 0;
+    return end > g_auth.sequence.duration ? (end - g_auth.sequence.duration) / AUTH_FRAME_RATE : 0.0f;
+}
+
+// The frame of the program with the frames played after the end
+static uint32_t ProgramFrame(void) {
+    return CurrentFrame() + (uint32_t)(g_auth.after * AUTH_FRAME_RATE + 0.001f);
+}
+
 static Color CharacterColor(int character) {
     return character >= 0 ? g_characterColors[character % COLOR_COUNT] : LIGHTGRAY;
 }
@@ -559,6 +571,7 @@ static int CurrentCommand(void) {
 
 static void Seek(float time) {
     g_auth.time = Clamp(time, 0.0f, Duration());
+    g_auth.after = 0.0f;
     g_auth.jumped = true;
 }
 
@@ -605,7 +618,7 @@ static void OpenNext(void) {
 }
 
 static void TogglePlay(void) {
-    if (!g_auth.playing && g_auth.time >= Duration())
+    if (!g_auth.playing && g_auth.time >= Duration() && g_auth.after >= Tail())
         Seek(0.0f);
     g_auth.playing = !g_auth.playing;
 }
@@ -700,11 +713,17 @@ static void UpdateInput(Rectangle scene) {
         FreeCamera_Update(&g_auth.camera, scene, 0.1f);
 
     if (g_auth.playing && !g_auth.seeking) {
-        g_auth.time += Scene3D_FrameTime();
+        if (g_auth.time >= Duration())
+            g_auth.after += Scene3D_FrameTime();
+        else
+            g_auth.time += Scene3D_FrameTime();
         if (g_auth.time >= Duration()) {
             g_auth.time = Duration();
-            g_auth.playing = false;
-            g_openNext = g_options.chain && NextCutscene() >= 0;
+            if (g_auth.after >= Tail()) {
+                g_auth.after = Tail();
+                g_auth.playing = false;
+                g_openNext = g_options.chain && NextCutscene() >= 0;
+            }
         }
     }
     AUTHSounds_Update(g_auth.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
@@ -952,8 +971,8 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         MAPINFOView_DrawMap(camera, &g_mapChanges);
         // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
         static float lastTime = -1.0f;
-        float frames = lastTime < 0.0f ? 0.0f : (g_auth.time - lastTime) * AUTH_FRAME_RATE;
-        lastTime = g_auth.time;
+        float frames = lastTime < 0.0f ? 0.0f : (g_auth.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
+        lastTime = g_auth.time + g_auth.after;
         MAPINFOView_DrawWeather(camera, view, hasState ? &mapState : NULL, CurrentFrame(), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
     }
     else
@@ -968,6 +987,10 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     }
     DrawCharacters(camera);
     FreeCamera_End3D();
+    // The color the program puts over the screen (Fade), seen with the camera of the cutscene
+    uint8_t color[4];
+    if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.program, ProgramFrame(), color))
+        DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
     if (g_options.labels) {
         // Clipped to the rendered view, inside the letterbox of the cutscene camera
         BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);
@@ -1266,8 +1289,11 @@ void AUTHView_Draw(Rectangle area) {
 
     float x = controls.x;
     // TextFormat uses a rotating buffer, so the two times can be formatted in the same call
-    const char* status = TextFormat("Frame %u/%u   %s / %s", CurrentFrame(), sequence->duration, Text_FormatTime(g_auth.time),
-        Text_FormatTime(Duration()));
+    const char* status = g_auth.after > 0.0f ?
+        TextFormat("Frame %u/%u + %u   %s / %s", CurrentFrame(), sequence->duration, ProgramFrame() - CurrentFrame(),
+            Text_FormatTime(g_auth.time), Text_FormatTime(Duration())) :
+        TextFormat("Frame %u/%u   %s / %s", CurrentFrame(), sequence->duration, Text_FormatTime(g_auth.time),
+            Text_FormatTime(Duration()));
     DrawTextEx(font, status, (Vector2) { x, controls.y + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
 }
 

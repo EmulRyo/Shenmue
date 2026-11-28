@@ -70,23 +70,17 @@ static void CheckBus(const BC_Program* program) {
     CHECK(Rotation(&cutscene, 173, 164, 0) == 0 && Rotation(&cutscene, 173, 165, 0) == 0xAAA, "act01_d000: cutscene 17, wheels from the frame 165");
     CHECK(cutscene.soundCount >= 2 && cutscene.sounds[0].command == 0x1B04A9 && cutscene.sounds[0].frame == 0,
         "act01_d000: cutscene 17, sound 0x1B04A9 at 0");
-    // At the frame 217 the program loads the banks of the map (the music chosen by the game in the slot 2, the ambient
-    // sounds amb021.snd in the slot 1) and plays the music 0x3FA8 at the volume 100
-    bool music = false, ambient = false, select = false;
-    for (uint32_t s = 0; s + 1 < cutscene.soundCount; s++) {
-        const SCNCutscene_Sound* sound = &cutscene.sounds[s];
-        const SCNCutscene_Sound* next = &cutscene.sounds[s + 1];
-        music |= sound->command == 0x3FA8 && sound->frame == 217 && next->command == 0x4A0 && next->slot == 2 &&
-            next->value == 100 && next->known == 3;
-    }
-    for (uint32_t b = 0; b < cutscene.bankCount; b++) {
-        const SCNCutscene_Bank* bank = &cutscene.banks[b];
-        ambient |= bank->frame == 217 && bank->slot == 1 && strcmp(bank->name, "amb021.snd") == 0 &&
-            bank->function == SCNCUTSCENE_SOUND_BANKS;
-        select |= bank->frame == 217 && bank->slot == 2 && strcmp(bank->name, "SELECT") == 0;
-    }
-    CHECK(music, "act01_d000: cutscene 17, music 0x3FA8 at 217 with the volume 100 of the slot 2");
-    CHECK(ambient && select, "act01_d000: cutscene 17, banks amb021.snd and SELECT loaded at 217");
+    // At the frame 216 the program fades the screen to black in 30 frames and waits for the fade (Fade -1) before it
+    // loads the banks of the map (amb021.snd, the music chosen by the game) and plays the music 0x3FA8: after the end
+    bool faded = cutscene.screenCount >= 1 && cutscene.screens[0].frame == 216 && cutscene.screens[0].frames == 30 &&
+        cutscene.screens[0].from[0] == 0 && cutscene.screens[0].to[0] == 255 && cutscene.screens[0].to[1] == 0;
+    bool early = false;
+    for (uint32_t s = 0; s < cutscene.soundCount; s++)
+        early |= cutscene.sounds[s].command == 0x3FA8;
+    for (uint32_t b = 0; b < cutscene.bankCount; b++)
+        early |= strcmp(cutscene.banks[b].name, "amb021.snd") == 0 || strcmp(cutscene.banks[b].name, "SELECT") == 0;
+    CHECK(faded, "act01_d000: cutscene 17, screen faded to black from 216 to 246");
+    CHECK(!early, "act01_d000: cutscene 17, banks and music 0x3FA8 of the map after the fade, past the end");
     SCNCutscene_Free(&cutscene);
 }
 

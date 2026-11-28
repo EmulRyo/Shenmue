@@ -95,7 +95,7 @@ static bool CreateProgramItems(void) {
     const SCNCutscene* program = &g_auth.program;
     uint32_t capacity = program->nodeCount + program->placeCount + program->displayCount + program->attachCount +
         program->soundCount + program->bankCount + program->fadeCount + program->lightCount + program->shakeCount +
-        program->scaleCount;
+        program->scaleCount + program->screenCount;
     if (capacity == 0)
         return true;
     g_auth.programItems = malloc(capacity * sizeof(AUTHView_ProgramItem));
@@ -181,6 +181,9 @@ static bool CreateProgramItems(void) {
     for (uint32_t i = 0; i < program->scaleCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SCALE, i, i, 1, program->scales[i].frame,
             program->scales[i].frame };
+    for (uint32_t i = 0; i < program->screenCount; i++)
+        g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SCREEN, i, i, 1, program->screens[i].frame,
+            program->screens[i].frame };
     for (uint32_t i = 0; i < program->shakeCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SHAKE, i, i, 1, program->shakes[i].frame,
             program->shakes[i].frame };
@@ -218,6 +221,8 @@ static bool CreateProgramItems(void) {
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s", frames, LightText(item));
         else if (item->kind == PROGRAM_SHAKE)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Shake camera", frames);
+        else if (item->kind == PROGRAM_SCREEN)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Fade screen", frames);
         else if (item->kind == PROGRAM_SCALE)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Scale %s", frames, IDText(program->scales[item->first].character));
         else if (item->kind == PROGRAM_DISPLAY) {
@@ -446,6 +451,17 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
         Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(scale->character)));
         Properties_Text(properties, "Scale", TextFormat("%g, %g, %g", scale->scale[0], scale->scale[1], scale->scale[2]));
         Properties_Hex(properties, "Address", scale->address);
+    } else if (item->kind == PROGRAM_SCREEN) {
+        const SCNCutscene_Screen* screen = &program->screens[item->first];
+        Properties_Text(properties, "Function", TextFormat("Fade (0x%03X)", SCNCUTSCENE_SCREEN_FADE));
+        Properties_Int(properties, "Frames", (int)screen->frames);
+        Properties_Text(properties, "From", TextFormat("A %u, R %u, G %u, B %u", screen->from[0], screen->from[1],
+            screen->from[2], screen->from[3]));
+        Properties_Text(properties, "To", TextFormat("A %u, R %u, G %u, B %u", screen->to[0], screen->to[1], screen->to[2],
+            screen->to[3]));
+        if (screen->frame >= g_auth.sequence.duration)
+            Properties_Text(properties, "After", "the end of the cutscene");
+        Properties_Hex(properties, "Address", screen->address);
     } else if (item->kind == PROGRAM_SHAKE) {
         const SCNCutscene_Shake* shake = &program->shakes[item->first];
         Properties_Text(properties, "Function", TextFormat("CameraShake (0x%03X)", SCNCUTSCENE_SHAKE));
