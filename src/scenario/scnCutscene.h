@@ -46,7 +46,9 @@
 //   GetPosition   (0x019) and GetAngle (0x01C): the vector set by the program for the character, while it isn't
 //                 attached (0x0E6) nor moved by the AUTH file during the cutscene; else unknown (e.g. the characters
 //                 that follow Ryo and his shadow in the cutscene 51 of scenario/act01_jomo.scn). Of a node (argument 1
-//                 other than -1): unknown
+//                 other than -1): unknown before the cutscene; during it (0, 0, 0), and the node is noted, so a Reach
+//                 (0x070) of the vector moved from it gives the move and the node (e.g. the hands of Ryo on the arm of
+//                 Lan Di, from his hand, in the cutscene 7 of scene/01/op00)
 //   CharacterDisplay (0x01F, 1 shows, 2 hides) and CharacterActive (0x0A8, 1 wakes, 0 puts to sleep): the characters
 //                 drawn (e.g. VM_0 hidden and JIHN shown for the cutscene 22 of scene/01/d000, JIHN put to sleep at
 //                 its frame 1600). The calls before the cutscene that leave a known flag are given at the frame 0
@@ -74,8 +76,11 @@
 //                 the face of a character (see the MAPINFO page of the wiki); EyesLook (character, 2, &point, frames)
 //                 turns the eyes to a point (3 floats, in the space of the map) in a number of frames, (character, 0)
 //                 back to the front
-//   HandMotion (0x0DF), PlayHandMotion (0x0E7) and HandPose (0x05E): the detailed hands of a character, shown or not,
-//                 the motions of the HMOT files played on them and the poses of their fingers
+//   HandMotion (0x0DF), PlayHandMotion (0x0E7), HandPose (0x05E) and HandTurn (0x0EB): the detailed hands of a
+//                 character, shown or not, the motions of the HMOT files played on them, the poses of their fingers
+//                 and how they turn at the wrist (kept by the hand until another HandTurn, also in the next cutscenes).
+//                 BodyHand (0x081): the shape of the fingers of the hands of the body (kept by the model, also in the
+//                 next cutscenes), one call per hand
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
@@ -122,6 +127,8 @@
 #define SCNCUTSCENE_ACTIVE      0x0A8   // (character, 1 wakes, 0 puts to sleep)
 #define SCNCUTSCENE_ATTACH      0x0E6   // (character, to character, node, &position, &angles)
 #define SCNCUTSCENE_DETACH      0x01B   // (character)
+#define SCNCUTSCENE_REACH       0x070   // (character, bone, &position, flags): where a bone of the skeleton goes
+#define SCNCUTSCENE_REACH_WORLD 0x40000000 // Flag of Reach: the position is in the space of the map
 #define SCNCUTSCENE_OPACITY     0x13A   // (character, opacity)
 #define SCNCUTSCENE_MAP_DISPLAY 0x098   // (slot, 1 / 0)
 #define SCNCUTSCENE_MAP_OPACITY 0x1A3   // (slot, opacity)
@@ -141,6 +148,12 @@
 #define SCNCUTSCENE_HAND_MOTION 0x0E7   // (character, side, motion, first, last, current, flags, speed, blend)
 #define SCNCUTSCENE_HAND_POSE   0x05E   // (character, side, &angles, frames): a pose of the fingers
 #define SCNCUTSCENE_POSE_JOINTS 19      // Joints of the skeleton of the hands posed by HandPose
+#define SCNCUTSCENE_BODY_HAND   0x081   // (character, hands: 0 0xFFBF, 1 0xFFBE, 2 both, shape, frames): the fingers
+                                        // of the hands of the body
+#define SCNCUTSCENE_BODY_SHAPES 15      // Shapes of BodyHand
+#define SCNCUTSCENE_HAND_TURN   0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
+#define SCNCUTSCENE_TURN_SET    0x15    // Flags of HandTurn: bit 2 * axis sets the angle around the axis, the next one
+                                        // adds to it
 #define SCNCUTSCENE_HAND_LOOP   1       // Flags of the hand motions: loop
 #define SCNCUTSCENE_HAND_BACK   2       // Backwards
 #define SCNCUTSCENE_EYES_FRONT  0       // Modes of EyesLook: to the front, in 16 frames
@@ -212,6 +225,18 @@ typedef struct {
     uint8_t     known;      // Bit i: position[i] is known, bit 3 + i: angles[i] (an unknown value is 0)
 } SCNCutscene_Attach;
 
+// A Reach with SCNCUTSCENE_REACH_WORLD: the bone of the skeleton of the character (11 the hand of the −Z side, 17 the
+// one of the +Z side) goes to a position of the map, from where the game places the bone again
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    bone;
+    float       position[3];
+    uint32_t    source;     // The position is that of a node of this character (0 if none) moved by position
+    uint32_t    sourceNode; // The node of GetPosition
+} SCNCutscene_Reach;
+
 // A call that sets the opacity of a character or of a MAP model, or shows or hides a MAP model
 typedef enum {
     SCNCUTSCENE_FADE_CHARACTER,     // CharacterOpacity: target is the ID of the character
@@ -250,7 +275,9 @@ typedef struct {
 } SCNCutscene_Face;
 
 // A call that changes a hand of a character: HandMotion (0x0DF) shows its detailed hand or the hand of its body and
-// loops a motion of the HMOT files on it, PlayHandMotion (0x0E7) plays a motion between two frames
+// loops a motion of the HMOT files on it, PlayHandMotion (0x0E7) plays a motion between two frames, HandPose (0x05E)
+// bends its fingers and HandTurn (0x0EB) turns it at the wrist; BodyHand (0x081) shapes the fingers of a hand of the
+// body (motion: the shape, frames: the frames to reach it)
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
@@ -262,13 +289,13 @@ typedef struct {
     int32_t     first;      // Frames of the motion plus 1, 0 for its first frame
     int32_t     last;       // 0 for its last frame
     int32_t     current;    // Where it starts, 0 for the first frame (the last one backwards)
-    uint32_t    flags;      // SCNCUTSCENE_HAND_LOOP, SCNCUTSCENE_HAND_BACK
+    uint32_t    flags;      // SCNCUTSCENE_HAND_LOOP, SCNCUTSCENE_HAND_BACK; those of HandTurn
     float       speed;      // Frames of the motion per frame
     int32_t     frames;     // SCNCUTSCENE_HAND_POSE: frames to reach the pose (twice the frames it takes)
     uint32_t    before;     // Carried from before the cutscene: the frames since the call (0 for the calls of the cutscene)
     bool        carried;
     int32_t     pose[SCNCUTSCENE_POSE_JOINTS][3]; // Its angles around X, Y and Z (0x10000 = 360 degrees), read from the
-                                                  // memory
+                                                  // memory; HandTurn: those of the wrist in pose[0]
 } SCNCutscene_Hand;
 
 // A package that the program loads for a character, with the values of its variables at the start of the cutscene
@@ -319,6 +346,8 @@ typedef struct {
     SCNCutscene_Display* displays;  // In the order of the calls
     uint32_t            attachCount;
     SCNCutscene_Attach* attaches;   // In the order of the calls
+    uint32_t            reachCount;
+    SCNCutscene_Reach*  reaches;    // In the order of the calls
     uint32_t            packageCount;
     SCNCutscene_Package* packages;
     uint32_t            fadeCount;
@@ -402,6 +431,8 @@ bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t
 bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t character);
 // The last call that attaches or detaches the character up to a frame (included), NULL if none
 const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// The last Reach of a bone of the character up to a frame (included), NULL if none
+const SCNCutscene_Reach* SCNCutscene_ReachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t bone, uint32_t frame);
 // The package that the program loads for the character, NULL if none
 const SCNCutscene_Package* SCNCutscene_PackageOf(const SCNCutscene* cutscene, uint32_t character);
 // Applies to a transform (the one of the node in the model) the calls for the node of the character up to a frame

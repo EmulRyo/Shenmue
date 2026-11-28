@@ -38,6 +38,15 @@ typedef struct {
     uint8_t     differ[2];      // Bit i: the functions set different values
 } Setter;
 
+// A GetPosition of a node of a character during the cutscene, at the address of the vector
+#define NODE_READS  8
+
+typedef struct {
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    node;
+} NodeRead;
+
 typedef struct {
     const BC_Program*   program;
     uint32_t            slot;
@@ -55,6 +64,9 @@ typedef struct {
     Setter*             setters;
     bool                ok;
     uint32_t            attachCapacity;
+    uint32_t            reachCapacity;
+    NodeRead            nodeReads[NODE_READS]; // The last GetPosition of nodes during the cutscene
+    uint32_t            nodeReadNext;
     uint32_t            packageCapacity;
     uint32_t            loaderCount;
     struct LoaderCall*  loaders;    // Calls to the functions that load the package of a character
@@ -242,6 +254,13 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
     answer->address = call->values[argument];
     answer->size = 12;
     answer->knownBytes = 0;
+    if (timed && !angle && Known(call, 0) && Known(call, 1) && call->values[1] != 0xFFFFFFFF) {
+        c->nodeReads[c->nodeReadNext] = (NodeRead) { call->values[argument], call->values[0], call->values[1] };
+        c->nodeReadNext = (c->nodeReadNext + 1) % NODE_READS;
+        memset(answer->bytes, 0, 12);
+        answer->knownBytes = 0xFFF;
+        return;
+    }
     if (!Known(call, 0) || (!angle && (!Known(call, 1) || call->values[1] != 0xFFFFFFFF)))
         return;
     uint32_t character = call->values[0];
@@ -631,9 +650,12 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
 }
 
 // A call that changes a hand of a character, with all its arguments known
-// HandMotion, PlayHandMotion and HandPose with all their arguments known (and the angles of the pose)
+// HandMotion, PlayHandMotion, HandPose and HandTurn with all their arguments known (and the angles of the pose, or
+// those that HandTurn uses)
 static bool ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out) {
     uint32_t count = call->id == SCNCUTSCENE_HAND_MOTION ? 9 : 4;
+    if (call->id == SCNCUTSCENE_BODY_HAND && call->count >= 3 && Known(call, 1) && call->values[1] > 2)
+        return false;   // -1 to -3: other operations
     if (call->count < count)
         return false;
     for (uint32_t a = 0; a < count; a++) {
@@ -648,6 +670,31 @@ static bool ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCN
             uint32_t known;
             if (!VM_ReadMemory(memory, call->values[2] + j * 12, 12, (uint8_t*)hand.pose[j], &known) || known != 0xFFF)
                 return false;
+        }
+    }
+    else if (call->id == SCNCUTSCENE_BODY_HAND) {
+        // The hands of argument 1 (0 the hand 0xFFBF, 1 0xFFBE, 2 both) as for the detailed hands (side 1 for
+        // 0xFFBF, 2 for both until the call is split)
+        if (call->values[2] >= SCNCUTSCENE_BODY_SHAPES)
+            return false;
+        hand.side = call->values[1] == 0 ? 1 : call->values[1] == 1 ? 0 : 2;
+        hand.motion = call->values[2];
+        hand.frames = (int32_t)call->values[3];
+    }
+    else if (call->id == SCNCUTSCENE_HAND_TURN) {
+        // The game reads the angle of an axis only when a flag sets it or adds it (code at 0x0C165AF2 of 1ST_READ.BIN)
+        hand.side = call->values[1];
+        hand.flags = call->values[2] & 0x3F;
+        uint32_t known;
+        if (!VM_ReadMemory(memory, call->values[3], 12, (uint8_t*)hand.pose[0], &known))
+            return false;
+        for (int a = 0; a < 3; a++) {
+            if ((hand.flags >> (a * 2)) & 3) {
+                if (((known >> (a * 4)) & 0xF) != 0xF)
+                    return false;
+            }
+            else
+                hand.pose[0][a] = 0;
         }
     }
     else if (call->id == SCNCUTSCENE_HAND) {
@@ -685,10 +732,22 @@ static void AddHand(Context* c, const SCNCutscene_Hand* hand) {
     cutscene->hands[cutscene->handCount++] = *hand;
 }
 
+// A BodyHand of both hands as two calls, one per hand. Returns the number of calls
+static uint32_t SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand calls[2]) {
+    calls[0] = calls[1] = *call;
+    if (call->function != SCNCUTSCENE_BODY_HAND || call->side != 2)
+        return 1;
+    calls[0].side = 0;
+    calls[1].side = 1;
+    return 2;
+}
+
 static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
-    SCNCutscene_Hand hand;
-    if (ReadHand(frame, call, memory, &hand))
-        AddHand(c, &hand);
+    SCNCutscene_Hand hand, calls[2];
+    if (!ReadHand(frame, call, memory, &hand))
+        return;
+    for (uint32_t i = 0; i < SplitHands(&hand, calls); i++)
+        AddHand(c, &calls[i]);
 }
 
 // A call that changes the lights, unless the last one of the same function (and light and operation) leaves the same
@@ -824,6 +883,39 @@ static void AddPackage(Context* c, const SCNCutscene_Package* package) {
         c->packageCapacity = capacity;
     }
     cutscene->packages[cutscene->packageCount++] = *package;
+}
+
+// A Reach of a position of the map: the vector, and the node of the last GetPosition that wrote it during the cutscene
+// (from (0, 0, 0), so the vector is then the move from the node)
+static void ReachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    if (call->count < 4 || !Known(call, 0) || !Known(call, 1) || !Known(call, 2) || !Known(call, 3) ||
+        !(call->values[3] & SCNCUTSCENE_REACH_WORLD))
+        return;
+    SCNCutscene_Reach reach = { frame, call->address, call->values[0], call->values[1], { 0 }, 0, 0 };
+    uint32_t known;
+    if (!VM_ReadMemory(memory, call->values[2], sizeof(reach.position), (uint8_t*)reach.position, &known) ||
+        known != 0xFFF)
+        return;
+    for (int i = 0; i < NODE_READS; i++) {
+        const NodeRead* read = &c->nodeReads[(c->nodeReadNext + NODE_READS - 1 - i) % NODE_READS];
+        if (read->character != 0 && read->address == call->values[2]) {
+            reach.source = read->character;
+            reach.sourceNode = read->node;
+            break;
+        }
+    }
+    SCNCutscene* cutscene = c->cutscene;
+    if (cutscene->reachCount == c->reachCapacity) {
+        uint32_t capacity = c->reachCapacity == 0 ? 16 : c->reachCapacity * 2;
+        SCNCutscene_Reach* reaches = realloc(cutscene->reaches, capacity * sizeof(SCNCutscene_Reach));
+        if (reaches == NULL) {
+            c->ok = false;
+            return;
+        }
+        cutscene->reaches = reaches;
+        c->reachCapacity = capacity;
+    }
+    cutscene->reaches[cutscene->reachCount++] = reach;
 }
 
 // Attach and Detach: the vectors of Attach, relative to the node
@@ -1063,6 +1155,9 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
     case SCNCUTSCENE_SET_ANGLE:
         PlaceCall(c, frame, call, memory);
         break;
+    case SCNCUTSCENE_REACH:
+        ReachCall(c, frame, call, memory);
+        break;
     case SCNCUTSCENE_ATTACH:
     case SCNCUTSCENE_DETACH:
         AttachCall(c, frame, call, memory);
@@ -1096,6 +1191,8 @@ static void OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM
     case SCNCUTSCENE_HAND:
     case SCNCUTSCENE_HAND_MOTION:
     case SCNCUTSCENE_HAND_POSE:
+    case SCNCUTSCENE_HAND_TURN:
+    case SCNCUTSCENE_BODY_HAND:
         HandCall(c, frame, call, memory);
         break;
     case SCNCUTSCENE_DISPLAY:
@@ -1186,7 +1283,9 @@ typedef struct {
     uint32_t    character;      // 0 for a free entry
     uint32_t    side;
     int32_t     on;             // Index of the last HandMotion in the pool, -1 if none
-    int32_t     last;           // Of the last call for the hand
+    int32_t     last;           // Of the last call for the hand, but HandTurn
+    int32_t     turn;           // Of a HandTurn that sets the angles of the wrist left by those before, -1 if none
+    int32_t     shape;          // Of the last BodyHand, -1 if none
 } CarryHand;
 
 typedef struct {
@@ -1209,7 +1308,7 @@ static void InitCarry(Carry* carry) {
     for (int s = 0; s < CARRY_BANKS; s++)
         carry->banks[s] = -1;
     for (int h = 0; h < CARRY_HANDS; h++)
-        carry->hands[h].on = carry->hands[h].last = -1;
+        carry->hands[h].on = carry->hands[h].last = carry->hands[h].turn = carry->hands[h].shape = -1;
 }
 
 static void LoadCarry(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -1250,13 +1349,13 @@ static int32_t Pool(Context* c, void** pool, uint32_t* count, uint32_t* capacity
     return (int32_t)(*count)++;
 }
 
-// A call for a hand at a clock: the last one of the hand, and the last HandMotion
+// A call for a hand at a clock: the last one of the hand, the last HandMotion, and the angles of the wrist that the
+// HandTurn calls leave (as a call that sets them)
 static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call, uint32_t clock) {
     SCNCutscene_Hand hand = *call;
     hand.before = clock;
-    int32_t index = Pool(c, (void**)&c->poolHands, &c->poolHandCount, &c->poolHandCapacity, sizeof(hand), &hand);
     CarryHand* entry = NULL;
-    for (int h = 0; h < CARRY_HANDS && index >= 0; h++) {
+    for (int h = 0; h < CARRY_HANDS; h++) {
         CarryHand* candidate = &carry->hands[h];
         if (candidate->character == hand.character && candidate->side == hand.side) {
             entry = candidate;
@@ -1267,8 +1366,24 @@ static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call
     }
     if (entry == NULL)
         return;
+    if (hand.function == SCNCUTSCENE_HAND_TURN) {
+        const SCNCutscene_Hand* previous = entry->turn >= 0 ? &c->poolHands[entry->turn] : NULL;
+        for (int a = 0; a < 3; a++) {
+            uint32_t flags = hand.flags >> (a * 2);
+            int32_t angle = previous != NULL ? previous->pose[0][a] : 0;
+            hand.pose[0][a] = ((flags & 1) ? hand.pose[0][a] : angle) + ((flags & 2) ? hand.pose[0][a] : 0);
+        }
+        hand.flags = SCNCUTSCENE_TURN_SET;
+    }
+    int32_t index = Pool(c, (void**)&c->poolHands, &c->poolHandCount, &c->poolHandCapacity, sizeof(hand), &hand);
+    if (index < 0)
+        return;
     entry->character = hand.character;
     entry->side = hand.side;
+    if (hand.function == SCNCUTSCENE_HAND_TURN || hand.function == SCNCUTSCENE_BODY_HAND) {
+        *(hand.function == SCNCUTSCENE_HAND_TURN ? &entry->turn : &entry->shape) = index;
+        return;
+    }
     if (hand.function == SCNCUTSCENE_HAND)
         entry->on = index;
     entry->last = index;
@@ -1391,13 +1506,16 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         return;
     case SCNCUTSCENE_HAND:
     case SCNCUTSCENE_HAND_MOTION:
-    case SCNCUTSCENE_HAND_POSE: {
-        SCNCutscene_Hand hand;
+    case SCNCUTSCENE_HAND_POSE:
+    case SCNCUTSCENE_HAND_TURN:
+    case SCNCUTSCENE_BODY_HAND: {
+        SCNCutscene_Hand hand, calls[2];
         if (!ReadHand(0, call, memory, &hand))
             return;
         Carry carry;
         LoadCarry(memory, NULL, &carry);
-        CarryHandCall(c, &carry, &hand, carry.clock);
+        for (uint32_t i = 0; i < SplitHands(&hand, calls); i++)
+            CarryHandCall(c, &carry, &calls[i], carry.clock);
         StoreCarry(memory, &carry);
         return;
     }
@@ -1459,8 +1577,8 @@ static void AddCarried(Context* c, const Carry* carry, uint32_t skipFrom, uint32
     }
     for (int h = 0; h < CARRY_HANDS; h++) {
         const CarryHand* entry = &carry->hands[h];
-        int32_t calls[2] = { entry->on, entry->last != entry->on ? entry->last : -1 };
-        for (int k = 0; k < 2; k++) {
+        int32_t calls[4] = { entry->on, entry->last != entry->on ? entry->last : -1, entry->turn, entry->shape };
+        for (int k = 0; k < 4; k++) {
             if (entry->character == 0 || calls[k] < 0)
                 continue;
             SCNCutscene_Hand hand = c->poolHands[calls[k]];
@@ -1481,6 +1599,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->placeCount = 0;
     cutscene->displayCount = 0;
     cutscene->attachCount = 0;
+    cutscene->reachCount = 0;
     cutscene->fadeCount = 0;
     cutscene->lightCount = 0;
     cutscene->faceCount = 0;
@@ -1727,6 +1846,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->places);
     free(cutscene->displays);
     free(cutscene->attaches);
+    free(cutscene->reaches);
     free(cutscene->packages);
     free(cutscene->fades);
     free(cutscene->lights);
@@ -1742,6 +1862,15 @@ bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t charact
             return true;
     }
     return false;
+}
+
+const SCNCutscene_Reach* SCNCutscene_ReachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t bone, uint32_t frame) {
+    const SCNCutscene_Reach* last = NULL;
+    for (uint32_t i = 0; i < cutscene->reachCount && cutscene->reaches[i].frame <= frame; i++) {
+        if (cutscene->reaches[i].character == character && cutscene->reaches[i].bone == bone)
+            last = &cutscene->reaches[i];
+    }
+    return last;
 }
 
 const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {

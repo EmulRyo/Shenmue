@@ -249,7 +249,7 @@ The time of the last key of curve 0 is usually the `duration` of `ASEQ` (in seco
 
 ## AMOV — Character movement
 
-One entry per character, in the same number as the characters declared by command 2.
+One entry per character, in the same number as the characters declared by command 2. Every frame, the game sets the position (curves 0 to 2) and the angles (curves 3 to 5) of the character to the values of the curves, unchanged: the character stands at the height of curve 1.
 
 | Offset | Size      | Type     | Name      | Description                                              |
 |-------:|----------:|----------|-----------|----------------------------------------------------------|
@@ -268,7 +268,7 @@ One entry per character, in the same number as the characters declared by comman
 | 3     | Rotation X in degrees                                          |
 | 4     | Rotation Y in degrees (the direction the character faces)      |
 | 5     | Rotation Z in degrees                                          |
-| 6–8   | Unknown. Empty in 964 of the 996 entries; in the others they are a small point (X and Z between -4 and 4, Y between 0.4 and 1.7) |
+| 6–8   | A point the head of the character looks at, X, Y and Z: the game gives it every frame to the bone 6 of the skeleton (the point the head looks at, see [MOTN](MOTN)) instead of the one of the motion. Empty in 964 of the 996 entries; in the others it is a small point (X and Z between -4 and 4, Y between 0.4 and 1.7), *probably* in the space of the character (e.g. `KURA`, a man in black, in the cutscene 7 of `scene/01/op00`: about (−0.13, 1.61, 0.16)) |
 
 ## ASTR — Sound names
 

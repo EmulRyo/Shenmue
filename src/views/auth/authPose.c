@@ -3,6 +3,7 @@
 #include "views/auth/authViewInternal.h"
 
 static Matrix PlacedTransform(const AUTHView_Placed* placed, const float position[3], const float angle[3]);
+static int AttachNode(const AUTHView_Model* model, uint16_t bone);
 
 // The last motion that the character started at or before the current frame: it keeps the pose of its last frame after
 // its end. NULL if none
@@ -79,6 +80,184 @@ static bool ProgramPose(uint32_t character, AUTHView_Model* model) {
 // Puts the model of a character in the pose of its motion at the current time (from the first frame of the command to
 // its last one), or in the pose that the program of the map gives to its nodes, or in the pose of the file. The head of a
 // body with a detailed face is hidden, and its hands while its detailed hands are shown
+// The shapes of BodyHand (table at 0x0C295FC0 of 1ST_READ.BIN), angles (0x10000 = 360 degrees) of the nodes of the hand
+// 0xFFBF then of 0xFFBE: the hand around X, Y and Z, then those of g_shapeNodes
+static const int32_t g_bodyShapes[SCNCUTSCENE_BODY_SHAPES][2][10] = {
+    { { 0, 0, 0, 0, 12743, 0, 12743, 12743, 0, 12743 }, { 0, 0, 0, 0, 52793, 0, 52793, 52793, 0, 52793 } },
+    { { 0, 0, 0, 3640, 0, 910, 0, 0, 64626, 0 }, { 0, 0, 0, 3640, 0, 910, 0, 0, 64626, 0 } },
+    { { 0, 0, 0, 2421, 4241, 600, 4241, 4241, 64936, 4241 }, { 0, 0, 0, 2421, 61295, 600, 61295, 61295, 64936, 61295 } },
+    { { 0, 0, 0, 1219, 8501, 309, 8501, 8501, 65227, 8501 }, { 0, 0, 0, 1219, 57035, 309, 57035, 57035, 65227, 57035 } },
+    { { 0, 0, 0, 3640, 0, 910, 0, 12743, 0, 12743 }, { 0, 0, 0, 3640, 0, 910, 0, 52793, 0, 52793 } },
+    { { 0, 49152, 0, 3640, 0, 910, 0, 0, 64626, 0 }, { 0, 16384, 0, 3640, 0, 910, 0, 0, 64626, 0 } },
+    { { 0, 0, 0, 2421, 2730, 600, 4241, 4241, 64936, 6371 }, { 0, 0, 0, 2421, 62806, 600, 61295, 61295, 64936, 59165 } },
+    { { 0, 0, 0, 0, 8192, 910, 8192, 0, 0, 3640 }, { 0, 0, 0, 0, 57344, 910, 57344, 0, 0, 61896 } },
+    { { 0, 0, 0, 1219, 2730, 600, 4241, 4241, 64936, 10012 }, { 0, 0, 0, 1219, 62806, 600, 61295, 61295, 64936, 55524 } },
+    { { 0, 0, 0, 1638, 3640, 364, 3640, 3640, 65172, 7281 }, { 0, 0, 0, 1638, 61896, 364, 61896, 61896, 65172, 58255 } },
+    { { 0, 0, 0, 1820, 4551, 364, 4551, 4551, 65172, 10922 }, { 0, 0, 0, 1820, 60985, 364, 60985, 60985, 65172, 54614 } },
+    { { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    { { 0, 16384, 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 49152, 0, 0, 0, 0, 0, 0, 0, 0 } },
+    { { 0, 0, 0, 3640, 6371, 1820, 4369, 6371, 0, 5461 }, { 0, 0, 0, 3640, 59165, 1820, 61167, 59165, 0, 60075 } },
+    { { 0, 61896, 0, 0, 12743, 910, 12743, 12743, 64626, 12743 }, { 0, 3640, 0, 0, 52793, 910, 52793, 52793, 64626, 52793 } },
+};
+
+// The nodes of the fingers that BodyHand turns, by value 3 to 9 of a shape (code at 0x0C0D8DA4 and 0x0C0D8EB8): the low
+// 16 bits of their ID, the axis, and the value before whose node the game searches it (-1: from the hand); the second
+// node of the thumb takes the angle of the first one (the game searches 0x1A after 0x28 for the hand 0xFFBE too)
+typedef struct {
+    uint16_t    id[2];      // For the hands 0xFFBE (side 0) and 0xFFBF (side 1)
+    int8_t      axis;
+    int8_t      from;
+} ShapeNode;
+
+static const ShapeNode g_shapeNodes[8] = {
+    { { 0x28, 0x19 }, 2, -1 }, { { 0x1A, 0x1A }, 2, 0 }, { { 0x2B, 0x1C }, 1, -1 }, { { 0x2B, 0x1C }, 2, -1 },
+    { { 0x2C, 0x1D }, 1, 2 }, { { 0x2E, 0x1F }, 1, -1 }, { { 0x2E, 0x1F }, 2, -1 }, { { 0x2F, 0x20 }, 1, 5 },
+};
+// The value of the shape of each node of g_shapeNodes
+static const int g_shapeValues[8] = { 3, 3, 4, 5, 6, 7, 8, 9 };
+
+static bool UnderNode(const MT5Mesh* mesh, int32_t node, int32_t ancestor) {
+    for (int32_t n = node; n >= 0 && (uint32_t)n < mesh->nodeCount; n = mesh->nodes[n].parent) {
+        if (n == ancestor)
+            return true;
+    }
+    return ancestor < 0;
+}
+
+// The node of an ID as the game searches it from a node (code at 0x0C0924A0): the node, its children and its next
+// siblings with theirs, in the order of the file. -1 if none
+static int32_t FindFrom(const MT5Mesh* mesh, int32_t start, uint16_t id) {
+    if (start < 0)
+        return -1;
+    int32_t parent = mesh->nodes[start].parent;
+    for (uint32_t n = (uint32_t)start; n < mesh->nodeCount; n++) {
+        if (n != (uint32_t)start && !UnderNode(mesh, (int32_t)n, parent))
+            break;
+        if ((uint16_t)mesh->nodes[n].id == id)
+            return (int32_t)n;
+    }
+    return -1;
+}
+
+// The values (0x10000 = 360 degrees) of the fingers of a hand of the body at a frame, by the first count calls of the
+// program: those of the model, or the shape of the last BodyHand for the hand, reached in its frames from the values at
+// its call by a step of (shape - values) / frames each frame, then the shape at the last one (code at 0x0C0D9088 and
+// 0x0C0D92E8)
+static void ShapeAt(const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, uint32_t count,
+    float frame, float values[8]) {
+    const SCNCutscene* program = &g_auth.program;
+    int32_t last = -1;
+    for (uint32_t i = 0; i < count && i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
+        const SCNCutscene_Hand* call = &program->hands[i];
+        if (call->function == SCNCUTSCENE_BODY_HAND && call->character == idValue && call->side == side)
+            last = (int32_t)i;
+    }
+    if (last < 0) {
+        for (int k = 0; k < 8; k++)
+            values[k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] * 65536.0f / 360.0f : 0.0f;
+        return;
+    }
+    const SCNCutscene_Hand* call = &program->hands[last];
+    float from[8];
+    ShapeAt(mesh, nodes, idValue, side, (uint32_t)last, (float)call->frame, from);
+    float elapsed = frame - (float)call->frame + (float)call->before;
+    for (int k = 0; k < 8; k++) {
+        int32_t target = (int16_t)g_bodyShapes[call->motion][side == 0 ? 1 : 0][g_shapeValues[k]];
+        int32_t start = (int16_t)lroundf(from[k]);
+        if (call->frames < 2 || elapsed >= (float)call->frames) {
+            values[k] = (float)target;
+            continue;
+        }
+        float step = (float)((target - start) / call->frames), steps = (float)(call->frames - 1);
+        values[k] = elapsed < steps ? (float)start + step * elapsed :
+            Lerp((float)start + step * steps, (float)target, elapsed - steps);
+    }
+}
+
+// Turns the fingers of the hands of the body as BodyHand shapes them, and keeps their angles at rest in saved
+static void ShapeHands(uint32_t index, AUTHView_Model* model, float saved[2][8]) {
+    MT5Mesh* mesh = &model->model.mesh;
+    uint32_t idValue = g_auth.sequence.characters[index].idValue;
+    float frame = fmaxf(g_auth.time * AUTH_FRAME_RATE, 0.0f);
+    for (int side = 0; side < 2; side++) {
+        int32_t nodes[8];
+        for (int k = 0; k < 8; k++) {
+            int8_t from = g_shapeNodes[k].from;
+            nodes[k] = FindFrom(mesh, from < 0 ? model->bodyNodes.arms[side][3] : nodes[from], g_shapeNodes[k].id[side]);
+            saved[side][k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] : 0.0f;
+        }
+        float values[8];
+        ShapeAt(mesh, nodes, idValue, (uint32_t)side, g_auth.program.handCount, frame, values);
+        for (int k = 0; k < 8; k++) {
+            if (nodes[k] >= 0)
+                (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = values[k] * 360.0f / 65536.0f;
+        }
+    }
+}
+
+// Puts the fingers back to rest
+static void UnshapeHands(AUTHView_Model* model, const float saved[2][8]) {
+    MT5Mesh* mesh = &model->model.mesh;
+    for (int side = 0; side < 2; side++) {
+        int32_t nodes[8];
+        for (int k = 0; k < 8; k++) {
+            int8_t from = g_shapeNodes[k].from;
+            nodes[k] = FindFrom(mesh, from < 0 ? model->bodyNodes.arms[side][3] : nodes[from], g_shapeNodes[k].id[side]);
+        }
+        for (int k = 8; k-- > 0;) {
+            if (nodes[k] >= 0)
+                (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = saved[side][k];
+        }
+    }
+}
+
+// The bones of the skeleton of the game for the hands that Reach moves, by arm of the body
+static const uint32_t g_reachBones[2] = { 11, 17 };
+
+// The points of the map that the program gives to the hands of a character, in its space when a motion poses it: a node
+// of another character in its pose of the frame, moved by the vector of the call (the program reads where the hand of
+// Lan Di is, every frame of the cutscene 7 of scene/01/op00, and puts the hands of Ryo on his forearm)
+static bool ProgramReach(uint32_t index, MT5Pose_Reach* reach) {
+    static int depth;
+    const AUTH_Character* character = &g_auth.sequence.characters[index];
+    uint32_t frame = CurrentFrame();
+    bool any = false;
+    memset(reach, 0, sizeof(*reach));
+    for (int side = 0; side < 2 && depth == 0; side++) {
+        const SCNCutscene_Reach* call = SCNCutscene_ReachAt(&g_auth.program, character->idValue, g_reachBones[side], frame);
+        if (call == NULL)
+            continue;
+        Vector3 point = { call->position[0], call->position[1], call->position[2] };
+        if (call->source != 0) {
+            int source = -1;
+            for (uint32_t i = 0; i < g_auth.sequence.characterCount && source < 0; i++) {
+                if (g_auth.sequence.characters[i].idValue == call->source && g_auth.characterModels[i].model >= 0)
+                    source = (int)i;
+            }
+            if (source < 0)
+                continue;
+            depth++;
+            AUTHPose_PoseCharacter((uint32_t)source);
+            depth--;
+            const AUTHView_Model* model = &g_auth.models[g_auth.characterModels[source].model];
+            int node = AttachNode(model, (uint16_t)call->sourceNode);
+            Matrix world = AUTHPose_CharacterTransform((uint32_t)source);
+            if (node >= 0)
+                world = MatrixMultiply(AUTHPose_BodyWorld((uint32_t)source)[node], world);
+            point = Vector3Add(point, (Vector3) { world.m12, world.m13, world.m14 });
+        }
+        // The space of the character as it is placed when a motion poses it (not raised)
+        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
+        Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.time);
+        Matrix transform = Scene3D_PlaceTransform(0.0f, (const float[3]) { rotation.x, rotation.y, rotation.z },
+            (const float[3]) { position.x, position.y, position.z });
+        reach->on[side] = true;
+        reach->targets[side] = Vector3Transform(point, MatrixInvert(transform));
+        any = true;
+    }
+    return any;
+}
+
 void AUTHPose_PoseCharacter(uint32_t index) {
     const AUTH_Character* character = &g_auth.sequence.characters[index];
     AUTHView_Model* model = &g_auth.models[g_auth.characterModels[index].model];
@@ -89,7 +268,15 @@ void AUTHPose_PoseCharacter(uint32_t index) {
         float first = (float)Arg(command, 2), last = fminf((float)Arg(command, 3), (float)motion->frames);
         frame = Clamp(first + g_auth.time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, last));
     }
-    model->posed = motion != NULL && model->pose != NULL && MT5Pose_Compute(&model->model.mesh, &model->bodyNodes, motion, frame, model->pose);
+    MT5Pose_Reach reach;
+    bool reaching = motion != NULL && ProgramReach(index, &reach);
+    float saved[2][8];
+    if (motion != NULL && model->body)
+        ShapeHands(index, model, saved);
+    model->posed = motion != NULL && model->pose != NULL && MT5Pose_ComputeReaching(&model->model.mesh, &model->bodyNodes,
+        motion, frame, reaching ? &reach : NULL, model->pose);
+    if (motion != NULL && model->body)
+        UnshapeHands(model, saved);
     model->programPosed = !model->posed && ProgramPose(character->idValue, model);
     const bool* hidden = AUTHHands_HiddenNodes(index, AUTHFaces_HiddenNodes(index));
     if (hidden != NULL)

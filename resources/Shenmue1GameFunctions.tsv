@@ -111,7 +111,7 @@ id	handler	arguments	name	description	character
 06D	0x0C16BBF6	1	PlayVoice	Probably plays a voice clip, named in argument 0 (e.g. "SY11A006")	
 06E	0x0C1573B8	2, 4			
 06F	0x0C16B8B4	2	BackColors	The 4 colors of the background of the sky (as the BACK chunk of the FOG chunk of mapinfo.bin), the operation in argument 0: 0 sets them from argument 1, 1 copies them to it, 2 sets the color the screen is cleared with (argument 1) and the flag that uses it instead of the first pixel of the sky, 3 reads that color, 4 sets the flag (argument 1), 5 reads it	
-070	0x0C157E0E	4			yes
+070	0x0C157E0E	4	Reach	Where a bone of the skeleton of the character of ID argument 0 goes (argument 1: the ID of the bone, 11 and 17 the hands): argument 2 points to the position, in the space of the map with the flag 0x40000000 of argument 3. The arm reaches it instead of the target of the motion	yes
 071	0x0C1574D8	2			
 072	0x0C1586C8	2			yes
 073	0x0C16B980	1			
@@ -128,7 +128,7 @@ id	handler	arguments	name	description	character
 07E	0x0C0C2EDE	1			
 07F	0x0C0C2EE4				
 080	0x0C0C2EEE	1			
-081	0x0C1656E4	4			yes
+081	0x0C1656E4	4	BodyHand	The shape of the fingers of the hands of the body of the character of ID argument 0: argument 1 is 0 for the hand 0xFFBF, 1 for 0xFFBE, 2 for both, argument 2 the shape (0 to 14, table at 0x0C295FC0), argument 3 the frames to reach it (below 0, argument 1 asks other operations)	yes
 082	0x0C16C214	1			
 083	0x0C16C21C	1			yes
 084	0x0C166872	3	LoadMotionBank	Loads a motion file (MOTN, m_*.bin) named in argument 2 (e.g. "M_TPIN.BIN") from scene/NN/<folder>, NN being argument 0 and the folder the 4-character ID of argument 1 (e.g. 'FREE', 'D000'); "M_MOBJ.BIN" and "M_MDOR.BIN" are loaded from misc instead. Returns a value	
@@ -234,7 +234,7 @@ id	handler	arguments	name	description	character
 0E8	0x0C1659F8	2			yes
 0E9	0x0C165A74	4, 5			yes
 0EA	0x0C165AC8	3			yes
-0EB	0x0C165AF2	4			yes
+0EB	0x0C165AF2	4	HandTurn	Turns a detailed hand of the character of ID argument 0 (argument 1: 0 left, else right) at the wrist: argument 3 points to 3 angles around X, Y and Z (0x10000 = 360 degrees); for each axis, bit 2 x axis of argument 2 sets its angle and the next bit adds it. The hand keeps them until the next call	yes
 0EC	0x0C166D9A	7			yes
 0ED	0x0C172E30	1			
 0EE	0x0C172E30				

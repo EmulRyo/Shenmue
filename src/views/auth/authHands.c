@@ -137,6 +137,12 @@ void AUTHHands_Free(uint32_t character) {
     memset(hands, 0, sizeof(*hands));
 }
 
+// Whether a call changes what a detailed hand shows (not HandTurn nor BodyHand)
+static bool Detailed(const SCNCutscene_Hand* call) {
+    return call->function == SCNCUTSCENE_HAND || call->function == SCNCUTSCENE_HAND_MOTION ||
+        call->function == SCNCUTSCENE_HAND_POSE;
+}
+
 // The frame of a motion played by a call at a frame of the cutscene (code at 0x0C0DEADA and 0x0C0DDEFC of 1ST_READ.BIN):
 // from the current frame of the call between its first and last ones, in a loop or stopping at the end
 static float MotionFrame(const SCNCutscene_Hand* call, const HMOT_Motion* motion, float frame) {
@@ -165,7 +171,7 @@ static bool HandAt(uint32_t idValue, uint32_t side, float frame, const SCNCutsce
     *lastCall = NULL;
     for (uint32_t i = 0; i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
         const SCNCutscene_Hand* call = &program->hands[i];
-        if (call->character != idValue || call->side != side)
+        if (call->character != idValue || call->side != side || !Detailed(call))
             continue;
         if (call->function == SCNCUTSCENE_HAND)
             shown = call->on > 0;
@@ -184,7 +190,8 @@ static void HandAngles(const AUTHView_Hands* hands, uint32_t idValue, uint32_t s
     const SCNCutscene* program = &g_auth.program;
     int32_t last = -1;
     for (uint32_t i = 0; i < count && i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
-        if (program->hands[i].character == idValue && program->hands[i].side == side)
+        if (program->hands[i].character == idValue && program->hands[i].side == side &&
+            Detailed(&program->hands[i]))
             last = (int32_t)i;
     }
     const float units = AUTHHANDS_UNITS * RAD2DEG;
@@ -217,6 +224,29 @@ static void HandAngles(const AUTHView_Hands* hands, uint32_t idValue, uint32_t s
             angles[n][a] = from[n][a] + d * t;
         }
     }
+}
+
+// The turn of a hand at the wrist at a frame, by the HandTurn calls before it (code at 0x0C165AF2 and 0x0C0DE4F6 of
+// 1ST_READ.BIN): the game keeps their angles (0x10000 = 360 degrees) as the rotation of the root node of the model of
+// the detailed hand, which it draws in the space of the wrist turned by them around X, then Y, then Z
+static Matrix WristTurn(uint32_t idValue, uint32_t side, float frame) {
+    const SCNCutscene* program = &g_auth.program;
+    int32_t angles[3] = { 0, 0, 0 };
+    for (uint32_t i = 0; i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
+        const SCNCutscene_Hand* call = &program->hands[i];
+        if (call->character != idValue || call->side != side || call->function != SCNCUTSCENE_HAND_TURN)
+            continue;
+        for (int a = 0; a < 3; a++) {
+            uint32_t flags = call->flags >> (a * 2);
+            angles[a] = ((flags & 1) ? call->pose[0][a] : angles[a]) + ((flags & 2) ? call->pose[0][a] : 0);
+        }
+    }
+    // After the turn the game turns the skin 90 degrees around Z and mirrors it for the left hand (code at 0x0C0DDF60),
+    // which brings the space of the HM skeleton to the one of the models (as HM_Deform): the turn is in the space of the
+    // model
+    const float units = 2.0f * PI / 65536.0f;
+    Matrix turn = MatrixMultiply(MatrixRotateX((float)angles[0] * units), MatrixRotateY((float)angles[1] * units));
+    return MatrixMultiply(turn, MatrixRotateZ((float)angles[2] * units));
 }
 
 static bool IsUnder(const MT5Mesh* mesh, int32_t node, int32_t ancestor) {
@@ -265,8 +295,9 @@ uint32_t AUTHHands_Pose(uint32_t character, const Matrix* body, MT5Render_Model*
             continue;
         // The angles of the motion or of the pose at the current frame
         static float angles[HM_NODES][3], matrices[HM_NODES][16];
-        HandAngles(hands, g_auth.sequence.characters[character].idValue, (uint32_t)side, g_auth.program.handCount,
-            fmaxf(g_auth.time * AUTH_FRAME_RATE, 0.0f), angles);
+        uint32_t idValue = g_auth.sequence.characters[character].idValue;
+        float frame = fmaxf(g_auth.time * AUTH_FRAME_RATE, 0.0f);
+        HandAngles(hands, idValue, (uint32_t)side, g_auth.program.handCount, frame, angles);
         for (int n = 0; n < HM_NODES; n++) {
             for (int a = 0; a < 3; a++)
                 angles[n][a] *= 2.0f * PI / 65536.0f;
@@ -274,7 +305,7 @@ uint32_t AUTHHands_Pose(uint32_t character, const Matrix* body, MT5Render_Model*
         HM_Pose(&hands->skin, (const float (*)[3])angles, matrices);
         HM_Deform(&hands->skin, (const float (*)[16])matrices, hand->positions, hand->vertexCount, side == 0, hand->offsets);
         const MT5Mesh* mesh = &hand->model.mesh;
-        hand->pose[0] = body[hand->node];
+        hand->pose[0] = MatrixMultiply(WristTurn(idValue, (uint32_t)side, frame), body[hand->node]);
         for (uint32_t i = 1; i < mesh->nodeCount; i++) {
             int32_t parent = mesh->nodes[i].parent;
             hand->pose[i] = MatrixMultiply(MT5Mesh_NodeMatrix(&mesh->nodes[i]), hand->pose[parent >= 0 ? parent : 0]);

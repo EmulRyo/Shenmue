@@ -32,14 +32,6 @@ static const BoneSet g_other = { 1, 16, 18, 19, 21, { { 5, 8, 9 }, { 11, 14, 15 
     { 0, 8, 14, 18, 21, 27, 33 }, { 7, 13 }, { 26, 32 } };
 
 #define MT5POSE_BONE_ROOT 0
-// Largest turns of the head from its pose on the torso: the tilt of the top of the head to the front or the back, the
-// tilt to the sides, and the whole turn, mostly around the top when the head looks to a side. In the motions of Ryo the
-// head tilts under 60 degrees to the front or the back (e.g. 59.6 sitting on a chair in AKI_AKI_SIT_CHAIR), mostly under
-// 40 to the sides, and turns under 90 (81 looking back in AKI_AKI_KIDUKU_BACK_LP), except in a few frames of fast motions
-// (fights, falls) where the rigid torso leans too much
-#define MT5POSE_NECK_NOD    (60.0f * DEG2RAD)
-#define MT5POSE_NECK_SIDE   (40.0f * DEG2RAD)
-#define MT5POSE_NECK_TURN   (90.0f * DEG2RAD)
 
 // The motions of a few character types (4: GAK, JAK; 5: GEN, GIW; 7: JIJ; 19: PNW) have the bones of the two arms
 // swapped: the first arm of the set is the one of the +Z side, on the same side as the first leg
@@ -136,38 +128,6 @@ static Matrix Aim(Matrix rotation, Vector3 aimLocal, Vector3 keepLocal, Vector3 
 // Turn that points the X axis of a head (the face) to a direction, keeping its Z axis (the top of the head)
 static Matrix LookAt(Matrix head, Vector3 direction) {
     return Aim(head, (Vector3) { 1.0f, 0.0f, 0.0f }, (Vector3) { 0.0f, 0.0f, 1.0f }, direction);
-}
-
-// Turn that brings the top of a head (Z axis) back within the tilts the neck allows from the head at rest: to the front
-// or the back (towards its X axis, the face), and to the sides (towards its Y axis). The tilt keeps its direction, and
-// the limit goes smoothly from one to the other (an ellipse), so that the head doesn't jump between frames
-static Matrix LimitTilt(Matrix head, Matrix rest) {
-    Vector3 top = Vector3Normalize(Rotate(head, (Vector3) { 0.0f, 0.0f, 1.0f }));
-    Vector3 axes[3];
-    for (int i = 0; i < 3; i++)
-        axes[i] = Vector3Normalize(Rotate(rest, (Vector3) { i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f }));
-    float x = Vector3DotProduct(top, axes[0]), y = Vector3DotProduct(top, axes[1]), z = Vector3DotProduct(top, axes[2]);
-    float across = sqrtf(x * x + y * y);
-    if (across < 1e-5f)
-        return MatrixIdentity();
-    float tilt = atan2f(across, z);
-    float dx = x / across, dy = y / across;
-    float limit = 1.0f / sqrtf((dx / MT5POSE_NECK_NOD) * (dx / MT5POSE_NECK_NOD) + (dy / MT5POSE_NECK_SIDE) * (dy / MT5POSE_NECK_SIDE));
-    if (tilt <= limit)
-        return MatrixIdentity();
-    Vector3 direction = Vector3Add(Vector3Scale(axes[0], dx), Vector3Scale(axes[1], dy));
-    return Swing(top, Vector3Add(Vector3Scale(axes[2], cosf(limit)), Vector3Scale(direction, sinf(limit))));
-}
-
-// The same rotation, by at most the given angle (radians)
-static Matrix LimitTurn(Matrix turn, float limit) {
-    Quaternion q = QuaternionNormalize(QuaternionFromMatrix(turn));
-    if (q.w < 0.0f)
-        q = QuaternionScale(q, -1.0f);
-    float angle = 2.0f * acosf(Clamp(q.w, -1.0f, 1.0f));
-    if (angle <= limit)
-        return RotationOf(turn);
-    return QuaternionToMatrix(QuaternionSlerp(QuaternionIdentity(), q, limit / angle));
 }
 
 // Local matrix of a node with another rotation: scale, rotation, translation
@@ -372,7 +332,7 @@ static void SolveLimb(const MT5Mesh* mesh, Matrix* world, int32_t upper, int32_t
 
 // The pose at a frame, from the values of the channels at that frame
 static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, const BoneSet* bones,
-    float frame, Matrix* world) {
+    float frame, const MT5Pose_Reach* reach, Matrix* world) {
     bool* done = calloc(mesh->nodeCount + 1, sizeof(bool));
     Matrix* bind = malloc((mesh->nodeCount + 1) * sizeof(Matrix));
     if (done == NULL || bind == NULL) {
@@ -434,23 +394,15 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             world[i] = Place(Origin(world[i]), rotation);
         }
         else if (index == body->head) {
-            // The face looks to the X axis of the head
+            // The face looks to the X axis of the head, turned to the look position from where the head is (code at
+            // 0x0C103388 of 1ST_READ.BIN), without any limit: when the rigid torso can't bring the head to its position
+            // (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends
             world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->head, frame, node)));
-            // The look position is in front of the position of the head of the motion, which the head of the model doesn't
-            // always reach: the torso is rigid, and the distance from the hips to the head shrinks between the keys (e.g.
-            // from 0.38 to 0.26 in AK_TA_SY_F), so the head ends past it and would look up
-            bool found, placed;
+            bool found;
             Vector3 lookTarget = BoneValue(motion, bones->lookTarget, true, frame, &found);
-            Vector3 headTarget = BoneValue(motion, bones->headTarget, true, frame, &placed);
             Vector3 head = Origin(world[i]);
             if (found)
-                world[i] = Place(head, Mul(LookAt(world[i], Vector3Subtract(lookTarget, placed ? headTarget : head)), RotationOf(world[i])));
-            // The torso can't bend: when the head is closer to the hips than the length of the torso, the torso leans more
-            // than the motion wants (e.g. 50 degrees to the front in AK_TA_SY_F while the face looks 40 degrees up), and
-            // the neck would bend as no one's can. The head turns at most so much from its pose on the torso in the file
-            Matrix rest = RotationOf(Mul(parentWorld, MT5Mesh_NodeMatrix(node)));
-            world[i] = Place(head, Mul(LimitTilt(world[i], rest), RotationOf(world[i])));
-            world[i] = Place(head, Mul(LimitTurn(Mul(RotationOf(world[i]), MatrixInvert(rest)), MT5POSE_NECK_TURN), rest));
+                world[i] = Place(head, Mul(LookAt(world[i], Vector3Subtract(lookTarget, head)), RotationOf(world[i])));
         }
 
         for (int side = 0; side < 2; side++) {
@@ -477,6 +429,13 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
                 world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, armBones[1], frame, node)));
                 bool found;
                 Vector3 target = BoneValue(motion, armBones[2], true, frame, &found);
+                if (reach != NULL && reach->on[side]) {
+                    // The point of the program instead of the target of the motion (code at 0x0C101340 of
+                    // 1ST_READ.BIN); out of reach, the arm points to it, as the game, which first brings it to
+                    // 0.998 times the length of the arm from the shoulder
+                    target = reach->targets[side];
+                    found = true;
+                }
                 const MT5Mesh_Node* forearm = &mesh->nodes[arm[2]];
                 if (found)
                     SolveLimb(mesh, world, arm[1], arm[2], arm[3], target, g_elbowAxis);
@@ -553,8 +512,14 @@ static bool ComputeBetweenFrames(const MT5Mesh* mesh, const void* context, const
     return computed;
 }
 
-static bool ComputeBody(const MT5Mesh* mesh, const void* body, const MOTN_Motion* motion, float frame, Matrix* world) {
-    return ComputeFrame(mesh, body, motion, FindBoneSet(motion), frame, world);
+typedef struct {
+    const MT5Pose_Body*     body;
+    const MT5Pose_Reach*    reach;
+} BodyContext;
+
+static bool ComputeBody(const MT5Mesh* mesh, const void* context, const MOTN_Motion* motion, float frame, Matrix* world) {
+    const BodyContext* body = context;
+    return ComputeFrame(mesh, body->body, motion, FindBoneSet(motion), frame, body->reach, world);
 }
 
 static bool ComputeNodes(const MT5Mesh* mesh, const void* context, const MOTN_Motion* motion, float frame, Matrix* world) {
@@ -563,7 +528,13 @@ static bool ComputeNodes(const MT5Mesh* mesh, const void* context, const MOTN_Mo
 }
 
 bool MT5Pose_Compute(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame, Matrix* world) {
-    return FindBoneSet(motion) != NULL && ComputeBetweenFrames(mesh, body, motion, frame, world, ComputeBody);
+    return MT5Pose_ComputeReaching(mesh, body, motion, frame, NULL, world);
+}
+
+bool MT5Pose_ComputeReaching(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame,
+    const MT5Pose_Reach* reach, Matrix* world) {
+    BodyContext context = { body, reach };
+    return FindBoneSet(motion) != NULL && ComputeBetweenFrames(mesh, &context, motion, frame, world, ComputeBody);
 }
 
 bool MT5Pose_CanPoseNodes(const MT5Mesh* mesh, const MOTN_Motion* motion) {
