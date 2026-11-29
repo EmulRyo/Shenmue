@@ -120,6 +120,10 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
             entry = (int32_t)c;
         else if (CHRT_IsCommand(child, "Human"))
             character->human = true;
+        else if (CHRT_IsCommand(child, "Cloth") && child->argCount > 0) {
+            const CHRT_Arg* arg = &child->args[0];
+            character->cloth = arg->type == CHRT_ARG_INT ? (int32_t)arg->i : arg->type == CHRT_ARG_FLOAT ? (int32_t)arg->f : -1;
+        }
         else if (CHRT_IsCommand(child, "Object"))
             object = true;
         else if (CHRT_IsCommand(child, "Hand"))

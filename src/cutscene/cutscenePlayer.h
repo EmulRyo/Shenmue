@@ -32,6 +32,7 @@
 #include "game/mapFiles.h"
 #include "game/mapProgram.h"
 #include "game/mapScene.h"
+#include "render/clothSim.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "render/scene3D.h"
@@ -51,7 +52,28 @@ typedef struct {
     Matrix*         pose;       // World matrices of the nodes
     bool            posed;      // In the pose of the motion of its character at the current frame
     bool            programPosed; // Nodes moved by the program of the map at the current frame
+    bool            clothPosed; // Nodes moved by the hair and the clothes (pose: the pose of the file with them)
 } CutscenePlayer_Model;
+
+#define CUTSCENEPLAYER_CLOTH_INTERVAL 32  // Frames between the states of the hair and the clothes kept to go back
+
+// The hair and the clothes of a character (ClothSim), simulated frame by frame from the start of the cutscene, as the game
+// does; the states every CUTSCENEPLAYER_CLOTH_INTERVAL frames are kept, so that a seek gives what the playing gives
+typedef struct {
+    ClothSim*       sim;        // NULL if its model has none
+    int32_t         frame;      // Of the state of sim, -1 before the first one
+    uint32_t        checkpointCount;
+    uint8_t**       checkpoints; // State after the frames 0, CUTSCENEPLAYER_CLOTH_INTERVAL... (NULL if not reached yet)
+    uint8_t*        start;      // State before the frame 0, carried from the cutscene played before; NULL for a new one
+} CutscenePlayer_Cloth;
+
+// The state of the hair and the clothes of a character at the end of a cutscene, carried into the next one
+typedef struct {
+    uint32_t        idValue;
+    char            model[64];  // File name of its model
+    size_t          size;
+    uint8_t*        state;
+} CutscenePlayer_CarriedCloth;
 
 // The detailed face of a character (_F model of its Face command or of its body, in the model/face folder of the scene),
 // which replaces the head of its body, with its skin (FTBL) and the set of poses of the TALK files that the skin uses
@@ -168,6 +190,8 @@ typedef struct {
     TALK_File       talks[2];   // talk_n00.bin and talk_kc.bin of the face folder, loaded when a face uses them
     bool            eyelidsSimulated; // The eyelids of the faces at every frame (simulated the first time they are posed)
     CutscenePlayer_Hands* hands;      // Of each character
+    CutscenePlayer_Cloth* cloth;      // Of each character
+    bool            clothBusy;  // Simulating the frames of a character (its poses at other times)
     uint32_t        handMotionCount;
     HMOT_File*      handMotions; // The HMOT files of the folder of the map
     bool            handMotionsLoaded;
@@ -269,7 +293,21 @@ const bool* CutsceneHands_HiddenNodes(CutscenePlayer* player, uint32_t character
 // nodes). Returns the number of hand models to draw with the body, in models
 uint32_t CutsceneHands_Pose(CutscenePlayer* player, uint32_t character, const Matrix* body, MT5Render_Model* models[CUTSCENEPLAYER_HAND_SIDES]);
 
+// cutsceneCloth.c: the hair and the clothes of the characters. Load is called after the model of the body of the character
+// is loaded (body: its file, packed: the file if it is packed; cloth: the Cloth command of its script)
+void CutsceneCloth_Load(CutscenePlayer* player, uint32_t character, const char* body, const IPAC_File* packed, int32_t cloth);
+void CutsceneCloth_Free(CutscenePlayer* player, uint32_t character);
+// Simulates them up to the current frame and puts them on the body in its pose at the current time (CutscenePose_ComputeBody).
+// Returns the number of meshes of the body whose vertices they move, in replaced
+uint32_t CutsceneCloth_Pose(CutscenePlayer* player, uint32_t character, const MT5Mesh_Replaced** replaced);
+// Their states at the current frame, to carry them into the next cutscene (count of them; NULL if none), and their use by
+// the next one, before it is posed
+CutscenePlayer_CarriedCloth* CutsceneCloth_Save(CutscenePlayer* player, uint32_t* count);
+void CutsceneCloth_Carry(CutscenePlayer* player, const CutscenePlayer_CarriedCloth* carried, uint32_t count);
+void CutsceneCloth_FreeCarried(CutscenePlayer_CarriedCloth* carried, uint32_t count);
+
 // cutscenePose.c: the poses and the transforms of the characters at the current frame
+void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index); // The pose of the body only, not drawn
 void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index);
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index); // World matrices of the nodes of the model of a character in its pose
 Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index);

@@ -134,6 +134,7 @@ set(SRC_ENGINE
     src/audio/sndSynth.c
     src/audio/sndSynth.h
     src/audio/sndSynthInternal.h
+    src/cutscene/cutsceneCloth.c
     src/cutscene/cutsceneFaces.c
     src/cutscene/cutsceneHands.c
     src/cutscene/cutsceneModels.c
@@ -159,6 +160,9 @@ set(SRC_ENGINE
     src/game/mapSceneDraw.c
     src/game/mapSceneModels.c
     src/render/bounds.h
+    src/render/clothSim.c
+    src/render/clothSim.h
+    src/render/clothTables.c
     src/render/mt5Export.c
     src/render/mt5Export.h
     src/render/mt5Mesh.c

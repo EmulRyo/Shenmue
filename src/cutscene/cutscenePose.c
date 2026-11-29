@@ -259,9 +259,10 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
     return any;
 }
 
-void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
+void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
+    model->clothPosed = false;
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
     const MOTN_Motion* motion = command != NULL ? CutsceneMotions_Find(player, Arg(command, 1)) : NULL;
     float frame = 0.0f;
@@ -279,16 +280,25 @@ void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
     model->programPosed = !model->posed && ProgramPose(player, character->idValue, model);
+}
+
+void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
+    CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
+    CutscenePose_ComputeBody(player, index);
+    // The hair and the clothes at the frame, simulated from the start of the cutscene
+    const MT5Mesh_Replaced* replaced = NULL;
+    uint32_t replacedCount = CutsceneCloth_Pose(player, index, &replaced);
     const bool* hidden = CutsceneHands_HiddenNodes(player, index, CutsceneFaces_HiddenNodes(player, index));
-    if (hidden != NULL)
-        MT5Render_PoseWith(&model->model, CutscenePose_BodyWorld(player, index), &(MT5Mesh_PoseOptions) { hidden, 0, 0, NULL });
+    if (hidden != NULL || replacedCount > 0 || model->clothPosed)
+        MT5Render_PoseWith(&model->model, CutscenePose_BodyWorld(player, index),
+            &(MT5Mesh_PoseOptions) { hidden, 0, 0, NULL, replacedCount, replaced });
     else if (!model->programPosed)
         MT5Render_Pose(&model->model, model->posed ? model->pose : NULL);
 }
 
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index) {
     const CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
-    return model->posed || model->programPosed ? model->pose : model->model.mesh.pose;
+    return model->posed || model->programPosed || model->clothPosed ? model->pose : model->model.mesh.pose;
 }
 
 // As the nodes of the models: rotation around X, Y and Z, and translation, at the current time. The models of the persons

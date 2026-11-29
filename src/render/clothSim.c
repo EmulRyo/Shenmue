@@ -1,0 +1,1402 @@
+// The hair and the clothes of the characters, as the game simulates them (see clothSim.h). The names of the fields of
+// the game are given with their offsets in its records (e.g. "+0x94") where it helps to follow its code
+#include "render/clothSim.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <raymath.h>
+
+#define CLOTHSIM_TURN       65536.0f    // Angles of the game: 0x10000 per turn
+#define CLOTHSIM_SPHERES    28          // Of the body, for the chains (OSAG)
+#define CLOTHSIM_HEADINGS   5
+#define CLOTHSIM_MAX_LEVELS 9           // Rows of a panel
+#define CLOTHSIM_MAX_ELEMS  20          // Vertices of a row
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Matrices: column vectors, a * b applies b first, as the matrix library of the game (which multiplies the current
+// matrix on the right)
+
+static Matrix Mul(Matrix a, Matrix b) {
+    return MatrixMultiply(b, a);
+}
+
+static Vector3 Origin(Matrix m) {
+    return (Vector3) { m.m12, m.m13, m.m14 };
+}
+
+static Vector3 Point(Matrix m, Vector3 v) {
+    return Vector3Transform(v, m);
+}
+
+static float Radians(int32_t angle) {
+    return (float)(int16_t)angle * (2.0f * PI / CLOTHSIM_TURN);
+}
+
+// Degrees to an angle of the game, as it converts them (deg * 8192 / 45, truncated)
+static int32_t DegreesAngle(float degrees) {
+    return (int32_t)(degrees * 8192.0f / 45.0f);
+}
+
+static float SinDegrees(float degrees) {
+    return sinf(Radians(DegreesAngle(degrees)));
+}
+
+static Matrix RotX(int32_t a) { return MatrixRotateX(Radians(a)); }
+static Matrix RotY(int32_t a) { return MatrixRotateY(Radians(a)); }
+static Matrix RotZ(int32_t a) { return MatrixRotateZ(Radians(a)); }
+
+// Rotation around X, then Y, then Z (0x0C091868)
+static Matrix RotXYZ(const int32_t a[3]) {
+    return Mul(Mul(RotZ(a[2]), RotY(a[1])), RotX(a[0]));
+}
+
+static Matrix Translate(Vector3 v) {
+    return MatrixTranslate(v.x, v.y, v.z);
+}
+
+// Rotations given by their sine and cosine (0x0C1D4000, 0x0C1D4280)
+static Matrix RotXSinCos(float s, float c) {
+    Matrix m = MatrixIdentity();
+    m.m5 = c; m.m6 = s; m.m9 = -s; m.m10 = c;
+    return m;
+}
+
+static Matrix RotZSinCos(float s, float c) {
+    Matrix m = MatrixIdentity();
+    m.m0 = c; m.m1 = s; m.m4 = -s; m.m5 = c;
+    return m;
+}
+
+static int32_t NodeAngle(float degrees) {
+    return (int32_t)lroundf(degrees * CLOTHSIM_TURN / 360.0f);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The bones of the motions (IDs of the template of the body, 0x0C2A22C4) and the nodes of the bodies that the poses move
+// with them: the hips (0, the origin of the torso), the torso (2), the head (0x2F), the arms of the -Z side (7 shoulder,
+// 9 upper arm, 0xA forearm, 0xB and 0xC hand) and of the +Z side (0xD to 0x12), the pelvis (0x14), the legs of the -Z
+// side (0x18 thigh, 0x19 shin, 0x1A and 0x1B foot) and of the +Z side (0x1F to 0x22). The others (the roots of the
+// inverse kinematics) take the nearest node
+typedef struct {
+    uint8_t     bone;
+    uint16_t    node;
+} BoneNode;
+
+static const BoneNode g_boneNodes[] = {
+    { 0x00, 0x0001 }, { 0x01, 0x0001 }, { 0x02, 0x0001 }, { 0x03, 0xFFBD }, { 0x04, 0xFFBD }, { 0x05, 0xFFBD },
+    { 0x06, 0xFFBD }, { 0x2F, 0xFFBD }, { 0x07, 0x0009 }, { 0x08, 0x000A }, { 0x09, 0x000A }, { 0x0A, 0x000B },
+    { 0x0B, 0xFFBE }, { 0x0C, 0xFFBE }, { 0x0D, 0x0004 }, { 0x0E, 0x0005 }, { 0x0F, 0x0005 }, { 0x10, 0x0006 },
+    { 0x11, 0xFFBF }, { 0x12, 0xFFBF }, { 0x13, 0x000E }, { 0x14, 0x000E }, { 0x15, 0x000E }, { 0x16, 0x0015 },
+    { 0x17, 0x0015 }, { 0x18, 0x0015 }, { 0x19, 0x0016 }, { 0x1A, 0x0017 }, { 0x1B, 0x0017 }, { 0x1D, 0x0010 },
+    { 0x1E, 0x0010 }, { 0x1F, 0x0010 }, { 0x20, 0x0011 }, { 0x21, 0x0012 }, { 0x22, 0x0012 },
+};
+
+// First node with the ID (lowest 16 bits) in the order of the file (depth first, as the game searches), -1 if none
+static int32_t FindNode(const MT5Mesh* mesh, uint32_t id) {
+    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+        if ((mesh->nodes[i].id & 0xFFFF) == id)
+            return (int32_t)i;
+    }
+    return -1;
+}
+
+static int32_t BoneNodeIndex(const MT5Mesh* mesh, uint8_t bone) {
+    for (size_t i = 0; i < sizeof(g_boneNodes) / sizeof(g_boneNodes[0]); i++) {
+        if (g_boneNodes[i].bone == bone) {
+            // The hands of the bodies with both: 7 and 0xC under the forearms, 0xFFBF and 0xFFBE under them
+            int32_t node = FindNode(mesh, g_boneNodes[i].node);
+            if (node < 0 && g_boneNodes[i].node == 0xFFBE)
+                node = FindNode(mesh, 0x0C);
+            if (node < 0 && g_boneNodes[i].node == 0xFFBF)
+                node = FindNode(mesh, 0x07);
+            return node;
+        }
+    }
+    return -1;
+}
+
+static int32_t FirstChild(const MT5Mesh* mesh, int32_t node) {
+    for (uint32_t i = (uint32_t)node + 1; i < mesh->nodeCount; i++) {
+        if (mesh->nodes[i].parent == node)
+            return (int32_t)i;
+    }
+    return -1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The chains (OSAG)
+
+// The spheres of the body: bones (0x0C2A6150) and, for KOK (0x0C2A63B8), x, y, z and radius in centimetres
+static const uint8_t g_osageBones[CLOTHSIM_SPHERES] = {
+    0x2F, 0x2F, 0x2F, 0x2F, 0x02, 0x02, 0x02, 0x02, 0x07, 0x07, 0x0D, 0x0D, 0x09, 0x09,
+    0x0F, 0x0F, 0x0A, 0x0A, 0x10, 0x10, 0x14, 0x14, 0x14, 0x14, 0x18, 0x18, 0x1F, 0x1F,
+};
+static const int8_t g_osageKOK[CLOTHSIM_SPHERES][4] = {
+    { 1, 0, 12, 11 }, { 4, 0, 4, 8 }, { 1, 0, 8, 8 }, { 1, 0, -7, 9 }, { 25, 0, -12, 14 }, { 25, 0, 12, 14 },
+    { -1, 1, 7, 11 }, { -1, -1, -7, 11 }, { -1, 0, -15, 10 }, { 4, 1, 5, 12 }, { -1, 0, 15, 10 }, { 4, 1, -5, 12 },
+    { 2, 0, 1, 9 }, { 24, 0, 0, 9 }, { 2, 0, -1, 9 }, { 24, 0, 0, 9 }, { 0, 0, 0, 9 }, { 32, -2, 0, 10 },
+    { 0, 0, 0, 9 }, { 32, -2, 0, 10 }, { -1, 0, -6, 12 }, { -1, 0, 6, 12 }, { 20, -2, 4, 18 }, { 20, -2, -4, 18 },
+    { 0, 1, 1, 14 }, { 34, -1, 2, 13 }, { 0, 1, -1, 14 }, { 34, -1, -2, 13 },
+};
+// The capsules of the body that the braid can't enter: first sphere and number of spheres (0x0C094914)
+static const uint8_t g_osageCapsules[][2] = {
+    { 0, 2 }, { 2, 2 }, { 4, 4 }, { 8, 2 }, { 10, 2 }, { 12, 2 }, { 14, 2 }, { 16, 2 }, { 18, 4 }, { 22, 2 }, { 24, 2 },
+};
+
+// The headings of the parts of the body (0x0C2A6088): a bone and three directions in its space, the first one, or the
+// second or the third one when the first one goes up or down
+typedef struct {
+    uint8_t     bone;
+    Vector3     directions[3];
+} Heading;
+
+static const Heading g_headings[CLOTHSIM_HEADINGS] = {
+    { 0x2F, { { 1, 0, 0 }, { 1, 0, -1 }, { 1, 0, 1 } } },
+    { 0x02, { { 0, -1, 0 }, { -1, -1, 0 }, { 1, -1, 0 } } },
+    { 0x14, { { 0, 1, 0 }, { 1, 1, 0 }, { -1, 1, 0 } } },
+    { 0x0A, { { 1, 0, 0 }, { 1, -1, 0 }, { 1, 1, 0 } } },
+    { 0x10, { { 1, 0, 0 }, { 1, -1, 0 }, { 1, 1, 0 } } },
+};
+
+// A node of a chain (record 'OSAG', 264 bytes, made by 0x0C131B50)
+typedef struct {
+    int32_t     node;
+    int32_t     parent;     // Record of the parent node, -1 if none (+0xFC)
+    uint16_t    id;
+    uint8_t     depth;      // In its chain (+0xE low 5 bits)
+    uint8_t     side;       // 1 if at rest on the +X side of the body (+0xE 0x20)
+} OsageRecord;
+
+// What changes each frame
+typedef struct {
+    uint8_t     started;    // Its first frame done (+0xC)
+    uint8_t     flags;      // +0xF: 0x80 at the start (8 frames, adding 0x10 each), bit 0 hit
+    uint8_t     moved;      // Its matrix replaces the one of the node at the last frame (node +0x38)
+    uint16_t    heading;    // +0x74
+    int32_t     count;      // Frames until the next measure of the speed (+0xF4)
+    Vector3     anchor;     // +0x50
+    Vector3     previous;   // +0x5C
+    Vector3     tip;        // +0x68
+    int32_t     angles[3];  // +0x78
+    float       speed;      // +0x84
+    Vector3     sum;        // +0x88: of the moves of the anchor
+    float       amplitudes[2]; // +0x94, +0x98 (degrees)
+    float       phases[2];  // +0x9C, +0xA0 (degrees)
+    float       offsets[2]; // +0xAC, +0xB0
+    float       scale;      // +0xB4
+    float       chainScale; // +0xB8
+    float       turn;       // +0xBC
+    Matrix      matrix;     // +0x10, in the map
+    Matrix      model;      // The same in the space of the model
+} OsageState;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The cloth panels (CLMD)
+
+// A vertex of the grid of a panel (CLID, 84 bytes)
+typedef struct {
+    int16_t     vertex;
+    uint8_t     pinned;     // The first row (0x10)
+    int16_t     links[4];   // Up, down, left, right: index in the grid, -1 if none
+    float       rests[4];   // Their distances
+} ClothCell;
+
+enum { LINK_UP, LINK_DOWN, LINK_LEFT, LINK_RIGHT };
+
+// A sphere of the legs, in the space of its node (metres)
+typedef struct {
+    int32_t     node;
+    Vector3     center;
+    float       radius;
+    uint16_t    mask;
+} ClothSphere;
+
+// A panel (record 'CLTH', 136 bytes) and its twin (the inside, record 'CLUR')
+typedef struct {
+    int32_t     node;
+    uint16_t    id;
+    int32_t     partner;    // Panel simulated with it (0xFFB6 and 0xFFB7, 0xFFB8 and 0xFFB9), -1 if none
+    uint16_t    mask;       // Of the spheres that push it
+    uint32_t    vertexCount;
+    float*      original;   // Position and normal of each vertex of the mesh
+    uint32_t    levels, elems;
+    int32_t     pivot;
+    ClothCell*  cells;
+    int32_t     twin;       // Node, -1 if none
+    uint32_t    twinCount;
+    float*      twinOriginal;
+    uint8_t*    twinOf;     // Vertex of the twin of each vertex
+    Vector3*    rest;       // Positions and normals of the vertices in the space of the setup (0x0C28FC68): 2 per vertex
+    // In the state
+    size_t      flagsAt;    // uint8_t: 1 before the first frame, 0x40 hangs again
+    size_t      lastAt;     // Vector3 [2 * vertexCount]: position and normal field of last frame, in the map (B)
+    size_t      hitAt;      // int8_t [cells]: sphere hit at the last frame, -1 none
+    size_t      groundedAt; // uint8_t [cells]
+    size_t      outAt;      // float [6 * vertexCount]: positions then normals in the space of the node
+    size_t      twinOutAt;  // float [6 * twinCount]
+} ClothPanel;
+
+#define PANEL_FIRST 0x01
+#define PANEL_HANG  0x40
+
+struct ClothSim {
+    uint32_t        nodeCount;
+    // The chains
+    uint32_t        recordCount;
+    OsageRecord*    records;
+    int32_t*        recordOf;   // Of each node, -1 if none
+    int32_t         sphereNodes[CLOTHSIM_SPHERES];
+    Vector3         sphereCenters[CLOTHSIM_SPHERES];
+    float           sphereRadii[CLOTHSIM_SPHERES];
+    int32_t         headingNodes[CLOTHSIM_HEADINGS];
+    int32_t         hands[2];   // 0xFFBE (side 0) and 0xFFBF (side 1)
+    // The panels
+    uint32_t        panelCount;
+    ClothPanel*     panels;
+    uint32_t        clothSphereCount;
+    ClothSphere*    clothSpheres;
+    Vector3*        clothCenters; // In the map at the last frame
+    const ClothSim_Body* body;
+    bool            ground;     // Stays above the ground (bodies CHA, SYU and KOK)
+    int32_t         hips;       // Node of the bone 0
+    int32_t         steps[2][2]; // Nodes of the bones of the two steps
+    bool            lowered[2]; // The step goes to the bone 0, 2 lower
+    // The state
+    size_t          stateSize;
+    uint8_t*        state;
+    uint8_t*        initial;
+    size_t          osageAt;    // OsageState [recordCount]
+    size_t          rngAt;      // uint32_t
+    size_t          resetAt;    // uint8_t: reset of the panels asked (0x10 of the component)
+    uint32_t        replacedCount;
+    MT5Mesh_Replaced* replaced;
+};
+
+#define STATE(sim, type, at) ((type*)((sim)->state + (at)))
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Random numbers in [0, 1) (0x0C1CFEA0): a generator of the simulation, as the one of the game is shared by everything
+
+static float Random(ClothSim* sim) {
+    uint32_t* state = STATE(sim, uint32_t, sim->rngAt);
+    *state = *state * 1103515245u + 12345u;
+    return (float)((*state >> 8) & 0xFFFFFF) / 16777216.0f;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Geometry of the chains
+
+static float Length(Vector3 v) {
+    return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+}
+
+// p at the distance length from a, in its direction (0x0C094B14)
+static void FixLength(Vector3 a, Vector3* p, float length) {
+    Vector3 d = Vector3Subtract(*p, a);
+    float l = fmaxf(Length(d), 1e-4f);
+    *p = Vector3Add(a, Vector3Scale(d, length / l));
+}
+
+// Limit of the bend at a, with pp the anchor of the parent (0x0C094880)
+static void Bend(Vector3 a, Vector3* p, Vector3 pp, float length) {
+    Vector3 d = Vector3Subtract(*p, a), e = Vector3Subtract(a, pp);
+    float dd = Vector3DotProduct(d, d);
+    if (dd <= 0.0f)
+        return;
+    float t = -Vector3DotProduct(e, d) / dd;
+    if (t > 0.2f) {
+        Vector3 bent = Vector3Add(e, Vector3Scale(d, t));
+        *p = Vector3Add(pp, Vector3Scale(bent, Length(e) / fmaxf(Length(bent), 1e-4f)));
+        FixLength(a, p, length);
+    }
+}
+
+// Pushes p out of a capsule made of n spheres (x, y, z, radius), from the first one to the last one (0x0C094B58).
+// Returns true if it was inside
+static bool Capsule(const Vector3* centers, const float* radii, uint32_t n, Vector3* p, float radius) {
+    Vector3 q = centers[0];
+    float r = radii[0];
+    for (uint32_t i = 1; i < n; i++) {
+        Vector3 d = Vector3Subtract(q, centers[i]);
+        float t = Vector3DotProduct(Vector3Subtract(*p, centers[i]), d) / fmaxf(Vector3DotProduct(d, d), 1e-7f);
+        if (n > 2) {
+            if (t > 0.6f)
+                t -= 0.1f;
+            else if (t < 0.4f)
+                t += 0.1f;
+        }
+        t = Clamp(t, 0.0f, 1.0f);
+        q = Vector3Add(centers[i], Vector3Scale(d, t));
+        r = radii[i] + (r - radii[i]) * t;
+    }
+    Vector3 away = Vector3Subtract(*p, q);
+    float distance = Length(away);
+    if (distance >= radius + r)
+        return false;
+    *p = Vector3Add(q, Vector3Scale(away, (radius + r) / fmaxf(distance, 1e-4f)));
+    return true;
+}
+
+// The capsules of the body, each push followed by the length from a (0x0C094914)
+static bool Body(const ClothSim* sim, Vector3 a, Vector3* p, float length, float radius) {
+    bool hit = false;
+    for (size_t i = 0; i < sizeof(g_osageCapsules) / sizeof(g_osageCapsules[0]); i++) {
+        uint32_t first = g_osageCapsules[i][0], n = g_osageCapsules[i][1];
+        if (Capsule(&sim->sphereCenters[first], &sim->sphereRadii[first], n, p, radius)) {
+            FixLength(a, p, length);
+            hit = true;
+        }
+    }
+    return hit;
+}
+
+// Translation to a and the rotation that turns the -Y axis to p - a (0x0C094A74)
+static Matrix Aim(Vector3 a, Vector3 p) {
+    Matrix m = Translate(a);
+    Vector3 d = Vector3Subtract(p, a);
+    float l = Length(d);
+    if (l <= 0.0f)
+        return m;
+    if (d.x * d.x <= d.z * d.z) {
+        float h = sqrtf(d.y * d.y + d.z * d.z);
+        if (h * h > 1e-7f)
+            m = Mul(m, RotXSinCos(-d.z / h, -d.y / h));
+        m = Mul(m, RotZSinCos(d.x / l, h / l));
+    }
+    else {
+        float h = sqrtf(d.x * d.x + d.y * d.y);
+        if (h * h > 1e-7f)
+            m = Mul(m, RotZSinCos(d.x / h, -d.y / h));
+        m = Mul(m, RotXSinCos(-d.z / l, h / l));
+    }
+    return m;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The helpers of the nodes of the chains
+
+static OsageState* Osage(ClothSim* sim, int32_t record) {
+    return &STATE(sim, OsageState, sim->osageAt)[record];
+}
+
+// 0x0C136DC0: the heading of the parent in the chain, or of a part of the body with a turn
+static uint16_t HeadingOf(ClothSim* sim, int32_t record, const uint16_t* headings, int entry, uint16_t turn) {
+    const OsageRecord* r = &sim->records[record];
+    if (r->depth > 0 && r->parent >= 0)
+        return Osage(sim, r->parent)->heading;
+    return (uint16_t)(headings[entry] + turn);
+}
+
+// 0x0C136E12: the speed of the anchor, measured every 6 frames
+static float Speed(OsageState* s) {
+    if (s->flags & 0xF0) {
+        s->count = 6;
+        s->sum = Vector3Zero();
+        s->speed = 0.0f;
+        return 0.0f;
+    }
+    Vector3 d = Vector3Subtract(s->anchor, s->previous);
+    float a = Radians(s->heading), sn = sinf(a), cs = cosf(a);
+    s->sum = Vector3Add(s->sum, (Vector3) { d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs });
+    if (--s->count <= 0) {
+        s->count = 6;
+        s->speed = 5.0f * Length(s->sum);
+        s->sum = Vector3Zero();
+    }
+    s->previous = s->anchor;
+    return s->speed;
+}
+
+// 0x0C136F44: the amplitudes go to their targets
+static void StepAmplitudes(OsageState* s, float stepA, float stepB, float targetA, float targetB) {
+    const float steps[2] = { stepA, stepB }, targets[2] = { targetA, targetB };
+    for (int i = 0; i < 2; i++) {
+        float a = s->amplitudes[i];
+        if (a > targets[i]) {
+            a -= steps[i];
+            if (a < 0.0f)
+                a = 0.0f;
+        }
+        else {
+            a += steps[i];
+            if (a > targets[i])
+                a = targets[i];
+        }
+        s->amplitudes[i] = a;
+    }
+}
+
+// 0x0C136F98: the phases turn, with the random part of the frame
+static void StepPhases(OsageState* s, const float jitter[2], float a, float b) {
+    const float steps[2] = { a, b };
+    for (int i = 0; i < 2; i++) {
+        float phase = s->phases[i] + jitter[i] + steps[i];
+        phase = fmodf(phase, 360.0f);
+        if (phase < 0.0f)
+            phase += 360.0f;
+        s->phases[i] = phase;
+    }
+}
+
+// The matrix of a swinging node, from its anchor turned by its angles (0x0C136FF6), and the tip at its child
+static Vector3 Swing(OsageState* s, float degrees, Vector3 child, float k) {
+    s->angles[0] = DegreesAngle(degrees);
+    s->matrix = Mul(Mul(Mul(Translate(s->anchor), RotY(s->angles[1])), RotX(s->angles[0])), RotZ(s->angles[2]));
+    s->moved = 1;
+    return Point(s->matrix, Vector3Scale(child, k));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The handlers of the nodes of the chains, for the body KOK
+
+// The braid 0x78 (0x0C133358)
+static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix base, const uint16_t* headings,
+    const float jitter[2], float ground, float* floor) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    int32_t childNode = FirstChild(mesh, r->node);
+    Vector3 child = mesh->nodes[childNode >= 0 ? childNode : r->node].position;
+    s->heading = HeadingOf(sim, record, headings, 0, 0x8000);
+    float gravity = 0.025f, damping = 0.6f, k = 1.5f, radius = 0.01f;
+    bool hinge = false;
+    if (r->depth == 0) {
+        k = 0.8f;
+        radius = 0.015f;
+        hinge = true;
+    }
+    else if (r->depth == 1) {
+        k = 1.0f;
+        hinge = true;
+    }
+    else if (r->depth == 2) {
+        gravity = 0.035f;
+        k = 1.2f;
+    }
+    else if (r->depth == 3)
+        gravity = 0.03f;
+    if (r->depth > 0 && r->parent >= 0) {
+        s->speed = Osage(sim, r->parent)->speed;
+        if (s->speed > 4.0f)
+            gravity = 0.7f;
+    }
+    Vector3 old = s->anchor;
+    s->anchor = Origin(Mul(base, Translate(mesh->nodes[r->node].position)));
+
+    if (hinge) {
+        float speed = Speed(s);
+        StepAmplitudes(s, 5.0f, 0.0f, fminf(speed * 12.0f, 50.0f), 0.0f);
+        StepPhases(s, jitter, 20.0f, 0.0f);
+        float angle = fmaxf(s->amplitudes[0] * (1.0f + 0.1f * SinDegrees(s->phases[0])), 0.0f);
+        s->angles[1] = s->heading;
+        s->angles[2] = 0;
+        s->tip = Swing(s, angle, child, k);
+        const Vector3* centers = &sim->sphereCenters[4];
+        const float* radii = &sim->sphereRadii[4];
+        if (!Capsule(centers, radii, 4, &s->tip, radius))
+            return;
+        // Raised until it leaves the back, then lowered until it touches it, then raised by small steps out of it
+        do {
+            angle += 10.0f;
+            if (angle > 120.0f) {
+                angle = 120.0f;
+                break;
+            }
+            s->tip = Swing(s, angle, child, k);
+            s->flags |= 1;
+        } while (Capsule(centers, radii, 4, &s->tip, radius));
+        for (;;) {
+            s->tip = Swing(s, angle, child, k);
+            if (Capsule(centers, radii, 4, &s->tip, radius))
+                break;
+            angle -= 1.0f;
+            if (angle < 0.0f) {
+                angle = 0.0f;
+                break;
+            }
+        }
+        for (;;) {
+            s->tip = Swing(s, angle, child, k);
+            if (!Capsule(centers, radii, 4, &s->tip, radius))
+                break;
+            angle += 0.1f;
+            if (angle > 120.0f) {
+                angle = 120.0f;
+                break;
+            }
+        }
+        return;
+    }
+
+    // Verlet: the speed of the tip damped on the ground plane, with gravity
+    Vector3 v;
+    if (s->flags & 0xF0) {
+        v = Vector3Subtract(s->anchor, old);
+        v.y -= 0.1f;
+    }
+    else {
+        v = (Vector3) { (s->tip.x - s->previous.x) * damping, (s->tip.y - s->previous.y) - gravity,
+            (s->tip.z - s->previous.z) * damping };
+    }
+    s->previous = s->tip;
+    Vector3 p = Vector3Add(s->tip, v);
+    if (*floor < -10000.0f)
+        *floor = ground;
+    if (p.y < *floor) {
+        p.y = *floor;
+        s->flags |= 1;
+    }
+    float length = k * Length(child);
+    FixLength(s->anchor, &p, length);
+    if (r->depth > 0 && r->parent >= 0)
+        Bend(s->anchor, &p, Osage(sim, r->parent)->anchor, length);
+    if (Body(sim, s->anchor, &p, length, radius))
+        s->flags |= 1;
+    s->tip = p;
+    s->matrix = Mul(Aim(s->anchor, p), RotY(s->heading));
+    s->moved = 1;
+}
+
+// The sleeves 0x81 (0x0C136130): they sway, without collisions
+static void Sleeve(ClothSim* sim, int32_t record, const MT5Mesh* mesh, const Matrix* world, Matrix base,
+    const uint16_t* headings, const float jitter[2]) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    const MT5Mesh_Node* node = &mesh->nodes[r->node];
+    s->heading = HeadingOf(sim, record, headings, 1, 0);
+    Matrix current = Mul(base, Translate(node->position));
+    s->anchor = Origin(current);
+    // The magnitude of the wind (0x0C1371A6), at least 0.5 while its gusts blow (task 0x0C137104), taken up to 0.1
+    const float wind = 0.1f;
+    float speed = Speed(s);
+    s->offsets[0] = s->offsets[1] = 0.0f;
+    s->scale = 1.0f;
+    s->turn = 0.0f;
+    float targetA, targetB;
+    if (r->depth == 0) {
+        targetA = fminf(speed + wind, 3.0f);
+        targetB = fminf(2.0f * speed + wind, 3.0f);
+        // The turn of the hand of the side (its rotation in the space of its parent) lifts and shortens the sleeve
+        int32_t hand = sim->hands[r->side];
+        if (hand >= 0 && mesh->nodes[hand].parent >= 0) {
+            Matrix local = Mul(MatrixInvert(world[mesh->nodes[hand].parent]), world[hand]);
+            Vector3 v = Vector3Negate(Vector3Normalize((Vector3) { local.m0, local.m1, local.m2 }));
+            s->offsets[0] = -4.5f * v.y;
+            s->offsets[1] = -4.5f * v.z;
+            s->scale = 1.0f - 0.35f * sqrtf(v.y * v.y + v.z * v.z);
+        }
+        s->chainScale = s->scale;
+    }
+    else {
+        targetA = targetB = speed;
+        if (r->parent >= 0) {
+            const OsageState* parent = Osage(sim, r->parent);
+            s->offsets[0] = 1.1f * parent->offsets[0];
+            s->offsets[1] = 1.1f * parent->offsets[1];
+            float p = parent->chainScale;
+            if (fabsf(p) > 1e-6f) {
+                s->scale = (0.2f + 0.8f * p) / p;
+                s->chainScale = s->scale * p;
+            }
+        }
+    }
+    StepAmplitudes(s, 0.2f, 0.2f, targetA, targetB);
+    StepPhases(s, jitter, 10.0f, -15.0f);
+    float x = s->amplitudes[0] * SinDegrees(s->phases[0]) + s->offsets[0];
+    float z = s->amplitudes[1] * SinDegrees(s->phases[1]) + s->offsets[1];
+    const int32_t rotation[3] = { NodeAngle(node->rotation.x), NodeAngle(node->rotation.y), NodeAngle(node->rotation.z) };
+    s->matrix = Mul(Mul(Mul(Mul(Mul(current, RotXYZ(rotation)), RotZ(DegreesAngle(z))), RotX(DegreesAngle(x))),
+        RotY(DegreesAngle(s->turn))), MatrixScale(1.0f, s->scale, 1.0f));
+    s->moved = 1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The step of the chains (0x0C13258C and its walker 0x0C132F9C)
+
+// The matrix of each node in the map, with those moved by the chains and their children: work, moved (per node)
+static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground,
+    Matrix* work, bool* moved) {
+    // The headings of the parts of the body
+    uint16_t headings[CLOTHSIM_HEADINGS] = { 0 };
+    for (int e = 0; e < CLOTHSIM_HEADINGS; e++) {
+        if (sim->headingNodes[e] < 0)
+            continue;
+        Matrix m = Mul(placement, world[sim->headingNodes[e]]);
+        Vector3 p0 = Origin(m), p1 = Point(m, g_headings[e].directions[0]);
+        if (p1.y - p0.y > 0.5f)
+            p1 = Point(m, g_headings[e].directions[1]);
+        else if (p1.y - p0.y < -0.5f)
+            p1 = Point(m, g_headings[e].directions[2]);
+        float angle = atan2f(-(p1.x - p0.x), -(p1.z - p0.z));
+        headings[e] = (uint16_t)(int32_t)lroundf(angle * CLOTHSIM_TURN / (2.0f * PI));
+    }
+    // The spheres of the body
+    for (int i = 0; i < CLOTHSIM_SPHERES; i++) {
+        int32_t node = sim->sphereNodes[i];
+        Vector3 local = { g_osageKOK[i][0] * 0.01f, g_osageKOK[i][1] * 0.01f, g_osageKOK[i][2] * 0.01f };
+        sim->sphereCenters[i] = node >= 0 ? Point(Mul(placement, world[node]), local) : (Vector3) { 0.0f, -100000.0f, 0.0f };
+        sim->sphereRadii[i] = g_osageKOK[i][3] * 0.01f;
+    }
+    float floor = -100000.0f;
+
+    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+        int32_t parent = mesh->nodes[i].parent;
+        Matrix base = parent >= 0 ? work[parent] : placement;
+        bool parentMoved = parent >= 0 && moved[parent];
+        // The node as posed, below its parent as moved
+        work[i] = parentMoved ? Mul(base, Mul(MatrixInvert(world[parent]), world[i])) : Mul(placement, world[i]);
+        moved[i] = parentMoved;
+        int32_t record = sim->recordOf[i];
+        if (record < 0)
+            continue;
+        const OsageRecord* r = &sim->records[record];
+        OsageState* s = Osage(sim, record);
+        const MT5Mesh_Node* node = &mesh->nodes[i];
+        const int32_t rotation[3] = { NodeAngle(node->rotation.x), NodeAngle(node->rotation.y), NodeAngle(node->rotation.z) };
+        Matrix current = Mul(base, Translate(node->position));
+        if (!s->started) {
+            // First frame: the node at rest
+            s->started = 1;
+            s->heading = HeadingOf(sim, record, headings, r->id == 0x81 ? 1 : 0, r->id == 0x78 ? 0x8000 : 0);
+            s->anchor = Origin(current);
+            s->previous = s->anchor;
+            memcpy(s->angles, rotation, sizeof(rotation));
+            s->matrix = Mul(current, RotXYZ(rotation));
+            int32_t child = FirstChild(mesh, (int32_t)i);
+            s->tip = child >= 0 ? Point(s->matrix, mesh->nodes[child].position) : Origin(s->matrix);
+            s->moved = 1;
+        }
+        else {
+            const float jitter[2] = { Random(sim) * 5.0f - 2.5f, Random(sim) * 5.0f - 2.5f };
+            s->moved = 0;
+            if (r->id == 0x78)
+                Braid(sim, record, mesh, base, headings, jitter, ground, &floor);
+            else if (r->id == 0x81)
+                Sleeve(sim, record, mesh, world, base, headings, jitter);
+            else {
+                // 0x79 (0x0C1340C8): its sway has no amplitude for KOK, the node keeps its rotation
+                s->heading = HeadingOf(sim, record, headings, 0, 0);
+                s->anchor = Origin(current);
+                s->matrix = Mul(current, RotXYZ(rotation));
+                s->moved = 1;
+            }
+            if (s->moved) {
+                if (s->flags & 0xF0)
+                    s->flags = (uint8_t)(s->flags + 0x10);
+            }
+            else {
+                // 0x0C136D6E: at rest, following the body
+                s->flags |= 0x80;
+                s->heading = HeadingOf(sim, record, headings, r->id == 0x81 ? 1 : 0, r->id == 0x78 ? 0x8000 : 0);
+                s->anchor = Origin(current);
+                memcpy(s->angles, rotation, sizeof(rotation));
+                s->matrix = Mul(current, RotXYZ(rotation));
+            }
+        }
+        if (s->moved) {
+            work[i] = s->matrix;
+            moved[i] = true;
+            s->model = Mul(MatrixInvert(placement), s->matrix);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The step of the panels (0x0C0AE936, 0x0C0AEA0C, 0x0C0AF44C)
+
+#define CLOTH_STEP 0.0544444f
+
+static Vector3 FixLengthTo(Vector3 a, Vector3 x, float length) {
+    Vector3 d = Vector3Subtract(x, a);
+    float l = Length(d);
+    if (l < 1e-7f)
+        return a;
+    return Vector3Add(a, Vector3Scale(d, length / l));
+}
+
+// The point between two bones of a rule of the step (1: feet, 2: thighs, 3: shins, 4: the hips, 2 lower)
+static void StepBones(const MT5Mesh* mesh, uint8_t rule, int32_t nodes[2], bool* lowered) {
+    uint8_t bones[2] = { 0x22, 0x1B };
+    *lowered = false;
+    if (rule == 2) {
+        bones[0] = 0x1F;
+        bones[1] = 0x18;
+    }
+    else if (rule == 3) {
+        bones[0] = 0x20;
+        bones[1] = 0x19;
+    }
+    else if (rule == 4) {
+        bones[0] = bones[1] = 0x00;
+        *lowered = true;
+    }
+    nodes[0] = BoneNodeIndex(mesh, bones[0]);
+    nodes[1] = BoneNodeIndex(mesh, bones[1]);
+}
+
+static Vector3 StepDirection(const ClothSim* sim, const Matrix* world, Matrix placement, int step, Vector3 hips) {
+    const int32_t* nodes = sim->steps[step];
+    if (nodes[0] < 0 || nodes[1] < 0)
+        return (Vector3) { 0.0f, -CLOTH_STEP, 0.0f };
+    Vector3 p = Vector3Scale(Vector3Add(Origin(Mul(placement, world[nodes[0]])), Origin(Mul(placement, world[nodes[1]]))), 0.5f);
+    if (sim->lowered[step])
+        p.y -= 2.0f;
+    Vector3 d = Vector3Subtract(p, hips);
+    float l = Length(d);
+    return l < 1.19e-7f ? Vector3Zero() : Vector3Scale(d, CLOTH_STEP / l);
+}
+
+static void SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vector3 steps[2], const Vector3* centers,
+    float ground) {
+    uint8_t* flags = STATE(sim, uint8_t, panel->flagsAt);
+    Vector3* last = STATE(sim, Vector3, panel->lastAt);
+    int8_t* hits = STATE(sim, int8_t, panel->hitAt);
+    uint8_t* grounded = STATE(sim, uint8_t, panel->groundedAt);
+    float* out = STATE(sim, float, panel->outAt);
+    uint32_t n = panel->vertexCount;
+    if (*flags & PANEL_FIRST) {
+        // The first frame draws the mesh at rest, and keeps it in the space of the setup as the last frame
+        *flags &= (uint8_t)~PANEL_FIRST;
+        memcpy(last, panel->rest, 2 * n * sizeof(Vector3));
+        return;
+    }
+    // The vertices in the map, both fields as points (the normal too)
+    Vector3* a = malloc(2 * n * sizeof(Vector3));
+    if (a == NULL)
+        return;
+    for (uint32_t v = 0; v < n; v++) {
+        const float* o = &panel->original[v * 6];
+        a[2 * v] = Point(m, (Vector3) { o[0], o[1], o[2] });
+        a[2 * v + 1] = Point(m, (Vector3) { o[3], o[4], o[5] });
+    }
+    if (n > 0 && Length(Vector3Subtract(a[0], last[0])) > 1.8f)
+        *flags |= PANEL_HANG;
+    const uint8_t* rules = sim->body->rules;
+    uint32_t elems = panel->elems;
+    for (uint32_t l = 1; l < panel->levels; l++) {
+        for (uint32_t k = 0; k < elems; k++) {
+            uint32_t index = l * elems + k;
+            const ClothCell* c = &panel->cells[index];
+            if (c->pinned)
+                continue;
+            int32_t up = c->links[LINK_UP];
+            uint32_t uv = (uint32_t)panel->cells[up].vertex, vv = (uint32_t)c->vertex;
+            Vector3 velocity = Vector3Subtract(a[2 * uv], last[2 * uv]);
+            if (hits[index] == -1 && !grounded[index]) {
+                if (panel->id == 0xFFBA)
+                    velocity.y *= 0.5f;
+                else if (rules[5] != 3)
+                    velocity = Vector3Scale(velocity, 0.5f);
+            }
+            Vector3 base = last[2 * vv];
+            if (*flags & PANEL_HANG) {
+                velocity = Vector3Zero();
+                base = a[2 * uv];
+            }
+            Vector3 step = rules[3] != 0 && l >= rules[4] ? steps[1] : steps[0];
+            Vector3 x = Vector3Add(Vector3Add(base, velocity), step);
+            x = FixLengthTo(a[2 * uv], x, c->rests[LINK_UP]);
+            hits[index] = -1;
+            // Out of the spheres, along the line to the normal field of the vertex
+            for (uint32_t i = 0; i < sim->clothSphereCount; i++) {
+                const ClothSphere* sphere = &sim->clothSpheres[i];
+                if (!(panel->mask & sphere->mask))
+                    continue;
+                Vector3 center = centers[i];
+                float r = sphere->radius;
+                Vector3 fromCenter = Vector3Subtract(x, center);
+                float cc = Vector3DotProduct(fromCenter, fromCenter) - r * r;
+                if (cc > 0.0f)
+                    continue;
+                hits[index] = (int8_t)i;
+                Vector3 dir = Vector3Subtract(a[2 * vv + 1], x);
+                float qa = Vector3DotProduct(dir, dir), qb = 2.0f * Vector3DotProduct(dir, fromCenter);
+                float disc = qb * qb - 4.0f * qa * cc;
+                if (disc >= 0.0f && qa > 0.0f) {
+                    float t = (sqrtf(disc) - qb) / (2.0f * qa);
+                    if (t < 0.0f)
+                        t = (-qb - sqrtf(disc)) / (2.0f * qa);
+                    x = Vector3Add(x, Vector3Scale(dir, t));
+                }
+                x = FixLengthTo(a[2 * uv], x, c->rests[LINK_UP]);
+            }
+            a[2 * vv] = x;
+            if (l >= 2 && !grounded[index]) {
+                Vector3 w = a[2 * panel->cells[panel->cells[up].links[LINK_UP]].vertex];
+                Vector3 middle = Vector3Add(w, Vector3Scale(Vector3Subtract(x, w), 0.5f));
+                a[2 * uv] = Vector3Add(a[2 * uv], Vector3Scale(Vector3Subtract(middle, a[2 * uv]), 0.5f));
+            }
+        }
+        // The distances along the row, from the pivot column to both ends
+        int32_t p = panel->pivot;
+        if (p != 0) {
+            for (int32_t j = p; j >= 0; j--) {
+                const ClothCell* c = &panel->cells[l * elems + (uint32_t)j];
+                if (c->links[LINK_RIGHT] < 0 || c->pinned)
+                    continue;
+                const ClothCell* right = &panel->cells[c->links[LINK_RIGHT]];
+                a[2 * c->vertex] = FixLengthTo(a[2 * right->vertex], a[2 * c->vertex], c->rests[LINK_RIGHT]);
+            }
+        }
+        if (p != (int32_t)elems) {
+            for (int32_t j = p; j < (int32_t)elems; j++) {
+                const ClothCell* c = &panel->cells[l * elems + (uint32_t)j];
+                if (c->links[LINK_LEFT] < 0 || c->pinned)
+                    continue;
+                const ClothCell* left = &panel->cells[c->links[LINK_LEFT]];
+                a[2 * c->vertex] = FixLengthTo(a[2 * left->vertex], a[2 * c->vertex], c->rests[LINK_LEFT]);
+            }
+        }
+    }
+    *flags &= (uint8_t)~PANEL_HANG;
+    // Above the ground
+    if (sim->ground) {
+        float above = ground + (panel->id == 0xFFBA ? -0.02f : 0.02f);
+        for (uint32_t index = elems; index < panel->levels * elems; index++) {
+            Vector3* x = &a[2 * panel->cells[index].vertex];
+            if (x->y < above) {
+                x->y = above;
+                grounded[index] = 1;
+            }
+        }
+    }
+    // The normals of the rows below the first one (0x0C0B063A)
+    for (uint32_t index = elems; index < panel->levels * elems; index++) {
+        const ClothCell* c = &panel->cells[index];
+        Vector3 s = a[2 * c->vertex];
+        int32_t side = c->links[LINK_LEFT] >= 0 ? c->links[LINK_LEFT] : c->links[LINK_RIGHT];
+        if (side < 0)
+            continue;
+        const ClothCell* u = &panel->cells[c->links[LINK_UP]];
+        Vector3 nb = a[2 * panel->cells[side].vertex], upPos = a[2 * u->vertex], upField = a[2 * u->vertex + 1];
+        Vector3 normal = Vector3CrossProduct(Vector3Subtract(s, nb), Vector3Subtract(upPos, s));
+        if (c->links[LINK_LEFT] < 0)
+            normal = Vector3Negate(normal);
+        if (Vector3DotProduct(normal, Vector3Subtract(upField, upPos)) < 0.0f)
+            normal = Vector3Negate(normal);
+        float l = Length(normal);
+        if (l > 0.0f)
+            a[2 * c->vertex + 1] = Vector3Add(s, Vector3Scale(normal, 1.0f / l));
+    }
+    memcpy(last, a, 2 * n * sizeof(Vector3));
+    // Back in the space of the node: the rows below the first one have their normal field at the position plus the
+    // normal; the first row keeps the normal of its mesh
+    Matrix inverse = MatrixInvert(m);
+    bool* simulated = calloc(n, sizeof(bool));
+    for (uint32_t index = elems; simulated != NULL && index < panel->levels * elems; index++)
+        simulated[panel->cells[index].vertex] = true;
+    for (uint32_t v = 0; v < n; v++) {
+        Vector3 position = Point(inverse, a[2 * v]);
+        Vector3 normal = { panel->original[v * 6 + 3], panel->original[v * 6 + 4], panel->original[v * 6 + 5] };
+        if (simulated != NULL && simulated[v])
+            normal = Vector3Normalize(Vector3Subtract(Point(inverse, a[2 * v + 1]), position));
+        memcpy(&out[v * 3], &position, sizeof(Vector3));
+        memcpy(&out[(n + v) * 3], &normal, sizeof(Vector3));
+    }
+    free(simulated);
+    free(a);
+    // The twin: the same positions, the normals turned
+    if (panel->twin >= 0) {
+        float* twin = STATE(sim, float, panel->twinOutAt);
+        for (uint32_t v = 0; v < n; v++) {
+            uint32_t t = panel->twinOf[v];
+            memcpy(&twin[t * 3], &out[v * 3], 3 * sizeof(float));
+            for (int j = 0; j < 3; j++)
+                twin[(panel->twinCount + t) * 3 + j] = -out[(n + v) * 3 + j];
+        }
+    }
+}
+
+static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, float ground) {
+    uint8_t* reset = STATE(sim, uint8_t, sim->resetAt);
+    if (*reset) {
+        for (uint32_t p = 0; p < sim->panelCount; p++)
+            *STATE(sim, uint8_t, sim->panels[p].flagsAt) |= PANEL_HANG;
+        *reset = 0;
+    }
+    // The spheres in the map, from the bones of the frame (0x0C0AEC50)
+    if (sim->clothCenters == NULL && (sim->clothCenters = malloc((sim->clothSphereCount + 1) * sizeof(Vector3))) == NULL)
+        return;
+    Vector3* centers = sim->clothCenters;
+    for (uint32_t i = 0; i < sim->clothSphereCount; i++)
+        centers[i] = Point(Mul(placement, world[sim->clothSpheres[i].node]), sim->clothSpheres[i].center);
+    Vector3 hips = sim->hips >= 0 ? Origin(Mul(placement, world[sim->hips])) : Origin(placement);
+    Vector3 steps[2] = { StepDirection(sim, world, placement, 0, hips), StepDirection(sim, world, placement, 1, hips) };
+    bool* done = calloc(sim->panelCount + 1, sizeof(bool));
+    for (uint32_t p = 0; done != NULL && p < sim->panelCount; p++) {
+        if (done[p])
+            continue;
+        ClothPanel* panel = &sim->panels[p];
+        // The partner is simulated with the matrix of the panel drawn first
+        Matrix m = Mul(placement, world[panel->node]);
+        SimulatePanel(sim, panel, m, steps, centers, ground);
+        done[p] = true;
+        if (panel->partner >= 0 && !done[panel->partner]) {
+            SimulatePanel(sim, &sim->panels[panel->partner], m, steps, centers, ground);
+            done[panel->partner] = true;
+        }
+    }
+    free(done);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The setup
+
+static bool IsOsageID(uint32_t id) {
+    return id == 0x78 || id == 0x79 || id == 0x81;
+}
+
+static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
+    sim->records = calloc(mesh->nodeCount + 1, sizeof(OsageRecord));
+    sim->recordOf = malloc((mesh->nodeCount + 1) * sizeof(int32_t));
+    if (sim->records == NULL || sim->recordOf == NULL)
+        return;
+    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+        sim->recordOf[i] = -1;
+        uint32_t id = mesh->nodes[i].id & 0xFFFF;
+        if (!IsOsageID(id))
+            continue;
+        OsageRecord* r = &sim->records[sim->recordCount];
+        r->node = (int32_t)i;
+        r->id = (uint16_t)id;
+        int32_t parent = mesh->nodes[i].parent;
+        r->parent = parent >= 0 ? sim->recordOf[parent] : -1;
+        r->depth = r->parent >= 0 ? (uint8_t)((sim->records[r->parent].depth + 1) & 0x1F) : 0;
+        r->side = r->parent >= 0 ? sim->records[r->parent].side : (uint8_t)(mesh->pose[i].m12 > 0.0f);
+        sim->recordOf[i] = (int32_t)sim->recordCount++;
+    }
+    for (int i = 0; i < CLOTHSIM_SPHERES; i++)
+        sim->sphereNodes[i] = BoneNodeIndex(mesh, g_osageBones[i]);
+    for (int e = 0; e < CLOTHSIM_HEADINGS; e++)
+        sim->headingNodes[e] = BoneNodeIndex(mesh, g_headings[e].bone);
+    sim->hands[0] = FindNode(mesh, 0xFFBE);
+    sim->hands[1] = FindNode(mesh, 0xFFBF);
+}
+
+// The twin of a panel: 0x56 to 0x59 for 0xFFB9 to 0xFFB6
+static uint32_t TwinID(uint32_t id) {
+    return 0x56 + (0xFFB9 - id);
+}
+
+static Vector3 SetupSpace(Vector3 v) {
+    // 0x0C28FC68
+    return (Vector3) { -v.x + 6.8f, 0.999365f * v.y + 0.035634f * v.z + 1.1124f, 0.035634f * v.y - 0.999365f * v.z + 4.6f };
+}
+
+// The grid of a panel (0x0C0B0818): rows by height in the space of the setup, each one ordered from one end by the
+// nearest vertex. Returns false if the mesh doesn't make a grid
+static bool BuildGrid(ClothPanel* panel) {
+    uint32_t n = panel->vertexCount;
+    if (n < 2 || n > 255)
+        return false;
+    uint32_t order[255];
+    for (uint32_t i = 0; i < n; i++)
+        order[i] = i;
+    // Bubble sort by height, the highest first
+    for (uint32_t i = 0; i + 1 < n; i++) {
+        for (uint32_t j = 0; j + 1 < n - i; j++) {
+            if (panel->rest[2 * order[j]].y < panel->rest[2 * order[j + 1]].y) {
+                uint32_t t = order[j];
+                order[j] = order[j + 1];
+                order[j + 1] = t;
+            }
+        }
+    }
+    uint32_t rowStart[256], levels = 0, elems = 0;
+    bool ok = false;
+    const float thresholds[2] = { 0.05f, 0.03f };
+    for (int attempt = 0; attempt < 2 && !ok; attempt++) {
+        levels = 0;
+        rowStart[levels++] = 0;
+        for (uint32_t i = 1; i < n; i++) {
+            if (fabsf(panel->rest[2 * order[i]].y - panel->rest[2 * order[i - 1]].y) > thresholds[attempt])
+                rowStart[levels++] = i;
+        }
+        rowStart[levels] = n;
+        elems = rowStart[1] - rowStart[0];
+        ok = elems <= CLOTHSIM_MAX_ELEMS;
+        for (uint32_t l = 0; l < levels && ok; l++)
+            ok = rowStart[l + 1] - rowStart[l] == elems;
+    }
+    if (!ok || levels < 2 || levels > CLOTHSIM_MAX_LEVELS || elems < 2)
+        return false;
+    panel->levels = levels;
+    panel->elems = elems;
+    panel->cells = calloc(levels * elems, sizeof(ClothCell));
+    if (panel->cells == NULL)
+        return false;
+    // The axis of the first row: the one along which it spreads most
+    float minX = INFINITY, maxX = -INFINITY, minZ = INFINITY, maxZ = -INFINITY;
+    for (uint32_t i = 0; i < elems; i++) {
+        Vector3 p = panel->rest[2 * order[i]];
+        minX = fminf(minX, p.x); maxX = fmaxf(maxX, p.x);
+        minZ = fminf(minZ, p.z); maxZ = fmaxf(maxZ, p.z);
+    }
+    bool alongX = maxX - minX > maxZ - minZ;
+    for (uint32_t l = 0; l < levels; l++) {
+        bool used[CLOTHSIM_MAX_ELEMS] = { false };
+        const uint32_t* row = &order[rowStart[l]];
+        uint32_t first = 0;
+        for (uint32_t i = 1; i < elems; i++) {
+            Vector3 p = panel->rest[2 * row[i]], f = panel->rest[2 * row[first]];
+            if ((alongX ? p.x : p.z) < (alongX ? f.x : f.z))
+                first = i;
+        }
+        used[first] = true;
+        panel->cells[l * elems].vertex = (int16_t)row[first];
+        for (uint32_t k = 1; k < elems; k++) {
+            Vector3 previous = panel->rest[2 * panel->cells[l * elems + k - 1].vertex];
+            Vector3 above = Vector3Zero();
+            if (l > 0)
+                above = Vector3Subtract(panel->rest[2 * panel->cells[(l - 1) * elems + k].vertex],
+                    panel->rest[2 * panel->cells[(l - 1) * elems + k - 1].vertex]);
+            int32_t best = -1;
+            float bestDistance = 10.0f;
+            for (uint32_t i = 0; i < elems; i++) {
+                if (used[i])
+                    continue;
+                Vector3 d = Vector3Subtract(panel->rest[2 * row[i]], previous);
+                if (l > 0 && Vector3DotProduct(d, above) < 0.0f)
+                    continue;
+                float distance = Vector3DotProduct(d, d);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = (int32_t)i;
+                }
+            }
+            if (best < 0)
+                return false;
+            used[best] = true;
+            panel->cells[l * elems + k].vertex = (int16_t)row[best];
+        }
+    }
+    // The links and their distances
+    for (uint32_t l = 0; l < levels; l++) {
+        for (uint32_t k = 0; k < elems; k++) {
+            ClothCell* c = &panel->cells[l * elems + k];
+            c->pinned = l == 0;
+            int32_t links[4] = { l > 0 ? (int32_t)((l - 1) * elems + k) : -1, l + 1 < levels ? (int32_t)((l + 1) * elems + k) : -1,
+                k > 0 ? (int32_t)(l * elems + k - 1) : -1, k + 1 < elems ? (int32_t)(l * elems + k + 1) : -1 };
+            for (int j = 0; j < 4; j++) {
+                c->links[j] = (int16_t)links[j];
+                c->rests[j] = links[j] >= 0 ? Vector3Distance(panel->rest[2 * c->vertex],
+                    panel->rest[2 * panel->cells[links[j]].vertex]) : 0.0f;
+            }
+        }
+    }
+    return true;
+}
+
+// The pivot column of the rows, by a rule of the body
+static int32_t Pivot(uint8_t rule, uint32_t id, uint32_t elems) {
+    switch (rule) {
+    case 0xFE: return (int32_t)elems / 2;
+    case 0xFF: return (int32_t)elems - 1;
+    case 0xFD: return id == 0xFFB7 ? 0 : id == 0xFFB6 ? 3 : (int32_t)elems / 2;
+    case 0xFC: return id == 0xFFBA ? 6 : (int32_t)elems / 2;
+    case 0xFB: return id == 0xFFB7 ? 1 : id == 0xFFB6 ? (int32_t)elems - 1 : (int32_t)elems / 2;
+    default: return rule;
+    }
+}
+
+static float* NodeVertices(const MT5_Node* node) {
+    float* vertices = malloc((node->vertexCount + 1) * 6 * sizeof(float));
+    if (vertices == NULL)
+        return NULL;
+    for (uint32_t v = 0; v < node->vertexCount; v++) {
+        memcpy(&vertices[v * 6], node->vertices[v].position, 3 * sizeof(float));
+        memcpy(&vertices[v * 6 + 3], node->vertices[v].normal, 3 * sizeof(float));
+    }
+    return vertices;
+}
+
+static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant) {
+    // Only the bodies of the table without the Cloth command (variant 0); the stitched edges, the panels that close
+    // around the body (0xFFB2 to 0xFFB5, 0xFFBA) and the speed rules 1 and 2 aren't known well enough
+    if (variant != 0 || model->nodeCount != mesh->nodeCount)
+        return;
+    for (uint32_t i = 0; i < g_clothBodyCount && sim->body == NULL; i++) {
+        if (strncmp(g_clothBodies[i].name, body, 3) == 0)
+            sim->body = &g_clothBodies[i];
+    }
+    if (sim->body == NULL || sim->body->rules[0] != 0 || (sim->body->rules[5] != 0 && sim->body->rules[5] != 3))
+        return;
+    sim->ground = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0;
+    sim->panels = calloc(4, sizeof(ClothPanel));
+    if (sim->panels == NULL)
+        return;
+    for (uint32_t id = 0xFFB9; id >= 0xFFB6; id--) {
+        int32_t node = FindNode(mesh, id);
+        if (node < 0 || model->nodes[node].vertexCount == 0)
+            continue;
+        ClothPanel* panel = &sim->panels[sim->panelCount];
+        memset(panel, 0, sizeof(*panel));
+        panel->node = node;
+        panel->id = (uint16_t)id;
+        panel->partner = -1;
+        panel->mask = 0xFFFF;
+        panel->vertexCount = model->nodes[node].vertexCount;
+        panel->original = NodeVertices(&model->nodes[node]);
+        panel->rest = malloc((2 * panel->vertexCount + 1) * sizeof(Vector3));
+        panel->twin = -1;
+        bool ok = panel->original != NULL && panel->rest != NULL;
+        for (uint32_t v = 0; ok && v < panel->vertexCount; v++) {
+            const float* o = &panel->original[v * 6];
+            panel->rest[2 * v] = SetupSpace((Vector3) { o[0], o[1], o[2] });
+            panel->rest[2 * v + 1] = SetupSpace((Vector3) { o[3], o[4], o[5] });
+        }
+        if (!ok || !BuildGrid(panel)) {
+            free(panel->original);
+            free(panel->rest);
+            free(panel->cells);
+            continue;
+        }
+        panel->pivot = Pivot(sim->body->rules[1], id, panel->elems);
+        if (panel->pivot < 0 || panel->pivot > (int32_t)panel->elems)
+            panel->pivot = (int32_t)panel->elems / 2;
+        // The twin: the nearest vertex of its mesh to each vertex, in the space of the setup
+        int32_t twin = FindNode(mesh, TwinID(id));
+        if (twin >= 0 && model->nodes[twin].vertexCount > 0) {
+            panel->twinCount = model->nodes[twin].vertexCount;
+            panel->twinOriginal = NodeVertices(&model->nodes[twin]);
+            panel->twinOf = malloc(panel->vertexCount + 1);
+            if (panel->twinOriginal != NULL && panel->twinOf != NULL) {
+                panel->twin = twin;
+                uint32_t count = panel->twinCount < panel->vertexCount ? panel->twinCount : panel->vertexCount;
+                for (uint32_t v = 0; v < panel->vertexCount; v++) {
+                    float best = 1e4f;
+                    panel->twinOf[v] = 0;
+                    for (uint32_t t = 0; t < count; t++) {
+                        const float* o = &panel->twinOriginal[t * 6];
+                        float d = Vector3DistanceSqr(SetupSpace((Vector3) { o[0], o[1], o[2] }), panel->rest[2 * v]);
+                        if (d < best) {
+                            best = d;
+                            panel->twinOf[v] = (uint8_t)t;
+                        }
+                    }
+                }
+            }
+        }
+        sim->panelCount++;
+    }
+    // Drawn in the order of the nodes
+    for (uint32_t p = 1; p < sim->panelCount; p++) {
+        for (uint32_t q = p; q > 0 && sim->panels[q].node < sim->panels[q - 1].node; q--) {
+            ClothPanel t = sim->panels[q];
+            sim->panels[q] = sim->panels[q - 1];
+            sim->panels[q - 1] = t;
+        }
+    }
+    for (uint32_t p = 0; p < sim->panelCount; p++) {
+        sim->panels[p].partner = -1;
+        uint32_t id = sim->panels[p].id, partner = id == 0xFFB6 ? 0xFFB7 : id == 0xFFB7 ? 0xFFB6 : id == 0xFFB8 ? 0xFFB9 : 0xFFB8;
+        for (uint32_t q = 0; q < sim->panelCount; q++) {
+            if (sim->panels[q].id == partner)
+                sim->panels[p].partner = (int32_t)q;
+        }
+    }
+    // The spheres of the body, with the terminator of the list
+    uint32_t count = 0;
+    while (g_clothSpheres[sim->body->spheres + count].group != 0xFF)
+        count++;
+    count++;
+    sim->clothSpheres = calloc(count, sizeof(ClothSphere));
+    if (sim->clothSpheres == NULL)
+        return;
+    for (uint32_t i = 0; i < count; i++) {
+        const ClothSim_Sphere* s = &g_clothSpheres[sim->body->spheres + i];
+        int32_t node = BoneNodeIndex(mesh, s->bone);
+        if (node < 0)
+            continue;
+        sim->clothSpheres[sim->clothSphereCount++] = (ClothSphere) { node, { s->x * 0.001f, s->y * 0.001f, s->z * 0.001f },
+            s->radius * 0.001f, s->group == 0xFF ? 0xFFFF : (uint16_t)(s->group < 16 ? 1u << s->group : 0) };
+    }
+    sim->hips = BoneNodeIndex(mesh, 0x00);
+    StepBones(mesh, sim->body->rules[2], sim->steps[0], &sim->lowered[0]);
+    StepBones(mesh, sim->body->rules[3], sim->steps[1], &sim->lowered[1]);
+}
+
+ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant, uint32_t seed) {
+    if (model == NULL || mesh == NULL || body == NULL || mesh->nodeCount == 0)
+        return NULL;
+    ClothSim* sim = calloc(1, sizeof(ClothSim));
+    if (sim == NULL)
+        return NULL;
+    sim->nodeCount = mesh->nodeCount;
+    sim->hips = -1;
+    // The parameters of the chains are only known for the body of Lan Di
+    if (strncmp(body, "KOK", 3) == 0)
+        SetupOsage(sim, mesh);
+    SetupCloth(sim, model, mesh, body, variant);
+    if (sim->recordCount == 0 && sim->panelCount == 0) {
+        ClothSim_Free(sim);
+        return NULL;
+    }
+    // The state
+    size_t size = 0;
+    sim->osageAt = size;
+    size += sim->recordCount * sizeof(OsageState);
+    sim->rngAt = size;
+    size += sizeof(uint32_t);
+    sim->resetAt = size;
+    size += 4;
+    for (uint32_t p = 0; p < sim->panelCount; p++) {
+        ClothPanel* panel = &sim->panels[p];
+        uint32_t cells = panel->levels * panel->elems;
+        size = (size + 15) & ~(size_t)15;
+        panel->lastAt = size;
+        size += 2 * panel->vertexCount * sizeof(Vector3);
+        panel->outAt = size;
+        size += 6 * panel->vertexCount * sizeof(float);
+        panel->twinOutAt = size;
+        size += 6 * panel->twinCount * sizeof(float);
+        panel->hitAt = size;
+        size += cells;
+        panel->groundedAt = size;
+        size += cells;
+        panel->flagsAt = size;
+        size += 1;
+    }
+    sim->stateSize = (size + 15) & ~(size_t)15;
+    sim->state = calloc(1, sim->stateSize);
+    sim->initial = malloc(sim->stateSize);
+    sim->replaced = calloc(2 * sim->panelCount + 1, sizeof(MT5Mesh_Replaced));
+    if (sim->state == NULL || sim->initial == NULL || sim->replaced == NULL) {
+        ClothSim_Free(sim);
+        return NULL;
+    }
+    *STATE(sim, uint32_t, sim->rngAt) = seed;
+    for (uint32_t r = 0; r < sim->recordCount; r++) {
+        OsageState* s = Osage(sim, (int32_t)r);
+        s->flags = 0x80;
+        s->scale = s->chainScale = 1.0f;
+        s->matrix = s->model = MatrixIdentity();
+        s->phases[0] = Random(sim) * 360.0f;
+        s->phases[1] = Random(sim) * 360.0f;
+    }
+    for (uint32_t p = 0; p < sim->panelCount; p++) {
+        ClothPanel* panel = &sim->panels[p];
+        *STATE(sim, uint8_t, panel->flagsAt) = PANEL_FIRST;
+        memset(STATE(sim, int8_t, panel->hitAt), 0xFF, panel->levels * panel->elems);
+        float* out = STATE(sim, float, panel->outAt);
+        for (uint32_t v = 0; v < panel->vertexCount; v++) {
+            memcpy(&out[v * 3], &panel->original[v * 6], 3 * sizeof(float));
+            memcpy(&out[(panel->vertexCount + v) * 3], &panel->original[v * 6 + 3], 3 * sizeof(float));
+        }
+        sim->replaced[sim->replacedCount++] = (MT5Mesh_Replaced) { (uint32_t)panel->node, panel->vertexCount, out,
+            &out[panel->vertexCount * 3] };
+        if (panel->twin >= 0) {
+            float* twin = STATE(sim, float, panel->twinOutAt);
+            for (uint32_t v = 0; v < panel->twinCount; v++) {
+                memcpy(&twin[v * 3], &panel->twinOriginal[v * 6], 3 * sizeof(float));
+                memcpy(&twin[(panel->twinCount + v) * 3], &panel->twinOriginal[v * 6 + 3], 3 * sizeof(float));
+            }
+            sim->replaced[sim->replacedCount++] = (MT5Mesh_Replaced) { (uint32_t)panel->twin, panel->twinCount, twin,
+                &twin[panel->twinCount * 3] };
+        }
+    }
+    memcpy(sim->initial, sim->state, sim->stateSize);
+    return sim;
+}
+
+void ClothSim_Free(ClothSim* sim) {
+    if (sim == NULL)
+        return;
+    for (uint32_t p = 0; p < sim->panelCount; p++) {
+        free(sim->panels[p].original);
+        free(sim->panels[p].rest);
+        free(sim->panels[p].cells);
+        free(sim->panels[p].twinOriginal);
+        free(sim->panels[p].twinOf);
+    }
+    free(sim->panels);
+    free(sim->clothSpheres);
+    free(sim->clothCenters);
+    free(sim->records);
+    free(sim->recordOf);
+    free(sim->state);
+    free(sim->initial);
+    free(sim->replaced);
+    free(sim);
+}
+
+size_t ClothSim_StateSize(const ClothSim* sim) {
+    return sim->stateSize;
+}
+
+void ClothSim_SaveState(const ClothSim* sim, void* state) {
+    memcpy(state, sim->state, sim->stateSize);
+}
+
+void ClothSim_LoadState(ClothSim* sim, const void* state) {
+    memcpy(sim->state, state, sim->stateSize);
+}
+
+void ClothSim_Restart(ClothSim* sim) {
+    memcpy(sim->state, sim->initial, sim->stateSize);
+}
+
+void ClothSim_Reset(ClothSim* sim) {
+    for (uint32_t r = 0; r < sim->recordCount; r++)
+        Osage(sim, (int32_t)r)->flags |= 0x80;
+    *STATE(sim, uint8_t, sim->resetAt) = 1;
+}
+
+void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground) {
+    if (sim->recordCount > 0 && mesh->nodeCount == sim->nodeCount) {
+        Matrix* work = malloc(mesh->nodeCount * sizeof(Matrix));
+        bool* moved = malloc(mesh->nodeCount * sizeof(bool));
+        if (work != NULL && moved != NULL)
+            StepOsage(sim, mesh, world, placement, ground, work, moved);
+        free(work);
+        free(moved);
+    }
+    if (sim->panelCount > 0)
+        StepCloth(sim, world, placement, ground);
+}
+
+void ClothSim_Apply(const ClothSim* sim, const MT5Mesh* mesh, Matrix* world) {
+    if (sim->recordCount == 0 || mesh->nodeCount != sim->nodeCount)
+        return;
+    Matrix* posed = malloc(mesh->nodeCount * sizeof(Matrix));
+    bool* moved = calloc(mesh->nodeCount, sizeof(bool));
+    if (posed != NULL && moved != NULL) {
+        memcpy(posed, world, mesh->nodeCount * sizeof(Matrix));
+        for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+            int32_t parent = mesh->nodes[i].parent;
+            int32_t record = sim->recordOf[i];
+            const OsageState* s = record >= 0 ? &((const OsageState*)(sim->state + sim->osageAt))[record] : NULL;
+            if (s != NULL && s->moved) {
+                world[i] = s->model;
+                moved[i] = true;
+            }
+            else if (parent >= 0 && moved[parent]) {
+                world[i] = Mul(world[parent], Mul(MatrixInvert(posed[parent]), posed[i]));
+                moved[i] = true;
+            }
+        }
+    }
+    free(posed);
+    free(moved);
+}
+
+uint32_t ClothSim_Replaced(const ClothSim* sim, const MT5Mesh_Replaced** replaced) {
+    *replaced = sim->replaced;
+    return sim->replacedCount;
+}
+
+uint32_t ClothSim_Spheres(const ClothSim* sim, Vector4* spheres, uint32_t max) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; sim->clothCenters != NULL && i < sim->clothSphereCount && count < max; i++) {
+        Vector3 c = sim->clothCenters[i];
+        spheres[count++] = (Vector4) { c.x, c.y, c.z, sim->clothSpheres[i].radius };
+    }
+    return count;
+}
+
+uint32_t ClothSim_ChainNodes(const ClothSim* sim) {
+    return sim->recordCount;
+}
+
+uint32_t ClothSim_Panels(const ClothSim* sim) {
+    return sim->panelCount;
+}

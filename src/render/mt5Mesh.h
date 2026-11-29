@@ -61,13 +61,23 @@ typedef struct {
                                       // mesh the negative vertex indices of the root use
 } MT5Mesh;
 
+// The vertices of the mesh of a node in other places (e.g. a cloth that moves), in the space of the node
+typedef struct {
+    uint32_t        node;
+    uint32_t        count;            // First vertices of its mesh replaced
+    const float*    positions;        // 3 floats per vertex
+    const float*    normals;          // 3 floats per vertex
+} MT5Mesh_Replaced;
+
 // Changes to the meshes in a pose: the triangles of some nodes hidden (e.g. the head of a body, replaced by a detailed
-// face), and the vertices of the mesh of a node moved (e.g. a face with an expression)
+// face), the vertices of the mesh of a node moved (e.g. a face with an expression), and those of other nodes replaced
 typedef struct {
     const bool*     hiddenNodes;      // Per node, NULL for none
     uint32_t        node;             // Node whose vertices are moved
     uint32_t        offsetCount;      // Number of vertices of its mesh with an offset
     const float*    offsets;          // 3 floats per vertex, in the space of the node; NULL for none
+    uint32_t        replacedCount;
+    const MT5Mesh_Replaced* replaced; // NULL for none
 } MT5Mesh_PoseOptions;
 
 // Builds one mesh per group with the vertices in model space and uploads them. On error, result has to be freed too

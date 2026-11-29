@@ -639,10 +639,15 @@ static void OpenNext(bool carry) {
         g_next.player = NULL;
         g_next.sounds = NULL;
         g_next.cutscene = -1;
+        // The hair and the clothes of the characters go on from where this one leaves them
+        uint32_t clothCount = 0;
+        CutscenePlayer_CarriedCloth* cloth = carry ? CutsceneCloth_Save(&g_auth.player, &clothCount) : NULL;
         CloseView(sounds == NULL);
         g_auth.player = *player;
         free(player);
-        Show(NULL, sounds, carry);
+        if (Show(NULL, sounds, carry))
+            CutsceneCloth_Carry(&g_auth.player, cloth, clothCount);
+        CutsceneCloth_FreeCarried(cloth, clothCount);
         return;
     }
     char path[CUTSCENEPLAYER_PATH_SIZE];

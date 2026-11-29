@@ -1,0 +1,77 @@
+#ifndef __CLOTHSIM_H__
+#define __CLOTHSIM_H__
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <raylib.h>
+#include "formats/model/mt5.h"
+#include "render/mt5Mesh.h"
+
+// The hair and the clothes of the characters that move with their motions, simulated as the game does (code of
+// 1ST_READ.BIN, PAL v1.001), once per frame drawn (30 per second), from the pose of the body at the frame:
+// - The chains of nodes 0x78 (the braid of Lan Di, KOK), 0x79 and 0x81 (his sleeves), "Osage" (OSAG component, setup at
+//   0x0C131878, run by 0x0C13258C from the drawing of the character): the first two nodes of the braid swing back with
+//   the speed of the head and rise until they leave the back, the others fall with gravity (Verlet), keep their length
+//   and their bend, stay above the ground and outside the capsules of the body (28 spheres on its bones); the sleeves
+//   sway with the speed of the arms and the turn of the hands. Only the body KOK has its parameters here (the others keep
+//   the pose of their file).
+// - The cloth panels 0xFFB6 to 0xFFB9 (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
+//   the robe of Lan Di): the vertices of the mesh make a grid of rows hanging from the first one, which follows the body;
+//   each frame every row falls from the one above with half the speed of that one and a step towards the knees or the
+//   ankles, keeps its distances, is pushed out of the spheres of the legs of the body (table 0x0C293378) and stays above
+//   the ground. The inside of a panel (its twin node, 0x56 to 0x59) takes its vertices.
+// The positions are in metres, in the space of the map; the bones of the motions are the nodes of the bodies
+
+// A sphere of a list of the cloth panels: in millimetres in the space of a bone of the motions
+typedef struct {
+    int16_t     x, y, z, radius;
+    uint8_t     bone;   // ID of the bone of the motions
+    uint8_t     group;  // 0xFF ends the list
+} ClothSim_Sphere;
+
+// A body of the table of the cloth panels
+typedef struct {
+    char        name[5];    // First three letters of the model and a space
+    uint16_t    spheres;    // First sphere of its list in g_clothSpheres
+    // Rules: edge type (stitched vertices), pivot column of the rows, bones of the step of the first rows and of the
+    // next ones, first row of the second step, scale of the speed
+    uint8_t     rules[6];
+} ClothSim_Body;
+
+extern const ClothSim_Sphere g_clothSpheres[];
+extern const ClothSim_Body g_clothBodies[];
+extern const uint32_t g_clothBodyCount;
+
+typedef struct ClothSim ClothSim;
+
+// The simulation of the hair and the clothes of a character whose model (the file and its meshes) has these nodes. body:
+// the first three letters of the model file (e.g. "KOK" for kok_m.mt5); variant: the Cloth command of its CHRT script (0
+// if none). Returns NULL if nothing of the model is simulated, or on memory error
+ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant, uint32_t seed);
+void ClothSim_Free(ClothSim* sim);
+// The state that the frames change, to go back to a frame: its size, and its copy to and from a buffer of that size
+size_t ClothSim_StateSize(const ClothSim* sim);
+void ClothSim_SaveState(const ClothSim* sim, void* state);
+void ClothSim_LoadState(ClothSim* sim, const void* state);
+// Back to the state of its creation, before its first frame
+void ClothSim_Restart(ClothSim* sim);
+// What the game does when the character is placed elsewhere (0x0C13200C): the chains follow the body for 8 frames, and
+// the panels hang again from their first row at the next frame
+void ClothSim_Reset(ClothSim* sim);
+// One frame: world, the world matrix of each node of the model in the pose of the body at the frame (in the space of the
+// model); placement, the transform of the model in the map; ground, the height of the ground in the map
+void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground);
+// Puts the nodes moved at the last frame in a pose of the body (world: of the frame, or a little later), with their
+// children
+void ClothSim_Apply(const ClothSim* sim, const MT5Mesh* mesh, Matrix* world);
+// The vertices of the meshes moved at the last frame (the cloth panels and their twins), in the space of their nodes.
+// Returns their number of nodes; replaced points to them
+uint32_t ClothSim_Replaced(const ClothSim* sim, const MT5Mesh_Replaced** replaced);
+// The spheres that push the panels at the last frame, in the map (x, y, z, radius). Returns their number, up to max
+uint32_t ClothSim_Spheres(const ClothSim* sim, Vector4* spheres, uint32_t max);
+// The number of nodes of the chains, and of the panels
+uint32_t ClothSim_ChainNodes(const ClothSim* sim);
+uint32_t ClothSim_Panels(const ClothSim* sim);
+
+#endif

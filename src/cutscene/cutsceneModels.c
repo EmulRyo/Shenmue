@@ -290,8 +290,9 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
     player->humanFiles = calloc(sequence->characterCount + 1, sizeof(IPAC_FileList));
     player->faces = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_Face));
     player->hands = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_Hands));
+    player->cloth = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_Cloth));
     if (player->models == NULL || player->characterModels == NULL || player->instances == NULL || player->humanFiles == NULL ||
-        player->faces == NULL || player->hands == NULL)
+        player->faces == NULL || player->hands == NULL || player->cloth == NULL)
         return false;
 
     // The characters of the map
@@ -332,6 +333,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             if (characterModel->human) {
                 CutsceneFaces_Load(player, i, info.face, packed != NULL ? packed->filename : path, packed);
                 CutsceneHands_Load(player, i, packed != NULL ? packed->filename : path, packed);
+                CutsceneCloth_Load(player, i, packed != NULL ? packed->filename : path, packed, info.cloth);
             }
         }
     }

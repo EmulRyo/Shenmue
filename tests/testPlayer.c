@@ -173,6 +173,157 @@ static void CheckOp00(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+static int32_t LastNode(const MT5Mesh* mesh, uint32_t id) {
+    int32_t found = -1;
+    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+        if ((mesh->nodes[i].id & 0xFFFF) == id)
+            found = (int32_t)i;
+    }
+    return found;
+}
+
+// The world position of the tip of the braid and of the vertices of the first cloth panel of a character
+typedef struct {
+    Vector3     tip;
+    uint32_t    count;
+    Vector3     vertices[64];
+} ClothShape;
+
+static void PoseCloth(CutscenePlayer* player, uint32_t c, uint32_t frame, int32_t tip, ClothShape* shape) {
+    player->time = frame / AUTH_FRAME_RATE;
+    CutscenePose_PoseCharacter(player, c);
+    const Matrix* world = CutscenePose_BodyWorld(player, c);
+    Matrix transform = CutscenePose_CharacterTransform(player, c);
+    shape->tip = Vector3Transform(Vector3Zero(), MatrixMultiply(world[tip], transform));
+    const MT5Mesh_Replaced* replaced;
+    shape->count = 0;
+    if (ClothSim_Replaced(player->cloth[c].sim, &replaced) > 0) {
+        Matrix node = MatrixMultiply(world[replaced[0].node], transform);
+        for (uint32_t v = 0; v < replaced[0].count && v < 64; v++) {
+            const float* p = &replaced[0].positions[v * 3];
+            shape->vertices[shape->count++] = Vector3Transform((Vector3) { p[0], p[1], p[2] }, node);
+        }
+    }
+}
+
+static bool SameShape(const ClothShape* a, const ClothShape* b) {
+    if (a->count != b->count || Vector3Distance(a->tip, b->tip) > 1e-5f)
+        return false;
+    for (uint32_t v = 0; v < a->count; v++) {
+        if (Vector3Distance(a->vertices[v], b->vertices[v]) > 1e-5f)
+            return false;
+    }
+    return true;
+}
+
+// Lan Di (SORY, kok_m.mt5) in a cutscene of scene/01/op00: his braid (14 nodes 0x78), the nodes 0x79 and his sleeves
+// (0x81) and his robe (the panels 0xFFB8 and 0xFFB9) move with his body as the game simulates them; the robe stays
+// mostly outside the spheres of his legs, a seek gives what the playing gives, and the characters without these nodes
+// aren't changed
+static void CheckCloth(const TestContext* context, uint32_t cutscene) {
+    char path[1024], what[64];
+    snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
+    snprintf(what, sizeof(what), "op00 cutscene %u", cutscene);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, cutscene, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, (int)cutscene, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "%s: opened", what);
+        return;
+    }
+    int32_t sory = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "SORY") == 0 && player.characterModels[c].model >= 0)
+            sory = (int32_t)c;
+    }
+    ClothSim* sim = sory >= 0 ? player.cloth[sory].sim : NULL;
+    CHECK(sim != NULL, "%s: Lan Di with his hair and clothes", what);
+    if (sim == NULL) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    CHECK(ClothSim_ChainNodes(sim) == 22 && ClothSim_Panels(sim) == 2, "%s: %u nodes of chains (expected 22), %u panels (2)",
+        what, ClothSim_ChainNodes(sim), ClothSim_Panels(sim));
+    const MT5Mesh* mesh = &player.models[player.characterModels[sory].model].model.mesh;
+    int32_t tip = LastNode(mesh, 0x78), head = LastNode(mesh, 0xFFBD);
+    uint32_t frames = player.sequence.duration < 240 ? player.sequence.duration : 240;
+    ClothShape rest, shape, played[2];
+    const uint32_t kept[2] = { frames - 1, frames > 40 ? frames - 37 : 0 };
+    PoseCloth(&player, (uint32_t)sory, 0, tip, &rest);
+    // The vertices of the panel at the frame 0 (at rest), in the space of its node
+    Vector3 restLocal[64];
+    uint32_t restLocalCount = 0;
+    const MT5Mesh_Replaced* first;
+    if (ClothSim_Replaced(sim, &first) > 0) {
+        for (uint32_t v = 0; v < first[0].count && v < 64; v++, restLocalCount++)
+            restLocal[v] = (Vector3) { first[0].positions[v * 3], first[0].positions[v * 3 + 1], first[0].positions[v * 3 + 2] };
+    }
+    float braid = 0.0f, robe = 0.0f, deepest = 0.0f;
+    uint32_t inside = 0, vertices = 0, others = 0;
+    Vector3 restTip = Vector3Zero();
+    for (uint32_t frame = 0; frame < frames; frame++) {
+        PoseCloth(&player, (uint32_t)sory, frame, tip, &shape);
+        for (int k = 0; k < 2; k++) {
+            if (frame == kept[k])
+                played[k] = shape;
+        }
+        // The tip of the braid in the space of the head
+        const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)sory);
+        Vector3 local = Vector3Transform(Vector3Transform(Vector3Zero(), world[tip]), MatrixInvert(world[head]));
+        if (frame == 0)
+            restTip = local;
+        braid = fmaxf(braid, Vector3Distance(local, restTip));
+        // The robe below its first row, out of the spheres
+        Vector4 spheres[32];
+        uint32_t sphereCount = ClothSim_Spheres(sim, spheres, 32);
+        for (uint32_t v = 0; v < shape.count && frame > 1; v++) {
+            if (shape.vertices[v].y >= rest.vertices[v].y - 1e-4f && Vector3Distance(shape.vertices[v], rest.vertices[v]) < 1e-4f)
+                continue;
+            float depth = 0.0f;
+            for (uint32_t s = 0; s < sphereCount; s++)
+                depth = fmaxf(depth, spheres[s].w - Vector3Distance(shape.vertices[v], (Vector3) { spheres[s].x, spheres[s].y, spheres[s].z }));
+            deepest = fmaxf(deepest, depth);
+            inside += depth > 0.02f;
+            vertices++;
+        }
+        // The robe moves in the space of the pelvis, from where its mesh puts it
+        const MT5Mesh_Replaced* replaced;
+        if (frame > 1 && ClothSim_Replaced(sim, &replaced) > 0) {
+            for (uint32_t v = 0; v < replaced[0].count && v < restLocalCount; v++) {
+                const float* p = &replaced[0].positions[v * 3];
+                robe = fmaxf(robe, Vector3Distance((Vector3) { p[0], p[1], p[2] }, restLocal[v]));
+            }
+        }
+        // The other characters keep their pose
+        for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+            if ((int32_t)c == sory || player.characterModels[c].model < 0 || player.cloth[c].sim != NULL)
+                continue;
+            CutscenePose_PoseCharacter(&player, c);
+            others += player.models[player.characterModels[c].model].clothPosed;
+        }
+    }
+    CHECK(braid > 0.05f, "%s: the tip of the braid moves %.3f from its first place in the space of the head", what, braid);
+    CHECK(robe > 0.02f, "%s: the robe moves %.3f in the space of the pelvis", what, robe);
+    CHECK(vertices > 0 && inside * 10 < vertices, "%s: %u of %u vertices of the robe deeper than 2 cm in the spheres (deepest %.3f)",
+        what, inside, vertices, deepest);
+    CHECK(others == 0, "%s: %u poses of the other characters changed", what, others);
+    PoseCloth(&player, (uint32_t)sory, kept[0], tip, &shape);
+    float headY = MatrixMultiply(CutscenePose_BodyWorld(&player, (uint32_t)sory)[head],
+        CutscenePose_CharacterTransform(&player, (uint32_t)sory)).m13;
+    float groundY = CutscenePose_CharacterTransform(&player, (uint32_t)sory).m13;
+    // Seeks back and forth give the frames played
+    for (int k = 1; k >= 0; k--) {
+        PoseCloth(&player, (uint32_t)sory, 0, tip, &shape);
+        PoseCloth(&player, (uint32_t)sory, kept[k], tip, &shape);
+        CHECK(SameShape(&shape, &played[k]), "%s: frame %u reached by a seek as played", what, kept[k]);
+    }
+    Test_Info("%s: braid tip moves up to %.3f, robe %.3f, %u of %u robe vertices deeper than 2 cm in the spheres (deepest %.3f), "
+        "tip at (%.2f, %.2f, %.2f) at the frame %u, %.2f below the head, ground %.2f", what, braid, robe, inside, vertices,
+        deepest, played[0].tip.x, played[0].tip.y, played[0].tip.z, kept[0], headY - played[0].tip.y, groundY);
+    CutscenePlayer_Close(&player);
+}
+
 // The next cutscene of a chain, prepared in another thread as the cutscene view does while the previous one plays
 typedef struct {
     const char*             path;
@@ -356,6 +507,8 @@ void Test_CutscenePlayer(const TestContext* context) {
     }
     CheckOp00(context);
     CheckChain(context);
+    CheckCloth(context, 19);
+    CheckCloth(context, 8);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

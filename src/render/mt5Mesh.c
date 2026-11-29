@@ -502,9 +502,19 @@ void MT5Mesh_PoseWith(MT5Mesh* meshes, const Matrix* world, const MT5Mesh_PoseOp
             uint16_t node = group->nodes[v];
             const float* p = &group->positions[v * 3];
             Vector3 local = { p[0], p[1], p[2] };
+            const float* n = &group->normals[v * 3];
             if (options != NULL && options->offsets != NULL && node == options->node && group->sources[v] < options->offsetCount) {
                 const float* offset = &options->offsets[group->sources[v] * 3];
                 local = (Vector3) { local.x + offset[0], local.y + offset[1], local.z + offset[2] };
+            }
+            for (uint32_t r = 0; options != NULL && options->replaced != NULL && r < options->replacedCount; r++) {
+                const MT5Mesh_Replaced* replaced = &options->replaced[r];
+                if (replaced->node == node && group->sources[v] < replaced->count) {
+                    const float* q = &replaced->positions[group->sources[v] * 3];
+                    local = (Vector3) { q[0], q[1], q[2] };
+                    n = &replaced->normals[group->sources[v] * 3];
+                    break;
+                }
             }
             // The triangles of a hidden node collapse to a point
             if (options != NULL && options->hiddenNodes != NULL && group->owners[v] < meshes->nodeCount &&
@@ -513,7 +523,7 @@ void MT5Mesh_PoseWith(MT5Mesh* meshes, const Matrix* world, const MT5Mesh_PoseOp
                 local = Vector3Zero();
             }
             Vector3 position = Vector3Transform(local, world[node]);
-            Vector3 normal = TransformNormal(&group->normals[v * 3], normalMatrix[node]);
+            Vector3 normal = TransformNormal(n, normalMatrix[node]);
             memcpy(&mesh->vertices[v * 3], &position, sizeof(Vector3));
             memcpy(&mesh->normals[v * 3], &normal, sizeof(Vector3));
         }

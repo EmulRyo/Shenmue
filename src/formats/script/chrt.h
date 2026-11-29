@@ -52,6 +52,8 @@ typedef struct {
     float           position[3];    // Of the last Position command, of its first Entry if the character isn't
                                     // positioned by its own commands; (0, 0, 0) if none
     float           angle[3];       // Degrees, of the last Angle command; the short form only sets the second one
+    int32_t         cloth;          // First argument of its Cloth command, the variant of the cloth panels of its model:
+                                    // 0 if none, -1 for a string (e.g. "Opp": none)
 } CHRT_Character;
 
 typedef struct {
