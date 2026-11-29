@@ -5,6 +5,8 @@
 #include <raylib.h>
 #include "app/gameDB.h"
 #include "core/file.h"
+#include "core/path.h"
+#include "core/text.h"
 #include "core/log.h"
 #include "formats/archive/pks.h"
 #include "formats/script/scn.h"
@@ -202,7 +204,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
     snprintf(lower, sizeof(lower), "%s", sequence->folder);
     ToLower(lower);
     char mapFolder[MAPPROGRAM_PATH_SIZE];
-    snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(mapinfoPath));
+    Path_Directory(mapinfoPath, mapFolder, sizeof(mapFolder));
     snprintf(path, sizeof(path), "%s/%s", mapFolder, lower);
     uint8_t* data = LoadExtracted(path, base, size);
     if (data == NULL) {
@@ -214,7 +216,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
 
 // The motion files that the game loads from misc whatever the folder given (the objects and the doors)
 static bool IsMiscMotionBank(const char* name) {
-    return TextIsEqual(TextToUpper(name), "M_MOBJ.BIN") || TextIsEqual(TextToUpper(name), "M_MDOR.BIN");
+    return Text_EqualsIgnoreCase(name, "M_MOBJ.BIN") || Text_EqualsIgnoreCase(name, "M_MDOR.BIN");
 }
 
 bool MapProgram_SequenceMotionBank(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, char* path,

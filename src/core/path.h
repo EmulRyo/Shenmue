@@ -10,6 +10,10 @@ void        Path_ToSlashes(char* path);
 bool        Path_ToParent(char* path);
 // The last component of a path with / separators: the whole path if it has none
 const char* Path_LastComponent(const char* path);
+// In a buffer of the caller, so that they can be used from any thread (those of raylib return static buffers):
+// the folder of a path without the last separator ("." if it has none), and the name of its file without the extension
+void        Path_Directory(const char* path, char* folder, size_t size);
+void        Path_BaseName(const char* path, char* name, size_t size);
 // The same path, ignoring the case and the kind of separators
 bool        Path_Equals(const char* a, const char* b);
 // Folder of the scene that contains the file, with / separators (e.g. .../scene/01 for

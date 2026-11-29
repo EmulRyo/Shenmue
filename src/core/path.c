@@ -23,6 +23,30 @@ const char* Path_LastComponent(const char* path) {
     return slash != NULL ? slash + 1 : path;
 }
 
+static const char* LastSeparator(const char* path) {
+    const char* last = NULL;
+    for (const char* c = path; *c != '\0'; c++) {
+        if (*c == '/' || *c == '\\')
+            last = c;
+    }
+    return last;
+}
+
+void Path_Directory(const char* path, char* folder, size_t size) {
+    const char* last = LastSeparator(path);
+    if (last == NULL)
+        snprintf(folder, size, ".");
+    else
+        snprintf(folder, size, "%.*s", last == path ? 1 : (int)(last - path), path);
+}
+
+void Path_BaseName(const char* path, char* name, size_t size) {
+    const char* last = LastSeparator(path);
+    const char* start = last != NULL ? last + 1 : path;
+    const char* dot = strrchr(start, '.');
+    snprintf(name, size, "%.*s", dot != NULL ? (int)(dot - start) : (int)strlen(start), start);
+}
+
 static char PathChar(char c) {
     return c == '\\' ? '/' : (char)tolower((unsigned char)c);
 }

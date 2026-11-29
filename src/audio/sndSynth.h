@@ -16,6 +16,8 @@ typedef struct SND_Synth SND_Synth;
 
 SND_Synth*  SND_SynthCreate(const SND_Bank* bank);
 void        SND_SynthDestroy(SND_Synth* synth);
+// Goes on playing with another SND_Bank that holds the same data (the voices keep pointing to the data)
+void        SND_SynthSetBank(SND_Synth* synth, const SND_Bank* bank);
 // Stops everything and starts a sequence (an index of bank->sequences)
 void        SND_SynthPlaySequence(SND_Synth* synth, uint32_t sequence);
 // Advances the sequence played by frames without rendering them: its events change the channels (programs,

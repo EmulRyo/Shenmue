@@ -12,6 +12,7 @@
 #include "app/gameDB.h"
 #include "core/path.h"
 #include "core/text.h"
+#include "core/thread.h"
 #include "formats/animation/auth.h"
 #include "formats/animation/motn.h"
 #include "formats/archive/pkf.h"
@@ -71,7 +72,19 @@ typedef struct {
 // Screens of the camera of the cutscene. All of them keep the vertical field of view of the 4:3 screen of the game
 enum { AUTHVIEW_SCREEN_GAME, AUTHVIEW_SCREEN_WIDE, AUTHVIEW_SCREEN_FILL };
 
-static bool g_openNext;             // The next cutscene is opened at the next frame
+static bool g_openNext;             // The next cutscene is opened at the next frame (once it is prepared)
+
+// The next cutscene that the program of the map plays, prepared in a thread while the current one plays (the run of the
+// program and the sounds), so that it plays on without a stop
+static struct {
+    Thread                  thread;     // NULL when not preparing
+    AtomicInt               done;
+    int                     cutscene;   // Prepared or being prepared, -1 if none
+    char                    path[CUTSCENEPLAYER_PATH_SIZE];
+    MapScene*               map;
+    CutscenePlayer*         player;     // Prepared (CutscenePlayer_Prepare), NULL if it failed
+    CutsceneSounds_Loaded*  sounds;
+} g_next = { .cutscene = -1 };
 
 AUTHView_State g_auth;
 static AUTHView_Options g_options = {
@@ -252,11 +265,52 @@ static void ResetCamera(void) {
     g_auth.camera.pitch = 0.6f;
 }
 
-void AUTHView_Close(void) {
+static void PrepareNext(void* arg) {
+    (void)arg;
+    CutscenePlayer* player = malloc(sizeof(CutscenePlayer));
+    AUTH_Sequence sequence;
+    if (player != NULL && (!CutscenePlayer_LoadMapCutscene(g_next.path, (uint32_t)g_next.cutscene, &sequence) ||
+        !CutscenePlayer_Prepare(player, &sequence, g_next.path, g_next.cutscene, NULL, NULL, g_next.map))) {
+        free(player);
+        player = NULL;
+    }
+    if (player != NULL) {
+        // As Show: the bank of the sounds with the name of the map
+        char folder[CUTSCENEPLAYER_PATH_SIZE];
+        Path_Directory(player->path, folder, sizeof(folder));
+        g_next.sounds = CutsceneSounds_LoadApart(player->sceneFolder[0] != '\0' ? player->sceneFolder : NULL,
+            player->mapinfoPath, Path_LastComponent(folder), &player->sequence, player->program.found ? &player->program : NULL);
+    }
+    g_next.player = player;
+    Atomic_Store(&g_next.done, 1);
+}
+
+// Waits for the thread that prepares the next cutscene, if any
+static void JoinNext(void) {
+    if (g_next.thread != NULL)
+        Thread_Join(g_next.thread);
+    g_next.thread = NULL;
+}
+
+static void CancelNext(void) {
+    JoinNext();
+    if (g_next.player != NULL) {
+        CutscenePlayer_Close(g_next.player);
+        free(g_next.player);
+    }
+    CutsceneSounds_FreeLoaded(g_next.sounds);
+    g_next.player = NULL;
+    g_next.sounds = NULL;
+    g_next.cutscene = -1;
+}
+
+// Closes the cutscene, but the sounds when they go on into the next one
+static void CloseView(bool sounds) {
     g_openNext = false;
     if (g_auth.open)
         g_options.fly = g_auth.camera.fly;
-    CutsceneSounds_Free();
+    if (sounds)
+        CutsceneSounds_Free();
     CutscenePlayer_Close(&g_auth.player);
     free(g_auth.labels);
     free(g_auth.characterLabels);
@@ -264,6 +318,11 @@ void AUTHView_Close(void) {
     free(g_auth.programItems);
     free(g_auth.programLabels);
     memset(&g_auth, 0, sizeof(g_auth));
+}
+
+void AUTHView_Close(void) {
+    CancelNext();
+    CloseView(true);
 }
 
 // Shows a loaded cutscene, of the AUTH file filepath or of the TRCK chunk cutscene of the SCEX chunk of the mapinfo.bin
@@ -276,13 +335,14 @@ static bool CharacterDrawn(void* context, uint32_t character) {
     return AUTHView_IsCharacterShown(character);
 }
 
-static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package, const char* file,
-    const char* motionBank) {
-    AUTHView_Close();
-    bool ran;
-    if (!CutscenePlayer_Open(&g_auth.player, sequence, filepath, cutscene, package, file, motionBank, MAPINFOView_Scene(),
-        &ran) || !CreateLabels() || (ran && !AUTHProgram_CreateItems())) {
+// Shows the cutscene of the player once prepared (CutscenePlayer_Prepare): loads its models, and plays its sounds, loaded
+// apart (CutsceneSounds_LoadApart, with carry if it plays on after the previous one) or else loaded now (package: as
+// Start)
+static bool Show(const char* package, CutsceneSounds_Loaded* sounds, bool carry) {
+    if (!CutscenePlayer_Finish(&g_auth.player, package) || !CreateLabels() ||
+        (g_auth.player.ran && !AUTHProgram_CreateItems())) {
         Log_Error("[AUTHView_Open]: Memory error\n");
+        CutsceneSounds_FreeLoaded(sounds);
         AUTHView_Close();
         return false;
     }
@@ -295,15 +355,29 @@ static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutsc
         OpenMap();
     // The program of the map loads the bank of the sounds with the name of the PKS of an AUTH file (the package it loads
     // the cutscene from, e.g. a1_busno.snd with BUSS for the cutscene 16 of scene/01/d000), or of the map
-    CutsceneSounds_Load(g_auth.player.sceneFolder[0] != '\0' ? g_auth.player.sceneFolder : NULL, g_auth.player.mapinfoPath,
-        package != NULL && package[0] != '\0' ? package : GetFileName(GetDirectoryPath(g_auth.player.path)), &g_auth.player.sequence,
-        g_auth.player.program.found ? &g_auth.player.program : NULL);
+    if (sounds != NULL)
+        CutsceneSounds_Use(sounds, g_auth.player.program.found ? &g_auth.player.program : NULL, carry);
+    else
+        CutsceneSounds_Load(g_auth.player.sceneFolder[0] != '\0' ? g_auth.player.sceneFolder : NULL, g_auth.player.mapinfoPath,
+            package != NULL && package[0] != '\0' ? package : GetFileName(GetDirectoryPath(g_auth.player.path)), &g_auth.player.sequence,
+            g_auth.player.program.found ? &g_auth.player.program : NULL);
     ComputeBounds();
     ResetCamera();
     FreeCamera_SetFly(&g_auth.camera, g_options.fly);
     g_auth.playing = true;
-    g_auth.jumped = true;
+    // Played on from the previous cutscene: the music goes on
+    g_auth.jumped = sounds == NULL || !carry;
     return true;
+}
+
+static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package, const char* file,
+    const char* motionBank) {
+    AUTHView_Close();
+    if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene())) {
+        Log_Error("[AUTHView_Open]: Memory error\n");
+        return false;
+    }
+    return Show(package, NULL, false);
 }
 
 bool AUTHView_Open(const char* filepath) {
@@ -534,12 +608,46 @@ static int NextCutscene(void) {
     return g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
 }
 
-// Opens the next cutscene, which plays from its start with what this one leaves
-static void OpenNext(void) {
+// Starts preparing the next cutscene in a thread, if it isn't yet
+static void PrepareNextCutscene(void) {
+    int next = NextCutscene();
+    if (next < 0 || next == g_next.cutscene)
+        return;
+    CancelNext();
+    // The sounds are loaded in the thread with the audio device ready
+    if (!IsAudioDeviceReady())
+        InitAudioDevice();
+    g_next.cutscene = next;
+    snprintf(g_next.path, sizeof(g_next.path), "%s", g_auth.player.path);
+    g_next.map = MAPINFOView_Scene();
+    Atomic_Store(&g_next.done, 0);
+    g_next.thread = Thread_Create(PrepareNext, NULL);
+    if (g_next.thread == NULL)
+        Atomic_Store(&g_next.done, 1);
+}
+
+// Opens the next cutscene, which plays from its start with what this one leaves: the one prepared if any (waiting for
+// it), the music and the sounds of this one playing on into it with carry (at the end of this one)
+static void OpenNext(bool carry) {
+    int next = NextCutscene();
+    if (next < 0)
+        return;
+    JoinNext();
+    if (next == g_next.cutscene && g_next.player != NULL) {
+        CutscenePlayer* player = g_next.player;
+        CutsceneSounds_Loaded* sounds = g_next.sounds;
+        g_next.player = NULL;
+        g_next.sounds = NULL;
+        g_next.cutscene = -1;
+        CloseView(sounds == NULL);
+        g_auth.player = *player;
+        free(player);
+        Show(NULL, sounds, carry);
+        return;
+    }
     char path[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(path, sizeof(path), "%s", g_auth.player.path);
-    int next = NextCutscene();
-    if (next >= 0 && !AUTHView_OpenMapCutscene(path, (uint32_t)next))
+    if (!AUTHView_OpenMapCutscene(path, (uint32_t)next))
         Log_Error("[AUTHView_Open]: Failed to load the cutscene %d\n", next);
 }
 
@@ -618,7 +726,7 @@ void AUTHView_Toolbar(void) {
         GuiDisable();
     if (Toolbar_Button(ICON_PLAYER_NEXT, NULL, "Next cutscene: the one that the program of the map plays after this one",
         KEY_PAGE_DOWN)) {
-        OpenNext();
+        OpenNext(false);
         GuiEnable();
         return;
     }
@@ -671,8 +779,9 @@ static void UpdateInput(Rectangle scene) {
             g_auth.player.time = Duration();
             if (g_auth.after >= Tail()) {
                 g_auth.after = Tail();
-                g_auth.playing = false;
+                // The music goes on while the next cutscene is opened
                 g_openNext = g_options.chain && NextCutscene() >= 0;
+                g_auth.playing = g_openNext;
             }
         }
     }
@@ -1203,10 +1312,12 @@ static void DrawProperties(Rectangle bounds) {
 }
 
 void AUTHView_Draw(Rectangle area) {
-    if (g_openNext && g_auth.open) {
+    if (g_openNext && g_auth.open && (g_next.thread == NULL || Atomic_Load(&g_next.done) != 0)) {
         g_openNext = false;
-        OpenNext();
+        OpenNext(true);
     }
+    if (g_auth.open && g_options.chain)
+        PrepareNextCutscene();
     if (!g_auth.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 

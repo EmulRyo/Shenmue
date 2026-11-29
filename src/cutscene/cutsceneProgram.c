@@ -5,9 +5,11 @@
 static uint32_t* CutsceneFrames(const CutscenePlayer* player, const MAPINFO_File* mapinfo) {
     uint32_t* frames = calloc(mapinfo->cutsceneCount + 1, sizeof(uint32_t));
     for (uint32_t i = 0; frames != NULL && i < mapinfo->cutsceneCount; i++) {
+        char name[CUTSCENEPLAYER_PATH_SIZE + 16];
+        snprintf(name, sizeof(name), "%s #%u", player->mapinfoPath, i);
         AUTH_Sequence sequence;
         if (mapinfo->cutscenes[i].size > 0 && AUTH_LoadFromMemory(mapinfo->data + mapinfo->cutscenes[i].offset,
-            mapinfo->cutscenes[i].size, TextFormat("%s #%u", player->mapinfoPath, i), &sequence)) {
+            mapinfo->cutscenes[i].size, name, &sequence)) {
             frames[i] = sequence.duration;
             AUTH_Free(&sequence);
         }

@@ -5,6 +5,13 @@
 
 // Threads and atomic counters, on Win32 or POSIX threads
 
+// A static variable with a value for each thread
+#ifdef _MSC_VER
+#define THREAD_LOCAL __declspec(thread)
+#else
+#define THREAD_LOCAL _Thread_local
+#endif
+
 typedef struct ThreadInstance* Thread;
 typedef void (*ThreadFunc)(void* arg);
 

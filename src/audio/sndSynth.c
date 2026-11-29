@@ -505,6 +505,10 @@ void SND_SynthDestroy(SND_Synth* synth) {
     free(synth);
 }
 
+void SND_SynthSetBank(SND_Synth* synth, const SND_Bank* bank) {
+    synth->bank = bank;
+}
+
 void SND_SynthStop(SND_Synth* synth) {
     Sequencer_Stop(synth);
     memset(synth->voices, 0, sizeof(synth->voices));

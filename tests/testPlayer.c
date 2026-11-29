@@ -1,9 +1,14 @@
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <raylib.h>
 #include <raymath.h>
+#include "core/path.h"
+#include "core/thread.h"
+#include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutscenePlayer.h"
+#include "cutscene/cutsceneSounds.h"
 #include "game/mapDate.h"
 #include "game/mapProgram.h"
 #include "game/mapScene.h"
@@ -168,6 +173,90 @@ static void CheckOp00(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The next cutscene of a chain, prepared in another thread as the cutscene view does while the previous one plays
+typedef struct {
+    const char*             path;
+    uint32_t                cutscene;
+    CutscenePlayer          player;
+    bool                    prepared;
+    CutsceneSounds_Loaded*  sounds;
+} PreparedCutscene;
+
+static void PrepareCutscene(void* arg) {
+    PreparedCutscene* next = arg;
+    AUTH_Sequence sequence;
+    next->prepared = CutscenePlayer_LoadMapCutscene(next->path, next->cutscene, &sequence) &&
+        CutscenePlayer_Prepare(&next->player, &sequence, next->path, (int)next->cutscene, NULL, NULL, NULL);
+    if (!next->prepared)
+        return;
+    char folder[1024];
+    Path_Directory(next->player.path, folder, sizeof(folder));
+    next->sounds = CutsceneSounds_LoadApart(next->player.sceneFolder, next->player.mapinfoPath, Path_LastComponent(folder),
+        &next->player.sequence, next->player.program.found ? &next->player.program : NULL);
+}
+
+// The cutscene 21 of scene/01/op00, prepared in another thread while the cutscene 20 plays, is the same as opened on
+// its own, and the streamed music OPEN2 of the cutscene 20 goes on into it
+static void CheckChain(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer current;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 20, &sequence) ||
+        !CutscenePlayer_Open(&current, &sequence, path, 20, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "op00 cutscene 20: opened");
+        return;
+    }
+    CHECK(current.program.next == 21, "op00 cutscene 20: the cutscene %d next, expected 21", current.program.next);
+    CutsceneSounds_Load(current.sceneFolder, current.mapinfoPath, "op00", &current.sequence, &current.program);
+    PreparedCutscene* next = calloc(1, sizeof(PreparedCutscene));
+    if (next != NULL) {
+        next->path = path;
+        next->cutscene = 21;
+    }
+    Thread thread = next != NULL ? Thread_Create(PrepareCutscene, next) : NULL;
+    // The cutscene 20 plays while the thread prepares the next one
+    float duration = current.sequence.duration / AUTH_FRAME_RATE;
+    for (float time = 0.0f; time <= duration; time += 1.0f / 60.0f)
+        CutsceneSounds_Update(time, true, time == 0.0f);
+    if (thread != NULL)
+        Thread_Join(thread);
+    if (next == NULL || thread == NULL || !next->prepared) {
+        CHECK(false, "op00 cutscene 21: prepared in a thread");
+        free(next);
+        CutsceneSounds_Free();
+        CutscenePlayer_Close(&current);
+        return;
+    }
+    CHECK(CutscenePlayer_Finish(&next->player, NULL), "op00 cutscene 21: finished");
+    CutscenePlayer alone;
+    if (CutscenePlayer_LoadMapCutscene(path, 21, &sequence) &&
+        CutscenePlayer_Open(&alone, &sequence, path, 21, NULL, NULL, NULL, NULL, &ran)) {
+        const SCNCutscene* a = &next->player.program;
+        const SCNCutscene* b = &alone.program;
+        CHECK(next->player.ran == ran && a->found == b->found && a->previous == b->previous && a->next == b->next &&
+            a->carriedFrames == b->carriedFrames && a->nodeCount == b->nodeCount && a->soundCount == b->soundCount &&
+            a->bankCount == b->bankCount && next->player.modelCount == alone.modelCount,
+            "op00 cutscene 21: prepared in a thread as opened alone");
+        CutscenePlayer_Close(&alone);
+    } else
+        CHECK(false, "op00 cutscene 21: opened alone");
+    // The current cutscene is closed before the next one plays, as in the view
+    CutscenePlayer_Close(&current);
+    CutsceneSounds_Use(next->sounds, &next->player.program, true);
+    CutsceneMusic_Info info;
+    CutsceneMusic_GetInfo(&info);
+    if (IsAudioDeviceReady())
+        CHECK(info.carried == 1, "op00 cutscene 21: %u music going on from the cutscene 20, expected 1 (OPEN2)", info.carried);
+    Test_Info("op00 cutscene 21 after 20: %u music, %u found, %u going on", info.music, info.found, info.carried);
+    for (float time = 0.0f; time <= 1.0f; time += 1.0f / 60.0f)
+        CutsceneSounds_Update(time, true, false);
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&next->player);
+    free(next);
+}
+
 // A cutscene that the program of scene/01/d000 loads (the file name and package of its SD_SEQUENCE reference): the
 // characters that the program places in it (placed, count of them) have their model, and those that it attaches to a
 // character of the cutscene stay near it
@@ -266,6 +355,7 @@ void Test_CutscenePlayer(const TestContext* context) {
         return;
     }
     CheckOp00(context);
+    CheckChain(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

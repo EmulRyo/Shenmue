@@ -33,6 +33,16 @@ typedef struct {
 void CutsceneSounds_Load(const char* sceneFolder, const char* mapinfo, const char* name, const AUTH_Sequence* sequence,
     const SCNCutscene* program);
 void CutsceneSounds_Free(void);
+// The same loaded apart, without changing the sounds played, e.g. in another thread (the audio device must be ready, as
+// CutsceneSounds_Load leaves it). CutsceneSounds_Use plays them instead of the sounds played, with program where the
+// program given to the load is now; with carry (a cutscene played right after the current one), the music that it goes
+// on with at its start keeps playing (cutsceneMusic.h), and the sounds playing end. loaded is freed by
+// CutsceneSounds_Use, else by CutsceneSounds_FreeLoaded
+typedef struct CutsceneSounds_Loaded CutsceneSounds_Loaded;
+CutsceneSounds_Loaded* CutsceneSounds_LoadApart(const char* sceneFolder, const char* mapinfo, const char* name,
+    const AUTH_Sequence* sequence, const SCNCutscene* program);
+void CutsceneSounds_Use(CutsceneSounds_Loaded* loaded, const SCNCutscene* program, bool carry);
+void CutsceneSounds_FreeLoaded(CutsceneSounds_Loaded* loaded);
 // Plays the sounds of the commands between the previous time and time (seconds) while playing; pauses them when not
 // playing, and stops them when the time jumps (seek)
 void CutsceneSounds_Update(float time, bool playing, bool jumped);

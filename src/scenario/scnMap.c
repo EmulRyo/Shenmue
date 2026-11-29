@@ -6,6 +6,8 @@
 #include <raylib.h>
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/path.h"
+#include "core/text.h"
 #include "formats/archive/afs.h"
 #include "scenario/scnMap.h"
 
@@ -172,11 +174,14 @@ static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
     bool ok = models != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char name[SCNMAP_NAME_SIZE];
-        snprintf(name, sizeof(name), "%s", GetFileNameWithoutExt(files.paths[i]));
+        Path_BaseName(files.paths[i], name, sizeof(name));
         // The PKF and the PKS of a name once
         bool seen = false;
-        for (unsigned int j = 0; j < i && !seen; j++)
-            seen = SameName(GetFileNameWithoutExt(files.paths[j]), name);
+        for (unsigned int j = 0; j < i && !seen; j++) {
+            char other[SCNMAP_NAME_SIZE];
+            Path_BaseName(files.paths[j], other, sizeof(other));
+            seen = SameName(other, name);
+        }
         if (seen)
             continue;
         uint32_t count = 0;
@@ -200,8 +205,9 @@ static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
     char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
     bool ok = models != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
-        char idx[1200];
-        snprintf(idx, sizeof(idx), "%s/%s.idx", folder, GetFileNameWithoutExt(files.paths[i]));
+        char idx[1200], base[SCNMAP_NAME_SIZE];
+        Path_BaseName(files.paths[i], base, sizeof(base));
+        snprintf(idx, sizeof(idx), "%s/%s.idx", folder, base);
         if (FileExists(idx))
             continue;
         uint32_t entries = 1, count = 0, pair = 0;
@@ -221,7 +227,7 @@ static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
             if (pkf || data == NULL) {
                 if (hasPair && count > 0) {
                     char name[SCNMAP_NAME_SIZE];
-                    snprintf(name, sizeof(name), "%s#%03u", GetFileNameWithoutExt(files.paths[i]), pair);
+                    snprintf(name, sizeof(name), "%s#%03u", base, pair);
                     ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
                 }
                 hasPair = pkf;
@@ -234,7 +240,7 @@ static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
         }
         if (ok && hasPair && count > 0) {
             char name[SCNMAP_NAME_SIZE];
-            snprintf(name, sizeof(name), "%s#%03u", GetFileNameWithoutExt(files.paths[i]), pair);
+            snprintf(name, sizeof(name), "%s#%03u", base, pair);
             ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
         }
     }
@@ -265,9 +271,10 @@ static void DataText(const BC_Program* program, uint32_t offset, char* text, siz
 // scene folders)
 static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* program, SCNMap_Setup* setup) {
     char content[1200];
-    snprintf(content, sizeof(content), "%s", GetDirectoryPath(mapinfoPath));
+    Path_Directory(mapinfoPath, content, sizeof(content));
+    Path_ToSlashes(content);
     for (int level = 0; level < 3; level++)
-        snprintf(content, sizeof(content), "%s", GetPrevDirectoryPath(content));
+        Path_ToParent(content);
     char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
     bool ok = models != NULL;
     for (uint32_t i = 0; program != NULL && i < program->callCount && ok; i++) {
@@ -291,10 +298,11 @@ static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* progra
         while (*folder == '/' || *folder == '\\')
             folder++;
         uint32_t count = 0;
-        char path[1400];
-        snprintf(path, sizeof(path), "%s/%s/%s.pkf", content, folder, TextToLower(name));
+        char path[1400], lowerName[SCNMAP_NAME_SIZE];
+        Text_Lower(name, lowerName, sizeof(lowerName));
+        snprintf(path, sizeof(path), "%s/%s/%s.pkf", content, folder, lowerName);
         AddFileMapModels(path, models, &count);
-        snprintf(path, sizeof(path), "%s/%s/%s.pks", content, folder, TextToLower(name));
+        snprintf(path, sizeof(path), "%s/%s/%s.pks", content, folder, lowerName);
         AddFileMapModels(path, models, &count);
         if (count > 0)
             ok = SCNMap_AddPackage(setup, lower, (const char (*)[SCNMAP_NAME_SIZE])models, count);
@@ -306,7 +314,7 @@ static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* progra
 bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const BC_Program* program, SCNMap_Setup* setup) {
     SCNMap_SetupFromMapinfo(file, setup);
     char folder[1200];
-    snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(mapinfoPath));
+    Path_Directory(mapinfoPath, folder, sizeof(folder));
     if (!AddFolderPackages(folder, setup) || !AddArchivePackages(folder, setup) ||
         !AddProgramPackages(mapinfoPath, program, setup)) {
         SCNMap_FreeSetup(setup);

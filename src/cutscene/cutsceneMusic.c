@@ -6,6 +6,8 @@
 #include <raylib.h>
 #include "audio/sndSynth.h"
 #include "core/log.h"
+#include "core/thread.h"
+#include "core/text.h"
 #include "formats/animation/auth.h"
 #include "formats/sound/snd.h"
 #include "cutscene/cutsceneMusic.h"
@@ -14,7 +16,10 @@
 #define CUTSCENEMUSIC_MAX_BANKS     128     // Banks named by the program of a map (77 at most)
 #define CUTSCENEMUSIC_NAME_SIZE     32
 #define CUTSCENEMUSIC_PATH_SIZE     1024
-#define CUTSCENEMUSIC_BUFFER        4096    // Frames of each buffer of the audio stream
+// Frames of each of the two buffers of the audio stream: 0.37 s at 44100 Hz, so that the music doesn't run out while the
+// next cutscene of a chain is opened (tens of ms without an update). A start or a jump restarts the stream, so a big
+// buffer doesn't delay them
+#define CUTSCENEMUSIC_BUFFER        16384
 #define CUTSCENEMUSIC_RENDERED      2.0f    // Seconds of music rendered before the time where it starts in its middle
 #define CUTSCENEMUSIC_JUMP          0.25f   // Seconds: a bigger step of the time is a jump
 #define CUTSCENEMUSIC_FULL_VOLUME   127
@@ -46,6 +51,7 @@ typedef struct {
 // A music clip streamed by the program (StreamMusic), played from its call to its end
 typedef struct {
     uint32_t    bank;           // Index of the banks of the program
+    char        name[CUTSCENEMUSIC_NAME_SIZE];
     int16_t*    pcm;            // Mono
     uint32_t    frameCount;
     uint32_t    sampleRate;
@@ -55,7 +61,7 @@ typedef struct {
     bool        streaming;
 } MusicStream;
 
-static struct {
+struct CutsceneMusic_State {
     const SCNCutscene*  program;
     uint32_t            bankCount;
     MusicBank*          banks;
@@ -69,7 +75,15 @@ static struct {
     bool                restart;    // The time has changed while paused: the music starts again at the new time
     int16_t*            buffer;     // Of CUTSCENEMUSIC_BUFFER stereo frames
     CutsceneMusic_Info      info;
-} g_music;
+};
+
+// The music played, and the state that CutsceneMusic_Load fills in a thread instead of it (CutsceneMusic_SetLoading)
+static CutsceneMusic_State g_played;
+static THREAD_LOCAL CutsceneMusic_State* g_loading;
+static CutsceneMusic_State* MusicState(void) {
+    return g_loading != NULL ? g_loading : &g_played;
+}
+#define g_music (*MusicState())
 
 static bool EqualsNoCase(const char* a, const char* b) {
     while (*a != '\0' && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
@@ -106,12 +120,12 @@ static int LoadBank(const char* sceneFolder, const char* name) {
     memset(bank, 0, sizeof(*bank));
     snprintf(bank->name, sizeof(bank->name), "%s", name);
     char lower[CUTSCENEMUSIC_NAME_SIZE];
-    snprintf(lower, sizeof(lower), "%s", TextToLower(name));
-    const char* paths[4] = { TextFormat("%s/sound/%s", sceneFolder, name), TextFormat("%s/sound/%s", sceneFolder, lower),
-        TextFormat("%s/../../misc/%s", sceneFolder, lower), NULL };
+    Text_Lower(name, lower, sizeof(lower));
+    const char* formats[3] = { "%s/sound/%s", "%s/sound/%s", "%s/../../misc/%s" };
+    const char* names[3] = { name, lower, lower };
     char path[CUTSCENEMUSIC_PATH_SIZE];
-    for (int p = 0; paths[p] != NULL && !bank->valid; p++) {
-        snprintf(path, sizeof(path), "%s", paths[p]);
+    for (int p = 0; p < 3 && !bank->valid; p++) {
+        snprintf(path, sizeof(path), formats[p], sceneFolder, names[p]);
         bank->valid = FileExists(path) && SND_Load(path, &bank->bank);
     }
     return bank->valid ? (int)(g_music.bankCount - 1) : -1;
@@ -313,6 +327,7 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
         g_music.info.music++;
         MusicStream* stream = &g_music.streams[g_music.streamCount];
         stream->bank = i;
+        snprintf(stream->name, sizeof(stream->name), "%s", bank->name);
         stream->start = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
         stream->pcm = CutsceneSounds_DecodeMusicClip(sceneFolder, bank->name, &stream->frameCount, &stream->sampleRate);
         if (stream->pcm == NULL || stream->frameCount == 0) {
@@ -337,6 +352,110 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
     if (g_music.info.music > 0)
         Log_Info("[CutsceneMusic_Load]: %u/%u music commands of the program in %.2f s\n", g_music.info.found, g_music.info.music,
             GetTime() - start);
+}
+
+CutsceneMusic_State* CutsceneMusic_NewState(void) {
+    return calloc(1, sizeof(CutsceneMusic_State));
+}
+
+void CutsceneMusic_SetLoading(CutsceneMusic_State* state) {
+    g_loading = state;
+}
+
+void CutsceneMusic_FreeState(CutsceneMusic_State* state) {
+    if (state == NULL)
+        return;
+    CutsceneMusic_State* loading = g_loading;
+    g_loading = state;
+    CutsceneMusic_Free();
+    g_loading = loading;
+    free(state);
+}
+
+static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, float* start);
+
+// Moves to the tracks of the music played those of the previous music that it goes on with at its start (the same
+// sequence of the same bank in the same slot, played by a command before the cutscene), with their synthesizer and
+// their stream, and its streamed clips playing
+static void CarryMusic(CutsceneMusic_State* previous) {
+    bool* swapped = calloc(g_music.bankCount + 1, sizeof(bool));
+    for (uint32_t t = 0; swapped != NULL && t < g_music.trackCount; t++) {
+        MusicTrack* track = &g_music.tracks[t];
+        float start = 0.0f;
+        int sequence = track->synth != NULL ? PlayedSequence(g_music.program, t, 0.0f, &start) : -1;
+        if (sequence < 0 || start >= 0.0f)
+            continue;
+        for (uint32_t p = 0; p < previous->trackCount; p++) {
+            MusicTrack* from = &previous->tracks[p];
+            if (from->synth == NULL || !from->streaming || from->sequence != sequence || from->slot != track->slot ||
+                !EqualsNoCase(previous->banks[from->bank].name, g_music.banks[track->bank].name))
+                continue;
+            // The data of the bank that the synthesizer plays goes on in the bank of the track
+            if (!swapped[track->bank]) {
+                SND_Bank bank = g_music.banks[track->bank].bank;
+                g_music.banks[track->bank].bank = previous->banks[from->bank].bank;
+                previous->banks[from->bank].bank = bank;
+                swapped[track->bank] = true;
+            }
+            SND_Synth* synth = track->synth;
+            AudioStream stream = track->stream;
+            track->synth = from->synth;
+            track->stream = from->stream;
+            SND_SynthSetBank(track->synth, &g_music.banks[track->bank].bank);
+            track->sequence = sequence;
+            track->start = start;
+            track->streaming = true;
+            from->synth = synth;
+            from->stream = stream;
+            from->streaming = false;
+            g_music.info.carried++;
+            Log_Info("[CutsceneMusic_Use]: the music of %s in the slot %d goes on\n", g_music.banks[track->bank].name, track->slot);
+            break;
+        }
+    }
+    free(swapped);
+    for (uint32_t s = 0; s < g_music.streamCount; s++) {
+        MusicStream* stream = &g_music.streams[s];
+        if (stream->start >= 0.0f || -stream->start >= (float)stream->frameCount / (float)stream->sampleRate)
+            continue;
+        const char* name = stream->name;
+        for (uint32_t p = 0; p < previous->streamCount; p++) {
+            MusicStream* from = &previous->streams[p];
+            if (!from->streaming || from->frameCount != stream->frameCount || !EqualsNoCase(from->name, name))
+                continue;
+            AudioStream audio = stream->stream;
+            stream->stream = from->stream;
+            stream->position = from->position;
+            stream->streaming = true;
+            from->stream = audio;
+            from->streaming = false;
+            g_music.info.carried++;
+            Log_Info("[CutsceneMusic_Use]: the streamed music %s goes on\n", name);
+            break;
+        }
+    }
+}
+
+void CutsceneMusic_Use(CutsceneMusic_State* state, const SCNCutscene* program, bool carry) {
+    CutsceneMusic_State* previous = CutsceneMusic_NewState();
+    if (previous == NULL || state == NULL) {
+        free(previous);
+        CutsceneMusic_FreeState(state);
+        CutsceneMusic_Free();
+        return;
+    }
+    *previous = g_played;
+    g_played = *state;
+    free(state);
+    if (g_played.program != NULL)
+        g_played.program = program;
+    if (carry && g_played.program != NULL) {
+        CarryMusic(previous);
+        // Played on from the start, without a jump
+        g_played.lastTime = 0.0f;
+        g_played.restart = false;
+    }
+    CutsceneMusic_FreeState(previous);
 }
 
 // The time of a command (negative for one carried from before the cutscene)

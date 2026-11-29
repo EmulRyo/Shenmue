@@ -10,6 +10,22 @@ bool Text_EqualsIgnoreCase(const char* a, const char* b) {
     return *a == *b;
 }
 
+static void ChangeCase(const char* text, char* out, size_t size, bool upper) {
+    size_t i = 0;
+    for (; size > 0 && i < size - 1 && text[i] != '\0'; i++)
+        out[i] = (char)(upper ? toupper((unsigned char)text[i]) : tolower((unsigned char)text[i]));
+    if (size > 0)
+        out[i] = '\0';
+}
+
+void Text_Lower(const char* text, char* out, size_t size) {
+    ChangeCase(text, out, size, false);
+}
+
+void Text_Upper(const char* text, char* out, size_t size) {
+    ChangeCase(text, out, size, true);
+}
+
 bool Text_IsFourCC(uint32_t value) {
     for (int i = 0; i < 4; i++) {
         uint8_t c = (uint8_t)(value >> (i * 8));

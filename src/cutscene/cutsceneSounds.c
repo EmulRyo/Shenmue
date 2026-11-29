@@ -8,6 +8,7 @@
 #include <raylib.h>
 #include "core/log.h"
 #include "core/path.h"
+#include "core/thread.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/idx.h"
 #include "formats/map/mapinfo.h"
@@ -39,7 +40,7 @@ typedef struct {
     float   volume;
 } AUTHCue;
 
-static struct {
+typedef struct {
     uint32_t        soundCount;
     AUTHSound*      sounds;
     uint32_t        commandCount;
@@ -53,7 +54,24 @@ static struct {
     float           lastTime;       // Time of the last update: the cues after it are played
     bool            wasPlaying;
     CutsceneSounds_Info info;
-} g_sounds;
+} SoundsState;
+
+// The sounds played, and the state that CutsceneSounds_Load fills in a thread instead of them (CutsceneSounds_LoadApart)
+static SoundsState g_played;
+static THREAD_LOCAL SoundsState* g_loading;
+static SoundsState* SoundsTarget(void) {
+    return g_loading != NULL ? g_loading : &g_played;
+}
+#define g_sounds (*SoundsTarget())
+
+struct CutsceneSounds_Loaded {
+    SoundsState             sounds;
+    CutsceneMusic_State*    music;
+};
+
+// The sounds of the previous cutscene that were playing when the next one started, until they end
+static Sound*   g_ending;
+static uint32_t g_endingCount;
 
 static uint32_t Arg(const AUTH_Command* command, uint32_t arg) {
     return arg < command->argCount ? command->args[arg] : 0;
@@ -289,7 +307,9 @@ static bool BankPath(const char* sceneFolder, const char* name, char* path, size
     snprintf(path, size, "%s/sound/%s", sceneFolder, name);
     if (FileExists(path))
         return true;
-    snprintf(path, size, "%s/sound/%s", sceneFolder, TextToLower(name));
+    char lower[CUTSCENESOUNDS_NAME_SIZE];
+    Text_Lower(name, lower, sizeof(lower));
+    snprintf(path, size, "%s/sound/%s", sceneFolder, lower);
     return FileExists(path);
 }
 
@@ -372,8 +392,9 @@ static bool LoadProgramBank(const AUTH_Sequence* sequence, const char* sceneFold
     }
     const char* names[CUTSCENESOUNDS_ALL_BANKS];
     uint32_t nameCount = MAPINFO_ProgramBanks(&map, keyPointers, keyCount, names, CUTSCENESOUNDS_PROGRAM_BANKS);
-    bool found = nameCount > 0 && LoadBestBank(sequence, sceneFolder, names, nameCount,
-        TextFormat("the program of the map with %s", keys[0]), bank, name, size);
+    char source[CUTSCENESOUNDS_NAME_SIZE + 32];
+    snprintf(source, sizeof(source), "the program of the map with %s", keys[0]);
+    bool found = nameCount > 0 && LoadBestBank(sequence, sceneFolder, names, nameCount, source, bank, name, size);
     if (!found && nameCount == 0) {
         for (uint32_t i = 0; i < map.bankCount && nameCount < CUTSCENESOUNDS_PROGRAM_BANKS; i++) {
             if (strcmp(map.banks[i].name, "FREE") != 0)
@@ -491,18 +512,91 @@ static void LoadMusic(const AUTH_Sequence* sequence, const char* sceneFolder, co
         MAPINFO_Free(&map);
 }
 
+// Stops and unloads the sounds of the previous cutscene that were playing on, or only those that ended
+static void FreeEnding(bool all) {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < g_endingCount; i++) {
+        if (!all && IsSoundPlaying(g_ending[i]))
+            g_ending[kept++] = g_ending[i];
+        else {
+            StopSound(g_ending[i]);
+            UnloadSound(g_ending[i]);
+        }
+    }
+    g_endingCount = kept;
+    if (kept == 0) {
+        free(g_ending);
+        g_ending = NULL;
+    }
+}
+
+// Frees what the state holds but the sounds
+static void FreeState(SoundsState* state) {
+    free(state->sounds);
+    free(state->commandSounds);
+    for (uint32_t i = 0; state->lipSyncs != NULL && i < state->commandCount; i++)
+        LIPSYNC_Free(&state->lipSyncs[i]);
+    free(state->lipSyncs);
+    free(state->programSounds);
+    free(state->cues);
+    memset(state, 0, sizeof(*state));
+}
+
 void CutsceneSounds_Free(void) {
     CutsceneMusic_Free();
+    if (g_loading == NULL)
+        FreeEnding(true);
     for (uint32_t i = 0; i < g_sounds.soundCount; i++)
         UnloadSound(g_sounds.sounds[i].sound);
-    free(g_sounds.sounds);
-    free(g_sounds.commandSounds);
-    for (uint32_t i = 0; g_sounds.lipSyncs != NULL && i < g_sounds.commandCount; i++)
-        LIPSYNC_Free(&g_sounds.lipSyncs[i]);
-    free(g_sounds.lipSyncs);
-    free(g_sounds.programSounds);
-    free(g_sounds.cues);
-    memset(&g_sounds, 0, sizeof(g_sounds));
+    FreeState(&g_sounds);
+}
+
+CutsceneSounds_Loaded* CutsceneSounds_LoadApart(const char* sceneFolder, const char* mapinfo, const char* name,
+    const AUTH_Sequence* sequence, const SCNCutscene* program) {
+    CutsceneSounds_Loaded* loaded = calloc(1, sizeof(CutsceneSounds_Loaded));
+    if (loaded == NULL || (loaded->music = CutsceneMusic_NewState()) == NULL) {
+        free(loaded);
+        return NULL;
+    }
+    g_loading = &loaded->sounds;
+    CutsceneMusic_SetLoading(loaded->music);
+    CutsceneSounds_Load(sceneFolder, mapinfo, name, sequence, program);
+    CutsceneMusic_SetLoading(NULL);
+    g_loading = NULL;
+    return loaded;
+}
+
+void CutsceneSounds_FreeLoaded(CutsceneSounds_Loaded* loaded) {
+    if (loaded == NULL)
+        return;
+    CutsceneMusic_FreeState(loaded->music);
+    for (uint32_t i = 0; i < loaded->sounds.soundCount; i++)
+        UnloadSound(loaded->sounds.sounds[i].sound);
+    FreeState(&loaded->sounds);
+    free(loaded);
+}
+
+void CutsceneSounds_Use(CutsceneSounds_Loaded* loaded, const SCNCutscene* program, bool carry) {
+    if (loaded == NULL) {
+        CutsceneSounds_Free();
+        return;
+    }
+    if (!carry)
+        FreeEnding(true);
+    // The sounds of the previous cutscene that are playing end
+    for (uint32_t i = 0; i < g_played.soundCount; i++) {
+        Sound sound = g_played.sounds[i].sound;
+        Sound* ending = carry && IsSoundPlaying(sound) ? realloc(g_ending, (g_endingCount + 1) * sizeof(Sound)) : NULL;
+        if (ending != NULL) {
+            g_ending = ending;
+            g_ending[g_endingCount++] = sound;
+        } else
+            UnloadSound(sound);
+    }
+    FreeState(&g_played);
+    g_played = loaded->sounds;
+    CutsceneMusic_Use(loaded->music, program, carry);
+    free(loaded);
 }
 
 void CutsceneSounds_Load(const char* sceneFolder, const char* mapinfo, const char* name, const AUTH_Sequence* sequence,
@@ -555,6 +649,8 @@ static void StopAll(void) {
 
 void CutsceneSounds_Update(float time, bool playing, bool jumped) {
     CutsceneMusic_Update(time, playing, jumped);
+    if (g_endingCount > 0)
+        FreeEnding(jumped || !playing || time < g_sounds.lastTime);
     if (g_sounds.soundCount == 0)
         return;
     jumped |= time < g_sounds.lastTime || time - g_sounds.lastTime > CUTSCENESOUNDS_JUMP;

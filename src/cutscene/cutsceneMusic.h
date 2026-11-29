@@ -19,6 +19,7 @@
 typedef struct {
     uint32_t    music;          // Commands that play a music sequence, and streamed music clips
     uint32_t    found;          // With the bank of their sequence, or their clip
+    uint32_t    carried;        // Tracks and streamed clips that went on from the previous music (CutsceneMusic_Use)
 } CutsceneMusic_Info;
 
 // Finds the banks of the music commands of the program of the map with a cutscene, replacing the previous ones:
@@ -27,6 +28,16 @@ typedef struct {
 void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     const SCNCutscene* program);
 void CutsceneMusic_Free(void);
+// The music loaded apart, without changing the music played, e.g. in another thread: CutsceneMusic_SetLoading(state)
+// makes CutsceneMusic_Load of this thread fill state (NULL: back to the music played). CutsceneMusic_Use plays it
+// instead of the music played (freed), with program where the program given to the load is now; with carry (a cutscene
+// played right after the one of the music played), the tracks and the streamed clips that it goes on with at its start
+// keep playing. state is freed by CutsceneMusic_Use, else by CutsceneMusic_FreeState
+typedef struct CutsceneMusic_State CutsceneMusic_State;
+CutsceneMusic_State* CutsceneMusic_NewState(void);
+void CutsceneMusic_SetLoading(CutsceneMusic_State* state);
+void CutsceneMusic_Use(CutsceneMusic_State* state, const SCNCutscene* program, bool carry);
+void CutsceneMusic_FreeState(CutsceneMusic_State* state);
 // Plays the music at a time (seconds) while playing; pauses it when not playing, and starts it again at the new time
 // when the time jumps (seek)
 void CutsceneMusic_Update(float time, bool playing, bool jumped);

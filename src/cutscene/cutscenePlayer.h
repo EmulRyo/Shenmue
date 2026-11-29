@@ -144,6 +144,7 @@ typedef struct {
 
 typedef struct {
     bool            open;       // Loaded by CutscenePlayer_Open
+    bool            ran;        // The program of the map ran with the cutscene
     char            path[1024];  // Of the open file
     AUTH_Sequence   sequence;
     uint32_t        bankCount;
@@ -222,6 +223,12 @@ static inline bool HasMovement(const AUTH_Character* character) {
 // date of map (NULL if none). ran: the program ran. Returns false on memory error, with the player closed
 bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
     const char* package, const char* file, const char* motionBank, MapScene* map, bool* ran);
+// The same in two steps: CutscenePlayer_Prepare, which can run on another thread (no drawing nor audio), runs the
+// program of the map (player->ran); CutscenePlayer_Finish, on the thread of the window, loads the motions and the
+// models. Both return false on memory error, with the player closed
+bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
+    const char* file, const char* motionBank, MapScene* map);
+bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package);
 void CutscenePlayer_Close(CutscenePlayer* player);
 // The sequence of a cutscene of the SCEX chunk of a mapinfo.bin, and of one that the program of the map loads (with the
 // package that the player takes its motions from). Return false if it can't be loaded
