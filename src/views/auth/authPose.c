@@ -4,6 +4,7 @@
 
 static Matrix PlacedTransform(const AUTHView_Placed* placed, const float position[3], const float angle[3]);
 static int AttachNode(const AUTHView_Model* model, uint16_t bone);
+static bool AttachedTransform(const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform);
 
 // The last motion that the character started at or before the current frame: it keeps the pose of its last frame after
 // its end. NULL if none
@@ -301,8 +302,15 @@ static Matrix ProgramScale(uint32_t idValue, Matrix transform) {
     return MatrixMultiply(MatrixScale(scale[0], scale[1], scale[2]), transform);
 }
 
+// Where its curves place it, or while the program attaches it to another character, at the node of that character (e.g.
+// the cup COP_ in the hand of Yamagishi in the cutscene 4 of scene/01/d000)
 Matrix AUTHPose_CharacterTransform(uint32_t index) {
     const AUTH_Character* character = &g_auth.sequence.characters[index];
+    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&g_auth.program, character->idValue, CurrentFrame());
+    Matrix attached;
+    if (attach != NULL && attach->parent != 0 && attach->parent != character->idValue &&
+        AttachedTransform(attach, CurrentFrame(), &attached))
+        return attached;
     const AUTHView_CharacterModel* characterModel = &g_auth.characterModels[index];
     const AUTHView_Model* model = &g_auth.models[characterModel->model];
     Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
