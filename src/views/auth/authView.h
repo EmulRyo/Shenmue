@@ -46,5 +46,14 @@ void AUTHView_Status(ViewStatus* status);
 void AUTHView_Toolbar(void);
 // Shows the scene from the free camera, at a position looking at a target (the camera command of the headless mode)
 void AUTHView_Look(Vector3 position, Vector3 target);
+// Goes to a frame of the open cutscene (clamped to its duration), playing or paused as it was, as a click on the
+// timeline. Returns false if no cutscene is open
+bool AUTHView_Seek(uint32_t frame);
+// Plays or pauses the open cutscene, as the play button (playing it again from the start if it ended). Returns false if
+// no cutscene is open
+bool AUTHView_SetPlaying(bool playing);
+// The current frame of the program of the open cutscene (past its duration while the screen fades after its end), its
+// duration in frames, and whether it is playing. Returns false if no cutscene is open
+bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing);
 
 #endif

@@ -647,6 +647,30 @@ void AUTHView_Look(Vector3 position, Vector3 target) {
     g_options.cutsceneCamera = false;
 }
 
+bool AUTHView_Seek(uint32_t frame) {
+    if (!g_auth.open)
+        return false;
+    SeekFrame(frame);
+    return true;
+}
+
+bool AUTHView_SetPlaying(bool playing) {
+    if (!g_auth.open)
+        return false;
+    if (playing != g_auth.playing)
+        TogglePlay();
+    return true;
+}
+
+bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing) {
+    if (!g_auth.open)
+        return false;
+    *frame = ProgramFrame();
+    *duration = g_auth.sequence.duration;
+    *playing = g_auth.playing;
+    return true;
+}
+
 void AUTHView_Toolbar(void) {
     // The view of the map is open behind the cutscene
     if (AUTHView_UsesMap()) {

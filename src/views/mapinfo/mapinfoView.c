@@ -409,6 +409,53 @@ static const SD_Reference* SelectedSequence(void) {
     return MAPINFOItems_Sequence(g_map.items[g_map.selected].index);
 }
 
+// Opens a cutscene of the SCEX chunk, or one loaded by the program if sequence isn't NULL, in the view of the cutscenes
+static bool PlayCutscene(int cutscene, const SD_Reference* sequence) {
+    if (sequence != NULL) {
+        char motionBank[1024];
+        bool hasBank = MapProgram_SequenceMotionBank(g_map.filename, &g_map.program, sequence, motionBank, sizeof(motionBank));
+        if (AUTHView_OpenMapSequence(g_map.filename, sequence, hasBank ? motionBank : NULL))
+            return true;
+        Log_Error("[MAPINFOView]: Failed to load the cutscene %s of %s\n", sequence->name, sequence->folder);
+        return false;
+    }
+    if (AUTHView_OpenMapCutscene(g_map.filename, (uint32_t)cutscene))
+        return true;
+    Log_Error("[MAPINFOView]: Failed to load the cutscene %d\n", cutscene);
+    return false;
+}
+
+uint32_t MAPINFOView_CutsceneCount(void) {
+    return g_map.open ? g_map.file.cutsceneCount + g_map.sequenceCount : 0;
+}
+
+const char* MAPINFOView_CutsceneText(uint32_t index) {
+    if (index >= MAPINFOView_CutsceneCount())
+        return NULL;
+    uint32_t item = index < g_map.file.cutsceneCount ? g_map.firstItems[ITEM_CUTSCENE] + index :
+        g_map.firstItems[ITEM_SEQUENCE] + index - g_map.file.cutsceneCount;
+    return TextFormat("%s %s", index < g_map.file.cutsceneCount ? "scex" : "loaded", g_map.labels[item]);
+}
+
+bool MAPINFOView_PlayCutscene(const char* name, const char* folder) {
+    if (!g_map.open || name == NULL || *name == '\0')
+        return false;
+    char* end;
+    long number = strtol(name, &end, 10);
+    if (*end == '\0') {
+        if (number < 0 || (uint32_t)number >= g_map.file.cutsceneCount || !g_map.cutscenes[number].valid)
+            return false;
+        return PlayCutscene((int)number, NULL);
+    }
+    for (uint32_t i = 0; i < g_map.sequenceCount; i++) {
+        const SD_Reference* sequence = MAPINFOItems_Sequence(i);
+        if (g_map.sequenceFound[i] && Text_EqualsIgnoreCase(sequence->name, name) &&
+            (folder == NULL || *folder == '\0' || Text_EqualsIgnoreCase(sequence->folder, folder)))
+            return PlayCutscene(-1, sequence);
+    }
+    return false;
+}
+
 void MAPINFOView_Toolbar(void) {
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
         ResetCamera();
@@ -486,15 +533,8 @@ void MAPINFOView_Toolbar(void) {
     const SD_Reference* sequence = SelectedSequence();
     if (cutscene < 0 && sequence == NULL)
         GuiDisable();
-    if (Toolbar_Button(ICON_PLAYER_PLAY, "Play", "Play the selected cutscene", KEY_ENTER)) {
-        char motionBank[1024];
-        bool hasBank = sequence != NULL && MapProgram_SequenceMotionBank(g_map.filename, &g_map.program, sequence, motionBank,
-            sizeof(motionBank));
-        if (sequence != NULL && !AUTHView_OpenMapSequence(g_map.filename, sequence, hasBank ? motionBank : NULL))
-            Log_Error("[MAPINFOView]: Failed to load the cutscene %s of %s\n", sequence->name, sequence->folder);
-        else if (sequence == NULL && !AUTHView_OpenMapCutscene(g_map.filename, (uint32_t)cutscene))
-            Log_Error("[MAPINFOView]: Failed to load the cutscene %d\n", cutscene);
-    }
+    if (Toolbar_Button(ICON_PLAYER_PLAY, "Play", "Play the selected cutscene", KEY_ENTER))
+        PlayCutscene(cutscene, sequence);
     GuiEnable();
     // The view of the program of the map too
     if (Toolbar_Button(ICON_CPU, "Program", "Show the program of the map (SCN3 chunk)", KEY_P) &&

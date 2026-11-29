@@ -27,6 +27,15 @@ void MAPINFOView_Draw(Rectangle area);
 void MAPINFOView_Status(ViewStatus* status);
 // Orbits the free camera around target from position, instead of the camera of the map
 void MAPINFOView_Look(Vector3 position, Vector3 target);
+// The cutscenes of the open map, as the tree lists them: those of the SCEX chunk, then those that the program loads.
+// 0 if no map is open
+uint32_t MAPINFOView_CutsceneCount(void);
+// The text of a cutscene of the list ("scex" or "loaded", then its label in the tree), NULL if out of range
+const char* MAPINFOView_CutsceneText(uint32_t index);
+// Plays a cutscene in the view of the cutscenes, as the play button: name is the number of a cutscene of the SCEX chunk,
+// or the name of one that the program loads (in folder if not NULL nor empty, the first found otherwise). Returns false
+// if there is no such cutscene or it can't be loaded
+bool MAPINFOView_PlayCutscene(const char* name, const char* folder);
 // Adds its actions to the toolbar (Enter: play the selected cutscene, P: show the scene program, see programView.h)
 void MAPINFOView_Toolbar(void);
 // Path of the open mapinfo.bin, NULL if the view isn't open

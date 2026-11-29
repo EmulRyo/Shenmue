@@ -13,6 +13,8 @@
 #include "app/fileOpen.h"
 #include "app/headless.h"
 #include "views/views.h"
+#include "views/auth/authView.h"
+#include "views/mapinfo/mapinfoView.h"
 
 // The commands come from a script, then from the control pipe if there is one: each command of the pipe is answered
 // when it ends, after the frames it draws, with the errors and the output it gave, or "ok".
@@ -22,7 +24,7 @@
 
 #define STEP_MAX    1024
 #define LINE_SIZE   1024
-#define REPLY_SIZE  4096
+#define REPLY_SIZE  16384
 
 typedef enum {
     STEP_MOVE,      // a, b: position
@@ -230,6 +232,35 @@ static void PrintStatus(void) {
     AddReply(text);
 }
 
+// Prints the frame of the open cutscene, its duration and whether it plays (after cutscene, seek, play and pause)
+static void PrintPlayback(int line) {
+    uint32_t frame, duration;
+    bool playing;
+    if (!AUTHView_Playback(&frame, &duration, &playing)) {
+        Fail(line, "No cutscene is open");
+        return;
+    }
+    const char* text = TextFormat("frame %u/%u %s", frame, duration, playing ? "playing" : "paused");
+    printf("[Headless] Cutscene: %s\n", text);
+    fflush(stdout);
+    AddReply(text);
+}
+
+// Lists the cutscenes of the open map, one per line
+static void PrintCutscenes(int line) {
+    uint32_t count = MAPINFOView_CutsceneCount();
+    if (count == 0) {
+        Fail(line, MAPINFOView_IsOpen() ? "The map has no cutscenes" : "No map is open");
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const char* text = MAPINFOView_CutsceneText(i);
+        printf("[Headless] %s\n", text);
+        AddReply(text);
+    }
+    fflush(stdout);
+}
+
 // Runs a command, or turns it into steps. line is its line in the script, or 0 if it comes from the pipe. Returns false
 // to end the application
 static bool RunCommand(int line, char* command, char* argument) {
@@ -292,6 +323,33 @@ static bool RunCommand(int line, char* command, char* argument) {
         Vector3 position = { (float)atof(words[0]), (float)atof(words[1]), (float)atof(words[2]) };
         if (!Views_Look(position, (Vector3) { (float)atof(words[3]), (float)atof(words[4]), (float)atof(words[5]) }))
             Fail(line, "The open view has no free camera");
+    }
+    else if (strcmp(command, "cutscenes") == 0)
+        PrintCutscenes(line);
+    // Opens a cutscene of the map paused at its first frame: the number of one of the SCEX chunk, or the name (and the
+    // folder) of one loaded by the program
+    else if (strcmp(command, "cutscene") == 0 && count >= 1) {
+        if (!MAPINFOView_IsOpen())
+            Fail(line, "No map is open");
+        else if (!MAPINFOView_PlayCutscene(words[0], words[1]))
+            Fail(line, TextFormat("Cutscene %s not found or not loaded (see cutscenes)", argument));
+        else {
+            AUTHView_SetPlaying(false);
+            AUTHView_Seek(0);
+            PrintPlayback(line);
+        }
+    }
+    else if (strcmp(command, "seek") == 0 && count == 1) {
+        if (AUTHView_Seek((uint32_t)strtoul(words[0], NULL, 10)))
+            PrintPlayback(line);
+        else
+            Fail(line, "No cutscene is open");
+    }
+    else if ((strcmp(command, "play") == 0 || strcmp(command, "pause") == 0) && count == 0) {
+        if (AUTHView_SetPlaying(strcmp(command, "play") == 0))
+            PrintPlayback(line);
+        else
+            Fail(line, "No cutscene is open");
     }
     else if (strcmp(command, "dialog") == 0 && *argument != '\0')
         Dialog_Answer(argument);
