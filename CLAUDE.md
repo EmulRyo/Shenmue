@@ -27,13 +27,22 @@ The build folder is `build/`, already configured with the Visual Studio 17 2022 
 - Windows 11, Windows PowerShell 5.1 with Spanish messages (no `&&`, `?:` or `??`); Git Bash is also available. Python 3.13 (`python`) for one-off analysis scripts, kept in the scratchpad, not in the repository.
 - The working tree has CRLF line ends (`.gitattributes`, `.editorconfig`); the repository stores LF. Write new files with CRLF.
 
+## Changing files
+
+These rules override the default of the auto mode, which allows editing through the shell. Edits through the shell broke files again and again here (lost backslashes, LF in CRLF files, half-applied `sed`) and had to be redone.
+
+- Change files only with the Edit tool (exact replacement, keeps CRLF) or the Write tool (new file or full rewrite). Never with `sed -i`, `perl -i`, `awk` into a file, a heredoc or `>`/`>>`/`tee` into a file, `Set-Content`/`Add-Content`/`Out-File`, or `python -c`. A hook (`.claude/hooks/block_shell_edits.py`) rejects these commands.
+- The Bash tool turns `\\` into `\` even inside a quoted heredoc (`<<'EOF'`): never write code inline in a command. A script (Python, PowerShell) goes in a file of the scratchpad written with Write, then runs with `python <file>`; it may then edit many files at once.
+- Read with the Read tool (`offset`/`limit`) and search with the Grep tool, not with `cat`/`sed -n`/`grep` in the shell.
+- Redirecting an output into the scratchpad (a log, a dump) is fine.
+
 ## Keeping the context small
 
 Every step resends the whole conversation, so what enters the context is paid again at each later step. A session that reached 735k tokens spent 80 % of its cost rereading it.
 
-- Don't `cat` whole sources or headers: `grep -n` the names first, then `sed -n a,bp` only the lines needed. Don't print the same file twice; don't reread `tools/ui.ps1` or `src/app/headless.h`, this file already describes them.
+- Don't read whole sources or headers: Grep the names first, then Read only the lines needed (`offset`/`limit`). Don't print the same file twice; don't reread `tools/ui.ps1` or `src/app/headless.h`, this file already describes them.
 - For a wide search over the sources (where something is handled, who calls what), use an `Explore` subagent and keep only its conclusion.
-- Edit the sources with the Edit tool (it keeps the CRLF line ends). For many similar edits, write one helper script in the scratchpad once and call it, instead of pasting the same Python helper in every command.
+- For many similar edits, write one helper script in the scratchpad once (with Write) and call it, instead of many Edit calls.
 - Filter long outputs (build, tests, logs) with `grep`/`head`/`tail` before they reach the context.
 - Take screenshots only when the image tells something the log or `do status` doesn't, and don't read the same image twice.
 - When the user asks for several independent fixes at once, propose to do each in its own session (or compact between them), so what was read for one doesn't weigh on the others.
