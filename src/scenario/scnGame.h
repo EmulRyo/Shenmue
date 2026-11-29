@@ -1,0 +1,90 @@
+#ifndef __SCN_GAME_H__
+#define __SCN_GAME_H__
+
+#include <stdint.h>
+
+// The functions of the game called by the programs of the scenes that the emulation follows, by their ID (their names
+// and handlers are in resources/Shenmue1GameFunctions.tsv). The arguments are given in the order of the call; & is the
+// address of the values. The operations and the flags of each function are with the module that reads it
+
+#define SCNGAME_START_THREAD        0x002   // (function, count, arguments...)
+#define SCNGAME_KILL_THREAD         0x003   // (thread returned by StartThread, 0 for the current one)
+#define SCNGAME_FLOAT_MATH          0x009   // (operation, ...)
+#define SCNGAME_CAMERA              0x011   // (camera, character, character): shows a camera of the ECAM chunk
+#define SCNGAME_SET_POSITION        0x018   // (character, flags, &position)
+#define SCNGAME_GET_POSITION        0x019   // (character, node, &position, flags)
+#define SCNGAME_DETACH              0x01B   // (character)
+#define SCNGAME_GET_ANGLE           0x01C   // (character, &angles, flags)
+#define SCNGAME_SET_ANGLE           0x01D   // (character, flags, &angles, value)
+#define SCNGAME_CHARACTER_DISPLAY   0x01F   // (character, 1 shows, 2 hides; 0 reads)
+#define SCNGAME_CHARACTER_SCALE     0x027   // (character, &scale)
+#define SCNGAME_SCREEN_FADE         0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
+#define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
+#define SCNGAME_FOG_ENABLE          0x04B   // (0 / 1)
+#define SCNGAME_LINE_WALK           0x04C   // (operation, character, ...): the paths that the characters follow
+#define SCNGAME_CUTSCENE            0x050   // (slot): plays a cutscene of the table; (-1): 1 while it plays
+#define SCNGAME_FLAGS               0x051   // (11, flag) / (12, flag, value): reads / sets a flag; (15, byte) / (16,
+                                            // byte, value)
+#define SCNGAME_GET_DATE            0x059   // (address): writes year - 1900, month, day, day of the week, hour, minute,
+                                            // second
+#define SCNGAME_HAND_POSE           0x05E   // (character, side, &angles, frames): a pose of the fingers
+#define SCNGAME_AMBIENT             0x064   // (&values)
+#define SCNGAME_LIGHT               0x066   // (light, operation, value)
+#define SCNGAME_SOUND               0x06C   // (command, slot, value)
+#define SCNGAME_BACK_COLORS         0x06F   // (0, &colors), (2, clear color), (4, flag)
+#define SCNGAME_REACH               0x070   // (character, bone, &position, flags): where a bone of the skeleton goes
+#define SCNGAME_SKY_SHOWN           0x073   // (0 / 1)
+#define SCNGAME_FACE                0x075   // (character, 1 / 0, expression, frames): animates or freezes the face
+#define SCNGAME_BODY_HAND           0x081   // (character, hands: 0 0xFFBF, 1 0xFFBE, 2 both, shape, frames): the
+                                            // fingers of the hands of the body
+#define SCNGAME_MOTION_BANK         0x084   // (NN, folder ID, file): loads a motion file of scene/NN/<folder> (e.g.
+                                            // "M_01SKI.BIN")
+#define SCNGAME_EYELIDS             0x094   // (character, mode, frames, lock)
+#define SCNGAME_MAP_DISPLAY         0x098   // (slot, 1 / 0): shows or hides a MAP model
+#define SCNGAME_EYES                0x099   // (character, mode, &point or frames, frames)
+#define SCNGAME_ARRAY_ACCESS        0x09A   // (array, operation, index[, value])
+#define SCNGAME_ACTIVE              0x0A8   // (character, 1 wakes, 0 puts to sleep)
+#define SCNGAME_SCROLL              0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free,
+                                            // slot, frames)
+#define SCNGAME_NODE                0x0C9   // (character, node, &position, &rotation, mode)
+#define SCNGAME_SHAKE               0x0D8   // (x, y, damping)
+#define SCNGAME_HAND                0x0DF   // (character, on, side, motion): the detailed hand (on 1) or the hand of
+                                            // the body
+#define SCNGAME_ATTACH              0x0E6   // (character, to character, node, &position, &angles)
+#define SCNGAME_HAND_MOTION         0x0E7   // (character, side, motion, first, last, current, flags, speed, blend)
+#define SCNGAME_HAND_TURN           0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
+#define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
+#define SCNGAME_LIGHT_GROUP         0x10F   // (group)
+#define SCNGAME_EXPRESSION          0x113   // (character, expression, mouth (pose within the expression, -1 rest),
+                                            // frames)
+#define SCNGAME_FOG_SET             0x128   // (set): applies a set of the FOG chunk (scnSky.h)
+#define SCNGAME_CHARACTER_OPACITY   0x13A   // (character, opacity)
+#define SCNGAME_PACKAGE             0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of
+                                            // an AFS; (0, 6, name); (1, 0, ?, AFS)
+#define SCNGAME_SEQUENCE            0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of
+                                            // cutscenes
+#define SCNGAME_STREAM              0x15C   // (name, 0): plays a streamed music clip
+#define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
+#define SCNGAME_EXISTS              0x166   // (1, character): the character exists
+#define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot
+#define SCNGAME_WEATHER_ENABLE      0x174   // (1, 1 / 0)
+#define SCNGAME_SKY_WEATHER         0x175   // (operation, value): the sky and the light of the weather (scnSky.h)
+#define SCNGAME_WEATHER             0x176   // (1, 0 / 1): follow the date or not; (12, n): the events; (13, kind, back,
+                                            // frames, value)
+#define SCNGAME_WEATHER_AREA        0x178   // (1, n), (6, x, y, z, width, height, depth), (7, object), (8, n), (9),
+                                            // (10), (11)
+#define SCNGAME_RAIN_SNOW           0x179   // (operation, ...)
+#define SCNGAME_MAP_OPACITY         0x1A3   // (slot, opacity)
+
+// The random numbers of the game (0x0C1CFE80 of 1ST_READ.BIN PAL), shared by all the characters: 15 bits
+static inline uint32_t SCNGame_Random(uint32_t* state) {
+    *state = *state * 1103515245u + 12345u;
+    return (*state >> 16) & 0x7FFF;
+}
+
+// A random float from 0 to 1 (0x0C1CFEA0)
+static inline float SCNGame_RandomFloat(uint32_t* state) {
+    return (float)SCNGame_Random(state) * (1.0f / 32768.0f);
+}
+
+#endif

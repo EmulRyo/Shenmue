@@ -1,0 +1,142 @@
+#ifndef __SCNCUTSCENEINTERNAL_H__
+#define __SCNCUTSCENEINTERNAL_H__
+
+// The state of the run of a cutscene of a program (scnCutscene.h), shared by its files: scnCutscene.c (the run and the
+// functions that place the characters), scnCutsceneCalls.c (what the calls of the program record), scnCutsceneCarry.c
+// (the cutscenes played before, and what the path carries to the cutscene) and scnCutsceneQuery.c (the state of the
+// cutscene at a frame)
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include "core/bytes.h"
+#include "core/growArray.h"
+#include "scenario/scnCutscene.h"
+#include "scenario/scnGoal.h"
+
+// What the program has set of a character on a path, in the memory of the game (VM_GAME_BASE): the entries whose ID is
+// known are used. The values are known where the calls have set known values
+#define CHARACTER_SIZE          48
+#define CHARACTER_COUNT         (SCNMAP_GAME_OFFSET / CHARACTER_SIZE) // Before the state of the map (scnMap.h)
+#define CHARACTER_ID            0       // 4 bytes
+#define CHARACTER_POSITION      4       // 3 floats
+#define CHARACTER_ANGLE         16      // 3 integers, 0x10000 = 360 degrees
+#define CHARACTER_POSITION_CALL 28      // Address of the last call that set the position
+#define CHARACTER_ANGLE_CALL    32
+#define CHARACTER_DISPLAY       36      // 1 byte: 1 shown, 0 hidden
+#define CHARACTER_ACTIVE        37      // 1 byte: 1 awake, 0 asleep
+#define CHARACTER_ATTACHED      38      // 1 byte, known when the character has been attached to another one
+#define CHARACTER_DISPLAY_CALL  40
+#define CHARACTER_ACTIVE_CALL   44
+
+// Where the functions of the program that place a character put it, when they agree: the position and the angles that
+// it has when the program reads them before it places it on the path (e.g. VM_0 of scene/01/d000, placed where Ryo is
+// by the loop of the map before the event of the vending machine)
+typedef struct {
+    uint32_t    character;
+    uint32_t    values[2][3];   // Position (floats), angles (integers)
+    uint8_t     known[2];       // Bit i: values[i] is set by a function
+    uint8_t     differ[2];      // Bit i: the functions set different values
+} Setter;
+
+// A GetPosition of a node of a character during the cutscene, at the address of the vector
+#define NODE_READS  8
+
+typedef struct {
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    node;
+} NodeRead;
+
+typedef struct {
+    const BC_Program*   program;
+    uint32_t            slot;
+    const char*         file;
+    uint32_t            frames;
+    const SCNCutscene_Scene* scene; // NULL if not known
+    SCNCutscene*        cutscene;
+    bool                waitFirst;  // The call is captured after the first wait of its path
+    uint32_t            setterCount;
+    Setter*             setters;
+    bool                ok;
+    NodeRead            nodeReads[NODE_READS]; // The last GetPosition of nodes during the cutscene
+    uint32_t            nodeReadNext;
+    uint32_t            loaderCount;
+    struct LoaderCall*  loaders;    // Calls to the functions that load the package of a character
+    bool                packagesRead; // At the first call of the run with time
+    uint32_t            random;     // State of the random numbers answered to FloatMath (0x009) 16
+    const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
+    // The calls carried to the cutscene by the paths (their before: the clock at the call)
+    uint32_t            poolHandCount;
+    SCNCutscene_Hand*   poolHands;
+    uint32_t            poolSoundCount;
+    SCNCutscene_Sound*  poolSounds;
+    uint32_t            poolBankCount;
+    SCNCutscene_Bank*   poolBanks;
+    bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
+    bool                startMap;   // Found from a function of the program: the state of the map is that of its start
+                                    // (SCNCutscene_Scene.mapStart) until the path sets it
+} Context;
+
+// What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
+// the cutscenes played), the last music and volume commands, the bank of each slot, and the last calls for each hand.
+// The calls are in the pools of the context (their before: the clock at the call)
+#define CARRY_OFFSET    0x1400
+#define CARRY_MARKER    0x59525243u     // "CRRY"
+#define CARRY_HANDS     16
+#define CARRY_SOUNDS    24
+#define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
+#define CARRY_CHUNK     32
+
+typedef struct {
+    uint32_t    character;      // 0 for a free entry
+    uint32_t    side;
+    int32_t     on;             // Index of the last HandMotion in the pool, -1 if none
+    int32_t     last;           // Of the last call for the hand, but HandTurn
+    int32_t     turn;           // Of a HandTurn that sets the angles of the wrist left by those before, -1 if none
+    int32_t     shape;          // Of the last BodyHand, -1 if none
+} CarryHand;
+
+typedef struct {
+    uint32_t    marker;
+    int32_t     previous;       // The last cutscene played, -1 if none
+    uint32_t    clock;
+    uint32_t    soundCount;
+    int32_t     sounds[CARRY_SOUNDS];   // The oldest first
+    int32_t     banks[CARRY_BANKS];     // Of the slots, and the streamed music
+    CarryHand   hands[CARRY_HANDS];
+} Carry;
+
+_Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
+_Static_assert(CARRY_OFFSET + sizeof(Carry) <= VM_GAME_SIZE, "the carried state in the memory of the game");
+
+// scnCutsceneCalls.c: the characters in the memory of the game, and the calls recorded
+uint32_t CutsceneCalls_ReadWord(VM_Memory* memory, uint32_t address, bool* known);
+void CutsceneCalls_WriteWord(VM_Memory* memory, uint32_t address, uint32_t value, bool known);
+uint32_t CutsceneCalls_CharacterEntry(VM_Memory* memory, uint32_t character, bool create);
+void CutsceneCalls_Attaches(VM_Memory* memory, const VM_Call* call);
+void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory);
+void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound);
+void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank);
+uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS]);
+bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out);
+void CutsceneCalls_AddHand(Context* c, const SCNCutscene_Hand* hand);
+uint32_t CutsceneCalls_SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand calls[2]);
+void CutsceneCalls_AddSnapshotCharacters(Context* c, const VM_Snapshot* snapshot);
+void CutsceneCalls_FindLoaders(Context* c);
+// The callbacks of the emulation (VM_Environment)
+bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* path);
+void CutsceneCalls_Initialize(void* context, VM_Memory* memory);
+void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory, VM_Answer* answer);
+void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
+    VM_Answer* answer);
+
+// scnCutsceneCarry.c
+void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry);
+void CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);
+void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32_t skipTo);
+
+// scnCutscene.c
+const Setter* Cutscene_SetterOf(Context* c, uint32_t character);
+
+#endif

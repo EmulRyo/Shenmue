@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <string.h>
 
 // Little-endian reads from a byte buffer, with no alignment requirements
 
@@ -12,6 +13,18 @@ static inline uint16_t Bytes_ReadU16(const uint8_t* p) {
 
 static inline uint32_t Bytes_ReadU32(const uint8_t* p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+// The float with the bits of a word
+static inline float Bytes_FloatFromBits(uint32_t bits) {
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+// IEEE 754 binary32
+static inline float Bytes_ReadF32(const uint8_t* p) {
+    return Bytes_FloatFromBits(Bytes_ReadU32(p));
 }
 
 // IEEE 754 binary16

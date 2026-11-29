@@ -12,7 +12,7 @@
 // cutscenes of a mapinfo.bin (its SCEX chunk). The motions are taken from the MOTN files in the folder of the cutscene or
 // of its map and from the common motions of the game (motion/motion.bin). The characters are drawn with their models, in
 // the pose of their motions, found in the CHRT scripts of the folder (or of the PKF/PKS files of the map), of the scene
-// and of the map, and the voices and sound effects are played (see authSounds.h)
+// and of the map, and the voices and sound effects are played (see cutsceneSounds.h)
 
 // Loads a cutscene, replacing the current one, with the same camera (free or of the cutscene) and fly mode. With the
 // option of the map, the view of its map (the mapinfo.bin of the parent folder) is opened behind it, and its models are
@@ -55,5 +55,8 @@ bool AUTHView_SetPlaying(bool playing);
 // The current frame of the program of the open cutscene (past its duration while the screen fades after its end), its
 // duration in frames, and whether it is playing. Returns false if no cutscene is open
 bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing);
+
+// The view, for views.c
+extern const View AUTHView_View;
 
 #endif

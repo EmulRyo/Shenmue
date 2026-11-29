@@ -25,4 +25,7 @@ void MT5View_Toolbar(void);
 // suggesting a name from the model and the folder and format of the last export (or the folder of the model)
 void MT5View_ExportDialog(void);
 
+// The view, for views.c
+extern const View MT5View_View;
+
 #endif

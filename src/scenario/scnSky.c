@@ -3,8 +3,6 @@
 #include <string.h>
 #include "scenario/scnSky.h"
 
-#define SCNSKY_GAME_SCROLL  0x0B4   // ScrollSprite: (0, folder, file) loads a scroll
-
 // The files of the skies of the weather module, in SCNSky_Weather order (table at 0x0C2AFE80 in 1ST_READ.BIN PAL)
 static const char* const g_weatherFiles[SCNSKY_WEATHER_COUNT] = {
     "SCROLL60.SPR", "SCROLL61.SPR", "SCROLL66.SPR", "SCROLL63.SPR", "SCROLL64.SPR", "SCROLL65.SPR",
@@ -20,7 +18,7 @@ static const char* const g_weatherNames[SCNSKY_WEATHER_COUNT] = { "dawn", "day",
 #define SCNSKY_RAIN_LIMIT   0.1f    // Rain or snowfall from this one
 #define SCNSKY_CLOUD_LIMIT  0.25f   // Clouds above this one
 
-// The bits of the flags of the weather module set by the operations 23 to 28 of SD_GAME_SKY (the operation 27 chooses
+// The bits of the flags of the weather module set by the operations 23 to 28 of SCNGAME_SKY_WEATHER (the operation 27 chooses
 // the sky)
 static const uint32_t g_airBits[6] = { SCNSKY_AIR_FOG, SCNSKY_AIR_BACK, SCNSKY_AIR_LIGHT, 0x70, 0, 0x0F };
 #define SCNSKY_AIR_FIRST    23
@@ -111,7 +109,7 @@ void SCNSky_Find(const MAPINFO_File* file, const SD_Data* program, SCNSky_Map* s
         int op = reference->number - SCNSKY_AIR_FIRST;
         if (reference->kind == SD_SKY && op >= 0 && op < 6 && reference->value != SD_UNKNOWN && reference->value != 0)
             sky->air |= g_airBits[op];
-        if (scroll == NULL && reference->kind == SD_FILE && reference->game == SCNSKY_GAME_SCROLL && IsScroll(reference->name))
+        if (scroll == NULL && reference->kind == SD_FILE && reference->game == SCNGAME_SCROLL && IsScroll(reference->name))
             scroll = reference;
     }
     if (sky->source == SCNSKY_WEATHER) {

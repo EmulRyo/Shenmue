@@ -23,4 +23,7 @@ void CHRTView_Status(ViewStatus* status);
 // Adds its actions to the toolbar
 void CHRTView_Toolbar(void);
 
+// The view, for views.c
+extern const View CHRTView_View;
+
 #endif

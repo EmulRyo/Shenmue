@@ -11,30 +11,9 @@
 #include "formats/archive/idx.h"
 #include "formats/archive/pkf.h"
 #include "formats/archive/pks.h"
-#include "formats/model/mt5.h"
-#include "formats/script/chrt.h"
 #include "formats/script/scnf.h"
-#include "views/auth/authView.h"
-#include "views/chrtView.h"
-#include "views/fonView.h"
-#include "views/imageView.h"
-#include "views/mapinfo/mapinfoView.h"
-#include "views/motnView.h"
-#include "views/mt5View.h"
-#include "views/program/programView.h"
-#include "views/sndView.h"
-#include "views/xwmView.h"
 #include "views/views.h"
 #include "app/fileOpen.h"
-
-typedef struct {
-    const char* extensions; // As IsFileExtension takes them, e.g. ".mt5;.chrm"
-    const char* magic;      // Extension given by the magic to open the files with a generic extension, NULL if none
-    const char* name;
-    bool        (*open)(const char* filepath); // Returns false if the file can't be loaded
-    ViewID      view;       // View that shows the file, VIEW_NONE if it is printed or extracted
-    const char* filename;   // Lowercase name of the files of a format with a generic extension and no magic, NULL if none
-} Format;
 
 static bool ExtractAFS(const char* filepath) {
     AFS_ExtractAllFiles(filepath, "");
@@ -56,38 +35,55 @@ static bool ExtractPKS(const char* filepath) {
     return true;
 }
 
-static bool OpenMT5(const char* filepath) {
-    MT5_Print(filepath);
-    return MT5View_Open(filepath);
-}
-
-static bool OpenCHRT(const char* filepath) {
-    CHRT_Print(filepath);
-    return CHRTView_Open(filepath);
-}
-
-static const Format g_formats[] = {
-    { ".pvr",       "pvr",  "PVR",  ImageView_OpenPVR,  VIEW_IMAGE },
-    { ".spr",       "spr",  "SPR",  ImageView_OpenSPR,  VIEW_IMAGE },
-    { ".dds;.png;.tga", "dds", "DDS", ImageView_OpenDDS, VIEW_IMAGE },
-    { ".afs",       NULL,   "AFS",  ExtractAFS,         VIEW_NONE },
-    { ".idx",       NULL,   "IDX",  ExtractIDX,         VIEW_NONE },
-    { ".pkf",       "pkf",  "PKF",  ExtractPKF,         VIEW_NONE },
-    { ".pks",       "pks",  "PKS",  ExtractPKS,         VIEW_NONE },
-    { ".mt5;.chrm", "mt5",  "MT5",  OpenMT5,            VIEW_MT5 },
-    { ".chrt",      "chrt", "CHRT", OpenCHRT,           VIEW_CHRT },
-    { ".scnf",      "scnf", "SCNF", SCNF_Print,         VIEW_NONE },
-    { ".xwm",       "xwm",  "XWM",  XWMView_Open,       VIEW_XWM },
-    { ".snd",       "snd",  "SND",  SNDView_Open,       VIEW_SND },
-    { ".auth",      "auth", "AUTH", AUTHView_Open,      VIEW_AUTH },
-    { ".motn",      NULL,   "MOTN", MOTNView_Open,      VIEW_MOTN },
-    { ".fon",       NULL,   "FON",  FONView_Open,       VIEW_FON },
-    { ".scn",       NULL,   "SCN",  ProgramView_Open,   VIEW_PROGRAM },
-    { NULL,         NULL,   "MOTN", MOTNView_Open,      VIEW_MOTN, "motion.bin" },
-    { NULL,         NULL,   "MAPINFO", MAPINFOView_Open, VIEW_MAPINFO, "mapinfo.bin" },
+// The formats extracted or printed, not shown by a view. Those of the views are in their View (views.h)
+static const ViewFormat g_actions[] = {
+    { "AFS",  ".afs",  NULL,   NULL, ExtractAFS, "Containers", "afs" },
+    { "IDX",  ".idx",  NULL,   NULL, ExtractIDX, "Containers", "idx" },
+    { "PKF",  ".pkf",  "pkf",  NULL, ExtractPKF, "Containers", "pkf" },
+    { "PKS",  ".pks",  "pks",  NULL, ExtractPKS, "Containers", "pks" },
+    { "SCNF", ".scnf", "scnf", NULL, SCNF_Print, "Dialogues",  "scnf,bin" },
 };
 
-#define FORMAT_COUNT (sizeof(g_formats) / sizeof(g_formats[0]))
+#define ACTION_COUNT (sizeof(g_actions) / sizeof(g_actions[0]))
+
+// The groups of the open dialog, in their order
+static const char* const g_categories[] = {
+    "Containers", "Textures", "Models", "Sounds", "Scripts", "Dialogues", "Cutscenes", "Motions", "Maps", "Fonts",
+};
+
+#define CATEGORY_COUNT (sizeof(g_categories) / sizeof(g_categories[0]))
+
+// Calls found for each format, the actions first, with the view that shows it (NULL for an action), until it returns
+// true. Returns the format for which it did, NULL if none
+static const ViewFormat* EachFormat(bool (*found)(const ViewFormat* format, const void* context), const void* context,
+    const View** view) {
+    *view = NULL;
+    for (size_t i = 0; i < ACTION_COUNT; i++) {
+        if (found(&g_actions[i], context))
+            return &g_actions[i];
+    }
+    uint32_t count;
+    const View* const* views = Views_List(&count);
+    for (uint32_t v = 0; v < count; v++) {
+        for (uint32_t i = 0; i < views[v]->formatCount; i++) {
+            if (found(&views[v]->formats[i], context)) {
+                *view = views[v];
+                return &views[v]->formats[i];
+            }
+        }
+    }
+    return NULL;
+}
+
+static bool MatchesName(const ViewFormat* format, const void* context) {
+    const char* filepath = context;
+    return (format->extensions != NULL && IsFileExtension(filepath, format->extensions)) ||
+        (format->filename != NULL && strcmp(TextToLower(GetFileName(filepath)), format->filename) == 0);
+}
+
+static bool MatchesMagic(const ViewFormat* format, const void* context) {
+    return format->magic != NULL && strcmp(format->magic, (const char*)context) == 0;
+}
 
 // Returns the extension given by the magic of the file, or NULL if it is unknown
 static const char* GetExtensionFromMagic(const char* filepath) {
@@ -100,41 +96,58 @@ static const char* GetExtensionFromMagic(const char* filepath) {
     return ext;
 }
 
-static const Format* FindFormat(const char* filepath) {
-    for (size_t i = 0; i < FORMAT_COUNT; i++) {
-        if (g_formats[i].extensions != NULL && IsFileExtension(filepath, g_formats[i].extensions))
-            return &g_formats[i];
-        if (g_formats[i].filename != NULL && strcmp(TextToLower(GetFileName(filepath)), g_formats[i].filename) == 0)
-            return &g_formats[i];
-    }
+static const ViewFormat* FindFormat(const char* filepath, const View** view) {
+    const ViewFormat* format = EachFormat(MatchesName, filepath, view);
+    if (format != NULL)
+        return format;
     // Files with a generic extension (e.g. ".bin") are opened by their magic, and the gzipped ones (".gz", the
     // textures of misc and sprite) by the magic of their decompressed content
     const char* ext = GetExtensionFromMagic(filepath);
-    for (size_t i = 0; i < FORMAT_COUNT && ext != NULL; i++) {
-        if (g_formats[i].magic != NULL && strcmp(ext, g_formats[i].magic) == 0)
-            return &g_formats[i];
-    }
-    return NULL;
+    return ext != NULL ? EachFormat(MatchesMagic, ext, view) : NULL;
 }
 
 void FileOpen_Open(const char* filepath) {
-    const Format* format = FindFormat(filepath);
+    const View* view;
+    const ViewFormat* format = FindFormat(filepath, &view);
     if (format == NULL) {
         Log_Warning("File not implemented yet: %s\n", filepath);
         return;
     }
     bool opened = format->open(filepath);
-    if (format->view == VIEW_NONE)
+    if (view == NULL)
         return;
     if (opened)
-        Views_CloseOthers(format->view);
+        Views_CloseOthers(view);
     else
         Log_Error("Failed to load %s file: %s\n", format->name, filepath);
 }
 
+// A filter of the open dialog: the extensions of the formats of a category
+typedef struct {
+    const char* category;
+    char        extensions[128];
+} Filter;
+
+static bool AddToFilter(const ViewFormat* format, const void* context) {
+    Filter* filter = (Filter*)context;
+    if (format->category != NULL && format->dialog != NULL && strcmp(format->category, filter->category) == 0) {
+        size_t length = strlen(filter->extensions);
+        snprintf(filter->extensions + length, sizeof(filter->extensions) - length, "%s%s", length > 0 ? "," : "",
+            format->dialog);
+    }
+    return false;
+}
+
 void FileOpen_Dialog(void) {
+    static Filter texts[CATEGORY_COUNT];
+    DialogFilter filters[CATEGORY_COUNT];
+    for (size_t c = 0; c < CATEGORY_COUNT; c++) {
+        texts[c] = (Filter) { g_categories[c], "" };
+        const View* view;
+        EachFormat(AddToFilter, &texts[c], &view);
+        filters[c] = (DialogFilter) { g_categories[c], texts[c].extensions };
+    }
     char path[DIALOG_PATH_SIZE];
-    DialogFilter filters[10] = { { "Containers", "afs,idx,pkf,pks" }, { "Textures", "pvr,spr,dds,png,tga,gz" }, { "Models", "mt5,chrm,mt7" }, { "Sounds", "xwm,snd" }, { "Scripts", "chrt" }, { "Dialogues", "scnf,bin" }, { "Cutscenes", "auth" }, { "Motions", "motn,bin" }, { "Maps", "bin" }, { "Fonts", "fon" } };
-    if (Dialog_Open(path, filters, 10, NULL) == DIALOG_OK)
+    if (Dialog_Open(path, filters, CATEGORY_COUNT, NULL) == DIALOG_OK)
         FileOpen_Open(path);
 }

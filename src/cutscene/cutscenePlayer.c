@@ -1,0 +1,114 @@
+#include "core/log.h"
+#include "cutscene/cutscenePlayer.h"
+
+bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence) {
+    MAPINFO_File file;
+    if (!MAPINFO_Load(filepath, &file))
+        return false;
+    bool loaded = cutscene < file.cutsceneCount && AUTH_LoadFromMemory(file.data + file.cutscenes[cutscene].offset,
+        file.cutscenes[cutscene].size, TextFormat("%s #%u", filepath, cutscene), sequence);
+    MAPINFO_Free(&file);
+    return loaded;
+}
+
+bool CutscenePlayer_LoadMapSequence(const char* filepath, const SD_Reference* reference, AUTH_Sequence* sequence,
+    char package[SD_NAME_SIZE]) {
+    size_t size = 0;
+    uint8_t* data = MapProgram_LoadSequence(filepath, reference, &size);
+    bool ok = data != NULL && AUTH_LoadFromMemory(data, size, TextFormat("%s #%d", filepath, reference->number), sequence);
+    free(data);
+    // The package, of the map (e.g. "BUSS") or the last folder of a scene folder (e.g. "SCENE/01/DNOZ")
+    const char* name = reference->folder;
+    for (const char* c = reference->folder; *c != '\0'; c++) {
+        if ((*c == '/' || *c == '\\') && c[1] != '\0')
+            name = c + 1;
+    }
+    snprintf(package, SD_NAME_SIZE, "%s", name);
+    size_t length = strlen(package);
+    if (length > 0 && (package[length - 1] == '/' || package[length - 1] == '\\'))
+        package[length - 1] = '\0';
+    return ok;
+}
+
+bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
+    const char* package, const char* file, const char* motionBank, MapScene* map, bool* ran) {
+    memset(player, 0, sizeof(*player));
+    *ran = false;
+    snprintf(player->path, sizeof(player->path), "%s", filepath);
+    player->sequence = *sequence;
+    player->cutscene = cutscene;
+    Path_ToSlashes(player->path);
+    snprintf(player->motionBank, sizeof(player->motionBank), "%s", motionBank != NULL ? motionBank : "");
+    Path_ToSlashes(player->motionBank);
+    // The map of an AUTH file is the parent folder of its folder (of its PKS)
+    char mapFolder[CUTSCENEPLAYER_PATH_SIZE];
+    snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(player->path));
+    if (cutscene < 0)
+        Path_ToParent(mapFolder);
+    snprintf(player->mapinfoPath, sizeof(player->mapinfoPath), "%s",
+        cutscene < 0 ? TextFormat("%s/mapinfo.bin", mapFolder) : player->path);
+    player->hasMapinfo = FileExists(player->mapinfoPath);
+    Path_FindSceneFolder(player->path, player->sceneFolder, sizeof(player->sceneFolder));
+    if (cutscene >= 0 && !MapFiles_Load(mapFolder, ".mt5;.chrm;.chrt;.motn", &player->mapFiles)) {
+        CutscenePlayer_Close(player);
+        return false;
+    }
+    CutsceneMotions_LoadBanks(player, player->path, package);
+    Log_Info("%s%s: cutscene, %u frames, %u characters, %u commands, %u sounds, %u MOTN files\n", GetFileName(player->path),
+        cutscene >= 0 ? TextFormat(" #%d", cutscene) : "", sequence->duration, sequence->characterCount,
+        sequence->commandCount, sequence->soundCount, player->bankCount);
+    if (!CutsceneMotions_Load(player) || !CutsceneModels_LoadCharacters(player) ||
+        !CutsceneProgram_Run(player, cutscene, file, map, ran) || (*ran && !CutsceneModels_LoadPlaced(player))) {
+        CutscenePlayer_Close(player);
+        return false;
+    }
+    MT5Render_Init(&player->render);
+    player->open = true;
+    return true;
+}
+
+void CutscenePlayer_Close(CutscenePlayer* player) {
+    for (uint32_t i = 0; i < player->modelCount; i++) {
+        if (player->models[i].loaded)
+            MT5Render_FreeModel(&player->models[i].model);
+        free(player->models[i].pose);
+    }
+    for (uint32_t i = 0; i < player->motionCount; i++) {
+        if (player->motions[i].valid)
+            MOTN_FreeMotion(&player->motions[i].motion);
+    }
+    free(player->motions);
+    for (uint32_t i = 0; player->characterModels != NULL && i < player->sequence.characterCount; i++)
+        free((char*)player->characterModels[i].source);
+    for (uint32_t i = 0; player->humanFiles != NULL && i < player->sequence.characterCount; i++)
+        IPAC_FreeFiles(&player->humanFiles[i]);
+    for (uint32_t i = 0; player->faces != NULL && i < player->sequence.characterCount; i++)
+        CutsceneFaces_Free(player, i);
+    free(player->faces);
+    for (uint32_t i = 0; player->hands != NULL && i < player->sequence.characterCount; i++)
+        CutsceneHands_Free(player, i);
+    free(player->hands);
+    CutsceneHands_FreeMotions(player);
+    TALK_Free(&player->talks[0]);
+    TALK_Free(&player->talks[1]);
+    free(player->humanFiles);
+    for (uint32_t i = 0; i < player->placedCount; i++) {
+        free((char*)player->placed[i].source);
+        IPAC_FreeFiles(&player->placed[i].files);
+    }
+    free(player->placed);
+    if (player->open)
+        MT5Render_Free(&player->render);
+    free(player->models);
+    free(player->characterModels);
+    free(player->instances);
+    AUTH_Free(&player->sequence);
+    for (uint32_t i = 0; i < player->bankCount; i++)
+        MOTN_Free(&player->banks[i]);
+    free(player->banks);
+    SCNCutscene_Free(&player->program);
+    if (player->hasMapSetup)
+        SCNMap_FreeSetup(&player->mapSetup);
+    MapFiles_Free(&player->mapFiles);
+    memset(player, 0, sizeof(*player));
+}

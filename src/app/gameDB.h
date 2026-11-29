@@ -2,7 +2,6 @@
 #define __GAMEDB_H__
 
 #include <stdbool.h>
-#include "ui/properties.h"
 
 // The databases of the characters, of the maps and of the functions of the game called by the scene programs of Shenmue I
 // (resources/Shenmue1Characters.tsv, resources/Shenmue1Maps.tsv and resources/Shenmue1GameFunctions.tsv, embedded in the
@@ -36,8 +35,6 @@ const char* GameDB_CharacterLabel(const char* id);
 // Where the character is found: its area and its place, separated by a comma. NULL if it isn't in the database or has
 // neither
 const char* GameDB_CharacterPlace(const char* id);
-// The name of the character and where it is found, if they are known
-void GameDB_CharacterProperties(Properties* properties, const char* id);
 
 // A function of the game called by the scene programs by its ID (resources/Shenmue1GameFunctions.tsv)
 typedef struct {

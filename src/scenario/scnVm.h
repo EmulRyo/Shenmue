@@ -2,8 +2,10 @@
 #define __SCNVM_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "scenario/scnBytecode.h"
+#include "scenario/scnGame.h"
 
 // Emulation of the bytecode of a scene program (scnBytecode.h), as the interpreter of 1ST_READ.BIN (PAL) runs it, to find
 // the values that the program computes at run time: the arguments of its calls to the game. The game isn't emulated: its
@@ -27,9 +29,6 @@
 #define VM_MAX_THREADS      512
 #define VM_MAX_ARGUMENTS    12
 #define VM_WAIT_READS       16          // Reads of the variables kept per wait (VM_Environment.releaseWaits)
-#define VM_START_THREAD     0x002       // ID of StartThread: (function, count, arguments...)
-#define VM_CUTSCENE         0x050       // ID of Cutscene: (slot) plays a cutscene, (-1) while it plays
-#define VM_KILL_THREAD      0x003       // ID of KillThread: (thread returned by StartThread, 0 for the current one)
 
 // A call to the game run with some known arguments
 typedef struct {
@@ -176,5 +175,14 @@ bool VM_ReadMemory(const VM_Memory* memory, uint32_t address, uint32_t size, uin
 bool VM_WriteMemory(VM_Memory* memory, uint32_t address, uint32_t size, const uint8_t* bytes, uint32_t known);
 // The offset in the data of a known argument that is an address of the data of the program, -1 if it isn't one
 int64_t VM_DataOffset(const BC_Program* program, uint32_t value);
+// Copies the string of the data of the program at the address value, cut to size - 1 characters; empty if value isn't
+// the address of a string of printable characters. Returns true if the whole string fits in text
+bool VM_DataString(const BC_Program* program, uint32_t value, char* text, size_t size);
+// Compares the string of the data of the program at the address value with a name, ignoring the case
+bool VM_IsDataString(const BC_Program* program, uint32_t value, const char* name);
+// The argument of the call is known
+static inline bool VM_Known(const VM_Call* call, uint32_t argument) {
+    return argument < call->count && (call->known & (1u << argument));
+}
 
 #endif

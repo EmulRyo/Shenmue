@@ -174,3 +174,18 @@ void XWMView_Status(ViewStatus* status) {
         info->channels == 1 ? "mono" : "stereo", info->avgBytesPerSec);
     snprintf(status->hint, sizeof(status->hint), "Click the waveform: seek");
 }
+
+static const ViewFormat g_formats[] = {
+    { "XWM", ".xwm", "xwm", NULL, XWMView_Open, "Sounds", "xwm" },
+};
+
+const View XWMView_View = {
+    .name = "XWM",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = XWMView_Close,
+    .isOpen = XWMView_IsOpen,
+    .draw = XWMView_Draw,
+    .toolbar = XWMView_Toolbar,
+    .status = XWMView_Status,
+};

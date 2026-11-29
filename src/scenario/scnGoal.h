@@ -7,7 +7,7 @@
 #include "scenario/scnCutscene.h"
 #include "scenario/scnVm.h"
 
-// The way of the emulation to the call that plays a cutscene slot (SCNCUTSCENE_PLAY): which functions get to it, and how
+// The way of the emulation to the call that plays a cutscene slot (SCNGAME_CUTSCENE): which functions get to it, and how
 // far each instruction is from it (VM_Environment.distances), for the capture of scnCutscene.c
 
 // The parameters of each function of the program that are the slot of a call to Cutscene: bit k, the parameter k.

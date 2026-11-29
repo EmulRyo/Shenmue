@@ -28,4 +28,7 @@ bool ProgramView_CanExport(void);
 // Saves the listing of the whole program to a text file chosen in a dialog
 void ProgramView_ExportDialog(void);
 
+// The view, for views.c
+extern const View ProgramView_View;
+
 #endif

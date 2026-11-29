@@ -27,12 +27,6 @@ const char* MAPINFO_GroupName(MAPINFO_Group group) {
     return group < MAPINFO_GROUP_COUNT ? g_groupNames[group] : "?";
 }
 
-static float ReadFloat(const uint8_t* p) {
-    float value;
-    memcpy(&value, p, sizeof(value));
-    return value;
-}
-
 static void CopyID(char id[MAPINFO_ID_SIZE], const uint8_t* p) {
     memcpy(id, p, 4);
     id[4] = '\0';
@@ -99,7 +93,7 @@ static bool ReadLights(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
             return false;
         if (file->lights != NULL && file->lightGroupCount < MAPINFO_LIGHT_GROUPS) {
             MAPINFO_LightGroup* lights = &file->lightGroups[file->lightGroupCount++];
-            lights->unknown = ReadFloat(file->data + pos + 0x08);
+            lights->unknown = Bytes_ReadF32(file->data + pos + 0x08);
             lights->mode = Bytes_ReadU16(file->data + pos + 0x0E);
             for (int c = 0; c < 4; c++)
                 lights->ambient[c] = Bytes_ReadF16(file->data + pos + 0x10 + c * 2);
@@ -176,10 +170,10 @@ static bool ReadGroup(MAPINFO_File* file, MAPINFO_Group group, uint32_t block, u
                 shape->value = Bytes_ReadU32(p + 4);
             }
             else if (group == MAPINFO_GROUP_HGHT)
-                shape->height = ReadFloat(p);
+                shape->height = Bytes_ReadF32(p);
             else if (group == MAPINFO_GROUP_UNDU) {
                 for (int i = 0; i < 4; i++)
-                    shape->heights[i] = ReadFloat(p + i * 4);
+                    shape->heights[i] = Bytes_ReadF32(p + i * 4);
             }
             else
                 shape->value = Bytes_ReadU32(p);
@@ -246,7 +240,7 @@ static void ReadFog(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
             return;
         if (memcmp(file->data + pos, "FOG ", 4) == 0 && size >= 0x18 && file->fogSetCount < MAPINFO_FOG_SETS) {
             const uint8_t* p = file->data + pos + 8;
-            file->fogSets[file->fogSetCount++] = (MAPINFO_Fog) { true, ReadFloat(p), ReadFloat(p + 4), ReadFloat(p + 8),
+            file->fogSets[file->fogSetCount++] = (MAPINFO_Fog) { true, Bytes_ReadF32(p), Bytes_ReadF32(p + 4), Bytes_ReadF32(p + 8),
                 Bytes_ReadU32(p + 12), Bytes_ReadU32(p + 16) != 0 };
             file->fog = file->fogSets[0];
         }
@@ -303,7 +297,7 @@ static bool IsDoorPlacement(const uint8_t* scn, uint32_t size, uint32_t pos, uin
     if (pos + MAPINFO_DOOR_SIZE > size || Bytes_ReadU32(scn + pos + 4) >= models)
         return false;
     for (int i = 0; i < 3; i++) {
-        float scale = ReadFloat(scn + pos + 8 + i * 4), position = ReadFloat(scn + pos + 20 + i * 4);
+        float scale = Bytes_ReadF32(scn + pos + 8 + i * 4), position = Bytes_ReadF32(scn + pos + 20 + i * 4);
         if (!(scale > 0.0f && scale < 10.0f) || !(fabsf(position) < 10000.0f))
             return false;
     }
@@ -419,8 +413,8 @@ static void ReadDoors(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
             door->model = (const char*)scn + Bytes_ReadU32(scn + table.offset + Bytes_ReadU32(scn + pos + 4) * MAPINFO_DOOR_MODEL_SIZE);
             door->type = Bytes_ReadU32(scn + pos);
             for (int i = 0; i < 3; i++) {
-                door->scale[i] = ReadFloat(scn + pos + 8 + i * 4);
-                door->position[i] = ReadFloat(scn + pos + 20 + i * 4);
+                door->scale[i] = Bytes_ReadF32(scn + pos + 8 + i * 4);
+                door->position[i] = Bytes_ReadF32(scn + pos + 20 + i * 4);
             }
             door->angle = (int32_t)Bytes_ReadU32(scn + pos + 32) * 360.0f / 65536.0f;
             door->record = door->type == MAPINFO_DOOR_DOOR ? MAPINFO_DoorRecord(scn, &table, p) : -1;

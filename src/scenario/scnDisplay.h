@@ -27,19 +27,14 @@
 #define SCNDISPLAY_SLOTS        32
 #define SCNDISPLAY_PACKAGES     64
 #define SCNDISPLAY_NAME_SIZE    32
-#define SCNDISPLAY_GET_DATE     0x059   // (address): writes year - 1900, month, day, day of the week, hour, minute, second
-#define SCNDISPLAY_MAP_MODEL    0x098   // (slot, 1 / 0): shows or hides a MAP model
-#define SCNDISPLAY_WEATHER      0x176   // (12, n): the events for n = 0, no event for n = 1, bit n - 2 of them for n = 2 to 5
-#define SCNDISPLAY_PACKAGE      0x13C   // (0, 0, folder, name): loads a package
-#define SCNDISPLAY_EVENTS_OP    12
-#define SCNDISPLAY_ARRAY_ACCESS 0x09A   // (array, operation, index[, value]): the operation 4 reads a word, 14 writes one
-#define SCNDISPLAY_READ_WORD    4
-#define SCNDISPLAY_WRITE_WORD   14
+#define SCNDISPLAY_EVENTS_OP    12      // Operation of Weather: (12, n) the events for n = 0, no event for n = 1, bit
+                                        // n - 2 of them for n = 2 to 5
+#define SCNDISPLAY_READ_WORD    4       // Operations of ArrayAccess: reads a word
+#define SCNDISPLAY_WRITE_WORD   14      // Writes one
 #define SCNDISPLAY_DOORS        128     // Door records at most
 // The paths that the characters follow (e.g. the carps KOI0 to KOI5 in the pond of scene/01/op00): LineWalk (0x04C)
 // with the operation 'LW' << 16 | n gives a character a list of points to go through (module LNWK of 1ST_READ.BIN PAL,
 // 0x0C0EE758), that it follows every frame (0x0C0ED832)
-#define SCNDISPLAY_LINE_WALK    0x04C
 #define SCNDISPLAY_WALK_START   0x4C570000  // (operation, character, &points, value, flags): follows the points
 #define SCNDISPLAY_WALK_SPEED   0x4C570001  // (operation, character, speed): its distance per frame (float)
 #define SCNDISPLAY_WALKS        16
@@ -52,7 +47,6 @@
 // surface of water (&position, folder, texture, folder, model, scale, flags), drawn as a single tile of its model
 // centered on the position unless 10 gives the spacing of the tiles and how many are drawn around it (spacing X,
 // spacing Z, after X, before X, after Z, before Z), 24 gives its color (?, R, G, B)
-#define SCNDISPLAY_WATER        0x163
 #define SCNDISPLAY_WATER_CREATE 0
 #define SCNDISPLAY_WATER_TILES  10
 #define SCNDISPLAY_WATER_COLOR  24

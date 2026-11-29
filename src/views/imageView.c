@@ -592,3 +592,21 @@ void ImageView_Status(ViewStatus* status) {
     }
     snprintf(status->hint, sizeof(status->hint), "Wheel: zoom, drag: move");
 }
+
+static const ViewFormat g_formats[] = {
+    { "PVR", ".pvr", "pvr", NULL, ImageView_OpenPVR, "Textures", "pvr" },
+    { "SPR", ".spr", "spr", NULL, ImageView_OpenSPR, "Textures", "spr" },
+    { "DDS", ".dds;.png;.tga", "dds", NULL, ImageView_OpenDDS, "Textures", "dds,png,tga,gz" },
+};
+
+const View ImageView_View = {
+    .name = "Image",
+    .formatCount = 3,
+    .formats = g_formats,
+    .close = ImageView_Close,
+    .isOpen = ImageView_IsOpen,
+    .draw = ImageView_Draw,
+    .toolbar = ImageView_Toolbar,
+    .status = ImageView_Status,
+    .hasToolbar = ImageView_HasToolbar,
+};

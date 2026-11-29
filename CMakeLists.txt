@@ -31,6 +31,14 @@ if (NOT WIN32)
     target_link_libraries(ShenmueCore PUBLIC Threads::Threads)
 endif()
 
+# The engine: the game, the rendering, the audio and the playing of the cutscenes, shared by the application and the
+# tests (they don't draw: the functions that need a window aren't called)
+add_library(ShenmueEngine STATIC ${SRC_ENGINE} ${CJSON})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC_ENGINE})
+set_target_properties(ShenmueEngine PROPERTIES C_STANDARD 11 FOLDER libraries)
+target_include_directories(ShenmueEngine PRIVATE vendor/cJSON)
+target_link_libraries(ShenmueEngine PUBLIC ShenmueCore)
+
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC})
 source_group(cJSON   FILES ${CJSON})
 source_group(raygui   FILES ${RAYGUI})
@@ -41,10 +49,10 @@ set_target_properties(Shenmue PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Shenmue)
 
-target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI} ${CJSON})
+target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI})
 # GLFW of raylib: the headless mode gives the input to the callbacks of the window
 target_include_directories(${PROJECT_NAME} PRIVATE src vendor/raygui vendor/cJSON vendor/raylib/src/external/glfw/include)
-target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueCore raylib nfd)
+target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueEngine raylib nfd)
 
 # Icon of the executable and of the window
 if (WIN32)
@@ -62,7 +70,7 @@ endif()
 add_executable(embed tools/embed.c)
 set_target_properties(embed PROPERTIES FOLDER tools)
 
-function(embed_resource file symbol)
+function(embed_resource target file symbol)
     set(output ${CMAKE_CURRENT_BINARY_DIR}/generated/${symbol}.c)
     add_custom_command(
         OUTPUT ${output}
@@ -71,14 +79,14 @@ function(embed_resource file symbol)
         DEPENDS embed ${CMAKE_CURRENT_SOURCE_DIR}/resources/${file}
         COMMENT "Embedding resources/${file}"
         VERBATIM)
-    target_sources(${PROJECT_NAME} PRIVATE ${output})
+    target_sources(${target} PRIVATE ${output})
     source_group(generated FILES ${output})
 endfunction()
 
-embed_resource(FilenameDatabase.txt g_filenameDatabase)
-embed_resource(Shenmue1Characters.tsv g_shenmue1Characters)
-embed_resource(Shenmue1Maps.tsv g_shenmue1Maps)
-embed_resource(Shenmue1GameFunctions.tsv g_shenmue1GameFunctions)
+embed_resource(${PROJECT_NAME} FilenameDatabase.txt g_filenameDatabase)
+embed_resource(ShenmueEngine Shenmue1Characters.tsv g_shenmue1Characters)
+embed_resource(ShenmueEngine Shenmue1Maps.tsv g_shenmue1Maps)
+embed_resource(ShenmueEngine Shenmue1GameFunctions.tsv g_shenmue1GameFunctions)
 
 # Tests over the files of the game: cmake --build build --config Release --target ShenmueTests, then
 # ctest --test-dir build -C Release -j 8 (they run in parallel; the emulation is several times slower in Debug)

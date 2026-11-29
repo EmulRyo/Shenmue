@@ -8,12 +8,6 @@
 #define FTBL_HEADER_SIZE    0x30
 #define FTBL_BONE_SIZE      0x30
 
-static float ReadFloat(const uint8_t* p) {
-    float value;
-    memcpy(&value, p, sizeof(value));
-    return value;
-}
-
 // Header: talk set, offset of the bones (0x30), offset of the three offsets of the skin (0x24), 6 limits of the eyes,
 // then the offsets of the counts, the indices and the weights. The skin has the bone indices (int32), the weights
 // (float) and the number of bones of each vertex (int32); the sections can end with one or two unused values
@@ -41,13 +35,13 @@ bool FTBL_LoadFromMemory(const uint8_t* data, size_t size, const char* name, FTB
         const uint8_t* bone = data + bonesOffset + b * FTBL_BONE_SIZE;
         FTBL_Bone* out = &skin->bones[b];
         for (int v = 0; v < 3; v++) {
-            out->tip[v] = ReadFloat(bone + v * 4);
-            out->root[v] = ReadFloat(bone + 0x10 + v * 4);
-            out->angles[v] = ReadFloat(bone + 0x1C + v * 4);
+            out->tip[v] = Bytes_ReadF32(bone + v * 4);
+            out->root[v] = Bytes_ReadF32(bone + 0x10 + v * 4);
+            out->angles[v] = Bytes_ReadF32(bone + 0x1C + v * 4);
         }
         out->type = (int32_t)Bytes_ReadU32(bone + 0x0C);
-        out->lengths[0] = ReadFloat(bone + 0x28);
-        out->lengths[1] = ReadFloat(bone + 0x2C);
+        out->lengths[0] = Bytes_ReadF32(bone + 0x28);
+        out->lengths[1] = Bytes_ReadF32(bone + 0x2C);
     }
 
     uint32_t vertexCount = (uint32_t)((size - countsOffset) / 4);
@@ -71,7 +65,7 @@ bool FTBL_LoadFromMemory(const uint8_t* data, size_t size, const char* name, FTB
         for (uint32_t k = total; k < total + count; k++) {
             uint32_t bone = Bytes_ReadU32(data + indicesOffset + k * 4);
             skin->bones8[k] = (uint8_t)(bone < FTBL_BONES ? bone : 0);
-            skin->weights[k] = bone < FTBL_BONES ? ReadFloat(data + weightsOffset + k * 4) : 0.0f;
+            skin->weights[k] = bone < FTBL_BONES ? Bytes_ReadF32(data + weightsOffset + k * 4) : 0.0f;
         }
         total += count;
         skin->vertexCount = i + 1;

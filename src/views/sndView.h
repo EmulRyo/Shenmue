@@ -22,4 +22,7 @@ void SNDView_Status(ViewStatus* status);
 // Adds its actions to the toolbar
 void SNDView_Toolbar(void);
 
+// The view, for views.c
+extern const View SNDView_View;
+
 #endif

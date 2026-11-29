@@ -4,7 +4,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "core/frameTime.h"
-#include "render/freeCamera.h"
+#include "ui/freeCamera.h"
 #include "ui/input.h"
 #include "ui/input.h"
 

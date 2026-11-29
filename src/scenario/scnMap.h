@@ -53,22 +53,6 @@
 #define SCNMAP_SET              1
 #define SCNMAP_VARIES           2       // Set to a value that the emulation doesn't know
 
-// The functions of the game that change the state
-#define SCNMAP_PACKAGE          0x13C   // (0, 0, folder, name), (0, 8, AFS, entry, entry), (0, 6, name); (1, 0, ?, AFS)
-#define SCNMAP_MAP_DISPLAY      0x098   // (slot, 1 / 0)
-#define SCNMAP_MAP_OPACITY      0x1A3   // (slot, opacity)
-#define SCNMAP_SCROLL           0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free, slot, frames)
-#define SCNMAP_SKY_WEATHER      0x175   // (27): the sky of the hour and the weather
-#define SCNMAP_BACK_COLORS      0x06F   // (0, &colors), (2, clear color), (4, flag)
-#define SCNMAP_SKY_SHOWN        0x073   // (0 / 1)
-#define SCNMAP_FOG              0x049   // (&values): near, far, density, color
-#define SCNMAP_FOG_ENABLE       0x04B   // (0 / 1)
-#define SCNMAP_FOG_SET          0x128   // (set)
-#define SCNMAP_WEATHER_ENABLE   0x174   // (1, 1 / 0)
-#define SCNMAP_WEATHER          0x176   // (1, 0 / 1): follow the date or not; (13, kind, back, frames, value)
-#define SCNMAP_RAIN_SNOW        0x179   // (operation, ...)
-#define SCNMAP_WEATHER_AREA     0x178   // (1, n), (6, x, y, z, width, height, depth), (7, object), (8, n), (9), (10), (11)
-
 // The levels of the weather module (0 to 1)
 typedef enum {
     SCNMAP_CLOUDS,

@@ -1,18 +1,18 @@
 // The poses and the transforms of the characters of a cutscene: their motions, the nodes that the program of the map
 // moves, and the characters that it places or attaches
-#include "views/auth/authViewInternal.h"
+#include "cutscene/cutscenePlayer.h"
 
-static Matrix PlacedTransform(const AUTHView_Placed* placed, const float position[3], const float angle[3]);
-static int AttachNode(const AUTHView_Model* model, uint16_t bone);
-static bool AttachedTransform(const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform);
+static Matrix PlacedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const float position[3], const float angle[3]);
+static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone);
+static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform);
 
 // The last motion that the character started at or before the current frame: it keeps the pose of its last frame after
 // its end. NULL if none
-static const AUTH_Command* PoseCommand(uint32_t idValue) {
+static const AUTH_Command* PoseCommand(CutscenePlayer* player, uint32_t idValue) {
     const AUTH_Command* motion = NULL;
-    uint32_t frame = CurrentFrame();
-    for (uint32_t i = 0; i < g_auth.sequence.commandCount && g_auth.sequence.commands[i].frame <= frame; i++) {
-        const AUTH_Command* command = &g_auth.sequence.commands[i];
+    uint32_t frame = CutscenePlayer_Frame(player);
+    for (uint32_t i = 0; i < player->sequence.commandCount && player->sequence.commands[i].frame <= frame; i++) {
+        const AUTH_Command* command = &player->sequence.commands[i];
         if (command->opcode == AUTH_COMMAND_MOTION && Arg(command, 0) == idValue)
             motion = command;
     }
@@ -20,19 +20,19 @@ static const AUTH_Command* PoseCommand(uint32_t idValue) {
 }
 
 // The values of a node at a frame of the program, from those of the model
-static void ProgramNode(uint32_t character, const MT5Mesh_Node* node, uint32_t frame, SCNCutscene_Transform* transform) {
+static void ProgramNode(CutscenePlayer* player, uint32_t character, const MT5Mesh_Node* node, uint32_t frame, SCNCutscene_Transform* transform) {
     *transform = (SCNCutscene_Transform) {
         { (int32_t)lroundf(node->rotation.x * 65536.0f / 360.0f), (int32_t)lroundf(node->rotation.y * 65536.0f / 360.0f),
             (int32_t)lroundf(node->rotation.z * 65536.0f / 360.0f) },
         { node->position.x, node->position.y, node->position.z }, { node->scale.x, node->scale.y, node->scale.z } };
-    SCNCutscene_NodeAt(&g_auth.program, character, (uint16_t)node->id, frame, transform);
+    SCNCutscene_NodeAt(&player->program, character, (uint16_t)node->id, frame, transform);
 }
 
 // Puts the model of a character in the pose that the program of the map gives to its nodes at the current time (e.g.
 // the doors and the wheels of the bus of scene/01/d000), between the values of two frames. Returns false if the
 // program doesn't move them
-static bool ProgramPose(uint32_t character, AUTHView_Model* model) {
-    const SCNCutscene* program = &g_auth.program;
+static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlayer_Model* model) {
+    const SCNCutscene* program = &player->program;
     const MT5Mesh* mesh = &model->model.mesh;
     if (!SCNCutscene_MovesCharacter(program, character) || mesh->nodeCount == 0)
         return false;
@@ -41,7 +41,7 @@ static bool ProgramPose(uint32_t character, AUTHView_Model* model) {
     bool* moved = malloc(mesh->nodeCount * sizeof(bool));
     if (moved == NULL)
         return false;
-    float frame = fmaxf(g_auth.time * AUTH_FRAME_RATE, 0.0f), whole = floorf(frame), t = frame - whole;
+    float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), whole = floorf(frame), t = frame - whole;
     bool any = false;
     // The parents are before their children
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
@@ -55,8 +55,8 @@ static bool ProgramPose(uint32_t character, AUTHView_Model* model) {
         }
         MT5Mesh_Node posed = *node;
         if (own) {
-            ProgramNode(character, node, (uint32_t)whole, &a);
-            ProgramNode(character, node, (uint32_t)whole + 1, &b);
+            ProgramNode(player, character, node, (uint32_t)whole, &a);
+            ProgramNode(player, character, node, (uint32_t)whole + 1, &b);
             for (int v = 0; v < 3; v++) {
                 float rotation = (a.rotation[v] + (float)(b.rotation[v] - a.rotation[v]) * t) * 360.0f / 65536.0f;
                 float position = Lerp(a.position[v], b.position[v], t), scale = Lerp(a.scale[v], b.scale[v], t);
@@ -144,13 +144,13 @@ static int32_t FindFrom(const MT5Mesh* mesh, int32_t start, uint16_t id) {
 // program: those of the model, or the shape of the last BodyHand for the hand, reached in its frames from the values at
 // its call by a step of (shape - values) / frames each frame, then the shape at the last one (code at 0x0C0D9088 and
 // 0x0C0D92E8)
-static void ShapeAt(const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, uint32_t count,
+static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, uint32_t count,
     float frame, float values[8]) {
-    const SCNCutscene* program = &g_auth.program;
+    const SCNCutscene* program = &player->program;
     int32_t last = -1;
     for (uint32_t i = 0; i < count && i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
         const SCNCutscene_Hand* call = &program->hands[i];
-        if (call->function == SCNCUTSCENE_BODY_HAND && call->character == idValue && call->side == side)
+        if (call->function == SCNGAME_BODY_HAND && call->character == idValue && call->side == side)
             last = (int32_t)i;
     }
     if (last < 0) {
@@ -160,7 +160,7 @@ static void ShapeAt(const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValu
     }
     const SCNCutscene_Hand* call = &program->hands[last];
     float from[8];
-    ShapeAt(mesh, nodes, idValue, side, (uint32_t)last, (float)call->frame, from);
+    ShapeAt(player, mesh, nodes, idValue, side, (uint32_t)last, (float)call->frame, from);
     float elapsed = frame - (float)call->frame + (float)call->before;
     for (int k = 0; k < 8; k++) {
         int32_t target = (int16_t)g_bodyShapes[call->motion][side == 0 ? 1 : 0][g_shapeValues[k]];
@@ -176,10 +176,10 @@ static void ShapeAt(const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValu
 }
 
 // Turns the fingers of the hands of the body as BodyHand shapes them, and keeps their angles at rest in saved
-static void ShapeHands(uint32_t index, AUTHView_Model* model, float saved[2][8]) {
+static void ShapeHands(CutscenePlayer* player, uint32_t index, CutscenePlayer_Model* model, float saved[2][8]) {
     MT5Mesh* mesh = &model->model.mesh;
-    uint32_t idValue = g_auth.sequence.characters[index].idValue;
-    float frame = fmaxf(g_auth.time * AUTH_FRAME_RATE, 0.0f);
+    uint32_t idValue = player->sequence.characters[index].idValue;
+    float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
     for (int side = 0; side < 2; side++) {
         int32_t nodes[8];
         for (int k = 0; k < 8; k++) {
@@ -188,7 +188,7 @@ static void ShapeHands(uint32_t index, AUTHView_Model* model, float saved[2][8])
             saved[side][k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] : 0.0f;
         }
         float values[8];
-        ShapeAt(mesh, nodes, idValue, (uint32_t)side, g_auth.program.handCount, frame, values);
+        ShapeAt(player, mesh, nodes, idValue, (uint32_t)side, player->program.handCount, frame, values);
         for (int k = 0; k < 8; k++) {
             if (nodes[k] >= 0)
                 (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = values[k] * 360.0f / 65536.0f;
@@ -197,7 +197,7 @@ static void ShapeHands(uint32_t index, AUTHView_Model* model, float saved[2][8])
 }
 
 // Puts the fingers back to rest
-static void UnshapeHands(AUTHView_Model* model, const float saved[2][8]) {
+static void UnshapeHands(CutscenePlayer_Model* model, const float saved[2][8]) {
     MT5Mesh* mesh = &model->model.mesh;
     for (int side = 0; side < 2; side++) {
         int32_t nodes[8];
@@ -218,38 +218,38 @@ static const uint32_t g_reachBones[2] = { 11, 17 };
 // The points of the map that the program gives to the hands of a character, in its space when a motion poses it: a node
 // of another character in its pose of the frame, moved by the vector of the call (the program reads where the hand of
 // Lan Di is, every frame of the cutscene 7 of scene/01/op00, and puts the hands of Ryo on his forearm)
-static bool ProgramReach(uint32_t index, MT5Pose_Reach* reach) {
+static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* reach) {
     static int depth;
-    const AUTH_Character* character = &g_auth.sequence.characters[index];
-    uint32_t frame = CurrentFrame();
+    const AUTH_Character* character = &player->sequence.characters[index];
+    uint32_t frame = CutscenePlayer_Frame(player);
     bool any = false;
     memset(reach, 0, sizeof(*reach));
     for (int side = 0; side < 2 && depth == 0; side++) {
-        const SCNCutscene_Reach* call = SCNCutscene_ReachAt(&g_auth.program, character->idValue, g_reachBones[side], frame);
+        const SCNCutscene_Reach* call = SCNCutscene_ReachAt(&player->program, character->idValue, g_reachBones[side], frame);
         if (call == NULL)
             continue;
         Vector3 point = { call->position[0], call->position[1], call->position[2] };
         if (call->source != 0) {
             int source = -1;
-            for (uint32_t i = 0; i < g_auth.sequence.characterCount && source < 0; i++) {
-                if (g_auth.sequence.characters[i].idValue == call->source && g_auth.characterModels[i].model >= 0)
+            for (uint32_t i = 0; i < player->sequence.characterCount && source < 0; i++) {
+                if (player->sequence.characters[i].idValue == call->source && player->characterModels[i].model >= 0)
                     source = (int)i;
             }
             if (source < 0)
                 continue;
             depth++;
-            AUTHPose_PoseCharacter((uint32_t)source);
+            CutscenePose_PoseCharacter(player, (uint32_t)source);
             depth--;
-            const AUTHView_Model* model = &g_auth.models[g_auth.characterModels[source].model];
+            const CutscenePlayer_Model* model = &player->models[player->characterModels[source].model];
             int node = AttachNode(model, (uint16_t)call->sourceNode);
-            Matrix world = AUTHPose_CharacterTransform((uint32_t)source);
+            Matrix world = CutscenePose_CharacterTransform(player, (uint32_t)source);
             if (node >= 0)
-                world = MatrixMultiply(AUTHPose_BodyWorld((uint32_t)source)[node], world);
+                world = MatrixMultiply(CutscenePose_BodyWorld(player, (uint32_t)source)[node], world);
             point = Vector3Add(point, (Vector3) { world.m12, world.m13, world.m14 });
         }
         // The space of the character as it is placed when a motion poses it (not raised)
-        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
-        Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.time);
+        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], player->time);
+        Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], player->time);
         Matrix transform = Scene3D_PlaceTransform(0.0f, (const float[3]) { rotation.x, rotation.y, rotation.z },
             (const float[3]) { position.x, position.y, position.z });
         reach->on[side] = true;
@@ -259,35 +259,35 @@ static bool ProgramReach(uint32_t index, MT5Pose_Reach* reach) {
     return any;
 }
 
-void AUTHPose_PoseCharacter(uint32_t index) {
-    const AUTH_Character* character = &g_auth.sequence.characters[index];
-    AUTHView_Model* model = &g_auth.models[g_auth.characterModels[index].model];
-    const AUTH_Command* command = model->body ? PoseCommand(character->idValue) : NULL;
-    const MOTN_Motion* motion = command != NULL ? AUTHMotions_Find(Arg(command, 1)) : NULL;
+void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
+    const AUTH_Character* character = &player->sequence.characters[index];
+    CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
+    const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
+    const MOTN_Motion* motion = command != NULL ? CutsceneMotions_Find(player, Arg(command, 1)) : NULL;
     float frame = 0.0f;
     if (motion != NULL) {
         float first = (float)Arg(command, 2), last = fminf((float)Arg(command, 3), (float)motion->frames);
-        frame = Clamp(first + g_auth.time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, last));
+        frame = Clamp(first + player->time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, last));
     }
     MT5Pose_Reach reach;
-    bool reaching = motion != NULL && ProgramReach(index, &reach);
+    bool reaching = motion != NULL && ProgramReach(player, index, &reach);
     float saved[2][8];
     if (motion != NULL && model->body)
-        ShapeHands(index, model, saved);
+        ShapeHands(player, index, model, saved);
     model->posed = motion != NULL && model->pose != NULL && MT5Pose_ComputeReaching(&model->model.mesh, &model->bodyNodes,
         motion, frame, reaching ? &reach : NULL, model->pose);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
-    model->programPosed = !model->posed && ProgramPose(character->idValue, model);
-    const bool* hidden = AUTHHands_HiddenNodes(index, AUTHFaces_HiddenNodes(index));
+    model->programPosed = !model->posed && ProgramPose(player, character->idValue, model);
+    const bool* hidden = CutsceneHands_HiddenNodes(player, index, CutsceneFaces_HiddenNodes(player, index));
     if (hidden != NULL)
-        MT5Render_PoseWith(&model->model, AUTHPose_BodyWorld(index), &(MT5Mesh_PoseOptions) { hidden, 0, 0, NULL });
+        MT5Render_PoseWith(&model->model, CutscenePose_BodyWorld(player, index), &(MT5Mesh_PoseOptions) { hidden, 0, 0, NULL });
     else if (!model->programPosed)
         MT5Render_Pose(&model->model, model->posed ? model->pose : NULL);
 }
 
-const Matrix* AUTHPose_BodyWorld(uint32_t index) {
-    const AUTHView_Model* model = &g_auth.models[g_auth.characterModels[index].model];
+const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index) {
+    const CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
     return model->posed || model->programPosed ? model->pose : model->model.mesh.pose;
 }
 
@@ -295,60 +295,60 @@ const Matrix* AUTHPose_BodyWorld(uint32_t index) {
 // are raised to stand at their position, unless a motion poses them, with the feet on the floor
 // A transform with the scale that the program gives to the character at the current frame (CharacterScale), in the space
 // of its model (e.g. the bolts of the cutscene 24 of scene/01/op00)
-static Matrix ProgramScale(uint32_t idValue, Matrix transform) {
+static Matrix ProgramScale(CutscenePlayer* player, uint32_t idValue, Matrix transform) {
     float scale[3];
-    if (!SCNCutscene_ScaleAt(&g_auth.program, idValue, CurrentFrame(), scale))
+    if (!SCNCutscene_ScaleAt(&player->program, idValue, CutscenePlayer_Frame(player), scale))
         return transform;
     return MatrixMultiply(MatrixScale(scale[0], scale[1], scale[2]), transform);
 }
 
 // Where its curves place it, or while the program attaches it to another character, at the node of that character (e.g.
 // the cup COP_ in the hand of Yamagishi in the cutscene 4 of scene/01/d000)
-Matrix AUTHPose_CharacterTransform(uint32_t index) {
-    const AUTH_Character* character = &g_auth.sequence.characters[index];
-    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&g_auth.program, character->idValue, CurrentFrame());
+Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index) {
+    const AUTH_Character* character = &player->sequence.characters[index];
+    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, character->idValue, CutscenePlayer_Frame(player));
     Matrix attached;
     if (attach != NULL && attach->parent != 0 && attach->parent != character->idValue &&
-        AttachedTransform(attach, CurrentFrame(), &attached))
+        AttachedTransform(player, attach, CutscenePlayer_Frame(player), &attached))
         return attached;
-    const AUTHView_CharacterModel* characterModel = &g_auth.characterModels[index];
-    const AUTHView_Model* model = &g_auth.models[characterModel->model];
-    Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
-    Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.time);
-    return ProgramScale(character->idValue, Scene3D_PlaceTransform(characterModel->human && !model->posed ? model->lift : 0.0f,
+    const CutscenePlayer_CharacterModel* characterModel = &player->characterModels[index];
+    const CutscenePlayer_Model* model = &player->models[characterModel->model];
+    Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], player->time);
+    Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], player->time);
+    return ProgramScale(player, character->idValue, Scene3D_PlaceTransform(characterModel->human && !model->posed ? model->lift : 0.0f,
         (const float[3]) { rotation.x, rotation.y, rotation.z }, (const float[3]) { position.x, position.y, position.z }));
 }
 
 // Height of the top of a character above its position: of its model, or of the cylinder
-float AUTHPose_CharacterHeight(uint32_t index) {
-    const AUTHView_CharacterModel* characterModel = &g_auth.characterModels[index];
+float CutscenePose_CharacterHeight(CutscenePlayer* player, uint32_t index) {
+    const CutscenePlayer_CharacterModel* characterModel = &player->characterModels[index];
     if (characterModel->model < 0)
         return SCENE3D_CHARACTER_HEIGHT;
-    const AUTHView_Model* model = &g_auth.models[characterModel->model];
+    const CutscenePlayer_Model* model = &player->models[characterModel->model];
     return model->top + (characterModel->human ? model->lift : 0.0f);
 }
 
 // The position and the angles of a character placed by the program at a frame: those of its script, changed by the calls
 // up to the frame. Returns false if none places it yet
-static bool PlacedAt(const AUTHView_Placed* placed, uint32_t frame, float position[3], float angle[3]) {
+static bool PlacedAt(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame, float position[3], float angle[3]) {
     memcpy(position, placed->position, sizeof(placed->position));
     memcpy(angle, placed->angle, sizeof(placed->angle));
-    return SCNCutscene_PlaceAt(&g_auth.program, placed->idValue, frame, position, angle);
+    return SCNCutscene_PlaceAt(&player->program, placed->idValue, frame, position, angle);
 }
 
 // Placed or attached by the program up to a frame, or a character whose nodes it moves (from the frame 0)
-bool AUTHPose_PlacedDrawn(const AUTHView_Placed* placed, uint32_t frame) {
+bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame) {
     float position[3], angle[3];
-    return SCNCutscene_AttachAt(&g_auth.program, placed->idValue, frame) != NULL || PlacedAt(placed, frame, position, angle) ||
-        SCNCutscene_MovesCharacter(&g_auth.program, placed->idValue);
+    return SCNCutscene_AttachAt(&player->program, placed->idValue, frame) != NULL || PlacedAt(player, placed, frame, position, angle) ||
+        SCNCutscene_MovesCharacter(&player->program, placed->idValue);
 }
 
 // Puts the model of a character placed by the program in the pose that the program gives to its nodes at the current
 // time (e.g. the flaps of the letter MALS of the cutscene 24 of scene/01/d000), or in the pose of the file
-void AUTHPose_PosePlaced(const AUTHView_Placed* placed) {
-    AUTHView_Model* model = &g_auth.models[placed->model];
+void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed* placed) {
+    CutscenePlayer_Model* model = &player->models[placed->model];
     model->posed = false;
-    model->programPosed = ProgramPose(placed->idValue, model);
+    model->programPosed = ProgramPose(player, placed->idValue, model);
     if (!model->programPosed)
         MT5Render_Pose(&model->model, NULL);
 }
@@ -357,7 +357,7 @@ void AUTHPose_PosePlaced(const AUTHView_Placed* placed) {
 // skeletons of the persons, from the hips (bone 0), are the torso (1 to 3), the head (4 to 6), the arms of the −Z side
 // (7 to 12, the hand) and +Z side (13 to 18), and the legs, so the bones 11 and 12 are the left hand (0xFFBE) and 17 and
 // 18 the right hand (0xFFBF). -1 for the others, and for the models that aren't bodies: the character itself
-static int AttachNode(const AUTHView_Model* model, uint16_t bone) {
+static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone) {
     if (!model->body)
         return -1;
     if (bone == 11 || bone == 12)
@@ -372,29 +372,29 @@ static int AttachNode(const AUTHView_Model* model, uint16_t bone) {
 // Where a character attached to a character of the cutscene is at a frame: the position and the angles of the call,
 // relative to the node of the bone in the pose of that frame (as the nodes of the models: rotation around X, Y and Z,
 // then the position). Returns false if the character it is attached to isn't drawn with a model
-static bool AttachedTransform(const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform) {
+static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform) {
     int parent = -1;
-    for (uint32_t i = 0; i < g_auth.sequence.characterCount && parent < 0; i++) {
-        if (g_auth.sequence.characters[i].idValue == attach->parent)
+    for (uint32_t i = 0; i < player->sequence.characterCount && parent < 0; i++) {
+        if (player->sequence.characters[i].idValue == attach->parent)
             parent = (int)i;
     }
-    if (parent < 0 || g_auth.characterModels[parent].model < 0)
+    if (parent < 0 || player->characterModels[parent].model < 0)
         return false;
-    const AUTHView_Model* model = &g_auth.models[g_auth.characterModels[parent].model];
+    const CutscenePlayer_Model* model = &player->models[player->characterModels[parent].model];
     // The pose of the character at that frame, then back to the current time
-    float time = g_auth.time;
-    bool other = frame != CurrentFrame();
+    float time = player->time;
+    bool other = frame != CutscenePlayer_Frame(player);
     if (other)
-        g_auth.time = frame / AUTH_FRAME_RATE;
-    if (other || !AUTHView_IsCharacterShown((uint32_t)parent))
-        AUTHPose_PoseCharacter((uint32_t)parent);
+        player->time = frame / AUTH_FRAME_RATE;
+    if (other || !(player->characterDrawn != NULL && player->characterDrawn(player->drawnContext, (uint32_t)parent)))
+        CutscenePose_PoseCharacter(player, (uint32_t)parent);
     int node = AttachNode(model, attach->node);
-    Matrix world = AUTHPose_CharacterTransform((uint32_t)parent);
+    Matrix world = CutscenePose_CharacterTransform(player, (uint32_t)parent);
     if (node >= 0)
         world = MatrixMultiply(model->posed || model->programPosed ? model->pose[node] : model->model.mesh.pose[node], world);
     if (other) {
-        g_auth.time = time;
-        AUTHPose_PoseCharacter((uint32_t)parent);
+        player->time = time;
+        CutscenePose_PoseCharacter(player, (uint32_t)parent);
     }
     MT5Mesh_Node local = { 0 };
     local.scale = (Vector3) { 1.0f, 1.0f, 1.0f };
@@ -409,25 +409,25 @@ static bool AttachedTransform(const SCNCutscene_Attach* attach, uint32_t frame, 
 // The transform of a character placed or attached by the program at the current frame: attached, where it is attached
 // to; detached, where it was when it was detached; else where the calls place it, or where its script places it if the
 // program only moves its nodes. Returns false if it isn't drawn yet
-bool AUTHPose_ProgramTransform(const AUTHView_Placed* placed, Matrix* transform) {
-    uint32_t frame = CurrentFrame();
-    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&g_auth.program, placed->idValue, frame);
+bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform) {
+    uint32_t frame = CutscenePlayer_Frame(player);
+    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, placed->idValue, frame);
     if (attach != NULL && attach->parent != 0)
-        return AttachedTransform(attach, frame, transform);
+        return AttachedTransform(player, attach, frame, transform);
     const SCNCutscene_Attach* before = attach != NULL && attach->frame > 0 ?
-        SCNCutscene_AttachAt(&g_auth.program, placed->idValue, attach->frame - 1) : NULL;
+        SCNCutscene_AttachAt(&player->program, placed->idValue, attach->frame - 1) : NULL;
     if (before != NULL && before->parent != 0)
-        return AttachedTransform(before, attach->frame, transform);
+        return AttachedTransform(player, before, attach->frame, transform);
     float position[3], angle[3];
-    if (!PlacedAt(placed, frame, position, angle) && !SCNCutscene_MovesCharacter(&g_auth.program, placed->idValue))
+    if (!PlacedAt(player, placed, frame, position, angle) && !SCNCutscene_MovesCharacter(&player->program, placed->idValue))
         return false;
-    *transform = PlacedTransform(placed, position, angle);
+    *transform = PlacedTransform(player, placed, position, angle);
     return true;
 }
 
 // As the characters of the map: rotation around X, Y and Z, and translation. The models of the persons are raised to
 // stand at their position
-static Matrix PlacedTransform(const AUTHView_Placed* placed, const float position[3], const float angle[3]) {
-    const AUTHView_Model* model = &g_auth.models[placed->model];
-    return ProgramScale(placed->idValue, Scene3D_PlaceTransform(placed->human ? model->lift : 0.0f, angle, position));
+static Matrix PlacedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const float position[3], const float angle[3]) {
+    const CutscenePlayer_Model* model = &player->models[placed->model];
+    return ProgramScale(player, placed->idValue, Scene3D_PlaceTransform(placed->human ? model->lift : 0.0f, angle, position));
 }

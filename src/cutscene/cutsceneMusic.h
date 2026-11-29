@@ -1,5 +1,5 @@
-#ifndef __AUTHMUSIC_H__
-#define __AUTHMUSIC_H__
+#ifndef __CUTSCENEMUSIC_H__
+#define __CUTSCENEMUSIC_H__
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,21 +19,21 @@
 typedef struct {
     uint32_t    music;          // Commands that play a music sequence, and streamed music clips
     uint32_t    found;          // With the bank of their sequence, or their clip
-} AUTHMusic_Info;
+} CutsceneMusic_Info;
 
 // Finds the banks of the music commands of the program of the map with a cutscene, replacing the previous ones:
 // sceneFolder, the scene folder (e.g. .../scene/01, with / separators); map, the mapinfo.bin of the map (NULL if none);
 // keys, the names the program loads with the cutscene (the name of its PKS and of the AFS of its voices)
-void AUTHMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
+void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     const SCNCutscene* program);
-void AUTHMusic_Free(void);
+void CutsceneMusic_Free(void);
 // Plays the music at a time (seconds) while playing; pauses it when not playing, and starts it again at the new time
 // when the time jumps (seek)
-void AUTHMusic_Update(float time, bool playing, bool jumped);
-void AUTHMusic_GetInfo(AUTHMusic_Info* info);
+void CutsceneMusic_Update(float time, bool playing, bool jumped);
+void CutsceneMusic_GetInfo(CutsceneMusic_Info* info);
 // The bank of a music command of the program (an index of its sounds), NULL if it isn't one or the bank wasn't found
-const char* AUTHMusic_BankOf(uint32_t sound);
+const char* CutsceneMusic_BankOf(uint32_t sound);
 // Whether the clip of a streamed music of the program (an index of its banks) was found
-bool AUTHMusic_HasStream(uint32_t bank);
+bool CutsceneMusic_HasStream(uint32_t bank);
 
 #endif

@@ -2,27 +2,19 @@
 #define __VIEWS_H__
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <raylib.h>
+#include "ui/properties.h"
 
-// Views that show the opened file in the content area of the window. Only one of them is open at a time, except the view
-// of the cutscenes (VIEW_AUTH) over the view of the map of the cutscene (VIEW_MAPINFO), which plays the cutscenes of the
-// map and draws the map around the cutscenes, and the view of the program of the map (VIEW_PROGRAM) over the map: the first open view in ViewID order is the one shown, and the map is shown
-// again when the cutscene is closed
-
-typedef enum {
-    VIEW_NONE = -1,
-    VIEW_IMAGE,
-    VIEW_MT5,
-    VIEW_XWM,
-    VIEW_SND,
-    VIEW_AUTH,
-    VIEW_CHRT,
-    VIEW_PROGRAM,
-    VIEW_MAPINFO,
-    VIEW_MOTN,
-    VIEW_FON,
-    VIEW_COUNT,
-} ViewID;
+// Views that show the opened file in the content area of the window. Only one of them is open at a time, except a view
+// that keeps another one open behind it (keepsOpen): the view of the cutscenes over the view of the map of the cutscene,
+// which plays the cutscenes of the map and draws the map around them, and the view of the program of the map over the
+// map. The first open view of the list of views.c is the one shown, and the map is shown again when the cutscene is
+// closed.
+//
+// A view is added by defining its View in its file (its functions and the formats of the files it opens), declaring it
+// in its header and adding it to the list of views.c, before the views it keeps open. The formats are opened by
+// fileOpen.c, which also lists them in the open dialog
 
 // What the status bar shows of the open view
 typedef struct {
@@ -31,9 +23,39 @@ typedef struct {
     char    hint[256];  // What the mouse does in the view
 } ViewStatus;
 
-// Closes the views other than view, after view has opened a file, except the view of the map of an open cutscene.
-// VIEW_NONE closes all of them
-void Views_CloseOthers(ViewID view);
+// A format of the files that a view shows (or that fileOpen.c extracts or prints)
+typedef struct {
+    const char* name;       // e.g. "MT5", for the errors
+    const char* extensions; // As IsFileExtension takes them (e.g. ".mt5;.chrm"), NULL if none
+    const char* magic;      // Extension that File_ExtensionFromMagic gives to its files, to open those with a generic
+                            // extension (e.g. ".bin") or gzipped, NULL if none
+    const char* filename;   // Lowercase name of its files with a generic extension and no magic (e.g. "mapinfo.bin"),
+                            // NULL if none
+    bool        (*open)(const char* filepath); // Returns false if the file can't be loaded
+    const char* category;   // Group of the open dialog (e.g. "Models", see fileOpen.c), NULL if it isn't listed
+    const char* dialog;     // Extensions listed in that group, separated by commas without the dots (e.g. "mt5,chrm")
+} ViewFormat;
+
+typedef struct View View;
+struct View {
+    const char*         name;
+    uint32_t            formatCount;
+    const ViewFormat*   formats;
+    void    (*close)(void);
+    bool    (*isOpen)(void);
+    void    (*draw)(Rectangle area);
+    void    (*toolbar)(void);   // Adds the actions of the view to the toolbar, NULL if it has none
+    void    (*status)(ViewStatus* status);
+    bool    (*hasToolbar)(void); // If it adds actions now, NULL if it always does
+    void    (*look)(Vector3 position, Vector3 target); // Moves the free camera, NULL if the view has none
+    bool    (*keepsOpen)(const View* other); // The other view stays open behind this one, NULL if none does
+};
+
+// The views, in the order in which they are shown when several are open
+const View* const* Views_List(uint32_t* count);
+// Closes the views other than view, after view has opened a file, except those that it keeps open. NULL closes all of
+// them
+void Views_CloseOthers(const View* view);
 void Views_CloseAll(void);
 // Draws the open view inside area
 void Views_Draw(Rectangle area);
@@ -43,5 +65,8 @@ void Views_Toolbar(void);
 bool Views_Status(ViewStatus* status);
 // Moves the free camera of the open view to position, looking at target. Returns false if the view has no free camera
 bool Views_Look(Vector3 position, Vector3 target);
+
+// The name of the character and where it is found, if they are known
+void Views_CharacterProperties(Properties* properties, const char* id);
 
 #endif

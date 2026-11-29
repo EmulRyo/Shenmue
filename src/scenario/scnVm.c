@@ -1,6 +1,8 @@
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "core/bytes.h"
 #include "scenario/scnVm.h"
 
 typedef struct {
@@ -640,12 +642,6 @@ static Value Known(uint32_t value) {
     return (Value) { value, true };
 }
 
-static float AsFloat(uint32_t bits) {
-    float value;
-    memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
 static uint32_t FloatBits(float value) {
     uint32_t bits;
     memcpy(&bits, &value, sizeof(bits));
@@ -655,7 +651,7 @@ static uint32_t FloatBits(float value) {
 // The operators 0x88 to 0xA6 on known values. Returns false if the result isn't defined (a division by 0)
 static bool Operate(uint8_t byte, uint32_t a, uint32_t b, uint32_t* result) {
     int32_t x = (int32_t)a, y = (int32_t)b;
-    float f = AsFloat(a), g = AsFloat(b);
+    float f = Bytes_FloatFromBits(a), g = Bytes_FloatFromBits(b);
     switch (byte) {
     case 0x88: *result = x == y ? 0xFFFFFFFF : 0; return true;
     case 0x89: *result = x != y ? 0xFFFFFFFF : 0; return true;
@@ -724,7 +720,7 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
     Timeline* timeline = machine->timeline;
     if (!timeline->started && timeline->current == 0 && call->address == timeline->start)
         timeline->started = true;
-    if (call->id == VM_START_THREAD) {
+    if (call->id == SCNGAME_START_THREAD) {
         if (call->count < 2 || !arguments[0].known || !arguments[1].known || timeline->count == VM_TIMED_THREADS ||
             arguments[0].value < VM_PROGRAM_BASE + program->scn->header.codeStart ||
             arguments[0].value >= VM_PROGRAM_BASE + program->codeEnd)
@@ -737,7 +733,7 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
         timeline->threads[timeline->count++] = thread;
         return Known(timeline->count);  // The thread: its index + 1
     }
-    if (call->id == VM_KILL_THREAD) {
+    if (call->id == SCNGAME_KILL_THREAD) {
         if (call->count < 1 || !arguments[0].known)
             return g_unknown;
         uint32_t index = arguments[0].value == 0 ? timeline->current : arguments[0].value - 1;
@@ -794,10 +790,10 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
     if (call.known != 0)
         AddCall(machine, &call);
     // The threads started for a cutscene are those after the call that plays the one before
-    if (call.id == VM_CUTSCENE && call.count >= 1 && arguments[0].known && (int32_t)arguments[0].value >= 0)
+    if (call.id == SCNGAME_CUTSCENE && call.count >= 1 && arguments[0].known && (int32_t)arguments[0].value >= 0)
         state->startedCount = 0;
     // A thread: the function (an address of the code) and its arguments
-    if (call.id == VM_START_THREAD && call.count >= 2 && arguments[0].known && arguments[1].known &&
+    if (call.id == SCNGAME_START_THREAD && call.count >= 2 && arguments[0].known && arguments[1].known &&
         arguments[0].value >= VM_PROGRAM_BASE + program->scn->header.codeStart &&
         arguments[0].value < VM_PROGRAM_BASE + program->codeEnd) {
         uint32_t threadArguments = arguments[1].value < call.count - 2 ? arguments[1].value : call.count - 2;
@@ -857,7 +853,7 @@ static bool RunOperator(Machine* machine, State* state, uint8_t byte) {
     }
     if (byte == 0x8E || byte == 0x9D || byte == 0x9E) {
         Value value = Pop(machine, state);
-        float f = AsFloat(value.value);
+        float f = Bytes_FloatFromBits(value.value);
         if (byte == 0x9E && value.known && (!isfinite(f) || f >= 2147483648.0f || f < -2147483648.0f))
             value = g_unknown;
         else if (value.known)
@@ -1408,6 +1404,41 @@ int64_t VM_DataOffset(const BC_Program* program, uint32_t value) {
     if (value < VM_PROGRAM_BASE + header->dataStart || value >= VM_PROGRAM_BASE + header->end)
         return -1;
     return (int64_t)(value - VM_PROGRAM_BASE - header->dataStart);
+}
+
+bool VM_DataString(const BC_Program* program, uint32_t value, char* text, size_t size) {
+    text[0] = '\0';
+    int64_t offset = VM_DataOffset(program, value);
+    if (offset < 0)
+        return false;
+    const SCN_Header* header = &program->scn->header;
+    const uint8_t* data = program->scn->data;
+    uint32_t i = header->dataStart + (uint32_t)offset, end = header->end < header->size ? header->end : header->size;
+    size_t length = 0;
+    for (; i < end && data[i] != '\0' && length + 1 < size; i++) {
+        if (data[i] < 0x20 || data[i] > 0x7E) {
+            text[0] = '\0';
+            return false;
+        }
+        text[length++] = (char)data[i];
+    }
+    text[length] = '\0';
+    return i < end && data[i] == '\0';
+}
+
+bool VM_IsDataString(const BC_Program* program, uint32_t value, const char* name) {
+    int64_t offset = VM_DataOffset(program, value);
+    if (offset < 0)
+        return false;
+    const SCN_Header* header = &program->scn->header;
+    const uint8_t* data = program->scn->data;
+    uint32_t end = header->end < header->size ? header->end : header->size;
+    uint32_t i = header->dataStart + (uint32_t)offset;
+    for (; i < end && *name != '\0'; i++, name++) {
+        if (toupper(data[i]) != toupper((unsigned char)*name))
+            return false;
+    }
+    return i < end && data[i] == '\0' && *name == '\0';
 }
 
 bool VM_WriteMemory(VM_Memory* memory, uint32_t address, uint32_t size, const uint8_t* bytes, uint32_t known) {

@@ -20,16 +20,16 @@
 #include "formats/script/chrt.h"
 #include "scenario/scnCutscene.h"
 #include "render/bounds.h"
-#include "render/freeCamera.h"
+#include "ui/freeCamera.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "render/scene3D.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
-#include "views/auth/authSounds.h"
+#include "cutscene/cutsceneSounds.h"
 #include "views/auth/authView.h"
-#include "views/auth/authMusic.h"
+#include "cutscene/cutsceneMusic.h"
 #include "views/auth/authViewInternal.h"
 #include "game/mapProgram.h"
 #include "game/mapFiles.h"
@@ -100,19 +100,19 @@ static const Color g_programColor = { 80, 200, 220, 255 };
 static void OpenMap(void);
 
 static float Duration(void) {
-    return g_auth.sequence.duration / AUTH_FRAME_RATE;
+    return g_auth.player.sequence.duration / AUTH_FRAME_RATE;
 }
 
 // The seconds the screen goes on fading after the end of the cutscene, as the program fades it (e.g. to black after the
 // cutscene 24 of scene/01/op00): the last frame stays under the fade
 static float Tail(void) {
-    uint32_t end = g_auth.program.found ? SCNCutscene_ScreenEnd(&g_auth.program) : 0;
-    return end > g_auth.sequence.duration ? (end - g_auth.sequence.duration) / AUTH_FRAME_RATE : 0.0f;
+    uint32_t end = g_auth.player.program.found ? SCNCutscene_ScreenEnd(&g_auth.player.program) : 0;
+    return end > g_auth.player.sequence.duration ? (end - g_auth.player.sequence.duration) / AUTH_FRAME_RATE : 0.0f;
 }
 
 // The frame of the program with the frames played after the end
 static uint32_t ProgramFrame(void) {
-    return CurrentFrame() + (uint32_t)(g_auth.after * AUTH_FRAME_RATE + 0.001f);
+    return CutscenePlayer_Frame(&g_auth.player) + (uint32_t)(g_auth.after * AUTH_FRAME_RATE + 0.001f);
 }
 
 static Color CharacterColor(int character) {
@@ -126,18 +126,18 @@ static const char* CharacterText(uint32_t id) {
 
 // File name of a sound path, without the extension
 static const char* SoundName(uint32_t sound) {
-    if (sound >= g_auth.sequence.soundCount)
+    if (sound >= g_auth.player.sequence.soundCount)
         return TextFormat("sound %u", sound);
-    return GetFileNameWithoutExt(g_auth.sequence.sounds[sound]);
+    return GetFileNameWithoutExt(g_auth.player.sequence.sounds[sound]);
 }
 
 static const char* MotionName(uint32_t id) {
-    for (uint32_t i = 0; i < g_auth.motionCount; i++) {
-        if (g_auth.motions[i].id == id && g_auth.motions[i].name != NULL)
-            return g_auth.motions[i].name;
+    for (uint32_t i = 0; i < g_auth.player.motionCount; i++) {
+        if (g_auth.player.motions[i].id == id && g_auth.player.motions[i].name != NULL)
+            return g_auth.player.motions[i].name;
     }
-    for (uint32_t i = 0; i < g_auth.bankCount; i++) {
-        const char* name = MOTN_FindName(&g_auth.banks[i], id);
+    for (uint32_t i = 0; i < g_auth.player.bankCount; i++) {
+        const char* name = MOTN_FindName(&g_auth.player.banks[i], id);
         if (name != NULL)
             return name;
     }
@@ -204,7 +204,7 @@ static const char* CommandName(const AUTH_Command* command) {
 
 // The frame and the name of the commands; the ID and the name of the characters
 static bool CreateLabels(void) {
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     g_auth.labels = malloc((sequence->commandCount + 1) * sizeof(*g_auth.labels));
     g_auth.characterLabels = malloc((sequence->characterCount + 1) * sizeof(*g_auth.characterLabels));
     g_auth.shownCharacters = malloc((sequence->characterCount + 1) * sizeof(bool));
@@ -223,7 +223,7 @@ static bool CreateLabels(void) {
 
 // Box around the keys of the camera and of the characters
 static void ComputeBounds(void) {
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     Bounds bounds = Bounds_Empty();
     for (int c = 0; c <= AUTH_CAMERA_TARGET_X; c += AUTH_CAMERA_TARGET_X) {
         const AUTH_Curve* curves = &sequence->camera[c];
@@ -256,55 +256,13 @@ void AUTHView_Close(void) {
     g_openNext = false;
     if (g_auth.open)
         g_options.fly = g_auth.camera.fly;
-    AUTHSounds_Free();
-    for (uint32_t i = 0; i < g_auth.modelCount; i++) {
-        if (g_auth.models[i].loaded)
-            MT5Render_FreeModel(&g_auth.models[i].model);
-        free(g_auth.models[i].pose);
-    }
-    for (uint32_t i = 0; i < g_auth.motionCount; i++) {
-        if (g_auth.motions[i].valid)
-            MOTN_FreeMotion(&g_auth.motions[i].motion);
-    }
-    free(g_auth.motions);
-    for (uint32_t i = 0; g_auth.characterModels != NULL && i < g_auth.sequence.characterCount; i++)
-        free((char*)g_auth.characterModels[i].source);
-    for (uint32_t i = 0; g_auth.humanFiles != NULL && i < g_auth.sequence.characterCount; i++)
-        IPAC_FreeFiles(&g_auth.humanFiles[i]);
-    for (uint32_t i = 0; g_auth.faces != NULL && i < g_auth.sequence.characterCount; i++)
-        AUTHFaces_Free(i);
-    free(g_auth.faces);
-    for (uint32_t i = 0; g_auth.hands != NULL && i < g_auth.sequence.characterCount; i++)
-        AUTHHands_Free(i);
-    free(g_auth.hands);
-    AUTHHands_FreeMotions();
-    TALK_Free(&g_auth.talks[0]);
-    TALK_Free(&g_auth.talks[1]);
-    g_auth.eyelidsSimulated = false;
-    free(g_auth.humanFiles);
-    for (uint32_t i = 0; i < g_auth.placedCount; i++) {
-        free((char*)g_auth.placed[i].source);
-        IPAC_FreeFiles(&g_auth.placed[i].files);
-    }
-    free(g_auth.placed);
-    if (g_auth.open)
-        MT5Render_Free(&g_auth.render);
-    free(g_auth.models);
-    free(g_auth.characterModels);
-    free(g_auth.instances);
-    AUTH_Free(&g_auth.sequence);
-    for (uint32_t i = 0; i < g_auth.bankCount; i++)
-        MOTN_Free(&g_auth.banks[i]);
-    free(g_auth.banks);
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&g_auth.player);
     free(g_auth.labels);
     free(g_auth.characterLabels);
     free(g_auth.shownCharacters);
-    SCNCutscene_Free(&g_auth.program);
-    if (g_auth.hasMapSetup)
-        SCNMap_FreeSetup(&g_auth.mapSetup);
     free(g_auth.programItems);
     free(g_auth.programLabels);
-    MapFiles_Free(&g_auth.mapFiles);
     memset(&g_auth, 0, sizeof(g_auth));
 }
 
@@ -312,48 +270,34 @@ void AUTHView_Close(void) {
 // filepath (cutscene -1 for an AUTH file), replacing the current one. package and file: the package and the AUTH file
 // that the program of the map loads in the slot cutscene (e.g. "BUSS", "seqdata1.bin"), NULL if none; motionBank: the
 // motion file that it loads for it, NULL if none
+// The characters shown are posed by the drawing at the current frame
+static bool CharacterDrawn(void* context, uint32_t character) {
+    (void)context;
+    return AUTHView_IsCharacterShown(character);
+}
+
 static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package, const char* file,
     const char* motionBank) {
     AUTHView_Close();
-    snprintf(g_auth.path, sizeof(g_auth.path), "%s", filepath);
-    g_auth.sequence = *sequence;
-    g_auth.cutscene = cutscene;
+    bool ran;
+    if (!CutscenePlayer_Open(&g_auth.player, sequence, filepath, cutscene, package, file, motionBank, MAPINFOView_Scene(),
+        &ran) || !CreateLabels() || (ran && !AUTHProgram_CreateItems())) {
+        Log_Error("[AUTHView_Open]: Memory error\n");
+        AUTHView_Close();
+        return false;
+    }
+    g_auth.player.characterDrawn = CharacterDrawn;
     g_auth.current = -1;
     g_auth.selectedCharacter = -1;
-    Path_ToSlashes(g_auth.path);
-    snprintf(g_auth.motionBank, sizeof(g_auth.motionBank), "%s", motionBank != NULL ? motionBank : "");
-    Path_ToSlashes(g_auth.motionBank);
-    // The map of an AUTH file is the parent folder of its folder (of its PKS)
-    char mapFolder[AUTHVIEW_PATH_SIZE];
-    snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(g_auth.path));
-    if (cutscene < 0)
-        Path_ToParent(mapFolder);
-    snprintf(g_auth.mapinfoPath, sizeof(g_auth.mapinfoPath), "%s", cutscene < 0 ? TextFormat("%s/mapinfo.bin", mapFolder) : g_auth.path);
-    g_auth.hasMapinfo = FileExists(g_auth.mapinfoPath);
-    Path_FindSceneFolder(g_auth.path, g_auth.sceneFolder, sizeof(g_auth.sceneFolder));
-    if (cutscene >= 0 && !MapFiles_Load(mapFolder, ".mt5;.chrm;.chrt;.motn", &g_auth.mapFiles)) {
-        Log_Error("[AUTHView_Open]: Memory error\n");
-        AUTHView_Close();
-        return false;
-    }
-    AUTHMotions_LoadBanks(g_auth.path, package);
-    Log_Info("%s%s: cutscene, %u frames, %u characters, %u commands, %u sounds, %u MOTN files\n", GetFileName(g_auth.path),
-        cutscene >= 0 ? TextFormat(" #%d", cutscene) : "", sequence->duration, sequence->characterCount, sequence->commandCount,
-        sequence->soundCount, g_auth.bankCount);
-    if (!AUTHMotions_Load() || !CreateLabels() || !AUTHModels_LoadCharacters() || !AUTHProgram_Run(cutscene, file)) {
-        Log_Error("[AUTHView_Open]: Memory error\n");
-        AUTHView_Close();
-        return false;
-    }
-    MT5Render_Init(&g_auth.render);
+    g_auth.selectedProgram = -1;
     g_auth.open = true;
     if (g_options.map)
         OpenMap();
     // The program of the map loads the bank of the sounds with the name of the PKS of an AUTH file (the package it loads
     // the cutscene from, e.g. a1_busno.snd with BUSS for the cutscene 16 of scene/01/d000), or of the map
-    AUTHSounds_Load(g_auth.sceneFolder[0] != '\0' ? g_auth.sceneFolder : NULL, g_auth.mapinfoPath,
-        package != NULL && package[0] != '\0' ? package : GetFileName(GetDirectoryPath(g_auth.path)), &g_auth.sequence,
-        g_auth.program.found ? &g_auth.program : NULL);
+    CutsceneSounds_Load(g_auth.player.sceneFolder[0] != '\0' ? g_auth.player.sceneFolder : NULL, g_auth.player.mapinfoPath,
+        package != NULL && package[0] != '\0' ? package : GetFileName(GetDirectoryPath(g_auth.player.path)), &g_auth.player.sequence,
+        g_auth.player.program.found ? &g_auth.player.program : NULL);
     ComputeBounds();
     ResetCamera();
     FreeCamera_SetFly(&g_auth.camera, g_options.fly);
@@ -368,56 +312,38 @@ bool AUTHView_Open(const char* filepath) {
 }
 
 bool AUTHView_OpenMapCutscene(const char* filepath, uint32_t cutscene) {
-    MAPINFO_File file;
-    if (!MAPINFO_Load(filepath, &file))
-        return false;
     AUTH_Sequence sequence;
-    bool loaded = cutscene < file.cutsceneCount && AUTH_LoadFromMemory(file.data + file.cutscenes[cutscene].offset,
-        file.cutscenes[cutscene].size, TextFormat("%s #%u", filepath, cutscene), &sequence);
-    MAPINFO_Free(&file);
-    return loaded && Start(&sequence, filepath, (int)cutscene, NULL, NULL, NULL);
+    return CutscenePlayer_LoadMapCutscene(filepath, cutscene, &sequence) &&
+        Start(&sequence, filepath, (int)cutscene, NULL, NULL, NULL);
 }
 
 bool AUTHView_OpenMapSequence(const char* filepath, const SD_Reference* sequence, const char* motionBank) {
-    size_t size = 0;
-    uint8_t* data = MapProgram_LoadSequence(filepath, sequence, &size);
     AUTH_Sequence loaded;
-    bool ok = data != NULL && AUTH_LoadFromMemory(data, size, TextFormat("%s #%d", filepath, sequence->number), &loaded);
-    free(data);
-    // The package, of the map (e.g. "BUSS") or the last folder of a scene folder (e.g. "SCENE/01/DNOZ")
-    const char* package = sequence->folder;
-    for (const char* c = sequence->folder; *c != '\0'; c++) {
-        if ((*c == '/' || *c == '\\') && c[1] != '\0')
-            package = c + 1;
-    }
-    char name[SD_NAME_SIZE];
-    snprintf(name, sizeof(name), "%s", package);
-    size_t length = strlen(name);
-    if (length > 0 && (name[length - 1] == '/' || name[length - 1] == '\\'))
-        name[length - 1] = '\0';
-    return ok && Start(&loaded, filepath, sequence->number, name, sequence->name, motionBank);
+    char package[SD_NAME_SIZE];
+    return CutscenePlayer_LoadMapSequence(filepath, sequence, &loaded, package) &&
+        Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank);
 }
 
 bool AUTHView_IsMapCutscene(void) {
-    return g_auth.open && g_auth.cutscene >= 0;
+    return g_auth.open && g_auth.player.cutscene >= 0;
 }
 
 bool AUTHView_UsesMap(void) {
-    const char* map = MAPINFOView_Path();
-    return g_auth.open && map != NULL && Path_Equals(map, g_auth.mapinfoPath);
+    const char* map = MapScene_Path(MAPINFOView_Scene());
+    return g_auth.open && map != NULL && Path_Equals(map, g_auth.player.mapinfoPath);
 }
 
 // Opens the view of the map of an AUTH file (its parent folder) if it isn't open, behind this one. The view of the map of
 // a cutscene of a mapinfo.bin is already open
 static void OpenMap(void) {
-    if (!AUTHView_UsesMap() && g_auth.hasMapinfo && !MAPINFOView_Open(g_auth.mapinfoPath))
-        Log_Error("[AUTHView_Open]: Failed to load the map %s\n", g_auth.mapinfoPath);
+    if (!AUTHView_UsesMap() && g_auth.player.hasMapinfo && !MAPINFOView_Open(g_auth.player.mapinfoPath))
+        Log_Error("[AUTHView_Open]: Failed to load the map %s\n", g_auth.player.mapinfoPath);
 }
 
 // The fade that the program of the map gives to a character at the current frame (CharacterOpacity): 0 if none
 static float ProgramFade(uint32_t idValue) {
     float opacity = 1.0f;
-    return SCNCutscene_OpacityAt(&g_auth.program, idValue, CurrentFrame(), &opacity) ? 1.0f - opacity : 0.0f;
+    return SCNCutscene_OpacityAt(&g_auth.player.program, idValue, CutscenePlayer_Frame(&g_auth.player), &opacity) ? 1.0f - opacity : 0.0f;
 }
 
 // The characters of the map that are in the cutscene aren't drawn with the map: the cutscene places them; nor those that
@@ -426,17 +352,17 @@ static float ProgramFade(uint32_t idValue) {
 // others are drawn with the opacity that the program gives them (e.g. the picture GAKU and the doors DOOR and DOR2 of
 // scene/02/toki, which fade out from the frame 1800 to 1900 of the cutscene of seqdata0.bin)
 static float MapCharacterFade(const char* id) {
-    for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {
-        if (strcmp(g_auth.sequence.characters[i].id, id) == 0)
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        if (strcmp(g_auth.player.sequence.characters[i].id, id) == 0)
             return 1.0f;
     }
     uint32_t idValue = 0;
     memcpy(&idValue, id, strlen(id) < 4 ? strlen(id) : 4);
     bool shown = true;
-    if (SCNCutscene_ShownAt(&g_auth.program, idValue, CurrentFrame(), &shown) && !shown)
+    if (SCNCutscene_ShownAt(&g_auth.player.program, idValue, CutscenePlayer_Frame(&g_auth.player), &shown) && !shown)
         return 1.0f;
-    for (uint32_t i = 0; i < g_auth.placedCount; i++) {
-        if (strcmp(g_auth.placed[i].id, id) == 0 && g_auth.placed[i].model >= 0 && AUTHPose_PlacedDrawn(&g_auth.placed[i], CurrentFrame()))
+    for (uint32_t i = 0; i < g_auth.player.placedCount; i++) {
+        if (strcmp(g_auth.player.placed[i].id, id) == 0 && g_auth.player.placed[i].model >= 0 && CutscenePose_PlacedDrawn(&g_auth.player, &g_auth.player.placed[i], CutscenePlayer_Frame(&g_auth.player)))
             return 1.0f;
     }
     return ProgramFade(idValue);
@@ -458,7 +384,7 @@ static void MapModelChange(int slot, bool* shown, float* fade) {
             *fade = 1.0f - state.opacity[slot];
         return;
     }
-    if (SCNCutscene_MapModelAt(&g_auth.program, (uint32_t)slot, CurrentFrame(), shown, &opacity))
+    if (SCNCutscene_MapModelAt(&g_auth.player.program, (uint32_t)slot, CutscenePlayer_Frame(&g_auth.player), shown, &opacity))
         *fade = 1.0f - opacity;
 }
 
@@ -467,18 +393,18 @@ static bool MapModelSlot(const char* package, const char* model, int* slot) {
     SCNMap_State state;
     if (!AUTHView_MapState(&state))
         return false;
-    int index = SCNMap_FindPackage(&g_auth.mapSetup, package);
-    if (index < 0 || SCNMap_ModelIndex(&g_auth.mapSetup, index, model) < 0)
+    int index = SCNMap_FindPackage(&g_auth.player.mapSetup, package);
+    if (index < 0 || SCNMap_ModelIndex(&g_auth.player.mapSetup, index, model) < 0)
         return false;
-    *slot = SCNMap_SlotOf(&g_auth.mapSetup, &state, index, model);
+    *slot = SCNMap_SlotOf(&g_auth.player.mapSetup, &state, index, model);
     return true;
 }
 
-static MAPINFOView_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelSlot = MapModelSlot };
+static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelSlot = MapModelSlot };
 
 bool AUTHView_MapState(SCNMap_State* state) {
-    return g_auth.hasMapSetup && g_auth.program.found &&
-        SCNCutscene_MapAt(&g_auth.program, &g_auth.mapSetup, CurrentFrame(), state);
+    return g_auth.player.hasMapSetup && g_auth.player.program.found &&
+        SCNCutscene_MapAt(&g_auth.player.program, &g_auth.player.mapSetup, CutscenePlayer_Frame(&g_auth.player), state);
 }
 
 // The lights of the map at the current frame, as the program of the map changes them
@@ -507,7 +433,7 @@ static const MT5Render_Lighting* CharacterLighting(bool human) {
 // color and the intensities that the calls to AmbientColor and LightControl after it give (e.g. the blue light 4 of
 // the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of the cutscene of seqdata0.bin)
 static const MT5Render_Lighting* CutsceneLighting(void) {
-    uint32_t total = MAPINFOView_LightCount();
+    uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
     if (!g_options.lights || !AUTHView_UsesMap() || total == 0)
         return NULL;
     if (total > g_lights.capacity) {
@@ -521,28 +447,28 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
             return NULL;
         g_lights.capacity = total;
     }
-    const SCNCutscene* program = &g_auth.program;
-    uint32_t frame = CurrentFrame(), group = 0, first = 0;
+    const SCNCutscene* program = &g_auth.player.program;
+    uint32_t frame = CutscenePlayer_Frame(&g_auth.player), group = 0, first = 0;
     for (uint32_t i = 0; i < program->lightCount && program->lights[i].frame <= frame; i++) {
-        if (program->lights[i].function == SCNCUTSCENE_LIGHT_GROUP) {
+        if (program->lights[i].function == SCNGAME_LIGHT_GROUP) {
             group = program->lights[i].light;
             first = i + 1;
         }
     }
-    if (MAPINFOView_IsOutdoorGroup(group))
+    if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return NULL;
     MT5Render_Lighting* lighting = &g_lights.lighting;
-    lighting->lightCount = MAPINFOView_GroupLights(group, lighting->ambient, g_lights.lights, g_lights.ids, total);
+    lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);
     lighting->lights = g_lights.lights;
     // The light that the game gives to each character, from the camera
     float characterColor[3] = { 0.0f, 0.0f, 0.0f };
-    lighting->fromCamera = MAPINFOView_CharacterLight(group, characterColor);
+    lighting->fromCamera = MapScene_CharacterLight(MAPINFOView_Scene(), group, characterColor);
     memcpy(lighting->sunColor, characterColor, sizeof(characterColor));
     for (uint32_t i = first; i < program->lightCount && program->lights[i].frame <= frame; i++) {
         const SCNCutscene_Light* call = &program->lights[i];
-        if (call->function == SCNCUTSCENE_AMBIENT && (call->known & 0x0E) == 0x0E)
+        if (call->function == SCNGAME_AMBIENT && (call->known & 0x0E) == 0x0E)
             memcpy(lighting->ambient, &call->values[1], sizeof(lighting->ambient));
-        else if (call->function == SCNCUTSCENE_LIGHT && call->operation == SCNCUTSCENE_LIGHT_INTENSITY && (call->known & 1)) {
+        else if (call->function == SCNGAME_LIGHT && call->operation == SCNCUTSCENE_LIGHT_INTENSITY && (call->known & 1)) {
             for (uint32_t l = 0; l < lighting->lightCount; l++) {
                 if (g_lights.ids[l] == call->light)
                     g_lights.lights[l].intensity = call->values[0];
@@ -562,15 +488,15 @@ bool AUTHView_IsOpen(void) {
 
 // Index of the last command at or before the current frame, -1 if none
 static int CurrentCommand(void) {
-    uint32_t frame = CurrentFrame();
+    uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
     int current = -1;
-    for (uint32_t i = 0; i < g_auth.sequence.commandCount && g_auth.sequence.commands[i].frame <= frame; i++)
+    for (uint32_t i = 0; i < g_auth.player.sequence.commandCount && g_auth.player.sequence.commands[i].frame <= frame; i++)
         current = (int)i;
     return current;
 }
 
 static void Seek(float time) {
-    g_auth.time = Clamp(time, 0.0f, Duration());
+    g_auth.player.time = Clamp(time, 0.0f, Duration());
     g_auth.after = 0.0f;
     g_auth.jumped = true;
 }
@@ -581,8 +507,8 @@ static void SeekFrame(uint32_t frame) {
 
 // Goes to the frame of the previous (direction -1) or next (1) commands
 static void SeekCommand(int direction) {
-    uint32_t frame = CurrentFrame();
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     if (direction > 0) {
         for (uint32_t i = 0; i < sequence->commandCount; i++) {
             if (sequence->commands[i].frame > frame) {
@@ -605,20 +531,20 @@ static void SeekCommand(int direction) {
 
 // The cutscene of the table of the map that its program plays after this one, -1 if none
 static int NextCutscene(void) {
-    return g_auth.cutscene >= 0 && g_auth.program.found ? g_auth.program.next : -1;
+    return g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
 }
 
 // Opens the next cutscene, which plays from its start with what this one leaves
 static void OpenNext(void) {
-    char path[AUTHVIEW_PATH_SIZE];
-    snprintf(path, sizeof(path), "%s", g_auth.path);
+    char path[CUTSCENEPLAYER_PATH_SIZE];
+    snprintf(path, sizeof(path), "%s", g_auth.player.path);
     int next = NextCutscene();
     if (next >= 0 && !AUTHView_OpenMapCutscene(path, (uint32_t)next))
         Log_Error("[AUTHView_Open]: Failed to load the cutscene %d\n", next);
 }
 
 static void TogglePlay(void) {
-    if (!g_auth.playing && g_auth.time >= Duration() && g_auth.after >= Tail())
+    if (!g_auth.playing && g_auth.player.time >= Duration() && g_auth.after >= Tail())
         Seek(0.0f);
     g_auth.playing = !g_auth.playing;
 }
@@ -626,9 +552,9 @@ static void TogglePlay(void) {
 // The camera of the cutscene at the current time, with its roll, and shaken by the program of the map (CameraShake, e.g.
 // by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
 static Camera3D CutsceneCamera(void) {
-    Camera3D camera = Scene3D_CurveCamera(g_auth.sequence.camera, g_auth.time, AUTHVIEW_CAMERA_FOV);
+    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time, AUTHVIEW_CAMERA_FOV);
     float shake[2];
-    if (SCNCutscene_ShakeAt(&g_auth.program, CurrentFrame(), shake)) {
+    if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_Frame(&g_auth.player), shake)) {
         Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
         Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
         Vector3 up = Vector3CrossProduct(right, forward);
@@ -666,7 +592,7 @@ bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing) {
     if (!g_auth.open)
         return false;
     *frame = ProgramFrame();
-    *duration = g_auth.sequence.duration;
+    *duration = g_auth.player.sequence.duration;
     *playing = g_auth.playing;
     return true;
 }
@@ -697,7 +623,7 @@ void AUTHView_Toolbar(void) {
         return;
     }
     GuiEnable();
-    if (g_auth.cutscene < 0)
+    if (g_auth.player.cutscene < 0)
         GuiDisable();
     Toolbar_Toggle(ICON_REPEAT_FILL, "Chain", "At the end of the cutscene, play the one that the program of the map plays "
         "after it, as the game does", KEY_N, &g_options.chain);
@@ -724,7 +650,7 @@ void AUTHView_Toolbar(void) {
     Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map, as the program of the map changes "
         "them (LightGroup, AmbientColor, LightControl), else from the camera. The exteriors are always lit from the camera: "
         "the game also lights them by the hour and the weather", KEY_I, &g_options.lights);
-    if (!g_auth.hasMapinfo)
+    if (!g_auth.player.hasMapinfo)
         GuiDisable();
     if (Toolbar_Toggle(ICON_MAPS, "Map", "Show the models of the map of the cutscene, as its view shows them", KEY_M, &g_options.map) &&
         g_options.map)
@@ -737,12 +663,12 @@ static void UpdateInput(Rectangle scene) {
         FreeCamera_Update(&g_auth.camera, scene, 0.1f);
 
     if (g_auth.playing && !g_auth.seeking) {
-        if (g_auth.time >= Duration())
+        if (g_auth.player.time >= Duration())
             g_auth.after += Scene3D_FrameTime();
         else
-            g_auth.time += Scene3D_FrameTime();
-        if (g_auth.time >= Duration()) {
-            g_auth.time = Duration();
+            g_auth.player.time += Scene3D_FrameTime();
+        if (g_auth.player.time >= Duration()) {
+            g_auth.player.time = Duration();
             if (g_auth.after >= Tail()) {
                 g_auth.after = Tail();
                 g_auth.playing = false;
@@ -750,7 +676,7 @@ static void UpdateInput(Rectangle scene) {
             }
         }
     }
-    AUTHSounds_Update(g_auth.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
+    CutsceneSounds_Update(g_auth.player.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
     g_auth.jumped = false;
 }
 
@@ -787,7 +713,7 @@ static void DrawPath(const AUTH_Curve* curves, Color color) {
 
 // Direction a character faces: rotation Y of 0 faces -Z
 static Vector3 CharacterForward(const AUTH_Character* character) {
-    float yaw = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_ROTATION_Y], g_auth.time, 0.0f) * DEG2RAD;
+    float yaw = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_ROTATION_Y], g_auth.player.time, 0.0f) * DEG2RAD;
     return (Vector3) { -sinf(yaw), 0.0f, -cosf(yaw) };
 }
 
@@ -795,9 +721,9 @@ static Vector3 CharacterForward(const AUTH_Character* character) {
 // SINF, HOSI, SEZ1, SEZ2 and PNXM, hidden at the frame 1 of the cutscene of seqdata0.bin of scene/02/toki), nor made
 // invisible by it (CharacterOpacity 0)
 bool AUTHView_IsCharacterShown(uint32_t character) {
-    const AUTH_Character* c = &g_auth.sequence.characters[character];
-    bool shown = g_auth.characterModels[character].displayed;
-    SCNCutscene_ShownAt(&g_auth.program, c->idValue, CurrentFrame(), &shown);
+    const AUTH_Character* c = &g_auth.player.sequence.characters[character];
+    bool shown = g_auth.player.characterModels[character].displayed;
+    SCNCutscene_ShownAt(&g_auth.player.program, c->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
     return HasMovement(c) && g_options.charactersShown && g_auth.shownCharacters[character] && shown &&
         ProgramFade(c->idValue) < 1.0f;
 }
@@ -832,54 +758,54 @@ static void DrawGround(void) {
 // or attached by the program, from the first call that places or attaches them
 static void DrawCharacters(Camera3D camera) {
     uint32_t count = 0;
-    for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {
-        int model = g_auth.characterModels[i].model;
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        int model = g_auth.player.characterModels[i].model;
         if (!AUTHView_IsCharacterShown(i) || model < 0)
             continue;
-        AUTHPose_PoseCharacter(i);
-        Matrix transform = AUTHPose_CharacterTransform(i);
-        MT5Render_Model* instanced = &g_auth.models[model].model;
+        CutscenePose_PoseCharacter(&g_auth.player, i);
+        Matrix transform = CutscenePose_CharacterTransform(&g_auth.player, i);
+        MT5Render_Model* instanced = &g_auth.player.models[model].model;
         Vector3 center = Vector3Transform(instanced->mesh.center, transform);
-        float fade = ProgramFade(g_auth.sequence.characters[i].idValue);
-        const MT5Render_Lighting* lighting = CharacterLighting(g_auth.characterModels[i].human);
-        g_auth.instances[count++] = (MT5Render_Instance) { instanced, transform, center, 0, fade, lighting };
-        MT5Render_Model* face = AUTHFaces_Pose(i, AUTHPose_BodyWorld(i), transform);
+        float fade = ProgramFade(g_auth.player.sequence.characters[i].idValue);
+        const MT5Render_Lighting* lighting = CharacterLighting(g_auth.player.characterModels[i].human);
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, center, 0, fade, lighting };
+        MT5Render_Model* face = CutsceneFaces_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), transform);
         if (face != NULL)
-            g_auth.instances[count++] = (MT5Render_Instance) { face, transform, center, 0, fade, lighting };
-        MT5Render_Model* hands[AUTHVIEW_HAND_SIDES];
-        uint32_t handCount = AUTHHands_Pose(i, AUTHPose_BodyWorld(i), hands);
+            g_auth.player.instances[count++] = (MT5Render_Instance) { face, transform, center, 0, fade, lighting };
+        MT5Render_Model* hands[CUTSCENEPLAYER_HAND_SIDES];
+        uint32_t handCount = CutsceneHands_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), hands);
         for (uint32_t h = 0; h < handCount; h++)
-            g_auth.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
+            g_auth.player.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
     }
-    for (uint32_t i = 0; i < g_auth.placedCount && g_options.charactersShown; i++) {
-        const AUTHView_Placed* placed = &g_auth.placed[i];
+    for (uint32_t i = 0; i < g_auth.player.placedCount && g_options.charactersShown; i++) {
+        const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
         bool shown = placed->displayed;
         Matrix transform;
-        SCNCutscene_ShownAt(&g_auth.program, placed->idValue, CurrentFrame(), &shown);
+        SCNCutscene_ShownAt(&g_auth.player.program, placed->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
         if (placed->model < 0 || !shown ||
-            !AUTHPose_ProgramTransform(placed, &transform))
+            !CutscenePose_ProgramTransform(&g_auth.player, placed, &transform))
             continue;
         float fade = ProgramFade(placed->idValue);
         if (fade >= 1.0f)
             continue;
         // Along the path that the program gives it, at the height where it places it (e.g. the carps of scene/01/op00)
         if (!placed->human)
-            MAPINFOView_WalkTransform(placed->idValue, transform.m13, g_auth.time * AUTH_FRAME_RATE, &transform);
-        AUTHPose_PosePlaced(placed);
-        MT5Render_Model* instanced = &g_auth.models[placed->model].model;
-        g_auth.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
+            MapScene_WalkTransform(placed->idValue, transform.m13, g_auth.player.time * AUTH_FRAME_RATE, &transform);
+        CutscenePose_PosePlaced(&g_auth.player, placed);
+        MT5Render_Model* instanced = &g_auth.player.models[placed->model].model;
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
             fade, CharacterLighting(placed->human) };
     }
     // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
-    MT5Render_SetFog(&g_auth.render, ShowsMap() ? MAPINFOView_Fog() : NULL);
-    MT5Render_DrawInstances(&g_auth.render, g_auth.instances, count, camera);
+    MT5Render_SetFog(&g_auth.player.render, ShowsMap() ? MapScene_Fog(MAPINFOView_Scene()) : NULL);
+    MT5Render_DrawInstances(&g_auth.player.render, g_auth.player.instances, count, camera);
 
-    for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {
-        const AUTH_Character* character = &g_auth.sequence.characters[i];
-        if (!AUTHView_IsCharacterShown(i) || g_auth.characterModels[i].model >= 0)
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        const AUTH_Character* character = &g_auth.player.sequence.characters[i];
+        if (!AUTHView_IsCharacterShown(i) || g_auth.player.characterModels[i].model >= 0)
             continue;
         Color color = CharacterColor((int)i);
-        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
+        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time);
         DrawCylinder(position, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_HEIGHT, 12, Fade(color, 0.6f));
         DrawCylinderWires(position, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_HEIGHT, 12, color);
         Vector3 eyes = Vector3Add(position, (Vector3) { 0.0f, SCENE3D_CHARACTER_HEIGHT * 0.9f, 0.0f });
@@ -892,9 +818,9 @@ static void DrawCharacters(Camera3D camera) {
 // Is the character speaking, or making a sound, at the current frame: text of the last voice or sound
 static const char* CharacterSound(uint32_t idValue) {
     const char* text = NULL;
-    float time = g_auth.time;
-    for (uint32_t i = 0; i < g_auth.sequence.commandCount; i++) {
-        const AUTH_Command* command = &g_auth.sequence.commands[i];
+    float time = g_auth.player.time;
+    for (uint32_t i = 0; i < g_auth.player.sequence.commandCount; i++) {
+        const AUTH_Command* command = &g_auth.player.sequence.commands[i];
         float start = command->frame / AUTH_FRAME_RATE;
         if (start > time)
             break;
@@ -911,9 +837,9 @@ static const char* CharacterSound(uint32_t idValue) {
 // Motion of the character at the current frame, NULL if none
 static const AUTH_Command* CharacterMotion(uint32_t idValue) {
     const AUTH_Command* motion = NULL;
-    uint32_t frame = CurrentFrame();
-    for (uint32_t i = 0; i < g_auth.sequence.commandCount; i++) {
-        const AUTH_Command* command = &g_auth.sequence.commands[i];
+    uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
+    for (uint32_t i = 0; i < g_auth.player.sequence.commandCount; i++) {
+        const AUTH_Command* command = &g_auth.player.sequence.commands[i];
         if (command->frame > frame)
             break;
         if (command->opcode == AUTH_COMMAND_MOTION && Arg(command, 0) == idValue &&
@@ -925,11 +851,11 @@ static const AUTH_Command* CharacterMotion(uint32_t idValue) {
 
 // Name, sound and motion of the characters, over the 3D view
 static void DrawCharacterLabels(Camera3D camera, Rectangle area, Font font, float fontSize) {
-    for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {
-        const AUTH_Character* character = &g_auth.sequence.characters[i];
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        const AUTH_Character* character = &g_auth.player.sequence.characters[i];
         if (!AUTHView_IsCharacterShown(i))
             continue;
-        Vector3 head = Vector3Add(CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time), (Vector3) { 0.0f, AUTHPose_CharacterHeight(i) + 0.15f, 0.0f });
+        Vector3 head = Vector3Add(CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time), (Vector3) { 0.0f, CutscenePose_CharacterHeight(&g_auth.player, i) + 0.15f, 0.0f });
         Vector2 point;
         if (!Scene3D_ScreenPoint(camera, area, head, &point))
             continue;
@@ -972,40 +898,40 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         camera = CutsceneCamera();
         view = Scene3D_Letterbox(area, ScreenAspect(area));
         if (hasState)
-            MAPINFOView_DrawSkyState(camera, view, &mapState, CurrentFrame());
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
         else if (map)
-            MAPINFOView_DrawSky(camera, view);
+            MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
     }
     else if (map) {
         // The planes of the free camera are those of the cutscene, which can be much smaller than the map
         camera = FreeCamera_Camera3D(&g_auth.camera);
         if (hasState)
-            MAPINFOView_DrawSkyState(camera, view, &mapState, CurrentFrame());
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
         else
-            MAPINFOView_DrawSky(camera, view);
+            MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
     }
     else
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
     g_mapChanges.lighting = CutsceneLighting();
-    g_mapChanges.frame = g_auth.time * AUTH_FRAME_RATE;
+    g_mapChanges.frame = g_auth.player.time * AUTH_FRAME_RATE;
     if (map) {
-        MAPINFOView_DrawMap(camera, &g_mapChanges);
+        MapScene_DrawMap(MAPINFOView_Scene(), camera, &g_mapChanges);
         // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
         static float lastTime = -1.0f;
-        float frames = lastTime < 0.0f ? 0.0f : (g_auth.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
-        lastTime = g_auth.time + g_auth.after;
-        MAPINFOView_DrawWeather(camera, view, hasState ? &mapState : NULL, CurrentFrame(), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
+        float frames = lastTime < 0.0f ? 0.0f : (g_auth.player.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
+        lastTime = g_auth.player.time + g_auth.after;
+        MapScene_DrawWeather(MAPINFOView_Scene(), camera, view, hasState ? &mapState : NULL, CutscenePlayer_Frame(&g_auth.player), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
     }
     else
         DrawGround();
     if (!g_options.cutsceneCamera) {
-        DrawPath(&g_auth.sequence.camera[AUTH_CAMERA_X], Fade(g_cameraColor, 0.5f));
-        for (uint32_t i = 0; i < g_auth.sequence.characterCount; i++) {
+        DrawPath(&g_auth.player.sequence.camera[AUTH_CAMERA_X], Fade(g_cameraColor, 0.5f));
+        for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
             if (AUTHView_IsCharacterShown(i))
-                DrawPath(&g_auth.sequence.characters[i].curves[AUTH_CHARACTER_X], Fade(CharacterColor((int)i), 0.5f));
+                DrawPath(&g_auth.player.sequence.characters[i].curves[AUTH_CHARACTER_X], Fade(CharacterColor((int)i), 0.5f));
         }
         DrawCameraGizmo(ScreenAspect(area));
     }
@@ -1013,7 +939,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     FreeCamera_End3D();
     // The color the program puts over the screen (Fade), seen with the camera of the cutscene
     uint8_t color[4];
-    if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.program, ProgramFrame(), color))
+    if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
         DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
     if (g_options.labels) {
         // Clipped to the rendered view, inside the letterbox of the cutscene camera
@@ -1026,7 +952,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
 
 // Lanes of the timeline: motions, voices, sounds, other commands; the cuts of the camera over them
 static void DrawTimeline(Rectangle area, Font font, float fontSize) {
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     float duration = Duration();
     DrawRectangleRec(area, (Color) { 30, 30, 32, 255 });
     if (duration <= 0.0f)
@@ -1082,7 +1008,7 @@ static void DrawTimeline(Rectangle area, Font font, float fontSize) {
     for (int i = 0; i < 4; i++)
         DrawTextEx(font, lanes[i], (Vector2) { area.x + 4.0f, area.y + i * laneHeight + (laneHeight - fontSize * 0.8f) * 0.5f },
             fontSize * 0.8f, 1.0f, Fade(LIGHTGRAY, 0.5f));
-    float x = area.x + g_auth.time * scale;
+    float x = area.x + g_auth.player.time * scale;
     DrawLineEx((Vector2) { x, area.y }, (Vector2) { x, area.y + area.height }, 2.0f, RED);
     DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
 }
@@ -1115,7 +1041,7 @@ static Group CommandGroup(const AUTH_Command* command) {
 // no character is; a click on one goes to its frame. The current command is followed while playing or seeking, without
 // expanding its group
 static void DrawTree(Rectangle bounds) {
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     Tree* tree = &g_auth.tree;
     int current = CurrentCommand();
     if (current != g_auth.current && (g_auth.playing || g_auth.seeking))
@@ -1171,8 +1097,8 @@ static void DrawTree(Rectangle bounds) {
         if (!HasMovement(character))
             return;
         g_options.cutsceneCamera = false;
-        g_auth.camera.target = Vector3Add(CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time),
-            (Vector3) { 0.0f, AUTHPose_CharacterHeight((uint32_t)clickedCharacter) * 0.5f, 0.0f });
+        g_auth.camera.target = Vector3Add(CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time),
+            (Vector3) { 0.0f, CutscenePose_CharacterHeight(&g_auth.player, (uint32_t)clickedCharacter) * 0.5f, 0.0f });
         g_auth.camera.distance = 6.0f;
     }
 }
@@ -1182,49 +1108,49 @@ static const char* g_characterCurves[AUTH_CHARACTER_CURVES] = { "X", "Y", "Z", "
 
 // Its values at the current time, what it does, and the keys of its curves
 static void CharacterProperties(Properties* properties, uint32_t index) {
-    const AUTH_Character* character = &g_auth.sequence.characters[index];
-    const AUTHView_CharacterModel* characterModel = &g_auth.characterModels[index];
+    const AUTH_Character* character = &g_auth.player.sequence.characters[index];
+    const CutscenePlayer_CharacterModel* characterModel = &g_auth.player.characterModels[index];
     Properties_Text(properties, "ID", character->id);
     Properties_Hex(properties, "ID value", character->idValue);
-    GameDB_CharacterProperties(properties, character->id);
+    Views_CharacterProperties(properties, character->id);
     if (HasMovement(character)) {
-        Properties_Text(properties, "Model", characterModel->model >= 0 ? GetFileName(g_auth.models[characterModel->model].path) :
+        Properties_Text(properties, "Model", characterModel->model >= 0 ? GetFileName(g_auth.player.models[characterModel->model].path) :
             characterModel->source != NULL ? "invalid model file" : "not found");
         if (characterModel->source != NULL)
             Properties_Text(properties, "Found in", characterModel->source);
         Properties_Bool(properties, "Human", characterModel->human);
-        const AUTHView_Face* face = &g_auth.faces[index];
+        const CutscenePlayer_Face* face = &g_auth.player.faces[index];
         Properties_Text(properties, "Face", !face->loaded ? "none" : face->set != NULL ? face->name :
             TextFormat("%s (no FTBL file: not animated)", face->name));
     }
     if (HasMovement(character)) {
         Properties_Section(properties, "Now");
-        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.time);
-        Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.time);
+        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time);
+        Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], g_auth.player.time);
         Properties_Vector(properties, "Position", (const float[]) { position.x, position.y, position.z }, 3);
         Properties_Vector(properties, "Rotation", (const float[]) { rotation.x, rotation.y, rotation.z }, 3);
         const AUTH_Command* motion = CharacterMotion(character->idValue);
         const char* name = motion != NULL ? MotionName(Arg(motion, 1)) : NULL;
         Properties_Text(properties, "Motion", motion == NULL ? "none" : name != NULL ? name : TextFormat("0x%X", Arg(motion, 1)));
         if (characterModel->model >= 0) {
-            const AUTHView_Model* model = &g_auth.models[characterModel->model];
+            const CutscenePlayer_Model* model = &g_auth.player.models[characterModel->model];
             Properties_Text(properties, "Pose", model->posed ? "of the motion" : model->programPosed ? "nodes moved by the program" :
                 !model->body ? "of the file: not a body" : "of the file: no motion found");
         }
         const char* sound = CharacterSound(character->idValue);
         Properties_Text(properties, "Sound", sound != NULL ? sound : "none");
-        if (g_auth.faces[index].set != NULL) {
-            Properties_Int(properties, "Expression", g_auth.faces[index].expression);
-            Properties_Int(properties, "Mouth", g_auth.faces[index].mouth);
-            Properties_Text(properties, "Eyelids", TextFormat("%.0f %% closed", g_auth.faces[index].eyelids * 100.0f));
-            Properties_Bool(properties, "Frozen", g_auth.faces[index].frozen);
-            const Vector2* eyes = g_auth.faces[index].eyes;
+        if (g_auth.player.faces[index].set != NULL) {
+            Properties_Int(properties, "Expression", g_auth.player.faces[index].expression);
+            Properties_Int(properties, "Mouth", g_auth.player.faces[index].mouth);
+            Properties_Text(properties, "Eyelids", TextFormat("%.0f %% closed", g_auth.player.faces[index].eyelids * 100.0f));
+            Properties_Bool(properties, "Frozen", g_auth.player.faces[index].frozen);
+            const Vector2* eyes = g_auth.player.faces[index].eyes;
             Properties_Text(properties, "Eyes", TextFormat("%.1f, %.1f / %.1f, %.1f", eyes[0].x, eyes[0].y, eyes[1].x, eyes[1].y));
         }
-        if (g_auth.hands != NULL && g_auth.hands[index].loaded) {
-            const char* names[AUTHVIEW_HAND_SIDES] = { "Left hand", "Right hand" };
-            for (int side = 0; side < AUTHVIEW_HAND_SIDES; side++) {
-                const AUTHView_Hand* hand = &g_auth.hands[index].hands[side];
+        if (g_auth.player.hands != NULL && g_auth.player.hands[index].loaded) {
+            const char* names[CUTSCENEPLAYER_HAND_SIDES] = { "Left hand", "Right hand" };
+            for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
+                const CutscenePlayer_Hand* hand = &g_auth.player.hands[index].hands[side];
                 Properties_Text(properties, names[side], !hand->shown ? "of the body" : hand->posed ? "detailed, posed" :
                     hand->motion == NULL ? "detailed, open" : TextFormat("detailed, %s frame %.0f", hand->motion->name,
                     hand->motionFrame));
@@ -1238,13 +1164,13 @@ static void CharacterProperties(Properties* properties, uint32_t index) {
 
 // Its frame, its text and its arguments, as integers and as floats
 static void CommandProperties(Properties* properties, uint32_t index) {
-    const AUTH_Command* command = &g_auth.sequence.commands[index];
+    const AUTH_Command* command = &g_auth.player.sequence.commands[index];
     Properties_Int(properties, "Frame", command->frame);
     Properties_Text(properties, "Time", Text_FormatTime(command->frame / AUTH_FRAME_RATE));
     Properties_Int(properties, "Opcode", command->opcode);
     Properties_Text(properties, "Command", CommandText(command));
     if (command->opcode == AUTH_COMMAND_VOICE || command->opcode == AUTH_COMMAND_SOUND)
-        Properties_Text(properties, "Audio", AUTHSounds_HasSound(index) ? "found" : "not found");
+        Properties_Text(properties, "Audio", CutsceneSounds_HasSound(index) ? "found" : "not found");
     Properties_Section(properties, TextFormat("%u arguments", command->argCount));
     for (uint32_t i = 0; i < command->argCount; i++)
         Properties_Text(properties, TextFormat("%u", i), TextFormat("0x%08X  %d  %g", command->args[i], (int32_t)command->args[i],
@@ -1254,7 +1180,7 @@ static void CommandProperties(Properties* properties, uint32_t index) {
 // Of the selected character or item of the program, or of the command of the current frame
 static void DrawProperties(Rectangle bounds) {
     Properties* properties = &g_auth.properties;
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     int current = CurrentCommand();
     if (g_auth.selectedCharacter >= 0) {
         const AUTH_Character* character = &sequence->characters[g_auth.selectedCharacter];
@@ -1286,7 +1212,7 @@ void AUTHView_Draw(Rectangle area) {
 
     Font font = GuiGetFont();
     float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    const AUTH_Sequence* sequence = &g_auth.sequence;
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
     float margin = 10.0f;
     float controlsHeight = 30.0f;
     float top = area.y + margin;
@@ -1314,38 +1240,60 @@ void AUTHView_Draw(Rectangle area) {
     float x = controls.x;
     // TextFormat uses a rotating buffer, so the two times can be formatted in the same call
     const char* status = g_auth.after > 0.0f ?
-        TextFormat("Frame %u/%u + %u   %s / %s", CurrentFrame(), sequence->duration, ProgramFrame() - CurrentFrame(),
-            Text_FormatTime(g_auth.time), Text_FormatTime(Duration())) :
-        TextFormat("Frame %u/%u   %s / %s", CurrentFrame(), sequence->duration, Text_FormatTime(g_auth.time),
+        TextFormat("Frame %u/%u + %u   %s / %s", CutscenePlayer_Frame(&g_auth.player), sequence->duration, ProgramFrame() - CutscenePlayer_Frame(&g_auth.player),
+            Text_FormatTime(g_auth.player.time), Text_FormatTime(Duration())) :
+        TextFormat("Frame %u/%u   %s / %s", CutscenePlayer_Frame(&g_auth.player), sequence->duration, Text_FormatTime(g_auth.player.time),
             Text_FormatTime(Duration()));
     DrawTextEx(font, status, (Vector2) { x, controls.y + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
 }
 
 // The cutscene of the mapinfo.bin and its map, if they are known, before the rest of the status
 static const char* CutsceneText(void) {
-    const GameDB_Map* map = GameDB_MapOfFile(g_auth.mapinfoPath);
-    if (g_auth.cutscene >= 0)
-        return map != NULL ? TextFormat("Cutscene %d of %s, ", g_auth.cutscene, map->name) : TextFormat("Cutscene %d, ", g_auth.cutscene);
+    const GameDB_Map* map = GameDB_MapOfFile(g_auth.player.mapinfoPath);
+    if (g_auth.player.cutscene >= 0)
+        return map != NULL ? TextFormat("Cutscene %d of %s, ", g_auth.player.cutscene, map->name) : TextFormat("Cutscene %d, ", g_auth.player.cutscene);
     return map != NULL ? TextFormat("%s, ", map->name) : "";
 }
 
 void AUTHView_Status(ViewStatus* status) {
-    const AUTH_Sequence* sequence = &g_auth.sequence;
-    snprintf(status->file, sizeof(status->file), "%s", g_auth.path);
-    AUTHSounds_Info sounds;
-    AUTHSounds_GetInfo(&sounds);
-    AUTHMusic_Info music;
-    AUTHMusic_GetInfo(&music);
+    const AUTH_Sequence* sequence = &g_auth.player.sequence;
+    snprintf(status->file, sizeof(status->file), "%s", g_auth.player.path);
+    CutsceneSounds_Info sounds;
+    CutsceneSounds_GetInfo(&sounds);
+    CutsceneMusic_Info music;
+    CutsceneMusic_GetInfo(&music);
     char musicText[32] = "";
     if (music.music > 0)
         snprintf(musicText, sizeof(musicText), ", music %u/%u", music.found, music.music);
     snprintf(status->info, sizeof(status->info), "%s%s, %u characters, %u commands, voices %u/%u, effects %u/%u%s%s%s%s",
         CutsceneText(), Text_FormatTime(Duration()), sequence->characterCount, sequence->commandCount, sounds.voices, sounds.voiceCommands, sounds.effects, sounds.effectCommands,
-        sounds.bank[0] != '\0' ? " in " : "", sounds.bank, g_auth.program.found ? TextFormat(", program: %u node calls, sounds %u/%u",
-        g_auth.program.nodeCount, sounds.programEffects, sounds.programCommands) : "",
+        sounds.bank[0] != '\0' ? " in " : "", sounds.bank, g_auth.player.program.found ? TextFormat(", program: %u node calls, sounds %u/%u",
+        g_auth.player.program.nodeCount, sounds.programEffects, sounds.programCommands) : "",
         musicText);
     if (g_options.cutsceneCamera)
         snprintf(status->hint, sizeof(status->hint), "Click the timeline: seek");
     else
         snprintf(status->hint, sizeof(status->hint), "%s", FreeCamera_Help(&g_auth.camera));
 }
+
+// The map of the cutscene stays open behind it
+static bool KeepsOpen(const View* other) {
+    return other == &MAPINFOView_View && AUTHView_UsesMap();
+}
+
+static const ViewFormat g_formats[] = {
+    { "AUTH", ".auth", "auth", NULL, AUTHView_Open, "Cutscenes", "auth" },
+};
+
+const View AUTHView_View = {
+    .name = "Cutscene",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = AUTHView_Close,
+    .isOpen = AUTHView_IsOpen,
+    .draw = AUTHView_Draw,
+    .toolbar = AUTHView_Toolbar,
+    .status = AUTHView_Status,
+    .look = AUTHView_Look,
+    .keepsOpen = KeepsOpen,
+};

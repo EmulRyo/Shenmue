@@ -9,12 +9,6 @@
 #define HM_HEADER_SIZE  0x18
 #define HM_NODE_SIZE    0x50
 
-static float ReadFloat(const uint8_t* p) {
-    float value;
-    memcpy(&value, p, sizeof(value));
-    return value;
-}
-
 // Header: offsets of the order of the nodes (2 bytes each), of the nodes (0x50 bytes each), of the influence counts (1
 // byte per vertex, up to the end of the file), of the nodes of the influences (1 byte each) and of their weights (float)
 bool HM_LoadFromMemory(const uint8_t* data, size_t size, const char* name, HM_Skin* skin) {
@@ -35,11 +29,11 @@ bool HM_LoadFromMemory(const uint8_t* data, size_t size, const char* name, HM_Sk
         const uint8_t* p = data + nodesOffset + n * HM_NODE_SIZE;
         node->joint = data[orderOffset + n * 2];
         node->children = data[orderOffset + n * 2 + 1];
-        node->length = ReadFloat(p);
+        node->length = Bytes_ReadF32(p);
         for (int v = 0; v < 3; v++)
-            node->angles[v] = ReadFloat(p + 4 + v * 4);
+            node->angles[v] = Bytes_ReadF32(p + 4 + v * 4);
         for (int v = 0; v < 16; v++)
-            node->rest[v] = ReadFloat(p + 0x10 + v * 4);
+            node->rest[v] = Bytes_ReadF32(p + 0x10 + v * 4);
     }
 
     uint32_t vertexCount = (uint32_t)(size - countsOffset);
@@ -63,7 +57,7 @@ bool HM_LoadFromMemory(const uint8_t* data, size_t size, const char* name, HM_Sk
         for (uint32_t k = total; k < total + count; k++) {
             uint8_t node = data[indicesOffset + k];
             skin->nodes8[k] = node < HM_NODES ? node : 0;
-            skin->weights[k] = node < HM_NODES ? ReadFloat(data + weightsOffset + k * 4) : 0.0f;
+            skin->weights[k] = node < HM_NODES ? Bytes_ReadF32(data + weightsOffset + k * 4) : 0.0f;
         }
         total += count;
         skin->vertexCount = i + 1;

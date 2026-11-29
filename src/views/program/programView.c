@@ -156,7 +156,7 @@ bool ProgramView_IsOpen(void) {
 }
 
 bool ProgramView_UsesMap(void) {
-    const char* map = MAPINFOView_Path();
+    const char* map = MapScene_Path(MAPINFOView_Scene());
     return g_view.open && g_view.fromMap && map != NULL && Path_Equals(map, g_view.path);
 }
 
@@ -876,7 +876,7 @@ static void DrawProperties(Rectangle bounds) {
         if (reference->name[0] != '\0')
             Properties_Text(properties, reference->kind == SD_CAMERA ? "Character" : "Name", reference->name);
         if (reference->kind == SD_WAKE || reference->kind == SD_SLEEP || reference->kind == SD_CHARACTER)
-            GameDB_CharacterProperties(properties, reference->name);
+            Views_CharacterProperties(properties, reference->name);
         if (reference->kind == SD_CAMERA && reference->folder[0] != '\0')
             Properties_Text(properties, "Second character", reference->folder);
         else if (reference->folder[0] != '\0')
@@ -1130,3 +1130,24 @@ void ProgramView_ExportDialog(void) {
             Log_Error("Failed to export the program to %s\n", outPath);
     }
 }
+
+// The map of the program stays open behind it
+static bool KeepsOpen(const View* other) {
+    return other == &MAPINFOView_View && ProgramView_UsesMap();
+}
+
+static const ViewFormat g_formats[] = {
+    { "SCN", ".scn", NULL, NULL, ProgramView_Open, NULL, NULL },
+};
+
+const View ProgramView_View = {
+    .name = "Program",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = ProgramView_Close,
+    .isOpen = ProgramView_IsOpen,
+    .draw = ProgramView_Draw,
+    .toolbar = ProgramView_Toolbar,
+    .status = ProgramView_Status,
+    .keepsOpen = KeepsOpen,
+};

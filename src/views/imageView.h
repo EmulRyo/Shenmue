@@ -28,4 +28,7 @@ bool ImageView_Export(const char* filepath);
 // Asks where to save the image, suggesting a name from the texture and the folder of the last export (or of the texture)
 void ImageView_ExportDialog(void);
 
+// The view, for views.c
+extern const View ImageView_View;
+
 #endif

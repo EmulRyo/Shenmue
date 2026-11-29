@@ -1,0 +1,231 @@
+#include "scenario/scnCutsceneInternal.h"
+
+bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]) {
+    const SCNCutscene_Shake* shake = NULL;
+    for (uint32_t i = 0; i < cutscene->shakeCount && cutscene->shakes[i].frame <= frame; i++)
+        shake = &cutscene->shakes[i];
+    if (shake == NULL || shake->damping <= 0.0f)
+        return false;
+    // The frames of the game since the call (0x0C09F586), with random numbers that depend only on the call
+    float x = shake->x, y = shake->y;
+    uint32_t random = shake->address * 31u + shake->frame;
+    for (uint32_t k = shake->frame;; k++) {
+        if (fabsf(x) < 0.003f)
+            x = 0.0f;
+        if (fabsf(y) < 0.003f)
+            y = 0.0f;
+        if (x == 0.0f && y == 0.0f)
+            return false;
+        float moveY = y * (1.0f + (0.5f - SCNGame_RandomFloat(&random)) / 2.0f);
+        float moveX = x * (1.0f + (0.5f - SCNGame_RandomFloat(&random)) / 2.0f);
+        if (k == frame) {
+            offset[0] = moveX;
+            offset[1] = moveY;
+            return true;
+        }
+        x *= shake->damping;
+        y *= -shake->damping;
+        if (y == 0.0f || (SCNGame_Random(&random) & 1))
+            x = -x;
+    }
+}
+
+bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]) {
+    const SCNCutscene_Screen* screen = NULL;
+    for (uint32_t i = 0; i < cutscene->screenCount && cutscene->screens[i].frame <= frame; i++)
+        screen = &cutscene->screens[i];
+    if (screen == NULL)
+        return false;
+    // The game adds the step every frame from the one of the call (0x0C17451C), the second color at the last one
+    uint32_t steps = frame - screen->frame + 1;
+    for (int i = 0; i < 4; i++) {
+        if (screen->frames == 0)
+            color[i] = screen->from[i];
+        else if (steps >= screen->frames)
+            color[i] = screen->to[i];
+        else
+            color[i] = (uint8_t)(screen->from[i] + ((int32_t)screen->to[i] - screen->from[i]) * (int32_t)steps /
+                (int32_t)screen->frames);
+    }
+    return color[0] != 0;
+}
+
+uint32_t SCNCutscene_ScreenEnd(const SCNCutscene* cutscene) {
+    uint32_t end = 0;
+    for (uint32_t i = 0; i < cutscene->screenCount; i++) {
+        uint32_t last = cutscene->screens[i].frame + cutscene->screens[i].frames;
+        end = last > end ? last : end;
+    }
+    return end;
+}
+
+bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->attachCount; i++) {
+        if (cutscene->attaches[i].character == character && cutscene->attaches[i].parent != 0)
+            return true;
+    }
+    return false;
+}
+
+const SCNCutscene_Reach* SCNCutscene_ReachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t bone, uint32_t frame) {
+    const SCNCutscene_Reach* last = NULL;
+    for (uint32_t i = 0; i < cutscene->reachCount && cutscene->reaches[i].frame <= frame; i++) {
+        if (cutscene->reaches[i].character == character && cutscene->reaches[i].bone == bone)
+            last = &cutscene->reaches[i];
+    }
+    return last;
+}
+
+const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    const SCNCutscene_Attach* last = NULL;
+    for (uint32_t i = 0; i < cutscene->attachCount && cutscene->attaches[i].frame <= frame; i++) {
+        if (cutscene->attaches[i].character == character)
+            last = &cutscene->attaches[i];
+    }
+    return last;
+}
+
+const SCNCutscene_Package* SCNCutscene_PackageOf(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->packageCount; i++) {
+        if (cutscene->packages[i].character == character)
+            return &cutscene->packages[i];
+    }
+    return NULL;
+}
+
+bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->displayCount; i++) {
+        if (cutscene->displays[i].character == character)
+            return true;
+    }
+    return false;
+}
+
+bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown) {
+    bool found = false, display = *shown, active = true;
+    for (uint32_t i = 0; i < cutscene->displayCount && cutscene->displays[i].frame <= frame; i++) {
+        const SCNCutscene_Display* d = &cutscene->displays[i];
+        if (d->character != character)
+            continue;
+        found = true;
+        if (d->active)
+            active = d->on;
+        else
+            display = d->on;
+    }
+    if (found)
+        *shown = display && active;
+    return found;
+}
+
+bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float* opacity) {
+    bool found = false;
+    for (uint32_t i = 0; i < cutscene->fadeCount && cutscene->fades[i].frame <= frame; i++) {
+        const SCNCutscene_Fade* f = &cutscene->fades[i];
+        if (f->kind == SCNCUTSCENE_FADE_CHARACTER && f->target == character) {
+            *opacity = f->value;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]) {
+    bool found = false;
+    for (uint32_t i = 0; i < cutscene->scaleCount && cutscene->scales[i].frame <= frame; i++) {
+        if (cutscene->scales[i].character == character) {
+            memcpy(scale, cutscene->scales[i].scale, sizeof(cutscene->scales[i].scale));
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state) {
+    if (!cutscene->mapFollowed || setup == NULL)
+        return false;
+    *state = cutscene->mapStart;
+    for (uint32_t i = 0; i < cutscene->mapCallCount && cutscene->mapCalls[i].frame <= (int32_t)frame; i++)
+        SCNMap_Apply(setup, state, &cutscene->mapCalls[i]);
+    SCNMap_Advance(state, (int32_t)frame);
+    return true;
+}
+
+bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t frame, bool* shown, float* opacity) {
+    bool found = false;
+    for (uint32_t i = 0; i < cutscene->fadeCount && cutscene->fades[i].frame <= frame; i++) {
+        const SCNCutscene_Fade* f = &cutscene->fades[i];
+        if (f->kind == SCNCUTSCENE_FADE_CHARACTER || f->target != slot)
+            continue;
+        if (f->kind == SCNCUTSCENE_SHOW_MAP_MODEL)
+            *shown = f->value != 0.0f;
+        else
+            *opacity = f->value;
+        found = true;
+    }
+    return found;
+}
+
+bool SCNCutscene_MovesCharacter(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->nodeCount; i++) {
+        if (cutscene->nodes[i].character == character)
+            return true;
+    }
+    return false;
+}
+
+bool SCNCutscene_PlacesCharacter(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->placeCount; i++) {
+        if (cutscene->places[i].character == character)
+            return true;
+    }
+    return false;
+}
+
+bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float position[3], float angle[3]) {
+    bool placed = false;
+    for (uint32_t i = 0; i < cutscene->placeCount && cutscene->places[i].frame <= frame; i++) {
+        const SCNCutscene_Place* p = &cutscene->places[i];
+        if (p->character != character)
+            continue;
+        placed = true;
+        bool add = (p->flags & SCNCUTSCENE_PLACE_ADD) != 0;
+        for (int v = 0; v < 3; v++) {
+            if (!(p->known & (1 << v)))
+                continue;
+            float value;
+            if (p->angle)
+                value = (int32_t)p->values[v] * 360.0f / 65536.0f;
+            else
+                memcpy(&value, &p->values[v], sizeof(value));
+            float* target = p->angle ? &angle[v] : &position[v];
+            *target = add ? *target + value : value;
+        }
+    }
+    return placed;
+}
+
+bool SCNCutscene_NodeAt(const SCNCutscene* cutscene, uint32_t character, uint16_t node, uint32_t frame,
+    SCNCutscene_Transform* transform) {
+    bool moved = false;
+    for (uint32_t i = 0; i < cutscene->nodeCount && cutscene->nodes[i].frame <= frame; i++) {
+        const SCNCutscene_Node* n = &cutscene->nodes[i];
+        if (n->character != character || n->node != node)
+            continue;
+        moved = true;
+        for (int v = 0; v < 3; v++) {
+            if (!(n->known & (1 << v)))
+                continue;
+            if (n->field == SCNCUTSCENE_ROTATION) {
+                int32_t value = (int32_t)n->values[v];
+                transform->rotation[v] = n->add ? transform->rotation[v] + value : value;
+            } else {
+                float value;
+                memcpy(&value, &n->values[v], sizeof(value));
+                float* target = n->field == SCNCUTSCENE_POSITION ? &transform->position[v] : &transform->scale[v];
+                *target = n->add ? *target + value : value;
+            }
+        }
+    }
+    return moved;
+}

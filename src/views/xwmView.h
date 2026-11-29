@@ -19,4 +19,7 @@ void XWMView_Status(ViewStatus* status);
 // Adds its actions to the toolbar
 void XWMView_Toolbar(void);
 
+// The view, for views.c
+extern const View XWMView_View;
+
 #endif

@@ -14,7 +14,7 @@
 #include "formats/script/chrt.h"
 #include "render/bounds.h"
 #include "render/mt5Render.h"
-#include "render/freeCamera.h"
+#include "ui/freeCamera.h"
 #include "render/scene3D.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
@@ -461,7 +461,7 @@ static void DrawProperties(Rectangle bounds) {
     const float* p = info->position;
     Properties_Begin(properties, bounds, TextFormat("Character %s", GameDB_CharacterDisplay(info->id)));
     Properties_Text(properties, "ID", info->id);
-    GameDB_CharacterProperties(properties, info->id);
+    Views_CharacterProperties(properties, info->id);
     Properties_Text(properties, "Image", info->image != NULL ? info->image : "none");
     // The characters not positioned stay in their row
     bool changed = false;
@@ -561,3 +561,24 @@ void CHRTView_Status(ViewStatus* status) {
         g_options.hideSleeping ? ", sleeping hidden" : "");
     snprintf(status->hint, sizeof(status->hint), "%s, click a label: select", FreeCamera_Help(&g_view.camera));
 }
+
+// The script is also printed
+static bool OpenFile(const char* filepath) {
+    CHRT_Print(filepath);
+    return CHRTView_Open(filepath);
+}
+
+static const ViewFormat g_formats[] = {
+    { "CHRT", ".chrt", "chrt", NULL, OpenFile, "Scripts", "chrt" },
+};
+
+const View CHRTView_View = {
+    .name = "CHRT",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = CHRTView_Close,
+    .isOpen = CHRTView_IsOpen,
+    .draw = CHRTView_Draw,
+    .toolbar = CHRTView_Toolbar,
+    .status = CHRTView_Status,
+};

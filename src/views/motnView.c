@@ -15,7 +15,7 @@
 #include "core/path.h"
 #include "core/text.h"
 #include "formats/animation/motn.h"
-#include "render/freeCamera.h"
+#include "ui/freeCamera.h"
 #include "render/mt5Export.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
@@ -659,3 +659,19 @@ void MOTNView_Status(ViewStatus* status) {
         g_view.bank.firstID + g_view.bank.count, g_view.selected >= 0 ? ", " : "", g_view.selected >= 0 ? g_view.bank.names[g_view.selected] : "");
     snprintf(status->hint, sizeof(status->hint), "%s", FreeCamera_Help(&g_view.camera));
 }
+
+static const ViewFormat g_formats[] = {
+    { "MOTN", ".motn", NULL, NULL, MOTNView_Open, "Motions", "motn,bin" },
+    { "MOTN", NULL, NULL, "motion.bin", MOTNView_Open, NULL, NULL },
+};
+
+const View MOTNView_View = {
+    .name = "MOTN",
+    .formatCount = 2,
+    .formats = g_formats,
+    .close = MOTNView_Close,
+    .isOpen = MOTNView_IsOpen,
+    .draw = MOTNView_Draw,
+    .toolbar = MOTNView_Toolbar,
+    .status = MOTNView_Status,
+};

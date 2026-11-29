@@ -1,0 +1,355 @@
+#include "core/log.h"
+#include "game/lineWalk.h"
+#include "game/mapDate.h"
+#include "game/mapScene.h"
+#include "render/skyRender.h"
+#include "render/waterRender.h"
+#include "render/weatherRender.h"
+#include "scenario/scnDisplay.h"
+
+static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (its shader is created at the first draw)
+static SkyRender g_fadeRender;  // The sky that appears in a crossfade
+static bool g_skyRenderInit;
+static WeatherRender g_weatherRender;   // The particles of the rain and the snow, kept from a map to the next
+static WaterRender g_waterRender;       // The surface of water of the program
+static LineWalk g_walks[SCNDISPLAY_WALKS];          // Of the characters that follow a path, by path of the display
+static SCNDisplay_Walk g_walkPaths[SCNDISPLAY_WALKS]; // Their path, to start again when it changes
+static bool g_weatherRenderInit;
+
+bool MapScene_WalkTransform(uint32_t id, float y, float frame, Matrix* transform) {
+    const SCNDisplay* display = MapDate_Display();
+    for (uint32_t i = 0; display != NULL && i < display->walkCount; i++) {
+        const SCNDisplay_Walk* path = &display->walks[i];
+        if (path->character != id || path->speed <= 0.0f)
+            continue;
+        // From the start again for another path (another map or date)
+        LineWalk* walk = &g_walks[i];
+        if (memcmp(&g_walkPaths[i], path, sizeof(*path)) != 0) {
+            g_walkPaths[i] = *path;
+            LineWalk_Start(walk, path, y);
+        }
+        LineWalk_Advance(walk, path, frame > 0.0f ? (uint32_t)frame : 0);
+        float angles[3], position[3] = { walk->position[0], y, walk->position[2] };
+        LineWalk_Angles(walk, angles);
+        *transform = Scene3D_PlaceTransform(0.0f, angles, position);
+        return true;
+    }
+    return false;
+}
+
+// The instance of a character of the map that follows a path of the program, at the height of its script
+static void WalkInstance(const MapCharacter* character, float frame, MT5Render_Instance* instance) {
+    const char* id = character->info.id;
+    if (strlen(id) != 4 || character->info.human)
+        return;
+    uint32_t idValue = (uint32_t)(uint8_t)id[0] | (uint32_t)(uint8_t)id[1] << 8 | (uint32_t)(uint8_t)id[2] << 16 |
+        (uint32_t)(uint8_t)id[3] << 24;
+    if (MapScene_WalkTransform(idValue, character->info.position[1], frame, &instance->transform))
+        instance->center = Vector3Transform(instance->model->mesh.center, instance->transform);
+}
+
+// The surface of water of the program, if any
+static void DrawWater(MapScene* scene, float frame) {
+    const SCNDisplay* display = MapDate_Display();
+    if (display == NULL || !display->water.present)
+        return;
+    char content[1024];
+    if (!MapProgram_ContentFolder(scene->filename, content, sizeof(content)) ||
+        !WaterRender_Load(&g_waterRender, TextFormat("%s/%s", content, display->water.texture)))
+        return;
+    WaterRender_Draw(&g_waterRender, &display->water, frame);
+}
+
+// The visible instances: the models of the map, the doors and the characters (only the visible ones have an instance),
+// with the changes of another view if it isn't NULL
+static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes* changes) {
+    if (scene->visibleInstances == NULL)
+        return;
+    // The fog of the weather module or of the FOG chunk, and the light of the weather module, with the sky
+    SCNSky_Air air = { 0 };
+    bool hasAir = scene->options->sky && MapSceneDate_Air(scene, &air);
+    MAPINFO_Fog source = { 0 };
+    MT5Render_Fog fog = { 0 };
+    bool hasFog = changes != NULL && changes->fog != NULL ? changes->fog->present : MapSceneDate_Fog(scene, &source);
+    if (changes != NULL && changes->fog != NULL)
+        source = *changes->fog;
+    if (scene->options->sky && hasFog)
+        fog = (MT5Render_Fog) { true, source.nearDistance, source.farDistance, source.density, { ((source.color >> 16) & 0xFF) / 255.0f,
+            ((source.color >> 8) & 0xFF) / 255.0f, (source.color & 0xFF) / 255.0f } };
+    MT5Render_SetFog(&scene->render, &fog);
+    scene->fog = fog;
+    // The characters lit by the lights of the other view, by the weather module (its ambient light and the intensity of
+    // its light 0, shown with the direction and the color of its tables, which the game doesn't set), or by the map.
+    // The models of the map and the doors are lit by the lights of the interiors too, else from the camera: only their
+    // triangles without vertex colors, as in the game (e.g. most of the room of scene/02/toki), and without the light
+    // that the game gives to each person
+    const MT5Render_Lighting* lighting = NULL;
+    const MT5Render_Lighting* mapLighting = NULL;
+    if (changes != NULL) {
+        lighting = changes->lighting;
+        mapLighting = lighting;
+    }
+    else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT)) {
+        MT5Render_Lighting* airLighting = &scene->airLighting;
+        Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
+        *airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
+            { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
+        lighting = airLighting;
+    }
+    else if (scene->options->lights && scene->renderLights != NULL && !MapScene_IsOutdoorGroup(scene, 0)) {
+        scene->lighting.lightCount = MapScene_GroupLights(scene, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
+        scene->lighting.lights = scene->renderLights;
+        scene->lighting.fromCamera = MapScene_CharacterLight(scene, 0, scene->lighting.sunColor);
+        lighting = &scene->lighting;
+        mapLighting = lighting;
+    }
+    if (mapLighting != NULL && mapLighting->fromCamera) {
+        scene->mapLighting = *mapLighting;
+        scene->mapLighting.fromCamera = false;
+        memset(scene->mapLighting.sunColor, 0, sizeof(scene->mapLighting.sunColor));
+        mapLighting = &scene->mapLighting;
+    }
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < scene->mapModelCount && MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1); i++) {
+        if (!MapScene_Visible(scene, MAPSCENE_MAP_MODEL, (int32_t)i))
+            continue;
+        bool shown = !MapSceneDate_IsHidden(scene, i), loaded;
+        float fade = 0.0f;
+        int slot = MapSceneDate_ModelSlot(scene, i, &loaded);
+        // The slot of the model in the state of the other view
+        if (changes != NULL && changes->mapModelSlot != NULL && scene->mapModelFiles != NULL &&
+            changes->mapModelSlot(scene->mapModelPackages[i], scene->mapModelFiles[i], &slot)) {
+            if (slot < 0)
+                continue;
+            shown = !MapSceneDate_IsSlotHidden(scene, slot);
+        }
+        if (changes != NULL && changes->mapModel != NULL && slot >= 0)
+            changes->mapModel(slot, &shown, &fade);
+        if (!shown || fade >= 1.0f)
+            continue;
+        scene->visibleInstances[count] = scene->instances[i];
+        scene->visibleInstances[count].lighting = mapLighting;
+        scene->visibleInstances[count++].fade = fade;
+    }
+    for (uint32_t i = 0; i < scene->file.doorCount && MapScene_Visible(scene, MAPSCENE_DOOR, -1); i++) {
+        if (scene->doorInstances[i] >= 0 && MapScene_Visible(scene, MAPSCENE_DOOR, (int32_t)i)) {
+            scene->visibleInstances[count] = scene->instances[scene->doorInstances[i]];
+            scene->visibleInstances[count].frame = MapSceneDate_IsDoorClosed(scene, i) ? MT5MESH_FRAME_CLOSE : MT5MESH_FRAME_OPEN;
+            scene->visibleInstances[count++].lighting = mapLighting;
+        }
+    }
+    // In the order of MapSceneModels_ShowCharacters, which gives an instance to the shown characters with a model; those
+    // that follow a path placed at the frame
+    float frame = changes != NULL ? changes->frame : scene->time * 30.0f;
+    uint32_t instance = scene->characterInstances;
+    for (uint32_t i = 0; i < scene->characterCount && instance < scene->instanceCount && MapScene_Visible(scene, MAPSCENE_CHARACTER, -1); i++) {
+        const MapCharacter* character = &scene->characters[i];
+        if (!character->shown || character->model < 0 || !MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)i))
+            continue;
+        float fade = changes != NULL && changes->characterFade != NULL ? changes->characterFade(character->info.id) : 0.0f;
+        if (fade < 1.0f) {
+            scene->visibleInstances[count] = scene->instances[instance];
+            WalkInstance(character, frame, &scene->visibleInstances[count]);
+            // The objects (e.g. the doors DOOR and DOR2 of scene/02/toki) are lit as the map, without the light of the people
+            scene->visibleInstances[count].lighting = character->info.human || mapLighting == NULL ? lighting : mapLighting;
+            scene->visibleInstances[count++].fade = fade;
+        }
+        instance++;
+    }
+    if (count > 0)
+        MT5Render_DrawInstances(&scene->render, scene->visibleInstances, count, camera);
+    if (MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1))
+        DrawWater(scene, frame);
+}
+
+uint32_t MapScene_LightCount(MapScene* scene) {
+    return scene != NULL ? scene->file.lightCount : 0;
+}
+
+bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group) {
+    return scene != NULL && group < scene->file.lightGroupCount && scene->file.lightGroups[group].mode == MAPINFO_LIGHTS_OUTDOOR;
+}
+
+// The ambient color is the last 3 values of the group
+uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max) {
+    for (int c = 0; c < 3; c++)
+        ambient[c] = scene != NULL && group < scene->file.lightGroupCount ? scene->file.lightGroups[group].ambient[c + 1] : 1.0f;
+    if (scene == NULL)
+        return 0;
+    const MAPINFO_File* file = &scene->file;
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < file->lightCount && count < max; i++) {
+        const MAPINFO_Light* light = &file->lights[i];
+        if (light->group != group || !light->on)
+            continue;
+        MT5Render_Light* l = &lights[count];
+        for (int c = 0; c < 3; c++) {
+            l->position[c] = light->position[c];
+            l->color[c] = light->color[c];
+        }
+        l->intensity = light->intensity;
+        l->fullRange = light->range * light->full;
+        l->range = light->range;
+        if (ids != NULL)
+            ids[count] = light->id;
+        count++;
+    }
+    return count;
+}
+
+// The game sets this light of each character before drawing it (code at 0x0C1450E0 in 1ST_READ.BIN PAL): by default a
+// directional light from the camera to the character (0x0C144CD8), whatever its state in the group, with the color that
+// the game gives it (0.3 gray, set at 0x0C144A34) instead of the one of the group, and the intensity of the group
+bool MapScene_CharacterLight(MapScene* scene, uint32_t group, float color[3]) {
+    if (scene == NULL)
+        return false;
+    const MAPINFO_File* file = &scene->file;
+    for (uint32_t i = 0; i < file->lightCount; i++) {
+        const MAPINFO_Light* light = &file->lights[i];
+        if (light->group == group && light->id == MAPSCENE_CHARACTER_LIGHT) {
+            for (int c = 0; c < 3; c++)
+                color[c] = MAPSCENE_CHARACTER_LIGHT_COLOR * light->intensity;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* MapScene_Path(MapScene* scene) {
+    return scene != NULL ? scene->filename : NULL;
+}
+
+void MapScene_DrawMap(MapScene* scene, Camera3D camera, const MapScene_Changes* changes) {
+    if (scene == NULL)
+        return;
+    scene->fog = (MT5Render_Fog) { 0 };
+    DrawModels(scene, camera, changes);
+}
+
+const MT5Render_Fog* MapScene_Fog(MapScene* scene) {
+    static const MT5Render_Fog off = { 0 };
+    return scene != NULL ? &scene->fog : &off;
+}
+
+const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setup) {
+    const SCNMap_Setup* own = scene != NULL ? MapDate_Map() : NULL;
+    if (own == NULL || setup == NULL || own->packageCount != setup->packageCount)
+        return NULL;
+    // The slots of the state give the packages by their index
+    for (uint32_t i = 0; i < own->packageCount; i++) {
+        if (strcmp(own->packages[i].name, setup->packages[i].name) != 0)
+            return NULL;
+    }
+    const SCNDisplay* display = scene->hasDate ? MapDate_Display() : NULL;
+    return display != NULL && display->mapFollowed ? display : NULL;
+}
+
+// The file of a sky: in the folder of the map (e.g. scroll69.spr of scene/03/mend), else in the sprite folder of the
+// content folder. Returns false if it isn't found
+static bool SkyPath(MapScene* scene, const char* name, char* path, size_t size) {
+    char lower[SCNSKY_FILE_SIZE];
+    snprintf(lower, sizeof(lower), "%s", TextToLower(name));
+    snprintf(path, size, "%s/%s", GetDirectoryPath(scene->filename), lower);
+    if (FileExists(path))
+        return true;
+    char content[1024];
+    if (!MapProgram_ContentFolder(scene->filename, content, sizeof(content)))
+        return false;
+    snprintf(path, size, "%s/sprite/%s", content, lower);
+    return FileExists(path);
+}
+
+// The file of a scroll of a state of the map (scnMap.h): SCROLLnn.SPR, or the one of the weather at the date. NULL for
+// none or if not known
+static const char* ScrollFile(MapScene* scene, int scroll) {
+    if (scroll >= 0)
+        return TextFormat("SCROLL%02d.SPR", scroll);
+    if (scroll == SCNMAP_SCROLL_WEATHER)
+        return SCNSky_WeatherFile(SCNSky_WeatherSky(MapDate_Weather(), &scene->options->gameDate));
+    return NULL;
+}
+
+// The sky of the map seen from the camera, in the view, if it is shown: as a state of the map leaves it at a frame (the
+// scroll shown, and the one that appears in a crossfade over it), or as found in the program and the chunks of the map
+// (state NULL, or its scroll not known). Over it the colors of the background that the weather module sets every frame,
+// or else those of the state; below it, the clear color of the state if its flag is set
+static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNMap_State* state, int32_t frame) {
+    if (!scene->options->sky || (state != NULL && state->skyHidden == SCNMAP_SET))
+        return;
+    const char* name = state != NULL ? ScrollFile(scene, state->scroll) : NULL;
+    if (name == NULL)
+        name = MapSceneDate_SkyFile(scene);
+    char path[1200];
+    if (name == NULL || !SkyPath(scene, name, path, sizeof(path)))
+        return;
+    if (!g_skyRenderInit) {
+        SkyRender_Init(&g_skyRender);
+        SkyRender_Init(&g_fadeRender);
+        g_skyRenderInit = true;
+    }
+    SCNSky_Air air;
+    uint32_t top = 0, bottom = 0;
+    if ((scene->sky.air & SCNSKY_AIR_BACK) && MapSceneDate_Air(scene, &air)) {
+        top = air.fog.top;
+        bottom = air.fog.bottom;
+    } else if (state != NULL && state->back == SCNMAP_SET) {
+        top = state->backColors[0];
+        bottom = state->backColors[2];
+    }
+    bool clear = state != NULL && state->clear == SCNMAP_SET && state->clearFlag && state->clearColorSet == SCNMAP_SET;
+    if (!SkyRender_Load(&g_skyRender, path))
+        return;
+    SkyRender_Draw(&g_skyRender, camera, view, scene->sky.offset, top, bottom, 1.0f, clear ? &state->clearColor : NULL);
+    const char* fade = state != NULL && state->fading ? ScrollFile(scene, state->fadeScroll) : NULL;
+    if (fade != NULL && SkyPath(scene, fade, path, sizeof(path)) && SkyRender_Load(&g_fadeRender, path))
+        SkyRender_Draw(&g_fadeRender, camera, view, scene->sky.offset, top, bottom, SCNMap_FadeAlpha(state, frame),
+            clear ? &state->clearColor : NULL);
+}
+
+// The rain and the snow of a state of the map at a frame (NULL, INT32_MIN: those of the program at the date), seen from
+// camera in a view of an aspect ratio, inside the 3D mode, the particles moved by a number of frames
+static void DrawWeather(MapScene* scene, Camera3D camera, float aspect, const SCNMap_State* state, int32_t frame, float frames) {
+    SCNWeather weather;
+    if (!scene->options->weather || !MapSceneDate_Weather(scene, state, frame, &weather))
+        return;
+    SCNMap_State merged;
+    state = MapSceneDate_WeatherState(scene, state, &merged);
+    if (!g_weatherRenderInit) {
+        WeatherRender_Init(&g_weatherRender);
+        g_weatherRenderInit = true;
+    }
+    char path[1200];
+    if (SkyPath(scene, "W_SNOW.PVR", path, sizeof(path)))
+        WeatherRender_LoadSnow(&g_weatherRender, path);
+    // The volumes without particles, in the coordinates of the game (those of the scene)
+    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    float position[3] = { camera.position.x, camera.position.y, camera.position.z };
+    float look[3] = { forward.x, forward.y, forward.z }, up[3] = { camera.up.x, camera.up.y, camera.up.z };
+    float tanY = tanf(camera.fovy * DEG2RAD * 0.5f);
+    SCNMap_Volume volumes[SCNMAP_VOLUMES];
+    uint32_t count = SCNWeather_Volumes(state, MapDate_Program(), position, look, up, tanY * aspect, tanY, volumes);
+    SCNMap_Volume set[SCNMAP_VOLUMES];
+    uint32_t setCount = 0;
+    for (int v = 0; v < SCNMAP_VOLUMES && count > 0; v++) {
+        if (volumes[v].set == SCNMAP_SET)
+            set[setCount++] = volumes[v];
+    }
+    WeatherRender_Update(&g_weatherRender, &weather, frames);
+    WeatherRender_Draw(&g_weatherRender, camera, &weather, set, setCount);
+}
+
+void MapScene_DrawWeather(MapScene* scene, Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame, float frames) {
+    if (scene != NULL)
+        DrawWeather(scene, camera, area.height > 0.0f ? area.width / area.height : 1.0f, state, (int32_t)frame, frames);
+}
+
+void MapScene_DrawSky(MapScene* scene, Camera3D camera, Rectangle area) {
+    if (scene != NULL)
+        DrawSky(scene, camera, area, MapSceneDate_MapState(scene, false), INT32_MIN);
+}
+
+void MapScene_DrawSkyState(MapScene* scene, Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame) {
+    if (scene != NULL)
+        DrawSky(scene, camera, area, state, (int32_t)frame);
+}
+

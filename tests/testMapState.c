@@ -80,7 +80,7 @@ static const SCNCutscene_Hand* CarriedHand(const SCNCutscene* cutscene, uint32_t
     const SCNCutscene_Hand* last = NULL;
     for (uint32_t i = 0; i < cutscene->handCount; i++) {
         const SCNCutscene_Hand* hand = &cutscene->hands[i];
-        if (hand->carried && hand->character == character && hand->side == side && hand->function == SCNCUTSCENE_HAND)
+        if (hand->carried && hand->character == character && hand->side == side && hand->function == SCNGAME_HAND)
             last = hand;
     }
     return last;
@@ -266,7 +266,7 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
             const SCNCutscene_Bank* stream = NULL;
             for (uint32_t i = 0; i < cutscene.bankCount; i++) {
                 const SCNCutscene_Bank* bank = &cutscene.banks[i];
-                if (bank->function == SCNCUTSCENE_STREAM && bank->slot == SCNCUTSCENE_STREAM_SLOT &&
+                if (bank->function == SCNGAME_STREAM && bank->slot == SCNCUTSCENE_STREAM_SLOT &&
                     (bank->carried || bank->frame == 0))
                     stream = bank;
             }

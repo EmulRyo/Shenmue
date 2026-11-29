@@ -201,15 +201,6 @@ const char* GameDB_CharacterPlace(const char* id) {
     return buffer;
 }
 
-void GameDB_CharacterProperties(Properties* properties, const char* id) {
-    const char* name = GameDB_CharacterName(id);
-    const char* place = GameDB_CharacterPlace(id);
-    if (name != NULL)
-        Properties_Text(properties, "Name", name);
-    if (place != NULL)
-        Properties_Text(properties, "Location", place);
-}
-
 const GameDB_Map* GameDB_FindMap(const char* id, const char* ipac) {
     Load();
     if (id == NULL || id[0] == '\0')

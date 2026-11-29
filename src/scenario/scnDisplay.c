@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "core/bytes.h"
 #include "formats/map/mapinfo.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnVm.h"
@@ -66,26 +67,6 @@ static void AccessRecords(Context* c, const VM_Call* call, uint8_t* path, VM_Mem
     }
 }
 
-// A string of the data of the program, empty if the value isn't the address of one
-static void ProgramString(const BC_Program* program, uint32_t value, char* text, size_t size) {
-    text[0] = '\0';
-    int64_t offset = VM_DataOffset(program, value);
-    if (offset < 0)
-        return;
-    const SCN_Header* header = &program->scn->header;
-    const uint8_t* data = program->scn->data;
-    uint32_t start = header->dataStart + (uint32_t)offset, end = header->end < header->size ? header->end : header->size;
-    size_t length = 0;
-    for (uint32_t i = start; i < end && data[i] != '\0' && length + 1 < size; i++) {
-        if (data[i] < 0x20 || data[i] > 0x7E) {
-            text[0] = '\0';
-            return;
-        }
-        text[length++] = (char)data[i];
-    }
-    text[length] = '\0';
-}
-
 static bool SameName(const char* a, const char* b) {
     for (; *a != '\0' && *b != '\0'; a++, b++) {
         if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
@@ -98,10 +79,6 @@ static void AddPackage(SCNDisplay* display, const char* name) {
     if (name[0] == '\0' || SCNDisplay_Loads(display, name) || display->packageCount == SCNDISPLAY_PACKAGES)
         return;
     snprintf(display->packages[display->packageCount++], SCNDISPLAY_NAME_SIZE, "%s", name);
-}
-
-static bool Known(const VM_Call* call, uint32_t argument) {
-    return argument < call->count && (call->known & (1u << argument));
 }
 
 // The slots that the models of the packages take the first time they are loaded, and the first scroll shown
@@ -121,12 +98,6 @@ static void NoteState(const SCNMap_Setup* map, const SCNMap_State* state, SCNDis
         if (display->volumes[t].set != SCNMAP_SET && state->volumes[t].set == SCNMAP_SET)
             display->volumes[t] = state->volumes[t];
     }
-}
-
-static float FloatOf(uint32_t bits) {
-    float value;
-    memcpy(&value, &bits, sizeof(value));
-    return value;
 }
 
 static uint32_t WordAt(const uint8_t* bytes) {
@@ -157,7 +128,7 @@ static void ReadWalks(const BC_Program* program, SCNDisplay* display) {
     uint32_t size = header->end - header->dataStart;
     for (uint32_t c = 0; c < program->callCount; c++) {
         const SH4_Call* call = &program->calls[c];
-        if (call->kind != SH4_CALL_GAME || call->id != SCNDISPLAY_LINE_WALK || !IsConstantArgument(call, 0) ||
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_LINE_WALK || !IsConstantArgument(call, 0) ||
             call->arguments[0].value != SCNDISPLAY_WALK_START || !IsConstantArgument(call, 1) || call->argumentCount < 3 ||
             call->arguments[2].kind != SH4_VALUE_DATA || display->walkCount >= SCNDISPLAY_WALKS ||
             SCNDisplay_FindWalk(display, call->arguments[1].value) != NULL)
@@ -175,7 +146,7 @@ static void ReadWalks(const BC_Program* program, SCNDisplay* display) {
             if (i == SCNDISPLAY_WALK_POINTS || offset + SCNDISPLAY_WALK_POINT_SIZE > size)
                 break;
             for (int v = 0; v < 3; v++)
-                path.points[i][v] = FloatOf(WordAt(data + offset + 4 + v * 4));
+                path.points[i][v] = Bytes_FloatFromBits(WordAt(data + offset + 4 + v * 4));
             path.pointCount++;
         }
         if (ended && path.pointCount > 0)
@@ -183,18 +154,18 @@ static void ReadWalks(const BC_Program* program, SCNDisplay* display) {
     }
     for (uint32_t c = 0; c < program->callCount; c++) {
         const SH4_Call* call = &program->calls[c];
-        if (call->kind != SH4_CALL_GAME || call->id != SCNDISPLAY_LINE_WALK || !IsConstantArgument(call, 0) ||
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_LINE_WALK || !IsConstantArgument(call, 0) ||
             call->arguments[0].value != SCNDISPLAY_WALK_SPEED || !IsConstantArgument(call, 1) || !IsConstantArgument(call, 2))
             continue;
         SCNDisplay_Walk* walk = (SCNDisplay_Walk*)SCNDisplay_FindWalk(display, call->arguments[1].value);
         if (walk != NULL && walk->speed == 0.0f)
-            walk->speed = FloatOf(call->arguments[2].value);
+            walk->speed = Bytes_FloatFromBits(call->arguments[2].value);
     }
 }
 
 static void Water(Context* c, const VM_Call* call, const VM_Memory* memory) {
     SCNDisplay_Water* water = &c->display->water;
-    if (!Known(call, 0))
+    if (!VM_Known(call, 0))
         return;
     if (call->values[0] == SCNDISPLAY_WATER_CREATE && !water->present && call->count >= 8 && (call->known & 0x7E) == 0x7E) {
         uint8_t bytes[12];
@@ -202,19 +173,19 @@ static void Water(Context* c, const VM_Call* call, const VM_Memory* memory) {
         if (!VM_ReadMemory(memory, call->values[1], sizeof(bytes), bytes, &known) || known != 0xFFF)
             return;
         char folder[SCNDISPLAY_WATER_NAME], name[SCNDISPLAY_WATER_NAME];
-        *water = (SCNDisplay_Water) { true, { 0 }, "", "", FloatOf(call->values[6]), { 16.0f, 16.0f }, { 0 },
+        *water = (SCNDisplay_Water) { true, { 0 }, "", "", Bytes_FloatFromBits(call->values[6]), { 16.0f, 16.0f }, { 0 },
             { 255, 255, 255, 255 } };
         for (int v = 0; v < 3; v++)
-            water->position[v] = FloatOf(WordAt(bytes + v * 4));
-        ProgramString(c->program, call->values[2], folder, sizeof(folder));
-        ProgramString(c->program, call->values[3], name, sizeof(name));
+            water->position[v] = Bytes_FloatFromBits(WordAt(bytes + v * 4));
+        VM_DataString(c->program, call->values[2], folder, sizeof(folder));
+        VM_DataString(c->program, call->values[3], name, sizeof(name));
         snprintf(water->texture, sizeof(water->texture), "%s/%s", folder, name);
-        ProgramString(c->program, call->values[4], folder, sizeof(folder));
-        ProgramString(c->program, call->values[5], name, sizeof(name));
+        VM_DataString(c->program, call->values[4], folder, sizeof(folder));
+        VM_DataString(c->program, call->values[5], name, sizeof(name));
         snprintf(water->model, sizeof(water->model), "%s/%s", folder, name);
     } else if (call->values[0] == SCNDISPLAY_WATER_TILES && water->present && call->count >= 8 && (call->known & 0xFC) == 0xFC) {
         for (int i = 0; i < 2; i++)
-            water->spacing[i] = FloatOf(call->values[2 + i]);
+            water->spacing[i] = Bytes_FloatFromBits(call->values[2 + i]);
         for (int i = 0; i < 4; i++)
             water->tiles[i] = (int32_t)call->values[4 + i];
     } else if (call->values[0] == SCNDISPLAY_WATER_COLOR && water->present && call->count >= 6 && (call->known & 0x3C) == 0x3C) {
@@ -230,7 +201,7 @@ static void NoteMap(Context* c, VM_Memory* memory) {
 }
 
 bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_Answer* answer) {
-    if (call->id == SCNDISPLAY_GET_DATE && Known(call, 0)) {
+    if (call->id == SCNGAME_GET_DATE && VM_Known(call, 0)) {
         const uint8_t bytes[7] = { (uint8_t)(time->year - 1900), (uint8_t)time->month, (uint8_t)time->day, 0,
             (uint8_t)time->hour, (uint8_t)time->minute, 0 };
         answer->address = call->values[0];
@@ -239,7 +210,7 @@ bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_
         answer->knownBytes = 0x77;  // The day of the week isn't given
         return true;
     }
-    if (call->id == SCNDISPLAY_WEATHER && Known(call, 0) && Known(call, 1) && call->values[0] == SCNDISPLAY_EVENTS_OP &&
+    if (call->id == SCNGAME_WEATHER && VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == SCNDISPLAY_EVENTS_OP &&
         call->values[1] <= 5) {
         uint32_t n = call->values[1];
         answer->known = true;
@@ -253,23 +224,23 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
     VM_Answer* answer) {
     Context* c = context;
     switch (call->id) {
-    case SCNDISPLAY_GET_DATE:
+    case SCNGAME_GET_DATE:
         if (SCNDisplay_AnswerTime(c->time, call, answer))
             c->display->dateQueries++;
         break;
-    case SCNDISPLAY_WEATHER:
+    case SCNGAME_WEATHER:
         if (SCNDisplay_AnswerTime(c->time, call, answer))
             c->display->eventQueries++;
         break;
-    case SCNDISPLAY_MAP_MODEL:
-        if (!yielded && Known(call, 0) && call->values[0] < SCNDISPLAY_SLOTS) {
+    case SCNGAME_MAP_DISPLAY:
+        if (!yielded && VM_Known(call, 0) && call->values[0] < SCNDISPLAY_SLOTS) {
             PathSlots slots;
             memcpy(&slots, path, sizeof(slots));
             uint32_t bit = 1u << call->values[0];
             slots.set |= bit;
             slots.shown &= ~bit;
             slots.computed &= ~bit;
-            if (!Known(call, 1))
+            if (!VM_Known(call, 1))
                 slots.computed |= bit;
             else if (call->values[1] != 0)
                 slots.shown |= bit;
@@ -277,23 +248,23 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
             c->display->slotCalls++;
         }
         break;
-    case SCNDISPLAY_PACKAGE:
+    case SCNGAME_PACKAGE:
         // As at the start of the map: no package of the program is loaded, and a load is accepted and finishes at once
         // (the programs wait for it in loops), so that the branches of the loads follow only one way
-        if (Known(call, 0) && Known(call, 1) && call->values[0] == 0) {
-            if (call->values[1] == 0 && Known(call, 3)) {
+        if (VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == 0) {
+            if (call->values[1] == 0 && VM_Known(call, 3)) {
                 char name[SCNDISPLAY_NAME_SIZE];
-                ProgramString(c->program, call->values[3], name, sizeof(name));
+                VM_DataString(c->program, call->values[3], name, sizeof(name));
                 AddPackage(c->display, name);
                 *answer = (VM_Answer) { .known = true, .value = 1 };
             } else if (call->values[1] == 2 || call->values[1] == 5)
                 *answer = (VM_Answer) { .known = true, .value = 0 };
         }
         break;
-    case SCNDISPLAY_ARRAY_ACCESS:
+    case SCNGAME_ARRAY_ACCESS:
         AccessRecords(c, call, path, memory, answer);
         break;
-    case SCNDISPLAY_WATER:
+    case SCNGAME_WATER:
         Water(c, call, memory);
         break;
     default:
@@ -303,8 +274,8 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         SCNMap_Answer(call, answer);
         SCNMap_Call mapCall;
         if (SCNMap_Run(c->map, c->program, call, memory, INT32_MIN, &mapCall) &&
-            (call->id == SCNMAP_PACKAGE || call->id == SCNMAP_SCROLL || call->id == SCNMAP_SKY_WEATHER ||
-            call->id == SCNMAP_WEATHER_ENABLE || call->id == SCNMAP_RAIN_SNOW))
+            (call->id == SCNGAME_PACKAGE || call->id == SCNGAME_SCROLL || call->id == SCNGAME_SKY_WEATHER ||
+            call->id == SCNGAME_WEATHER_ENABLE || call->id == SCNGAME_RAIN_SNOW))
             NoteMap(c, memory);
     }
 }

@@ -12,7 +12,7 @@
 #include "core/log.h"
 #include "render/mt5Export.h"
 #include "render/mt5Render.h"
-#include "render/freeCamera.h"
+#include "ui/freeCamera.h"
 #include "render/scene3D.h"
 #include "ui/toolbar.h"
 #include "views/mt5View.h"
@@ -202,3 +202,24 @@ void MT5View_Status(ViewStatus* status) {
         snprintf(status->info + length, sizeof(status->info) - length, ", frame %u/%u", g_view.frame + 1, model->mesh.frameCount);
     snprintf(status->hint, sizeof(status->hint), "%s", FreeCamera_Help(&g_view.camera));
 }
+
+// The model is also printed
+static bool OpenFile(const char* filepath) {
+    MT5_Print(filepath);
+    return MT5View_Open(filepath);
+}
+
+static const ViewFormat g_formats[] = {
+    { "MT5", ".mt5;.chrm", "mt5", NULL, OpenFile, "Models", "mt5,chrm,mt7" },
+};
+
+const View MT5View_View = {
+    .name = "MT5",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = MT5View_Close,
+    .isOpen = MT5View_IsOpen,
+    .draw = MT5View_Draw,
+    .toolbar = MT5View_Toolbar,
+    .status = MT5View_Status,
+};

@@ -138,54 +138,54 @@ static bool ReadCall(SD_Data* data, uint32_t* capacity, const Source* source, co
         a[i] = i < count ? GetArgument(source, i) : (Argument) { false, 0, NULL };
     bool used[SH4_MAX_ARGUMENTS] = { false };   // Strings read as something else than a file
     bool ok = true;
-    if (id == SD_GAME_PACKAGE && IsConstant(a[0], 0) && IsConstant(a[1], 0) && a[3].string != NULL) {
+    if (id == SCNGAME_PACKAGE && IsConstant(a[0], 0) && IsConstant(a[1], 0) && a[3].string != NULL) {
         ok &= Add(data, capacity, source, SD_PACKAGE, -1, a[3].string, a[2].string);
         used[2] = used[3] = true;
-    } else if (id == SD_GAME_PACKAGE && IsConstant(a[0], 0) && IsConstant(a[1], 8) && a[2].string != NULL && a[3].constant) {
+    } else if (id == SCNGAME_PACKAGE && IsConstant(a[0], 0) && IsConstant(a[1], 8) && a[2].string != NULL && a[3].constant) {
         ok &= Add(data, capacity, source, SD_AFS_PACKAGE, (int32_t)a[3].value, a[2].string, NULL);
         used[2] = true;
-    } else if (id == SD_GAME_PACKAGE) {
+    } else if (id == SCNGAME_PACKAGE) {
         for (uint32_t i = 0; i < count; i++)
             used[i] = true;     // Package names
-    } else if (id == SD_GAME_CUTSCENE && a[0].constant && a[0].value < SD_CUTSCENE_SLOTS) {
+    } else if (id == SCNGAME_CUTSCENE && a[0].constant && a[0].value < SD_CUTSCENE_SLOTS) {
         ok &= Add(data, capacity, source, SD_CUTSCENE, (int32_t)a[0].value, NULL, NULL);
-    } else if (id == SD_GAME_SEQUENCE && IsConstant(a[0], 0) && a[1].constant && a[1].value < SD_CUTSCENE_SLOTS &&
+    } else if (id == SCNGAME_SEQUENCE && IsConstant(a[0], 0) && a[1].constant && a[1].value < SD_CUTSCENE_SLOTS &&
         a[2].string != NULL && a[3].string != NULL) {
         ok &= Add(data, capacity, source, SD_SEQUENCE, (int32_t)a[1].value, a[2].string, a[3].string);
         used[2] = used[3] = true;
-    } else if (id == SD_GAME_ACTIVE && a[0].constant && SD_IsCharacterId(a[0].value) && a[1].constant && a[1].value <= 1) {
+    } else if (id == SCNGAME_ACTIVE && a[0].constant && SD_IsCharacterId(a[0].value) && a[1].constant && a[1].value <= 1) {
         ok &= AddId(data, capacity, source, a[1].value == 1 ? SD_WAKE : SD_SLEEP, a[0].value);
-    } else if (id == SD_GAME_SOUND_BANK && IsConstant(a[0], 0) && a[1].constant && a[2].string != NULL) {
+    } else if (id == SCNGAME_SOUND_BANK && IsConstant(a[0], 0) && a[1].constant && a[2].string != NULL) {
         ok &= Add(data, capacity, source, SD_SOUND_BANK, (int32_t)a[1].value, a[2].string, NULL);
         used[2] = true;
-    } else if (id == SD_GAME_FLAGS && a[0].constant && a[1].constant && (a[0].value == 11 || a[0].value == 12 ||
+    } else if (id == SCNGAME_FLAGS && a[0].constant && a[1].constant && (a[0].value == 11 || a[0].value == 12 ||
         a[0].value == 15 || a[0].value == 16) && a[1].value < (a[0].value <= 12 ? SD_FLAGS : SD_FLAG_BYTES)) {
         static const SD_Kind kinds[] = { SD_FLAG_READ, SD_FLAG_SET, 0, 0, SD_BYTE_READ, SD_BYTE_SET };
         SD_Kind kind = kinds[a[0].value - 11];
         ok &= Add(data, capacity, source, kind, (int32_t)a[1].value, NULL, NULL);
         if (ok && (kind == SD_FLAG_SET || kind == SD_BYTE_SET) && a[2].constant)
             data->references[data->count - 1].value = (int32_t)a[2].value;
-    } else if (id == SD_GAME_CAMERA && a[0].constant && a[0].value <= 9999) {
+    } else if (id == SCNGAME_CAMERA && a[0].constant && a[0].value <= 9999) {
         char first[5] = "", second[5] = "";
         if (a[1].constant && SD_IsCharacterId(a[1].value))
             IdText(a[1].value, first);
         if (a[2].constant && SD_IsCharacterId(a[2].value))
             IdText(a[2].value, second);
         ok &= Add(data, capacity, source, SD_CAMERA, (int32_t)a[0].value, first, second);
-    } else if (id == SD_GAME_SKY && a[0].constant) {
+    } else if (id == SCNGAME_SKY_WEATHER && a[0].constant) {
         ok &= Add(data, capacity, source, SD_SKY, (int32_t)a[0].value, NULL, NULL);
         if (ok && count > 1 && a[1].constant)
             data->references[data->count - 1].value = (int32_t)a[1].value;
-    } else if (id == SD_GAME_FOG_SET && a[0].constant && a[0].value < 16) {
+    } else if (id == SCNGAME_FOG_SET && a[0].constant && a[0].value < 16) {
         ok &= Add(data, capacity, source, SD_FOG, (int32_t)a[0].value, NULL, NULL);
-    } else if (id == SD_GAME_MOTION_BANK && a[0].constant && a[0].value < 100 && a[1].constant &&
+    } else if (id == SCNGAME_MOTION_BANK && a[0].constant && a[0].value < 100 && a[1].constant &&
         SD_IsCharacterId(a[1].value) && a[2].string != NULL && IsFileName(a[2].string)) {
         char name[5], folder[SD_NAME_SIZE];
         IdText(a[1].value, name);
         snprintf(folder, sizeof(folder), "SCENE/%02u/%s", (unsigned)a[0].value, name);
         ok &= Add(data, capacity, source, SD_FILE, -1, a[2].string, folder);
         used[2] = true;
-    } else if (id == SD_GAME_SOUND_BANKS) {
+    } else if (id == SCNGAME_SOUND_BANKS) {
         for (uint32_t i = 0; i < count && i < 8; i++) {
             if (a[i].string != NULL)
                 ok &= Add(data, capacity, source, SD_SOUND_BANK, (int32_t)i, a[i].string, NULL);
@@ -224,8 +224,8 @@ typedef struct {
 } Indirect;
 
 static bool IsIndirectGame(int32_t id) {
-    return id == SD_GAME_PACKAGE || id == SD_GAME_SEQUENCE || id == SD_GAME_CUTSCENE || id == SD_GAME_ACTIVE ||
-        id == SD_GAME_CAMERA || id == SD_GAME_SOUND_BANK || id == SD_GAME_SOUND_BANKS || id == SD_GAME_FLAGS;
+    return id == SCNGAME_PACKAGE || id == SCNGAME_SEQUENCE || id == SCNGAME_CUTSCENE || id == SCNGAME_ACTIVE ||
+        id == SCNGAME_CAMERA || id == SCNGAME_SOUND_BANK || id == SCNGAME_SOUND_BANKS || id == SCNGAME_FLAGS;
 }
 
 static bool HasParameter(const SH4_Value* values, uint32_t count) {

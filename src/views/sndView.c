@@ -473,3 +473,18 @@ void SNDView_Status(ViewStatus* status) {
         snprintf(status->info + length, sizeof(status->info) - length, ", reverb");
     snprintf(status->hint, sizeof(status->hint), "%s", g_player.mode == MODE_SEQUENCES ? "" : "Click the waveform: seek");
 }
+
+static const ViewFormat g_formats[] = {
+    { "SND", ".snd", "snd", NULL, SNDView_Open, "Sounds", "snd" },
+};
+
+const View SNDView_View = {
+    .name = "SND",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = SNDView_Close,
+    .isOpen = SNDView_IsOpen,
+    .draw = SNDView_Draw,
+    .toolbar = SNDView_Toolbar,
+    .status = SNDView_Status,
+};

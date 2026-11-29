@@ -22,19 +22,6 @@
 #define SD_UNKNOWN          INT32_MIN
 #define SD_MAX_DEPTH        6       // Calls followed from a call to the game to the values of its parameters      // Of the table of cutscenes of the game (0x0C224178 in 1ST_READ.BIN PAL)
 
-// The functions of the game read (see resources/Shenmue1GameFunctions.tsv)
-#define SD_GAME_CAMERA      0x011   // (camera, character, character): shows a camera of the ECAM chunk
-#define SD_GAME_CUTSCENE    0x050   // (slot): plays a cutscene of the table
-#define SD_GAME_ACTIVE      0x0A8   // (character, 1 / 0): wakes or puts to sleep a character
-#define SD_GAME_SOUND_BANKS 0x0F3   // (8 names): the sound banks of the 8 slots
-#define SD_GAME_FLAGS       0x051   // (11, flag) / (12, flag, value): reads / sets a flag; (15, byte) / (16, byte, value)
-#define SD_GAME_PACKAGE     0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of an AFS
-#define SD_GAME_SEQUENCE    0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of cutscenes
-#define SD_GAME_SOUND_BANK  0x16D   // (0, slot, name, 0): loads a sound bank in a slot
-#define SD_GAME_SKY         0x175   // (operation, value): the sky and the light of the weather (scnSky.h)
-#define SD_GAME_FOG_SET     0x128   // (set): applies a set of the FOG chunk (scnSky.h)
-#define SD_GAME_MOTION_BANK 0x084   // (NN, folder ID, file): loads a motion file of scene/NN/<folder> (e.g. "M_01SKI.BIN")
-
 typedef enum {
     SD_PACKAGE,         // name, folder (as given, e.g. "scene/01/JOMO" or "/scene/01/DCBN/", empty if not constant)
     SD_AFS_PACKAGE,     // name: the AFS file (e.g. "OP99.afs"), number: its entry of the PKF (the PKS is the next one)
@@ -50,11 +37,11 @@ typedef enum {
     SD_FLAG_SET,        // number: a flag of the game set, value: the value (SD_UNKNOWN if not constant)
     SD_BYTE_READ,       // number: a byte value of the game read (0 to 31)
     SD_BYTE_SET,        // number: a byte value of the game set, value: the value (SD_UNKNOWN if not constant)
-    SD_SKY,             // number: an operation of the sky and the light of the weather (SD_GAME_SKY), value: its argument
-                        // (SD_UNKNOWN if it has none or it isn't constant)
-    SD_FOG,             // number: a set of the FOG chunk applied (SD_GAME_FOG_SET)
+    SD_SKY,             // number: an operation of the sky and the light of the weather (SCNGAME_SKY_WEATHER), value:
+                        // its argument (SD_UNKNOWN if it has none or it isn't constant)
+    SD_FOG,             // number: a set of the FOG chunk applied (SCNGAME_FOG_SET)
     SD_FILE,            // name: another string with an extension (e.g. "M_MDOR.BIN", "SCROLL00.SPR"); folder: for a
-                        // motion file loaded by SD_GAME_MOTION_BANK, its scene folder (e.g. "SCENE/01/DNOZ")
+                        // motion file loaded by SCNGAME_MOTION_BANK, its scene folder (e.g. "SCENE/01/DNOZ")
     SD_KIND_COUNT
 } SD_Kind;
 

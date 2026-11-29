@@ -16,7 +16,7 @@ uint32_t* SCNGoal_SlotParameters(const BC_Program* program) {
             if (function < 0)
                 continue;
             uint32_t bits = 0;
-            if (call->kind == SH4_CALL_GAME && call->id == SCNCUTSCENE_PLAY && call->argumentCount >= 1 &&
+            if (call->kind == SH4_CALL_GAME && call->id == SCNGAME_CUTSCENE && call->argumentCount >= 1 &&
                 call->arguments[0].kind == SH4_VALUE_PARAMETER && call->arguments[0].value < 32)
                 bits = 1u << call->arguments[0].value;
             int callee = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
@@ -37,7 +37,7 @@ uint32_t* SCNGoal_SlotParameters(const BC_Program* program) {
 // The call plays the slot: a call to Cutscene with it, or to a function whose parameter that has it is a slot
 bool SCNGoal_PlaysSlot(const BC_Program* program, const SH4_Call* call, const uint32_t* parameters, uint32_t slot) {
     if (call->kind == SH4_CALL_GAME)
-        return call->id == SCNCUTSCENE_PLAY && call->argumentCount >= 1 && call->arguments[0].kind == SH4_VALUE_CONSTANT &&
+        return call->id == SCNGAME_CUTSCENE && call->argumentCount >= 1 && call->arguments[0].kind == SH4_VALUE_CONSTANT &&
             call->arguments[0].value == slot;
     int callee = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
     for (uint32_t a = 0; callee >= 0 && a < call->argumentCount && a < 32; a++) {
@@ -60,7 +60,7 @@ static bool GivesSlot(const SH4_Call* call, uint32_t slot) {
 static int CalledFunction(const BC_Program* program, const SH4_Call* call) {
     if (call->kind == SH4_CALL_LOCAL)
         return BC_FunctionAt(program, call->target);
-    if (call->kind == SH4_CALL_GAME && call->id == VM_START_THREAD && call->argumentCount >= 1 &&
+    if (call->kind == SH4_CALL_GAME && call->id == SCNGAME_START_THREAD && call->argumentCount >= 1 &&
         call->arguments[0].kind == SH4_VALUE_CONSTANT && call->arguments[0].value < program->codeEnd)
         return BC_FunctionAt(program, call->arguments[0].value);
     return -1;
@@ -295,7 +295,7 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
             const SH4_Value* argument = &call->arguments[a];
             bool slotArgument = argument->kind == SH4_VALUE_PARAMETER && argument->value < 32 &&
                 (parameters[function] >> argument->value & 1);
-            if (slotArgument && ((call->kind == SH4_CALL_GAME && call->id == SCNCUTSCENE_PLAY && a == 0) ||
+            if (slotArgument && ((call->kind == SH4_CALL_GAME && call->id == SCNGAME_CUTSCENE && a == 0) ||
                 (callee >= 0 && (parameters[callee] >> a & 1))))
                 goals[call->address] = 3;
         }

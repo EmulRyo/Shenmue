@@ -9,12 +9,6 @@
 #define HMOT_KEY_SIZE       16
 #define HMOT_MAX_NODES      256
 
-static float ReadFloat(const uint8_t* p) {
-    float value;
-    memcpy(&value, p, sizeof(value));
-    return value;
-}
-
 // Motion: name, frames, nodes, then (key count, offset of the keys from the end of the header) for each channel
 static bool ReadMotion(const uint8_t* data, size_t size, uint32_t offset, HMOT_Motion* motion) {
     if (offset > size || size - offset < HMOT_MOTION_HEADER)
@@ -44,7 +38,7 @@ static bool ReadMotion(const uint8_t* data, size_t size, uint32_t offset, HMOT_M
         motion->keyCounts[c] = (uint32_t)count;
         for (int32_t k = 0; k < count; k++) {
             const uint8_t* key = data + base + keys + k * HMOT_KEY_SIZE;
-            motion->keys[c][k] = (HMOT_Key) { (int32_t)Bytes_ReadU32(key), ReadFloat(key + 4), ReadFloat(key + 8), ReadFloat(key + 12) };
+            motion->keys[c][k] = (HMOT_Key) { (int32_t)Bytes_ReadU32(key), Bytes_ReadF32(key + 4), Bytes_ReadF32(key + 8), Bytes_ReadF32(key + 12) };
         }
     }
     return true;

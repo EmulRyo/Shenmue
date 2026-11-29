@@ -7,23 +7,13 @@ static const char* g_shapeTypes[] = { "point", "segment", "polyline", "circle", 
 static void AddItem(ItemKind kind, uint32_t index, const char* text, bool failed) {
     uint32_t item = g_map.itemCount++;
     g_map.items[item] = (Item) { kind, index };
-    snprintf(g_map.labels[item], MAPINFOVIEW_LABEL_SIZE, "%s", text);
+    snprintf(g_map.labels[item], MAPSCENE_LABEL_SIZE, "%s", text);
     g_map.failedItems[item] = failed;
     g_map.visibleItems[item] = true;
 }
 
-// The references of the program of the map (g_map.program) of a kind, with a number (any if negative) and a name (any
-// if NULL), the names compared ignoring the case
-static bool ProgramMatches(const SD_Reference* reference, SD_Kind kind, int32_t number, const char* name) {
-    return reference->kind == kind && (number < 0 || reference->number == number) &&
-        (name == NULL || Text_EqualsIgnoreCase(reference->name, name));
-}
-
 uint32_t MAPINFOItems_ProgramCount(SD_Kind kind, int32_t number, const char* name) {
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < g_map.program.count; i++)
-        count += ProgramMatches(&g_map.program.references[i], kind, number, name);
-    return count;
+    return MapScene_ProgramCount(&g_map.scene, kind, number, name);
 }
 
 bool MAPINFOItems_SameReference(const SD_Reference* a, const SD_Reference* b) {
@@ -34,8 +24,8 @@ bool MAPINFOItems_SameReference(const SD_Reference* a, const SD_Reference* b) {
 // The references of a kind, each number, name and folder counted once
 static uint32_t ProgramDistinct(SD_Kind kind) {
     uint32_t count = 0;
-    const SD_Reference* references = g_map.program.references;
-    for (uint32_t i = 0; i < g_map.program.count; i++) {
+    const SD_Reference* references = g_map.scene.program.references;
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
         bool first = references[i].kind == kind;
         for (uint32_t j = 0; j < i && first; j++)
             first = !MAPINFOItems_SameReference(&references[j], &references[i]);
@@ -47,14 +37,14 @@ static uint32_t ProgramDistinct(SD_Kind kind) {
 // "no", or the number of calls of the program and their addresses (up to MAPINFOVIEW_PROGRAM_CALLS of them)
 #define MAPINFOVIEW_PROGRAM_CALLS 6
 const char* MAPINFOItems_ProgramCalls(SD_Kind kind, int32_t number, const char* name) {
-    static char text[MAPINFOVIEW_LABEL_SIZE];
+    static char text[MAPSCENE_LABEL_SIZE];
     uint32_t count = MAPINFOItems_ProgramCount(kind, number, name), shown = 0;
     if (count == 0)
         return "no";
     int length = snprintf(text, sizeof(text), "%u call%s at", count, count == 1 ? "" : "s");
-    for (uint32_t i = 0; i < g_map.program.count && length < (int)sizeof(text); i++) {
-        const SD_Reference* reference = &g_map.program.references[i];
-        if (!ProgramMatches(reference, kind, number, name))
+    for (uint32_t i = 0; i < g_map.scene.program.count && length < (int)sizeof(text); i++) {
+        const SD_Reference* reference = &g_map.scene.program.references[i];
+        if (!MapScene_ProgramMatches(reference, kind, number, name))
             continue;
         if (shown++ == MAPINFOVIEW_PROGRAM_CALLS) {
             snprintf(text + length, sizeof(text) - length, " ...");
@@ -68,28 +58,28 @@ const char* MAPINFOItems_ProgramCalls(SD_Kind kind, int32_t number, const char* 
 // The distinct cutscenes that the program loads in the table of cutscenes, and whether their AUTH file is found.
 // Returns false on memory error
 bool MAPINFOItems_FindSequences(void) {
-    g_map.sequences = calloc(g_map.program.count + 1, sizeof(uint32_t));
-    g_map.sequenceFound = calloc(g_map.program.count + 1, sizeof(bool));
-    if (g_map.sequences == NULL || g_map.sequenceFound == NULL)
+    g_map.scene.sequences = calloc(g_map.scene.program.count + 1, sizeof(uint32_t));
+    g_map.scene.sequenceFound = calloc(g_map.scene.program.count + 1, sizeof(bool));
+    if (g_map.scene.sequences == NULL || g_map.scene.sequenceFound == NULL)
         return false;
-    const SD_Reference* references = g_map.program.references;
-    for (uint32_t i = 0; i < g_map.program.count; i++) {
+    const SD_Reference* references = g_map.scene.program.references;
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
         bool found = references[i].kind != SD_SEQUENCE;
-        for (uint32_t j = 0; j < g_map.sequenceCount && !found; j++)
-            found = MAPINFOItems_SameReference(&references[g_map.sequences[j]], &references[i]);
+        for (uint32_t j = 0; j < g_map.scene.sequenceCount && !found; j++)
+            found = MAPINFOItems_SameReference(&references[g_map.scene.sequences[j]], &references[i]);
         if (found)
             continue;
         size_t size = 0;
-        uint8_t* data = MapProgram_LoadSequence(g_map.filename, &references[i], &size);
-        g_map.sequenceFound[g_map.sequenceCount] = data != NULL;
+        uint8_t* data = MapProgram_LoadSequence(g_map.scene.filename, &references[i], &size);
+        g_map.scene.sequenceFound[g_map.scene.sequenceCount] = data != NULL;
         free(data);
-        g_map.sequences[g_map.sequenceCount++] = i;
+        g_map.scene.sequences[g_map.scene.sequenceCount++] = i;
     }
     return true;
 }
 
 const SD_Reference* MAPINFOItems_Sequence(uint32_t index) {
-    return &g_map.program.references[g_map.sequences[index]];
+    return &g_map.scene.program.references[g_map.scene.sequences[index]];
 }
 
 // Its slot, its file and its package (or folder)
@@ -104,11 +94,11 @@ int32_t MAPINFOItems_CameraNumber(const char* id) {
 
 // The characters with which the program shows a camera, separated by commas (each one once), empty if none
 const char* MAPINFOItems_CameraCharacters(int32_t number) {
-    static char text[MAPINFOVIEW_LABEL_SIZE];
+    static char text[MAPSCENE_LABEL_SIZE];
     int length = 0;
     text[0] = '\0';
-    for (uint32_t i = 0; i < g_map.program.count && number >= 0; i++) {
-        const SD_Reference* reference = &g_map.program.references[i];
+    for (uint32_t i = 0; i < g_map.scene.program.count && number >= 0; i++) {
+        const SD_Reference* reference = &g_map.scene.program.references[i];
         const char* ids[2] = { reference->name, reference->folder };
         for (int c = 0; c < 2 && reference->kind == SD_CAMERA && reference->number == number; c++) {
             if (ids[c][0] != '\0' && strstr(text, ids[c]) == NULL && length < (int)sizeof(text))
@@ -120,7 +110,7 @@ const char* MAPINFOItems_CameraCharacters(int32_t number) {
 
 // Its ID, and whether the program shows it and with which characters
 static const char* CameraText(uint32_t index) {
-    const char* id = g_map.file.cameras[index].id;
+    const char* id = g_map.scene.file.cameras[index].id;
     int32_t number = MAPINFOItems_CameraNumber(id);
     if (number < 0 || MAPINFOItems_ProgramCount(SD_CAMERA, number, NULL) == 0)
         return id;
@@ -131,7 +121,7 @@ static const char* CameraText(uint32_t index) {
 static const char* SequenceText(uint32_t index) {
     const SD_Reference* sequence = MAPINFOItems_Sequence(index);
     return TextFormat("%3d  %s of %s%s", sequence->number, sequence->name, sequence->folder,
-        g_map.sequenceFound[index] ? "" : " (not found)");
+        g_map.scene.sequenceFound[index] ? "" : " (not found)");
 }
 
 // The flags and the bytes of the game used by the program: SD_FLAG_READ and SD_FLAG_SET give a flag, SD_BYTE_READ and
@@ -150,35 +140,35 @@ static int CompareFlags(const void* a, const void* b) {
 
 // Returns false on memory error
 bool MAPINFOItems_FindFlags(void) {
-    g_map.flags = calloc(g_map.program.count + 1, sizeof(int32_t));
-    if (g_map.flags == NULL)
+    g_map.scene.flags = calloc(g_map.scene.program.count + 1, sizeof(int32_t));
+    if (g_map.scene.flags == NULL)
         return false;
-    for (uint32_t i = 0; i < g_map.program.count; i++) {
-        const SD_Reference* reference = &g_map.program.references[i];
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
+        const SD_Reference* reference = &g_map.scene.program.references[i];
         if (!IsFlagKind(reference->kind))
             continue;
         int32_t key = MAPINFOItems_FlagKey(reference);
         bool found = false;
-        for (uint32_t f = 0; f < g_map.flagCount && !found; f++)
-            found = g_map.flags[f] == key;
+        for (uint32_t f = 0; f < g_map.scene.flagCount && !found; f++)
+            found = g_map.scene.flags[f] == key;
         if (!found)
-            g_map.flags[g_map.flagCount++] = key;
+            g_map.scene.flags[g_map.scene.flagCount++] = key;
     }
-    qsort(g_map.flags, g_map.flagCount, sizeof(int32_t), CompareFlags);
+    qsort(g_map.scene.flags, g_map.scene.flagCount, sizeof(int32_t), CompareFlags);
     return true;
 }
 
 const char* MAPINFOItems_FlagName(uint32_t index) {
-    int32_t key = g_map.flags[index];
+    int32_t key = g_map.scene.flags[index];
     return key >= SD_FLAGS ? TextFormat("Byte %d", key - SD_FLAGS) : TextFormat("Flag %d", key);
 }
 
 // The calls of the program that read or set the flag of an item, by kind
 static uint32_t FlagCalls(uint32_t index, bool set) {
     uint32_t count = 0;
-    for (uint32_t i = 0; i < g_map.program.count; i++) {
-        const SD_Reference* reference = &g_map.program.references[i];
-        count += IsFlagKind(reference->kind) && MAPINFOItems_FlagKey(reference) == g_map.flags[index] &&
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
+        const SD_Reference* reference = &g_map.scene.program.references[i];
+        count += IsFlagKind(reference->kind) && MAPINFOItems_FlagKey(reference) == g_map.scene.flags[index] &&
             (reference->kind == SD_FLAG_SET || reference->kind == SD_BYTE_SET) == set;
     }
     return count;
@@ -193,7 +183,7 @@ static const char* FlagText(uint32_t index) {
 // Name of the subgroup of the characters of a package in the tree
 const char* MAPINFOItems_PackageText(const MapPackage* package) {
     const char* loaded = MAPINFOItems_ProgramCount(SD_PACKAGE, -1, package->name) > 0 ? ", loaded by the program" : "";
-    return package->variantOf >= 0 ? TextFormat("%s, variant of %s%s", package->name, g_map.packages[package->variantOf].name,
+    return package->variantOf >= 0 ? TextFormat("%s, variant of %s%s", package->name, g_map.scene.packages[package->variantOf].name,
         loaded) : TextFormat("%s%s", package->name, loaded);
 }
 
@@ -220,8 +210,8 @@ static const char* ScnText(uint32_t version) {
 }
 
 static void AddInfoItems(void) {
-    const MAPINFO_File* file = &g_map.file;
-    const GameDB_Map* map = GameDB_MapOfFile(g_map.filename);
+    const MAPINFO_File* file = &g_map.scene.file;
+    const GameDB_Map* map = GameDB_MapOfFile(g_map.scene.filename);
     if (map != NULL)
         AddItem(ITEM_INFO, 0, map->area[0] != '\0' ? TextFormat("Map: %s (%s)", map->name, map->area) : TextFormat("Map: %s", map->name), false);
     const MAPINFO_Chunk* scn = MAPINFO_FindChunk(file, "SCN3");
@@ -229,20 +219,20 @@ static void AddInfoItems(void) {
         AddItem(ITEM_INFO, 0, TextFormat("SCN3: %s (0x%X), 0x%X bytes", ScnText(file->scnVersion), file->scnVersion, scn->size), false);
     for (uint32_t i = 0; i < file->fogSetCount; i++) {
         const MAPINFO_Fog* fog = &file->fogSets[i];
-        const char* use = (g_map.sky.air & SCNSKY_AIR_FOG) ? "" : g_map.sky.fogSet == (int)i ? ", applied by the program" : "";
+        const char* use = (g_map.scene.sky.air & SCNSKY_AIR_FOG) ? "" : g_map.scene.sky.fogSet == (int)i ? ", applied by the program" : "";
         AddItem(ITEM_INFO, 0, TextFormat("Fog %u: %g to %g, density %g, color #%06X%s", i, fog->nearDistance, fog->farDistance,
             fog->density, fog->color & 0xFFFFFF, use), false);
     }
-    if (g_map.sky.source == SCNSKY_WEATHER)
+    if (g_map.scene.sky.source == SCNSKY_WEATHER)
         AddItem(ITEM_INFO, 0, "Sky: chosen by the hour and the weather (SCROLL60 to SCROLL66)", false);
-    else if (g_map.sky.source != SCNSKY_NONE)
-        AddItem(ITEM_INFO, 0, TextFormat("Sky: %s", MAPINFODate_SkyText()), false);
+    else if (g_map.scene.sky.source != SCNSKY_NONE)
+        AddItem(ITEM_INFO, 0, TextFormat("Sky: %s", MapSceneDate_SkyText(&g_map.scene)), false);
     uint32_t cutscenes = 0;
     for (uint32_t i = 0; i < file->cutsceneCount; i++)
-        cutscenes += g_map.cutscenes[i].valid;
+        cutscenes += g_map.scene.cutscenes[i].valid;
     if (file->cutsceneCount > 0)
         AddItem(ITEM_INFO, 0, TextFormat("SCEX: %u cutscenes, %u empty", cutscenes, file->cutsceneCount - cutscenes), false);
-    if (g_map.program.count > 0) {
+    if (g_map.scene.program.count > 0) {
         AddItem(ITEM_INFO, 0, TextFormat("Program: loads %u packages and %u cutscenes, plays %u cutscenes",
             ProgramDistinct(SD_PACKAGE) + ProgramDistinct(SD_AFS_PACKAGE), ProgramDistinct(SD_SEQUENCE),
             ProgramDistinct(SD_CUTSCENE)), false);
@@ -278,16 +268,16 @@ static void AddInfoItems(void) {
 
 // What the cutscenes of the SCEX chunk contain. Returns false on memory error
 bool MAPINFOItems_ReadCutscenes(void) {
-    const MAPINFO_File* file = &g_map.file;
-    g_map.cutscenes = calloc(file->cutsceneCount + 1, sizeof(MapCutscene));
-    if (g_map.cutscenes == NULL)
+    const MAPINFO_File* file = &g_map.scene.file;
+    g_map.scene.cutscenes = calloc(file->cutsceneCount + 1, sizeof(MapCutscene));
+    if (g_map.scene.cutscenes == NULL)
         return false;
     for (uint32_t i = 0; i < file->cutsceneCount; i++) {
-        MapCutscene* cutscene = &g_map.cutscenes[i];
+        MapCutscene* cutscene = &g_map.scene.cutscenes[i];
         AUTH_Sequence sequence;
         // The empty chunks are only a header
         if (file->cutscenes[i].size <= 8 || !AUTH_LoadFromMemory(file->data + file->cutscenes[i].offset, file->cutscenes[i].size,
-            TextFormat("%s #%u", g_map.filename, i), &sequence))
+            TextFormat("%s #%u", g_map.scene.filename, i), &sequence))
             continue;
         cutscene->valid = true;
         cutscene->duration = sequence.duration;
@@ -310,7 +300,7 @@ bool MAPINFOItems_ReadCutscenes(void) {
 // The names of the characters of a cutscene (their ID for those without a name), separated by commas, up to max of
 // them (followed by "..." if it has more)
 const char* MAPINFOItems_CutsceneNames(const MapCutscene* cutscene, int max) {
-    static char names[MAPINFOVIEW_LABEL_SIZE * 2];
+    static char names[MAPSCENE_LABEL_SIZE * 2];
     names[0] = '\0';
     int length = 0, count = 0;
     for (const char* id = cutscene->ids; *id != '\0' && length < (int)sizeof(names);) {
@@ -331,20 +321,20 @@ const char* MAPINFOItems_CutsceneNames(const MapCutscene* cutscene, int max) {
     return names;
 }
 
-// Its number and up to MAPINFOVIEW_CUTSCENE_IDS of its characters
+// Its number and up to MAPSCENE_CUTSCENE_IDS of its characters
 static const char* CutsceneText(uint32_t index) {
-    const MapCutscene* cutscene = &g_map.cutscenes[index];
+    const MapCutscene* cutscene = &g_map.scene.cutscenes[index];
     if (!cutscene->valid)
         return TextFormat("%3u  empty", index);
-    return TextFormat("%3u  %s%s", index, MAPINFOItems_CutsceneNames(cutscene, MAPINFOVIEW_CUTSCENE_IDS),
+    return TextFormat("%3u  %s%s", index, MAPINFOItems_CutsceneNames(cutscene, MAPSCENE_CUTSCENE_IDS),
         MAPINFOItems_ProgramCount(SD_CUTSCENE, (int32_t)index, NULL) > 0 ? "  (played)" : "");
 }
 
 // The items of each kind, in ItemKind order
 bool MAPINFOItems_Create(void) {
-    const MAPINFO_File* file = &g_map.file;
-    uint32_t count = 16 + file->bankCount + g_map.mapModelCount + file->doorCount + file->cameraCount + file->lightCount +
-        file->shapeCount + g_map.characterCount + file->cutsceneCount + g_map.sequenceCount + g_map.flagCount;
+    const MAPINFO_File* file = &g_map.scene.file;
+    uint32_t count = 16 + file->bankCount + g_map.scene.mapModelCount + file->doorCount + file->cameraCount + file->lightCount +
+        file->shapeCount + g_map.scene.characterCount + file->cutsceneCount + g_map.scene.sequenceCount + g_map.scene.flagCount;
     g_map.items = malloc(count * sizeof(Item));
     g_map.labels = malloc(count * sizeof(*g_map.labels));
     g_map.failedItems = malloc(count * sizeof(bool));
@@ -359,16 +349,16 @@ bool MAPINFOItems_Create(void) {
     g_map.firstItems[ITEM_INFO] = g_map.itemCount;
     AddInfoItems();
     g_map.firstItems[ITEM_MAP_MODEL] = g_map.itemCount;
-    for (uint32_t i = 0; i < g_map.mapModelCount; i++) {
-        bool unloaded = g_map.mapModelUnloaded != NULL && g_map.mapModelUnloaded[i];
-        AddItem(ITEM_MAP_MODEL, i, TextFormat("%s%s", g_map.mapModelNames[i], unloaded ? "  (not loaded by the game)" : ""), false);
+    for (uint32_t i = 0; i < g_map.scene.mapModelCount; i++) {
+        bool unloaded = g_map.scene.mapModelUnloaded != NULL && g_map.scene.mapModelUnloaded[i];
+        AddItem(ITEM_MAP_MODEL, i, TextFormat("%s%s", g_map.scene.mapModelNames[i], unloaded ? "  (not loaded by the game)" : ""), false);
         // Hidden, as in the game, until its eye is clicked
         g_map.visibleItems[g_map.itemCount - 1] = !unloaded;
     }
     g_map.firstItems[ITEM_DOOR] = g_map.itemCount;
     for (uint32_t i = 0; i < file->doorCount; i++) {
         const MAPINFO_Door* door = &file->doors[i];
-        const char* error = g_map.doorErrors != NULL ? g_map.doorErrors[i] : NULL;
+        const char* error = g_map.scene.doorErrors != NULL ? g_map.scene.doorErrors[i] : NULL;
         AddItem(ITEM_DOOR, i, door->model, error != NULL);
     }
     g_map.firstItems[ITEM_CAMERA] = g_map.itemCount;
@@ -383,16 +373,16 @@ bool MAPINFOItems_Create(void) {
     for (uint32_t i = 0; i < file->shapeCount; i++)
         AddItem(ITEM_SHAPE, i, TextFormat("%u  %s", i, MAPINFOItems_ShapeType(&file->shapes[i])), false);
     g_map.firstItems[ITEM_CHARACTER] = g_map.itemCount;
-    for (uint32_t i = 0; i < g_map.characterCount; i++)
-        AddItem(ITEM_CHARACTER, i, GameDB_CharacterLabel(g_map.characters[i].info.id), g_map.characters[i].error != NULL);
+    for (uint32_t i = 0; i < g_map.scene.characterCount; i++)
+        AddItem(ITEM_CHARACTER, i, GameDB_CharacterLabel(g_map.scene.characters[i].info.id), g_map.scene.characters[i].error != NULL);
     g_map.firstItems[ITEM_CUTSCENE] = g_map.itemCount;
     for (uint32_t i = 0; i < file->cutsceneCount; i++)
         AddItem(ITEM_CUTSCENE, i, CutsceneText(i), false);
     g_map.firstItems[ITEM_SEQUENCE] = g_map.itemCount;
-    for (uint32_t i = 0; i < g_map.sequenceCount; i++)
+    for (uint32_t i = 0; i < g_map.scene.sequenceCount; i++)
         AddItem(ITEM_SEQUENCE, i, SequenceText(i), false);
     g_map.firstItems[ITEM_FLAG] = g_map.itemCount;
-    for (uint32_t i = 0; i < g_map.flagCount; i++)
+    for (uint32_t i = 0; i < g_map.scene.flagCount; i++)
         AddItem(ITEM_FLAG, i, FlagText(i), false);
     return true;
 }

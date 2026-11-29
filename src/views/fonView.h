@@ -21,4 +21,7 @@ void FONView_Status(ViewStatus* status);
 // Adds its actions to the toolbar (Z: next zoom, X: aspect of the 24-pixel glyphs, H: empty glyphs)
 void FONView_Toolbar(void);
 
+// The view, for views.c
+extern const View FONView_View;
+
 #endif

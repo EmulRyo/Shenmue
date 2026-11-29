@@ -9,6 +9,8 @@ set(SRC_CORE
     src/core/file.h
     src/core/frameTime.c
     src/core/frameTime.h
+    src/core/growArray.c
+    src/core/growArray.h
     src/core/hashTable.c
     src/core/hashTable.h
     src/core/log.c
@@ -86,12 +88,17 @@ set(SRC_CORE
     src/scenario/scnBytecode.h
     src/scenario/scnCutscene.c
     src/scenario/scnCutscene.h
+    src/scenario/scnCutsceneCalls.c
+    src/scenario/scnCutsceneCarry.c
+    src/scenario/scnCutsceneInternal.h
+    src/scenario/scnCutsceneQuery.c
     src/scenario/scnData.c
     src/scenario/scnData.h
     src/scenario/scnDecompile.c
     src/scenario/scnDecompile.h
     src/scenario/scnDisplay.c
     src/scenario/scnDisplay.h
+    src/scenario/scnGame.h
     src/scenario/scnGoal.c
     src/scenario/scnGoal.h
     src/scenario/scnMap.c
@@ -116,35 +123,29 @@ set(SRC_CORE
     PARENT_SCOPE
 )
 
-# The application: the files of the game, the rendering, the audio, the interface and the views
-set(SRC
-    src/CMakeLists.txt
-    src/main.c
-
-    src/app/controlPipe.c
-    src/app/controlPipe.h
-    src/app/dialog.c
-    src/app/dialog.h
-    src/app/filenameDB.c
-    src/app/filenameDB.h
-    src/app/fileOpen.c
-    src/app/fileOpen.h
+# The engine: the files of the game, the rendering, the audio and the playing of the cutscenes, without the interface
+# (linked by the application and the tests)
+set(SRC_ENGINE
     src/app/gameDB.c
     src/app/gameDB.h
-    src/app/headless.c
-    src/app/headless.h
-    src/app/style.c
-    src/app/style.h
-    src/app/tadBatch.c
-    src/app/tadBatch.h
-
     src/audio/sndDsp.c
     src/audio/sndDsp.h
     src/audio/sndSequencer.c
     src/audio/sndSynth.c
     src/audio/sndSynth.h
     src/audio/sndSynthInternal.h
-
+    src/cutscene/cutsceneFaces.c
+    src/cutscene/cutsceneHands.c
+    src/cutscene/cutsceneModels.c
+    src/cutscene/cutsceneMotions.c
+    src/cutscene/cutsceneMusic.c
+    src/cutscene/cutsceneMusic.h
+    src/cutscene/cutscenePlayer.c
+    src/cutscene/cutscenePlayer.h
+    src/cutscene/cutscenePose.c
+    src/cutscene/cutsceneProgram.c
+    src/cutscene/cutsceneSounds.c
+    src/cutscene/cutsceneSounds.h
     src/game/lineWalk.c
     src/game/lineWalk.h
     src/game/mapDate.c
@@ -153,10 +154,11 @@ set(SRC
     src/game/mapFiles.h
     src/game/mapProgram.c
     src/game/mapProgram.h
-
+    src/game/mapScene.h
+    src/game/mapSceneDate.c
+    src/game/mapSceneDraw.c
+    src/game/mapSceneModels.c
     src/render/bounds.h
-    src/render/freeCamera.c
-    src/render/freeCamera.h
     src/render/mt5Export.c
     src/render/mt5Export.h
     src/render/mt5Mesh.c
@@ -173,7 +175,31 @@ set(SRC
     src/render/waterRender.h
     src/render/weatherRender.c
     src/render/weatherRender.h
+    PARENT_SCOPE
+)
 
+# The application: the interface and the views
+set(SRC
+    src/CMakeLists.txt
+    src/main.c
+
+    src/app/controlPipe.c
+    src/app/controlPipe.h
+    src/app/dialog.c
+    src/app/dialog.h
+    src/app/filenameDB.c
+    src/app/filenameDB.h
+    src/app/fileOpen.c
+    src/app/fileOpen.h
+    src/app/headless.c
+    src/app/headless.h
+    src/app/style.c
+    src/app/style.h
+    src/app/tadBatch.c
+    src/app/tadBatch.h
+
+    src/ui/freeCamera.c
+    src/ui/freeCamera.h
     src/ui/input.c
     src/ui/input.h
     src/ui/properties.c
@@ -204,23 +230,12 @@ set(SRC
     src/views/xwmView.c
     src/views/xwmView.h
 
-    src/views/auth/authFaces.c
-    src/views/auth/authHands.c
-    src/views/auth/authModels.c
-    src/views/auth/authMusic.c
-    src/views/auth/authMusic.h
-    src/views/auth/authMotions.c
-    src/views/auth/authPose.c
     src/views/auth/authProgram.c
-    src/views/auth/authSounds.c
-    src/views/auth/authSounds.h
     src/views/auth/authView.c
     src/views/auth/authView.h
     src/views/auth/authViewInternal.h
 
-    src/views/mapinfo/mapinfoDate.c
     src/views/mapinfo/mapinfoItems.c
-    src/views/mapinfo/mapinfoModels.c
     src/views/mapinfo/mapinfoProperties.c
     src/views/mapinfo/mapinfoView.c
     src/views/mapinfo/mapinfoView.h

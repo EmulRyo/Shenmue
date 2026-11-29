@@ -273,7 +273,7 @@ static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* progra
     for (uint32_t i = 0; program != NULL && i < program->callCount && ok; i++) {
         const SH4_Call* call = &program->calls[i];
         const SH4_Value* a = call->arguments;
-        if (call->kind != SH4_CALL_GAME || call->id != SCNMAP_PACKAGE || call->argumentCount < 4 ||
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_PACKAGE || call->argumentCount < 4 ||
             a[0].kind != SH4_VALUE_CONSTANT || a[0].value != 0 || a[1].kind != SH4_VALUE_CONSTANT || a[1].value != 0 ||
             a[2].kind != SH4_VALUE_DATA || a[3].kind != SH4_VALUE_DATA)
             continue;
@@ -393,9 +393,9 @@ void SCNMap_Init(const SCNMap_Setup* setup, SCNMap_State* state) {
 
 bool SCNMap_Changes(int32_t id) {
     switch (id) {
-    case SCNMAP_PACKAGE: case SCNMAP_MAP_DISPLAY: case SCNMAP_MAP_OPACITY: case SCNMAP_SCROLL: case SCNMAP_SKY_WEATHER:
-    case SCNMAP_BACK_COLORS: case SCNMAP_SKY_SHOWN: case SCNMAP_FOG: case SCNMAP_FOG_ENABLE: case SCNMAP_FOG_SET:
-    case SCNMAP_WEATHER_ENABLE: case SCNMAP_WEATHER: case SCNMAP_RAIN_SNOW: case SCNMAP_WEATHER_AREA:
+    case SCNGAME_PACKAGE: case SCNGAME_MAP_DISPLAY: case SCNGAME_MAP_OPACITY: case SCNGAME_SCROLL: case SCNGAME_SKY_WEATHER:
+    case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
+    case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA:
         return true;
     default:
         return false;
@@ -500,12 +500,6 @@ static void ScrollCall(SCNMap_State* state, const SCNMap_Call* call) {
     }
 }
 
-static float FloatOf(uint32_t bits) {
-    float value;
-    memcpy(&value, &bits, sizeof(value));
-    return value;
-}
-
 // FogSet (0x128, handler 0x0C16BA1A): the fog of the set and its enable flag, the colors of the background, the clear
 // color (0x0C09B366, which also sets the flag) and the flag (0x0C09B376, the value at 0x18 of the BACK chunk)
 static void FogSetCall(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
@@ -581,7 +575,7 @@ static void WeatherCall(SCNMap_State* state, const SCNMap_Call* call) {
         bool back = Known(call, 2) && call->values[2] != 0;
         bool known = Known(call, 2) && (back || Known(call, 4));
         int32_t frames = Known(call, 3) ? (int32_t)call->values[3] : 0;
-        float value = Known(call, 4) ? FloatOf(call->values[4]) : 0.0f;
+        float value = Known(call, 4) ? Bytes_FloatFromBits(call->values[4]) : 0.0f;
         uint32_t kind = call->values[1];
         if (kind == 0)
             OverrideLevel(state, SCNMAP_CLOUDS, call, back, value, known, frames);
@@ -616,7 +610,7 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
             }
             if (Known(call, 1)) {
                 state->densitySet |= bit;
-                state->densities[particle] = FloatOf(call->values[1]);
+                state->densities[particle] = Bytes_FloatFromBits(call->values[1]);
             }
             break;
         case 1:
@@ -630,7 +624,7 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
                 break;      // The override sets the level again at the next frame
             bool timed = (op - 2) % 9 == 3;
             int32_t frames = timed && Known(call, 2) ? (int32_t)call->values[2] : 0;
-            SetLevel(state, levels[particle], call, false, Known(call, 1) ? FloatOf(call->values[1]) : 0.0f, Known(call, 1),
+            SetLevel(state, levels[particle], call, false, Known(call, 1) ? Bytes_FloatFromBits(call->values[1]) : 0.0f, Known(call, 1),
                 frames);
             break;
         }
@@ -643,8 +637,8 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
         case 7:
             if (Known(call, 1)) {
                 state->sizeSet |= bit;
-                state->sizes[particle][0] = FloatOf(call->values[1]);
-                state->sizes[particle][1] = Known(call, 2) ? FloatOf(call->values[2]) : 0.0f;
+                state->sizes[particle][0] = Bytes_FloatFromBits(call->values[1]);
+                state->sizes[particle][1] = Known(call, 2) ? Bytes_FloatFromBits(call->values[2]) : 0.0f;
             }
             break;
         default:
@@ -654,16 +648,16 @@ static void RainSnowCall(SCNMap_State* state, const SCNMap_Call* call) {
         int p = op == 36 ? 0 : 1;
         state->motionSet |= (uint8_t)(1u << p);
         for (int c = 0; c < 3; c++) {
-            state->velocities[p][c] = FloatOf(call->values[1 + c]);
-            state->randomVelocities[p][c] = FloatOf(call->values[4 + c]);
+            state->velocities[p][c] = Bytes_FloatFromBits(call->values[1 + c]);
+            state->randomVelocities[p][c] = Bytes_FloatFromBits(call->values[4 + c]);
         }
     } else if (op == 38 || op == 43) {
         SCNMap_Volume* volume = &state->volumes[op == 38 ? 0 : 1];
         volume->set = (call->known & 0x7FE) == 0x7FE ? SCNMAP_SET : SCNMAP_VARIES;
         for (int v = 0; v < 8; v++)
-            volume->points[v] = FloatOf(call->values[1 + v]);
-        volume->bottom = FloatOf(call->values[9]);
-        volume->top = FloatOf(call->values[10]);
+            volume->points[v] = Bytes_FloatFromBits(call->values[1 + v]);
+        volume->bottom = Bytes_FloatFromBits(call->values[9]);
+        volume->top = Bytes_FloatFromBits(call->values[10]);
     } else if (op >= 39 && op <= 47 && op != 43) {
         SCNMap_VolumeTable* table = &state->tables[op < 43 ? 0 : 1];
         switch (op < 43 ? op - 39 : op - 44) {
@@ -733,8 +727,8 @@ static void WeatherAreaCall(SCNMap_State* state, const SCNMap_Call* call) {
         SCNMap_Area* area = &state->areas[slot];
         *area = (SCNMap_Area) { .handle = handle, .box = box };
         for (int c = 0; box && c < 3; c++) {
-            area->center[c] = FloatOf(call->values[1 + c]);
-            area->size[c] = FloatOf(call->values[4 + c]);
+            area->center[c] = Bytes_FloatFromBits(call->values[1 + c]);
+            area->size[c] = Bytes_FloatFromBits(call->values[4 + c]);
         }
         break;
     }
@@ -769,7 +763,7 @@ static void WeatherAreaCall(SCNMap_State* state, const SCNMap_Call* call) {
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
-    case SCNMAP_PACKAGE:
+    case SCNGAME_PACKAGE:
         if (!Known(call, 0) || !Known(call, 1) || call->values[0] != 0)
             break;
         if (call->values[1] == 0 || call->values[1] == 8) {
@@ -780,7 +774,7 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         } else if (call->values[1] == 6 && call->name[0] != '\0')
             FreePackage(state, SCNMap_FindPackage(setup, call->name));
         break;
-    case SCNMAP_MAP_DISPLAY:
+    case SCNGAME_MAP_DISPLAY:
         if (Known(call, 0) && call->values[0] < SCNMAP_SLOTS) {
             uint32_t bit = 1u << call->values[0];
             state->displaySet |= bit;
@@ -792,17 +786,17 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
                 state->shown |= bit;
         }
         break;
-    case SCNMAP_MAP_OPACITY:
+    case SCNGAME_MAP_OPACITY:
         if (Known(call, 0) && Known(call, 1) && call->values[0] < SCNMAP_SLOTS) {
-            float opacity = FloatOf(call->values[1]);
+            float opacity = Bytes_FloatFromBits(call->values[1]);
             state->opacitySet |= 1u << call->values[0];
             state->opacity[call->values[0]] = opacity > 1.0f ? 1.0f : opacity;
         }
         break;
-    case SCNMAP_SCROLL:
+    case SCNGAME_SCROLL:
         ScrollCall(state, call);
         break;
-    case SCNMAP_SKY_WEATHER:
+    case SCNGAME_SKY_WEATHER:
         if (Known(call, 0) && call->values[0] == SCNMAP_SKY_CHOOSE) {
             EndFade(state);
             state->scroll = SCNMAP_SCROLL_WEATHER;
@@ -812,22 +806,22 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->tableColorsOn = Known(call, 1) && call->values[1] != 0;
         }
         break;
-    case SCNMAP_WEATHER_ENABLE:
+    case SCNGAME_WEATHER_ENABLE:
         if (Known(call, 0) && call->values[0] == 1) {
             state->weather = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
             state->weatherOn = Known(call, 1) && call->values[1] != 0;
         }
         break;
-    case SCNMAP_WEATHER:
+    case SCNGAME_WEATHER:
         WeatherCall(state, call);
         break;
-    case SCNMAP_RAIN_SNOW:
+    case SCNGAME_RAIN_SNOW:
         RainSnowCall(state, call);
         break;
-    case SCNMAP_WEATHER_AREA:
+    case SCNGAME_WEATHER_AREA:
         WeatherAreaCall(state, call);
         break;
-    case SCNMAP_BACK_COLORS:
+    case SCNGAME_BACK_COLORS:
         if (!Known(call, 0))
             break;
         if (call->values[0] == 0) {
@@ -843,22 +837,22 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->clearFlag = Known(call, 1) && call->values[1] != 0;
         }
         break;
-    case SCNMAP_SKY_SHOWN:
+    case SCNGAME_SKY_SHOWN:
         state->skyHidden = !Known(call, 0) ? SCNMAP_VARIES : call->values[0] == 0 ? SCNMAP_SET : SCNMAP_UNSET;
         break;
-    case SCNMAP_FOG:
+    case SCNGAME_FOG:
         state->fog = call->pointedKnown == 0xF ? SCNMAP_SET : SCNMAP_VARIES;
         for (int v = 0; v < 3; v++)
-            state->fogValues[v] = FloatOf(call->pointed[v]);
+            state->fogValues[v] = Bytes_FloatFromBits(call->pointed[v]);
         state->fogColor = call->pointed[3];
         state->fogEnabled = SCNMAP_SET;
         state->fogOn = 1;
         break;
-    case SCNMAP_FOG_ENABLE:
+    case SCNGAME_FOG_ENABLE:
         state->fogEnabled = Known(call, 0) ? SCNMAP_SET : SCNMAP_VARIES;
         state->fogOn = Known(call, 0) && call->values[0] != 0;
         break;
-    case SCNMAP_FOG_SET:
+    case SCNGAME_FOG_SET:
         FogSetCall(setup, state, call);
         break;
     default:
@@ -876,26 +870,6 @@ int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int pack
 }
 
 // The emulation
-
-// A string of the data of the program, empty if the value isn't the address of one
-static void ProgramString(const BC_Program* program, uint32_t value, char* text, size_t size) {
-    text[0] = '\0';
-    int64_t offset = VM_DataOffset(program, value);
-    if (offset < 0)
-        return;
-    const SCN_Header* header = &program->scn->header;
-    const uint8_t* data = program->scn->data;
-    uint32_t start = header->dataStart + (uint32_t)offset, end = header->end < header->size ? header->end : header->size;
-    size_t length = 0;
-    for (uint32_t i = start; i < end && data[i] != '\0' && length + 1 < size; i++) {
-        if (data[i] < 0x20 || data[i] > 0x7E) {
-            text[0] = '\0';
-            return;
-        }
-        text[length++] = (char)data[i];
-    }
-    text[length] = '\0';
-}
 
 // The 4 words pointed by an argument
 static void ReadPointed(const VM_Call* call, uint32_t argument, VM_Memory* memory, SCNMap_Call* out) {
@@ -925,15 +899,15 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
     bool known0 = (call->known & 1) != 0, known1 = (call->known & 2) != 0;
     char text[SCNMAP_NAME_SIZE];
     switch (call->id) {
-    case SCNMAP_PACKAGE:
+    case SCNGAME_PACKAGE:
         if (!known0 || !known1 || call->values[0] != 0)
             return true;
         if ((call->values[1] == 0 && call->count > 3 && (call->known & 8)) || (call->values[1] == 6 && call->count > 2 && (call->known & 4))) {
-            ProgramString(program, call->values[call->values[1] == 0 ? 3 : 2], text, sizeof(text));
+            VM_DataString(program, call->values[call->values[1] == 0 ? 3 : 2], text, sizeof(text));
             SCNMap_PackageName(text, out->name, sizeof(out->name));
         } else if (call->values[1] == 8 && call->count > 3 && (call->known & 0xC) == 0xC) {
             // The AFS file, by the address of its name (SCNMap_Answer), and the entry of the PKF
-            ProgramString(program, call->values[2], text, sizeof(text));
+            VM_DataString(program, call->values[2], text, sizeof(text));
             if (text[0] != '\0') {
                 char afs[SCNMAP_NAME_SIZE + 8];
                 snprintf(afs, sizeof(afs), "%s#%03u", text, call->values[3]);
@@ -941,15 +915,15 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
             }
         }
         break;
-    case SCNMAP_SCROLL:
+    case SCNGAME_SCROLL:
         if (known0 && (call->values[0] == 0 || call->values[0] == 1) && call->count > 2 && (call->known & 4))
-            ProgramString(program, call->values[2], out->name, sizeof(out->name));
+            VM_DataString(program, call->values[2], out->name, sizeof(out->name));
         break;
-    case SCNMAP_BACK_COLORS:
+    case SCNGAME_BACK_COLORS:
         if (known0 && call->values[0] == 0)
             ReadPointed(call, 1, memory, out);
         break;
-    case SCNMAP_FOG:
+    case SCNGAME_FOG:
         ReadPointed(call, 0, memory, out);
         break;
     default:
@@ -959,12 +933,12 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
 }
 
 bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
-    if (call->id == SCNMAP_WEATHER_AREA && call->count > 0 && (call->known & 1) &&
+    if (call->id == SCNGAME_WEATHER_AREA && call->count > 0 && (call->known & 1) &&
         (call->values[0] == 1 || call->values[0] == 6 || call->values[0] == 8)) {
         *answer = (VM_Answer) { .known = true, .value = AreaHandle(call->address) };
         return true;
     }
-    if (call->id != SCNMAP_PACKAGE || call->count < 4 || (call->known & 0xB) != 0xB || call->values[0] != 1 ||
+    if (call->id != SCNGAME_PACKAGE || call->count < 4 || (call->known & 0xB) != 0xB || call->values[0] != 1 ||
         call->values[1] != 0)
         return false;
     *answer = (VM_Answer) { .known = true, .value = call->values[3] };

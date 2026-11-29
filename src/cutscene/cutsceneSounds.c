@@ -14,19 +14,19 @@
 #include "formats/sound/lipsync.h"
 #include "formats/sound/snd.h"
 #include "formats/sound/xwm.h"
-#include "views/auth/authMusic.h"
-#include "views/auth/authSounds.h"
+#include "cutscene/cutsceneMusic.h"
+#include "cutscene/cutsceneSounds.h"
 
-#define AUTHSOUNDS_PATH_SIZE    1024
-#define AUTHSOUNDS_NAME_SIZE    64
-#define AUTHSOUNDS_PROGRAM_BANKS 16     // Banks and names of the cutscene compared in the program of the map
-#define AUTHSOUNDS_ALL_BANKS    128     // Banks loaded by the whole program of a map (77 at most)
-#define AUTHSOUNDS_SEQUENCE_EVENTS 16   // Events read of an effect sequence
-#define AUTHSOUNDS_JUMP         0.25f   // Seconds: a bigger step of the time is a jump
+#define CUTSCENESOUNDS_PATH_SIZE    1024
+#define CUTSCENESOUNDS_NAME_SIZE    64
+#define CUTSCENESOUNDS_PROGRAM_BANKS 16     // Banks and names of the cutscene compared in the program of the map
+#define CUTSCENESOUNDS_ALL_BANKS    128     // Banks loaded by the whole program of a map (77 at most)
+#define CUTSCENESOUNDS_SEQUENCE_EVENTS 16   // Events read of an effect sequence
+#define CUTSCENESOUNDS_JUMP         0.25f   // Seconds: a bigger step of the time is a jump
 
 // A voice clip or an effect, played by one or more commands
 typedef struct {
-    char    key[AUTHSOUNDS_NAME_SIZE];  // Clip name, or "#<effect>"
+    char    key[CUTSCENESOUNDS_NAME_SIZE];  // Clip name, or "#<effect>"
     Sound   sound;
     bool    paused;
 } AUTHSound;
@@ -52,7 +52,7 @@ static struct {
     AUTHCue*        cues;           // In order of time
     float           lastTime;       // Time of the last update: the cues after it are played
     bool            wasPlaying;
-    AUTHSounds_Info info;
+    CutsceneSounds_Info info;
 } g_sounds;
 
 static uint32_t Arg(const AUTH_Command* command, uint32_t arg) {
@@ -85,10 +85,10 @@ static bool VoiceNames(const char* path, char* afs, char* clip) {
     const char* name = Path_LastComponent(path);
     const char* dot = strrchr(name, '.');
     int length = (int)(dot != NULL ? dot - name : strlen(name));
-    if (length <= 4 || length >= AUTHSOUNDS_NAME_SIZE)
+    if (length <= 4 || length >= CUTSCENESOUNDS_NAME_SIZE)
         return false;
-    snprintf(clip, AUTHSOUNDS_NAME_SIZE, "%.*s", length, name);
-    snprintf(afs, AUTHSOUNDS_NAME_SIZE, "%.*s", length - 4, name);
+    snprintf(clip, CUTSCENESOUNDS_NAME_SIZE, "%.*s", length, name);
+    snprintf(afs, CUTSCENESOUNDS_NAME_SIZE, "%.*s", length - 4, name);
     for (char* c = afs; *c != '\0'; c++)
         *c = (char)tolower((unsigned char)*c);
     return true;
@@ -101,7 +101,7 @@ static int16_t* DecodeVoice(const FilePathList* roots, const char* scene, const 
     const char* languages[2] = { "eng", "jap" };
     for (int l = 0; l < 2; l++) {
         for (unsigned int r = 0; r < roots->count; r++) {
-            char path[AUTHSOUNDS_PATH_SIZE];
+            char path[CUTSCENESOUNDS_PATH_SIZE];
             snprintf(path, sizeof(path), "%s/scene/%s/stream/pc/%s/%s/%s.xwm", roots->paths[r], scene, languages[l], afs, clip);
             if (FileExists(path))
                 return XWM_Decode(path, info);
@@ -123,7 +123,7 @@ static int16_t* DecodeVoice(const FilePathList* roots, const char* scene, const 
 // The folders where the audio archives can be: the folders next to the folder that contains the scene folders, and
 // that folder
 static FilePathList AudioRoots(const char* sceneFolder) {
-    char root[AUTHSOUNDS_PATH_SIZE], outer[AUTHSOUNDS_PATH_SIZE];
+    char root[CUTSCENESOUNDS_PATH_SIZE], outer[CUTSCENESOUNDS_PATH_SIZE];
     snprintf(root, sizeof(root), "%s", sceneFolder);
     Path_ToParent(root);  // scene
     Path_ToParent(root);  // The folder that contains the scene folders
@@ -168,7 +168,7 @@ static bool LoadLipSync(const FilePathList* roots, const char* scene, const char
     const char* languages[2] = { "eng", "jap" };
     for (int l = 0; l < 2; l++) {
         for (unsigned int r = 0; r < roots->count; r++) {
-            char path[AUTHSOUNDS_PATH_SIZE], idx[AUTHSOUNDS_PATH_SIZE];
+            char path[CUTSCENESOUNDS_PATH_SIZE], idx[CUTSCENESOUNDS_PATH_SIZE];
             snprintf(path, sizeof(path), "%s/scene/%s/stream/pc/%s/%s.afs", roots->paths[r], scene, languages[l], afs);
             snprintf(idx, sizeof(idx), "%s/scene/%s/stream/pc/%s/%s.idx", roots->paths[r], scene, languages[l], afs);
             uint32_t table, offset, count;
@@ -187,13 +187,13 @@ static bool LoadLipSync(const FilePathList* roots, const char* scene, const char
     return false;
 }
 
-int16_t* AUTHSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate) {
+int16_t* CutsceneSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate) {
     FilePathList roots = AudioRoots(sceneFolder);
     const char* scene = Path_LastComponent(sceneFolder);
     int16_t* pcm = NULL;
     XWM_Info info = { 0 };
     for (int n = 1; n <= 9 && pcm == NULL; n++) {
-        char afs[AUTHSOUNDS_NAME_SIZE];
+        char afs[CUTSCENESOUNDS_NAME_SIZE];
         snprintf(afs, sizeof(afs), "bgm%02d", n);
         pcm = DecodeVoice(&roots, scene, afs, clip, &info);
     }
@@ -217,7 +217,7 @@ static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
             continue;
         g_sounds.info.voiceCommands++;
         uint32_t name = Arg(command, 1);
-        char afs[AUTHSOUNDS_NAME_SIZE], clip[AUTHSOUNDS_NAME_SIZE];
+        char afs[CUTSCENESOUNDS_NAME_SIZE], clip[CUTSCENESOUNDS_NAME_SIZE];
         if (name >= sequence->soundCount || !VoiceNames(sequence->sounds[name], afs, clip))
             continue;
         int sound = FindSound(clip);
@@ -225,7 +225,7 @@ static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
             XWM_Info info;
             int16_t* pcm = DecodeVoice(&roots, scene, afs, clip, &info);
             if (pcm == NULL) {
-                Log_Warning("[AUTHSounds_Load]: Voice clip %s not found in %s.afs\n", clip, afs);
+                Log_Warning("[CutsceneSounds_Load]: Voice clip %s not found in %s.afs\n", clip, afs);
                 continue;
             }
             sound = AddSound(clip, pcm, info.frameCount, info.sampleRate);
@@ -295,12 +295,12 @@ static bool BankPath(const char* sceneFolder, const char* name, char* path, size
 
 // Names the program of the map loads with the cutscene: its name (the name of its PKS, e.g. DJHN_07) and the names of
 // the AFS of its voices (e.g. 01JUCEA). Returns their number
-static uint32_t CutsceneKeys(const AUTH_Sequence* sequence, const char* name, char keys[][AUTHSOUNDS_NAME_SIZE], uint32_t maxKeys) {
+static uint32_t CutsceneKeys(const AUTH_Sequence* sequence, const char* name, char keys[][CUTSCENESOUNDS_NAME_SIZE], uint32_t maxKeys) {
     uint32_t count = 0;
-    snprintf(keys[count++], AUTHSOUNDS_NAME_SIZE, "%s", name);
+    snprintf(keys[count++], CUTSCENESOUNDS_NAME_SIZE, "%s", name);
     for (uint32_t i = 0; i < sequence->commandCount && count < maxKeys; i++) {
         const AUTH_Command* command = &sequence->commands[i];
-        char afs[AUTHSOUNDS_NAME_SIZE], clip[AUTHSOUNDS_NAME_SIZE];
+        char afs[CUTSCENESOUNDS_NAME_SIZE], clip[CUTSCENESOUNDS_NAME_SIZE];
         if (command->opcode != AUTH_COMMAND_VOICE || Arg(command, 1) >= sequence->soundCount ||
             !VoiceNames(sequence->sounds[Arg(command, 1)], afs, clip))
             continue;
@@ -308,7 +308,7 @@ static uint32_t CutsceneKeys(const AUTH_Sequence* sequence, const char* name, ch
         for (uint32_t k = 0; k < count && !known; k++)
             known = strcmp(keys[k], afs) == 0;
         if (!known)
-            snprintf(keys[count++], AUTHSOUNDS_NAME_SIZE, "%s", afs);
+            snprintf(keys[count++], CUTSCENESOUNDS_NAME_SIZE, "%s", afs);
     }
     return count;
 }
@@ -321,7 +321,7 @@ static bool LoadBestBank(const AUTH_Sequence* sequence, const char* sceneFolder,
     int bestScore = 0, secondScore = 0;
     bool found = false;
     for (uint32_t n = 0; n < nameCount; n++) {
-        char path[AUTHSOUNDS_PATH_SIZE];
+        char path[CUTSCENESOUNDS_PATH_SIZE];
         SND_Bank candidate;
         if (!BankPath(sceneFolder, names[n], path, sizeof(path)) || !SND_Load(path, &candidate))
             continue;
@@ -344,7 +344,7 @@ static bool LoadBestBank(const AUTH_Sequence* sequence, const char* sceneFolder,
             SND_Free(&candidate);
         }
     }
-    Log_Info("[AUTHSounds_Load]: %u banks loaded by %s: %s, %d commands with a sequence (%d in the next bank)\n",
+    Log_Info("[CutsceneSounds_Load]: %u banks loaded by %s: %s, %d commands with a sequence (%d in the next bank)\n",
         nameCount, source, found ? name : "none", bestScore, secondScore);
     if (found && bestScore <= secondScore) {
         SND_Free(bank);
@@ -360,29 +360,29 @@ static bool LoadBestBank(const AUTH_Sequence* sequence, const char* sceneFolder,
 // scene/01/d000, whose name is the map). Returns false if there is none
 static bool LoadProgramBank(const AUTH_Sequence* sequence, const char* sceneFolder, const char* mapinfo, const char* cutscene,
     SND_Bank* bank, char* name, size_t size) {
-    char keys[AUTHSOUNDS_PROGRAM_BANKS][AUTHSOUNDS_NAME_SIZE];
-    const char* keyPointers[AUTHSOUNDS_PROGRAM_BANKS];
-    uint32_t keyCount = CutsceneKeys(sequence, cutscene, keys, AUTHSOUNDS_PROGRAM_BANKS);
+    char keys[CUTSCENESOUNDS_PROGRAM_BANKS][CUTSCENESOUNDS_NAME_SIZE];
+    const char* keyPointers[CUTSCENESOUNDS_PROGRAM_BANKS];
+    uint32_t keyCount = CutsceneKeys(sequence, cutscene, keys, CUTSCENESOUNDS_PROGRAM_BANKS);
     for (uint32_t k = 0; k < keyCount; k++)
         keyPointers[k] = keys[k];
     MAPINFO_File map;
     if (!FileExists(mapinfo) || !MAPINFO_Load(mapinfo, &map)) {
-        Log_Warning("[AUTHSounds_Load]: The bank of the sounds isn't known: no mapinfo.bin of the map\n");
+        Log_Warning("[CutsceneSounds_Load]: The bank of the sounds isn't known: no mapinfo.bin of the map\n");
         return false;
     }
-    const char* names[AUTHSOUNDS_ALL_BANKS];
-    uint32_t nameCount = MAPINFO_ProgramBanks(&map, keyPointers, keyCount, names, AUTHSOUNDS_PROGRAM_BANKS);
+    const char* names[CUTSCENESOUNDS_ALL_BANKS];
+    uint32_t nameCount = MAPINFO_ProgramBanks(&map, keyPointers, keyCount, names, CUTSCENESOUNDS_PROGRAM_BANKS);
     bool found = nameCount > 0 && LoadBestBank(sequence, sceneFolder, names, nameCount,
         TextFormat("the program of the map with %s", keys[0]), bank, name, size);
     if (!found && nameCount == 0) {
-        for (uint32_t i = 0; i < map.bankCount && nameCount < AUTHSOUNDS_PROGRAM_BANKS; i++) {
+        for (uint32_t i = 0; i < map.bankCount && nameCount < CUTSCENESOUNDS_PROGRAM_BANKS; i++) {
             if (strcmp(map.banks[i].name, "FREE") != 0)
                 names[nameCount++] = map.banks[i].name;
         }
         found = LoadBestBank(sequence, sceneFolder, names, nameCount, "the SNDD chunk", bank, name, size);
     }
     if (!found) {
-        nameCount = MAPINFO_ProgramBanks(&map, NULL, 0, names, AUTHSOUNDS_ALL_BANKS);
+        nameCount = MAPINFO_ProgramBanks(&map, NULL, 0, names, CUTSCENESOUNDS_ALL_BANKS);
         found = LoadBestBank(sequence, sceneFolder, names, nameCount, "the program of the map", bank, name, size);
     }
     MAPINFO_Free(&map);
@@ -406,7 +406,7 @@ static int EffectSound(const SND_Bank* bank, int effect, float* level) {
         return -1;
     // The level of the split, in steps of 3 dB from 15
     *level = split->level != SND_UNSET ? powf(10.0f, -3.0f * (15 - (split->level & 15)) / 20.0f) : 1.0f;
-    char key[AUTHSOUNDS_NAME_SIZE];
+    char key[CUTSCENESOUNDS_NAME_SIZE];
     snprintf(key, sizeof(key), "#%d", effect);
     int sound = FindSound(key);
     if (sound < 0) {
@@ -422,7 +422,7 @@ static int AddSequenceCues(const SND_Bank* bank, const SND_Sequence* sequence, f
     uint8_t runningStatus = 0;
     uint32_t pos = sequence->offset + 1; // After the header byte
     int first = -1;
-    for (int e = 0; e < AUTHSOUNDS_SEQUENCE_EVENTS && pos != 0; e++) {
+    for (int e = 0; e < CUTSCENESOUNDS_SEQUENCE_EVENTS && pos != 0; e++) {
         SND_Event event;
         pos = SND_ReadEvent(bank, pos, true, &runningStatus, &event);
         if (pos == 0 || event.status == SND_EVENT_END)
@@ -479,20 +479,20 @@ static void LoadMusic(const AUTH_Sequence* sequence, const char* sceneFolder, co
     const SCNCutscene* program) {
     if (program == NULL || (program->soundCount == 0 && program->bankCount == 0))
         return;
-    char keys[AUTHSOUNDS_PROGRAM_BANKS][AUTHSOUNDS_NAME_SIZE];
-    const char* keyPointers[AUTHSOUNDS_PROGRAM_BANKS];
-    uint32_t keyCount = CutsceneKeys(sequence, name, keys, AUTHSOUNDS_PROGRAM_BANKS);
+    char keys[CUTSCENESOUNDS_PROGRAM_BANKS][CUTSCENESOUNDS_NAME_SIZE];
+    const char* keyPointers[CUTSCENESOUNDS_PROGRAM_BANKS];
+    uint32_t keyCount = CutsceneKeys(sequence, name, keys, CUTSCENESOUNDS_PROGRAM_BANKS);
     for (uint32_t k = 0; k < keyCount; k++)
         keyPointers[k] = keys[k];
     MAPINFO_File map;
     bool hasMap = mapinfo != NULL && FileExists(mapinfo) && MAPINFO_Load(mapinfo, &map);
-    AUTHMusic_Load(sceneFolder, hasMap ? &map : NULL, keyPointers, keyCount, program);
+    CutsceneMusic_Load(sceneFolder, hasMap ? &map : NULL, keyPointers, keyCount, program);
     if (hasMap)
         MAPINFO_Free(&map);
 }
 
-void AUTHSounds_Free(void) {
-    AUTHMusic_Free();
+void CutsceneSounds_Free(void) {
+    CutsceneMusic_Free();
     for (uint32_t i = 0; i < g_sounds.soundCount; i++)
         UnloadSound(g_sounds.sounds[i].sound);
     free(g_sounds.sounds);
@@ -505,18 +505,18 @@ void AUTHSounds_Free(void) {
     memset(&g_sounds, 0, sizeof(g_sounds));
 }
 
-void AUTHSounds_Load(const char* sceneFolder, const char* mapinfo, const char* name, const AUTH_Sequence* sequence,
+void CutsceneSounds_Load(const char* sceneFolder, const char* mapinfo, const char* name, const AUTH_Sequence* sequence,
     const SCNCutscene* program) {
-    AUTHSounds_Free();
+    CutsceneSounds_Free();
     g_sounds.lastTime = -1.0f / AUTH_FRAME_RATE;
     g_sounds.commandCount = sequence->commandCount;
     g_sounds.programCount = program != NULL ? program->soundCount : 0;
     g_sounds.commandSounds = malloc((sequence->commandCount + 1) * sizeof(int));
     g_sounds.lipSyncs = calloc(sequence->commandCount + 1, sizeof(LIPSYNC_Record));
     g_sounds.programSounds = malloc((g_sounds.programCount + 1) * sizeof(int));
-    g_sounds.sounds = calloc((sequence->commandCount + g_sounds.programCount) * AUTHSOUNDS_SEQUENCE_EVENTS + 1, sizeof(AUTHSound));
+    g_sounds.sounds = calloc((sequence->commandCount + g_sounds.programCount) * CUTSCENESOUNDS_SEQUENCE_EVENTS + 1, sizeof(AUTHSound));
     if (g_sounds.commandSounds == NULL || g_sounds.lipSyncs == NULL || g_sounds.programSounds == NULL || g_sounds.sounds == NULL) {
-        AUTHSounds_Free();
+        CutsceneSounds_Free();
         return;
     }
     for (uint32_t i = 0; i < sequence->commandCount; i++)
@@ -541,7 +541,7 @@ void AUTHSounds_Load(const char* sceneFolder, const char* mapinfo, const char* n
     // The events of a sequence can come after the next commands
     if (g_sounds.cues != NULL)
         qsort(g_sounds.cues, g_sounds.cueCount, sizeof(AUTHCue), CompareCues);
-    Log_Info("[AUTHSounds_Load]: %u/%u voices (%u with lip-sync), %u/%u sound effects, %u/%u of the program in %.2f s\n",
+    Log_Info("[CutsceneSounds_Load]: %u/%u voices (%u with lip-sync), %u/%u sound effects, %u/%u of the program in %.2f s\n",
         g_sounds.info.voices, g_sounds.info.voiceCommands, g_sounds.info.lipSyncs, g_sounds.info.effects, g_sounds.info.effectCommands, g_sounds.info.programEffects,
         g_sounds.info.programCommands, GetTime() - start);
 }
@@ -553,11 +553,11 @@ static void StopAll(void) {
     }
 }
 
-void AUTHSounds_Update(float time, bool playing, bool jumped) {
-    AUTHMusic_Update(time, playing, jumped);
+void CutsceneSounds_Update(float time, bool playing, bool jumped) {
+    CutsceneMusic_Update(time, playing, jumped);
     if (g_sounds.soundCount == 0)
         return;
-    jumped |= time < g_sounds.lastTime || time - g_sounds.lastTime > AUTHSOUNDS_JUMP;
+    jumped |= time < g_sounds.lastTime || time - g_sounds.lastTime > CUTSCENESOUNDS_JUMP;
     if (jumped) {
         // The cues at the new time are played when it plays
         StopAll();
@@ -599,19 +599,19 @@ void AUTHSounds_Update(float time, bool playing, bool jumped) {
     g_sounds.lastTime = time;
 }
 
-void AUTHSounds_GetInfo(AUTHSounds_Info* info) {
+void CutsceneSounds_GetInfo(CutsceneSounds_Info* info) {
     *info = g_sounds.info;
 }
 
-bool AUTHSounds_HasSound(uint32_t command) {
+bool CutsceneSounds_HasSound(uint32_t command) {
     return command < g_sounds.commandCount && g_sounds.commandSounds[command] >= 0;
 }
 
-bool AUTHSounds_HasProgramSound(uint32_t sound) {
+bool CutsceneSounds_HasProgramSound(uint32_t sound) {
     return sound < g_sounds.programCount && g_sounds.programSounds[sound] >= 0;
 }
 
-const LIPSYNC_Record* AUTHSounds_LipSync(uint32_t command) {
+const LIPSYNC_Record* CutsceneSounds_LipSync(uint32_t command) {
     return command < g_sounds.commandCount && g_sounds.lipSyncs != NULL && g_sounds.lipSyncs[command].keyCount > 0 ?
         &g_sounds.lipSyncs[command] : NULL;
 }

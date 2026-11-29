@@ -226,7 +226,7 @@ bool MapProgram_SequenceMotionBank(const char* mapinfoPath, const SD_Data* data,
     uint32_t best = UINT32_MAX;
     for (uint32_t i = 0; i < data->count; i++) {
         const SD_Reference* bank = &data->references[i];
-        if (bank->kind != SD_FILE || bank->game != SD_GAME_MOTION_BANK || bank->folder[0] == '\0' ||
+        if (bank->kind != SD_FILE || bank->game != SCNGAME_MOTION_BANK || bank->folder[0] == '\0' ||
             bank->function != sequence->function || IsMiscMotionBank(bank->name))
             continue;
         uint32_t distance = bank->address > sequence->address ? bank->address - sequence->address :

@@ -248,7 +248,7 @@ void Test_Cutscene(const TestContext* context) {
         if (VM_Run(&program, &emulation)) {
             for (uint32_t c = 0; c < emulation.callCount; c++) {
                 const VM_Call* call = &emulation.calls[c];
-                if (call->id == SCNCUTSCENE_PLAY && (call->known & 1) && call->values[0] < SD_CUTSCENE_SLOTS)
+                if (call->id == SCNGAME_CUTSCENE && (call->known & 1) && call->values[0] < SD_CUTSCENE_SLOTS)
                     played[call->values[0]] = true;
             }
             VM_Free(&emulation);
@@ -256,7 +256,7 @@ void Test_Cutscene(const TestContext* context) {
         // And those where the program loads an AUTH file
         for (uint32_t c = 0; c < program.callCount; c++) {
             const SH4_Call* call = &program.calls[c];
-            if (call->kind == SH4_CALL_GAME && call->id == SCNCUTSCENE_SEQUENCE && call->argumentCount >= 2 &&
+            if (call->kind == SH4_CALL_GAME && call->id == SCNGAME_SEQUENCE && call->argumentCount >= 2 &&
                 call->arguments[0].kind == SH4_VALUE_CONSTANT && call->arguments[0].value == 0 &&
                 call->arguments[1].kind == SH4_VALUE_CONSTANT && call->arguments[1].value < SD_CUTSCENE_SLOTS)
                 played[call->arguments[1].value] = true;
@@ -308,8 +308,8 @@ void Test_Cutscene(const TestContext* context) {
                 const SCNCutscene_Face* face = &cutscene.faces[n];
                 CHECK(SD_IsCharacterId(face->character) && (n == 0 || face->frame >= cutscene.faces[n - 1].frame),
                     "%s: cutscene %u: face of 0x%08X at %u", list.files[i].name, slot, face->character, face->frame);
-                cutsceneLooks += face->function == SCNCUTSCENE_EYES;
-                cutscenePoints += face->function == SCNCUTSCENE_EYES && (face->known & 8);
+                cutsceneLooks += face->function == SCNGAME_EYES;
+                cutscenePoints += face->function == SCNGAME_EYES && (face->known & 8);
             }
             looks += cutsceneLooks;
             handing += cutscene.handCount > 0;
@@ -317,12 +317,12 @@ void Test_Cutscene(const TestContext* context) {
             bool shows = false;
             for (uint32_t n = 0; n < cutscene.handCount; n++) {
                 const SCNCutscene_Hand* hand = &cutscene.hands[n];
-                handPoses += hand->function == SCNCUTSCENE_HAND_POSE;
-                handMotions += hand->function == SCNCUTSCENE_HAND_MOTION;
-                shows |= hand->function == SCNCUTSCENE_HAND && hand->on > 0;
+                handPoses += hand->function == SCNGAME_HAND_POSE;
+                handMotions += hand->function == SCNGAME_HAND_MOTION;
+                shows |= hand->function == SCNGAME_HAND && hand->on > 0;
                 CHECK(SD_IsCharacterId(hand->character) && hand->side <= 1 && (n == 0 || hand->frame >= cutscene.hands[n - 1].frame),
                     "%s: cutscene %u: hand of 0x%08X at %u", list.files[i].name, slot, hand->character, hand->frame);
-                handsShown += hand->function == SCNCUTSCENE_HAND && hand->on > 0;
+                handsShown += hand->function == SCNGAME_HAND && hand->on > 0;
             }
             handShowing += shows;
             points += cutscenePoints;

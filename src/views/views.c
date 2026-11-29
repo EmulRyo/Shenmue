@@ -11,48 +11,45 @@
 #include "views/sndView.h"
 #include "views/xwmView.h"
 #include "views/views.h"
+#include "app/gameDB.h"
 #include "ui/toolbar.h"
 
-typedef struct {
-    void    (*close)(void);
-    bool    (*isOpen)(void);
-    void    (*draw)(Rectangle area);
-    void    (*toolbar)(void);   // Adds the actions of the view to the toolbar, NULL if it has none
-    void    (*status)(ViewStatus* status);
-    bool    (*hasToolbar)(void); // If it adds actions now, NULL if it always does
-    void    (*look)(Vector3 position, Vector3 target); // Moves the free camera, NULL if the view has none
-} View;
-
-static const View g_views[VIEW_COUNT] = {
-    [VIEW_IMAGE] = { ImageView_Close, ImageView_IsOpen, ImageView_Draw, ImageView_Toolbar, ImageView_Status, ImageView_HasToolbar },
-    [VIEW_MT5]   = { MT5View_Close, MT5View_IsOpen, MT5View_Draw, MT5View_Toolbar, MT5View_Status },
-    [VIEW_XWM]   = { XWMView_Close, XWMView_IsOpen, XWMView_Draw, XWMView_Toolbar, XWMView_Status },
-    [VIEW_SND]   = { SNDView_Close, SNDView_IsOpen, SNDView_Draw, SNDView_Toolbar, SNDView_Status },
-    [VIEW_AUTH]  = { AUTHView_Close, AUTHView_IsOpen, AUTHView_Draw, AUTHView_Toolbar, AUTHView_Status, NULL, AUTHView_Look },
-    [VIEW_CHRT]  = { CHRTView_Close, CHRTView_IsOpen, CHRTView_Draw, CHRTView_Toolbar, CHRTView_Status },
-    [VIEW_PROGRAM] = { ProgramView_Close, ProgramView_IsOpen, ProgramView_Draw, ProgramView_Toolbar, ProgramView_Status },
-    [VIEW_MAPINFO] = { MAPINFOView_Close, MAPINFOView_IsOpen, MAPINFOView_Draw, MAPINFOView_Toolbar, MAPINFOView_Status, NULL, MAPINFOView_Look },
-    [VIEW_MOTN]  = { MOTNView_Close, MOTNView_IsOpen, MOTNView_Draw, MOTNView_Toolbar, MOTNView_Status },
-    [VIEW_FON]   = { FONView_Close, FONView_IsOpen, FONView_Draw, FONView_Toolbar, FONView_Status },
+// In the order in which they are shown, the views that keep others open before them
+static const View* const g_views[] = {
+    &ImageView_View,
+    &MT5View_View,
+    &XWMView_View,
+    &SNDView_View,
+    &AUTHView_View,
+    &CHRTView_View,
+    &ProgramView_View,
+    &MAPINFOView_View,
+    &MOTNView_View,
+    &FONView_View,
 };
 
-void Views_CloseOthers(ViewID view) {
+#define VIEW_COUNT ((int)(sizeof(g_views) / sizeof(g_views[0])))
+
+const View* const* Views_List(uint32_t* count) {
+    *count = VIEW_COUNT;
+    return g_views;
+}
+
+void Views_CloseOthers(const View* view) {
     for (int i = 0; i < VIEW_COUNT; i++) {
-        // The view of the map of a cutscene or of its program stays open behind it
-        if (i != view && !(view == VIEW_AUTH && i == VIEW_MAPINFO && AUTHView_UsesMap()) &&
-            !(view == VIEW_PROGRAM && i == VIEW_MAPINFO && ProgramView_UsesMap()))
-            g_views[i].close();
+        if (g_views[i] != view && !(view != NULL && view->keepsOpen != NULL && view->keepsOpen(g_views[i])))
+            g_views[i]->close();
     }
 }
 
 void Views_CloseAll(void) {
-    Views_CloseOthers(VIEW_NONE);
+    Views_CloseOthers(NULL);
 }
 
 void Views_Draw(Rectangle area) {
     for (int i = 0; i < VIEW_COUNT; i++) {
-        if (g_views[i].isOpen()) {
-            g_views[i].draw(area);
+        if (g_views[i]->isOpen()) {
+            g_views[i]->draw(area);
             return;
         }
     }
@@ -60,10 +57,10 @@ void Views_Draw(Rectangle area) {
 
 void Views_Toolbar(void) {
     for (int i = 0; i < VIEW_COUNT; i++) {
-        if (g_views[i].isOpen()) {
-            if (g_views[i].toolbar != NULL && (g_views[i].hasToolbar == NULL || g_views[i].hasToolbar())) {
+        if (g_views[i]->isOpen()) {
+            if (g_views[i]->toolbar != NULL && (g_views[i]->hasToolbar == NULL || g_views[i]->hasToolbar())) {
                 Toolbar_Separator();
-                g_views[i].toolbar();
+                g_views[i]->toolbar();
             }
             return;
         }
@@ -72,10 +69,10 @@ void Views_Toolbar(void) {
 
 bool Views_Look(Vector3 position, Vector3 target) {
     for (int i = 0; i < VIEW_COUNT; i++) {
-        if (g_views[i].isOpen()) {
-            if (g_views[i].look == NULL)
+        if (g_views[i]->isOpen()) {
+            if (g_views[i]->look == NULL)
                 return false;
-            g_views[i].look(position, target);
+            g_views[i]->look(position, target);
             return true;
         }
     }
@@ -85,10 +82,19 @@ bool Views_Look(Vector3 position, Vector3 target) {
 bool Views_Status(ViewStatus* status) {
     *status = (ViewStatus) { 0 };
     for (int i = 0; i < VIEW_COUNT; i++) {
-        if (g_views[i].isOpen()) {
-            g_views[i].status(status);
+        if (g_views[i]->isOpen()) {
+            g_views[i]->status(status);
             return true;
         }
     }
     return false;
+}
+
+void Views_CharacterProperties(Properties* properties, const char* id) {
+    const char* name = GameDB_CharacterName(id);
+    const char* place = GameDB_CharacterPlace(id);
+    if (name != NULL)
+        Properties_Text(properties, "Name", name);
+    if (place != NULL)
+        Properties_Text(properties, "Location", place);
 }

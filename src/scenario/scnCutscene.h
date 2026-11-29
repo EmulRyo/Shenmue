@@ -124,52 +124,20 @@
 // the frames that have passed since their call (before): a hand motion or a music sequence goes on from there. The waits
 // of the path between the cutscenes aren't counted, nor what the threads started by the earlier cutscenes do after them
 
-#define SCNCUTSCENE_PLAY        0x050   // (slot): plays a cutscene; (-1): 1 while it plays
-#define SCNCUTSCENE_SEQUENCE    0x13E   // (0, slot, file, package): loads an AUTH file in a slot
-#define SCNCUTSCENE_NODE        0x0C9   // (character, node, &position, &rotation, mode)
-#define SCNCUTSCENE_SOUND       0x06C   // (command, slot, value)
-#define SCNCUTSCENE_SOUND_BANK  0x16D   // (0, slot, name, 0)
-#define SCNCUTSCENE_SOUND_BANKS 0x0F3   // (8 names)
 #define SCNCUTSCENE_SOUND_SLOTS 8
-#define SCNCUTSCENE_STREAM      0x15C   // (name, 0): plays a streamed music clip
 #define SCNCUTSCENE_STREAM_SLOT SCNCUTSCENE_SOUND_SLOTS // The slot of the streamed music among the banks
 #define SCNCUTSCENE_SOUND_MUSIC 0xA8    // Low byte of a command that plays a music sequence
 #define SCNCUTSCENE_SOUND_SLOT  0xA0    // Low byte of a command that sets a value of a slot
 #define SCNCUTSCENE_SLOT_VOLUME 0x04    // Bits 8 to 15 of a command of a slot: its volume
 #define SCNCUTSCENE_SLOT_FADE   0x0A    // Fade out
-#define SCNCUTSCENE_SET_POSITION 0x018 // (character, flags, &position)
-#define SCNCUTSCENE_SET_ANGLE   0x01D   // (character, flags, &angles, value)
-#define SCNCUTSCENE_GET_POSITION 0x019  // (character, node, &position, flags)
-#define SCNCUTSCENE_GET_ANGLE   0x01C   // (character, &angles, flags)
-#define SCNCUTSCENE_DISPLAY     0x01F   // (character, 1 shows, 2 hides; 0 reads)
-#define SCNCUTSCENE_ACTIVE      0x0A8   // (character, 1 wakes, 0 puts to sleep)
-#define SCNCUTSCENE_ATTACH      0x0E6   // (character, to character, node, &position, &angles)
-#define SCNCUTSCENE_DETACH      0x01B   // (character)
-#define SCNCUTSCENE_REACH       0x070   // (character, bone, &position, flags): where a bone of the skeleton goes
 #define SCNCUTSCENE_REACH_WORLD 0x40000000 // Flag of Reach: the position is in the space of the map
-#define SCNCUTSCENE_OPACITY     0x13A   // (character, opacity)
-#define SCNCUTSCENE_MAP_DISPLAY 0x098   // (slot, 1 / 0)
-#define SCNCUTSCENE_MAP_OPACITY 0x1A3   // (slot, opacity)
-#define SCNCUTSCENE_LIGHT_GROUP 0x10F   // (group)
-#define SCNCUTSCENE_LIGHT       0x066   // (light, operation, value)
-#define SCNCUTSCENE_AMBIENT     0x064   // (&values)
 #define SCNCUTSCENE_LIGHT_INTENSITY 4   // Operation of LightControl: the intensity of the light (its float at 0x18)
-#define SCNCUTSCENE_FACE        0x075   // (character, 1 / 0, expression, frames): animates or freezes the face
-#define SCNCUTSCENE_EYELIDS     0x094   // (character, mode, frames, lock)
-#define SCNCUTSCENE_EYES        0x099   // (character, mode, &point or frames, frames)
-#define SCNCUTSCENE_EXPRESSION  0x113   // (character, expression, mouth (pose within the expression, -1 rest), frames)
 #define SCNCUTSCENE_EYELIDS_AUTO    0   // Modes of Eyelids: the game blinks by itself
 #define SCNCUTSCENE_EYELIDS_CLOSE   1   // Closes the eyes in the frames, and keeps them closed
 #define SCNCUTSCENE_EYELIDS_OPEN    2   // Opens them, and keeps them open
 #define SCNCUTSCENE_EYELIDS_CLOSED  3   // Closes them (unused by the programs)
-#define SCNCUTSCENE_HAND        0x0DF   // (character, on, side, motion): the detailed hand (on 1) or the hand of the body
-#define SCNCUTSCENE_HAND_MOTION 0x0E7   // (character, side, motion, first, last, current, flags, speed, blend)
-#define SCNCUTSCENE_HAND_POSE   0x05E   // (character, side, &angles, frames): a pose of the fingers
 #define SCNCUTSCENE_POSE_JOINTS 19      // Joints of the skeleton of the hands posed by HandPose
-#define SCNCUTSCENE_BODY_HAND   0x081   // (character, hands: 0 0xFFBF, 1 0xFFBE, 2 both, shape, frames): the fingers
-                                        // of the hands of the body
 #define SCNCUTSCENE_BODY_SHAPES 15      // Shapes of BodyHand
-#define SCNCUTSCENE_HAND_TURN   0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
 #define SCNCUTSCENE_TURN_SET    0x15    // Flags of HandTurn: bit 2 * axis sets the angle around the axis, the next one
                                         // adds to it
 #define SCNCUTSCENE_HAND_LOOP   1       // Flags of the hand motions: loop
@@ -177,13 +145,7 @@
 #define SCNCUTSCENE_EYES_FRONT  0       // Modes of EyesLook: to the front, in 16 frames
 #define SCNCUTSCENE_EYES_GAME   1       // To a point chosen by the game
 #define SCNCUTSCENE_EYES_POINT  2       // To the point of the call
-#define SCNCUTSCENE_SHAKE       0x0D8   // (x, y, damping)
-#define SCNCUTSCENE_SCREEN_FADE 0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
-#define SCNCUTSCENE_FLOAT_MATH  0x009   // (operation, ...)
-#define SCNCUTSCENE_CHARACTER_SCALE 0x027 // (character, &scale)
 #define SCNCUTSCENE_RANDOM      16      // Operation of FloatMath: (16, maximum) a random float from 0 to maximum
-#define SCNCUTSCENE_PACKAGE     0x13C   // (0, 0, folder, name): loads a package
-#define SCNCUTSCENE_EXISTS      0x166   // (1, character): the character exists
 #define SCNCUTSCENE_FOLDER_SIZE 48
 #define SCNCUTSCENE_NAME_SIZE   16
 #define SCNCUTSCENE_RYO         0x52494B41  // 'AKIR'
@@ -279,7 +241,7 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNCUTSCENE_LIGHT_GROUP, SCNCUTSCENE_LIGHT or SCNCUTSCENE_AMBIENT
+    uint32_t    function;   // SCNGAME_LIGHT_GROUP, SCNGAME_LIGHT or SCNGAME_AMBIENT
     uint32_t    light;      // Group, or light of the group
     uint32_t    operation;  // Of LightControl
     float       values[4];  // Value of LightControl, the ambient color
@@ -290,7 +252,7 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNCUTSCENE_FACE, SCNCUTSCENE_EYELIDS, SCNCUTSCENE_EYES or SCNCUTSCENE_EXPRESSION
+    uint32_t    function;   // SCNGAME_FACE, SCNGAME_EYELIDS, SCNGAME_EYES or SCNGAME_EXPRESSION
     uint32_t    character;
     uint32_t    values[3];  // Arguments 1 to 3
     float       point[3];   // The point of EyesLook (mode 2)
@@ -304,9 +266,9 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNCUTSCENE_HAND, SCNCUTSCENE_HAND_MOTION or SCNCUTSCENE_HAND_POSE
+    uint32_t    function;   // SCNGAME_HAND, SCNGAME_HAND_MOTION or SCNGAME_HAND_POSE
     uint32_t    character;
-    int32_t     on;         // SCNCUTSCENE_HAND: 1 the detailed hand, 0 the hand of the body
+    int32_t     on;         // SCNGAME_HAND: 1 the detailed hand, 0 the hand of the body
     uint32_t    side;       // 0 left (node 0xFFBE of the body), 1 right (0xFFBF)
     uint32_t    motion;     // ID in the HMOT files
     int32_t     first;      // Frames of the motion plus 1, 0 for its first frame
@@ -314,7 +276,7 @@ typedef struct {
     int32_t     current;    // Where it starts, 0 for the first frame (the last one backwards)
     uint32_t    flags;      // SCNCUTSCENE_HAND_LOOP, SCNCUTSCENE_HAND_BACK; those of HandTurn
     float       speed;      // Frames of the motion per frame
-    int32_t     frames;     // SCNCUTSCENE_HAND_POSE: frames to reach the pose (twice the frames it takes)
+    int32_t     frames;     // SCNGAME_HAND_POSE: frames to reach the pose (twice the frames it takes)
     uint32_t    before;     // Carried from before the cutscene: the frames since the call (0 for the calls of the cutscene)
     bool        carried;
     int32_t     pose[SCNCUTSCENE_POSE_JOINTS][3]; // Its angles around X, Y and Z (0x10000 = 360 degrees), read from the
@@ -345,7 +307,7 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNCUTSCENE_SOUND_BANK, SCNCUTSCENE_SOUND_BANKS or SCNCUTSCENE_STREAM
+    uint32_t    function;   // SCNGAME_SOUND_BANK, SCNGAME_SOUND_BANKS or SCNGAME_STREAM
     uint32_t    slot;       // SCNCUTSCENE_STREAM_SLOT for a streamed music clip
     char        name[SCNCUTSCENE_NAME_SIZE];    // e.g. "bgm013.snd", "FREE" or "SELECT", or the clip ("OPEN1")
     bool        carried;    // Loaded before the cutscene, at the frame 0

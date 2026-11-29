@@ -247,3 +247,18 @@ void FONView_Status(ViewStatus* status) {
     }
     snprintf(status->hint, sizeof(status->hint), "Wheel: scroll, Ctrl+wheel: zoom");
 }
+
+static const ViewFormat g_formats[] = {
+    { "FON", ".fon", NULL, NULL, FONView_Open, "Fonts", "fon" },
+};
+
+const View FONView_View = {
+    .name = "FON",
+    .formatCount = 1,
+    .formats = g_formats,
+    .close = FONView_Close,
+    .isOpen = FONView_IsOpen,
+    .draw = FONView_Draw,
+    .toolbar = FONView_Toolbar,
+    .status = FONView_Status,
+};

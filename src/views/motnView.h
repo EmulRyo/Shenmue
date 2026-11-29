@@ -23,4 +23,7 @@ bool MOTNView_CanExport(void);
 // that can pose it as an animation (see MT5Export_Save)
 void MOTNView_ExportDialog(void);
 
+// The view, for views.c
+extern const View MOTNView_View;
+
 #endif

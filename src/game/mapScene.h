@@ -1,0 +1,274 @@
+#ifndef __MAPSCENE_H__
+#define __MAPSCENE_H__
+
+// A map loaded from its mapinfo.bin: the models of the map, of its doors and of its characters, what its program does at
+// a date (the models shown, the sky, the fog, the weather, the water and the paths of the characters) and its lights,
+// drawn by the view of the maps and under the cutscenes of the map. Its files: mapSceneModels.c (loading), mapSceneDate.c
+// (the date) and mapSceneDraw.c (drawing). The program at the date is emulated by mapDate.h
+
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <raylib.h>
+#include <raymath.h>
+#include "app/gameDB.h"
+#include "core/text.h"
+#include "formats/animation/auth.h"
+#include "formats/map/mapinfo.h"
+#include "formats/map/weather.h"
+#include "formats/script/chrt.h"
+#include "game/mapDate.h"
+#include "game/mapFiles.h"
+#include "game/mapProgram.h"
+#include "render/bounds.h"
+#include "render/mt5Render.h"
+#include "render/scene3D.h"
+#include "scenario/scnData.h"
+#include "scenario/scnDisplay.h"
+#include "scenario/scnSky.h"
+#include "scenario/scnWeather.h"
+
+#define MAPSCENE_LABEL_SIZE   160
+
+// A CHRT script of a package of the map, with the characters of a situation of the map (e.g. the furniture of the Hazuki
+// house in common01 of scene/01/jomo, the night in yoru of scene/01/d000). A package with a character ID of a previous
+// one is a variant of it (e.g. dcb0 to dcb4 of scene/01/dcbn): the program loads one of them
+typedef struct {
+    uint32_t            script;         // In the scripts of the scene
+    char                name[IPAC_FILENAME_SIZE]; // Of its PKF/PKS files or of their extracted folder
+    uint32_t            characterCount;
+    int                 variantOf;      // Previous package with one of its character IDs, -1 if none
+    bool                shown;          // Its characters are shown; at first, those of the packages that aren't variants
+    bool                expanded;       // In the tree; at first, the shown ones
+} MapPackage;
+
+// A character of the CHRD chunk or of a CHRT script of a package of the map. The displayed ones (positioned in the scene,
+// not an arm of Ryo, with an image) that are in the map are drawn with their model, sleeping or not, if they are shown
+typedef struct {
+    CHRT_Character      info;           // Its image points into the buffer of its script. Its position and angle can be
+                                        // edited
+    CHRT_Character      original;       // As read from the script, to restore the edits
+    uint32_t            script;         // In the scripts of the scene
+    int                 package;        // In the packages of the scene, -1 for the CHRD chunk
+    int                 model;          // In the models of the scene, -1 if it isn't drawn with a model
+    bool                shown;          // The CHRD chunk or a shown package, and no character shown before has its ID. Drawn
+                                        // if it is visible in the tree too
+    const char*         error;          // Why the model of a displayed character couldn't be loaded, NULL otherwise
+} MapCharacter;
+
+#define MAPSCENE_CUTSCENE_IDS 5 // Characters of a cutscene named in the tree
+
+// A cutscene of the SCEX chunk (a TRCK chunk), played by the view of the cutscenes
+typedef struct {
+    bool                valid;          // An AUTH cutscene, not an empty chunk
+    uint32_t            duration;       // Frames
+    uint32_t            characterCount;
+    uint32_t            commandCount;
+    uint32_t            motions;        // Commands of each kind
+    uint32_t            voices;
+    uint32_t            sounds;
+    char                ids[MAPSCENE_LABEL_SIZE]; // Of the characters, separated by spaces
+} MapCutscene;
+
+// The options of the drawing, kept by the user of the scene from a map to the next
+typedef struct {
+    bool                lights;                 // The characters are lit by the lights of the group 0 of the LGHT chunk
+    bool                date;                   // The models of the map are those that the program shows at the date
+    bool                sky;                    // The sky of the map is drawn behind it
+    bool                weather;                // The rain and the snow of the weather module are drawn
+    bool                dateSet;                // The date is set (at the first map with weather)
+    WEATHER_Date        gameDate;               // Its hour is one of g_hours
+    int                 hour;                   // In g_hours
+} MapScene_Options;
+
+// What the scene draws, that its user can hide
+typedef enum {
+    MAPSCENE_MAP_MODEL,
+    MAPSCENE_DOOR,
+    MAPSCENE_CHARACTER,
+} MapScene_Kind;
+
+typedef struct {
+    char                filename[1024]; // Path of the open file
+    MapCutscene*        cutscenes;      // file.cutsceneCount of them
+    MAPINFO_File        file;           // Its doors are those of doorMap if it has no door table and doorMap has them
+    MAPINFO_File        doorMap;        // The same map in another folder, whose doors are taken: the names of their models
+                                        // point into it. Empty if none
+    char                doorSource[64]; // Scene folder of doorMap (e.g. "scene/01/jd00"), empty if none
+    SD_Data             program;        // What the program of the map does with it (mapProgram.h), empty if none
+    uint32_t            sequenceCount;
+    uint32_t*           sequences;      // The cutscenes that the program loads in the table of cutscenes: their first
+                                        // reference (SD_SEQUENCE) in program, one per slot, file and package
+    bool*               sequenceFound;  // Of each one: its AUTH file is in the game files (e.g. scene/01/JHD0/seqdataD.bin
+                                        // isn't)
+    uint32_t            flagCount;
+    int32_t*            flags;          // The flags (0 to 1023) and the bytes (SD_FLAGS + 0 to 31) used by the program, sorted
+    uint32_t            scriptCount;
+    CHRT_Script*        scripts;        // The CHRD chunk, then the CHRT files of the map
+    uint32_t            packageCount;
+    MapPackage*         packages;       // The base package first, then those with more characters
+    uint32_t            characterCount;
+    MapCharacter*       characters;     // Of the CHRD chunk, then of each package
+    uint32_t            modelledCharacters; // Shown with their model
+    MT5Render           render;
+    uint32_t            modelCount;
+    MT5Render_Model*    models;         // The models of the map, then the models of the doors and of the characters
+    uint32_t            mapModelCount;
+    char                (*mapModelNames)[MAPSCENE_LABEL_SIZE]; // File and package of each model of the map
+    int*                mapModelSlots;  // Slot of each model of the map for the program (MapModelDisplay, 0x098: 0 for
+                                        // MAP.MT5, n for MAPnn.MT5), -1 if none
+    char                (*mapModelPackages)[IPAC_FILENAME_SIZE]; // Package of each model of the map, empty if none
+    char                (*mapModelFiles)[SCNMAP_NAME_SIZE]; // Name of the file of each model of the map, without its
+                                        // extension, in upper case (e.g. "OMADO", "MAP01")
+    bool*               mapModelVariants; // The program loads the package of the model: a variant of the map
+    bool*               mapModelUnloaded; // The game doesn't load the model: MAPnn.MT5 with nn above the MAPR chunk (0+)
+                                        // (e.g. map01.mt5 of scene/02/toki, whose MAPR is 0), hidden in the tree
+    bool                hasDate;        // The program can be emulated at a date (mapDate.h)
+    SCNSky_Map          sky;            // Where the sky of the map comes from, and what the weather module sets
+    MT5Render_Lighting  airLighting;    // The light of the weather module for the characters, filled before drawing them
+    uint32_t            instanceCount;
+    MT5Render_Instance* instances;      // Each model of the map (mapModelCount), then each door with its model
+                                        // (loadedDoors), then the shown characters with their model (from
+                                        // characterInstances)
+    uint32_t            loadedDoors;    // Doors with their model
+    uint32_t            characterInstances;
+    MT5Render_Instance* visibleInstances; // The instances drawn, filled before drawing them
+    MT5Render_Light*    renderLights;   // The lights of the group 0 for the characters, filled before drawing them
+    MT5Render_Lighting  lighting;
+    MT5Render_Lighting  mapLighting;    // The same for the models of the map, without the light of the characters
+    MT5Render_Fog       fog;            // The fog of the models drawn last
+    int32_t*            doorInstances;  // Instance of each door, -1 if its model couldn't be loaded
+    const char**        doorErrors;     // Why the model of each door couldn't be loaded, NULL if it was
+    MAPINFO_Door*       originalDoors;  // The doors and the lights as read from the file, to restore the edits
+    MAPINFO_Light*      originalLights;
+    float               time;           // Seconds, for the animated cameras
+    // Set by the user of the scene: its options, and whether an element of a kind is drawn (index -1: any of the kind),
+    // NULL to draw them all
+    MapScene_Options*   options;
+    bool                (*isVisible)(void* context, MapScene_Kind kind, int32_t index);
+    void*               visibleContext;
+} MapScene;
+
+static inline bool MapScene_Visible(const MapScene* scene, MapScene_Kind kind, int32_t index) {
+    return scene->isVisible == NULL || scene->isVisible(scene->visibleContext, kind, index);
+}
+
+// mapSceneModels.c
+// Loads the map of a mapinfo.bin (file, already read, then owned by the scene) with its models, its program and the
+// emulation of the program at the date of options (game/mapDate.h, a single map at a time). Returns false on memory
+// error, with the scene freed
+bool MapScene_Load(MapScene* scene, const char* filepath, const MAPINFO_File* file, MapScene_Options* options);
+void MapScene_Free(MapScene* scene);
+const char* MapSceneModels_PackageName(MapScene* scene, int package);
+Vector3 MapSceneModels_CharacterPosition(const CHRT_Character* character);
+void MapSceneModels_ShowCharacters(MapScene* scene);
+Matrix MapSceneModels_DoorTransform(const MAPINFO_Door* door);
+void MapSceneModels_Load(MapScene* scene, const char* folder);
+
+// mapSceneDate.c
+// The references of the program of the map (mapProgram.h) of a kind, with a number (any if negative) and a name (any if
+// NULL), the names compared ignoring the case: whether one matches, and how many
+bool MapScene_ProgramMatches(const SD_Reference* reference, SD_Kind kind, int32_t number, const char* name);
+uint32_t MapScene_ProgramCount(const MapScene* scene, SD_Kind kind, int32_t number, const char* name);
+// The names of the day of the week of a date, of a month (1 to 12), and the events of a day (WEATHER_EVENT bits),
+// separated by commas, with their short names or not
+const char* MapSceneDate_WeekdayName(const WEATHER_Date* date);
+const char* MapSceneDate_MonthName(int month);
+const char* MapSceneDate_EventsText(uint8_t events, bool shortNames);
+void MapSceneDate_FindVariants(MapScene* scene);
+void MapSceneDate_Set(MapScene* scene, WEATHER_Date date);
+void MapSceneDate_Init(MapScene* scene);
+void MapSceneDate_Move(MapScene* scene, int days);
+void MapSceneDate_NextHour(MapScene* scene);
+const char* MapSceneDate_Hours(void);
+void MapSceneDate_NextEvents(MapScene* scene);
+const char* MapSceneDate_Text(const WEATHER_Date* date);
+bool MapSceneDate_IsHidden(MapScene* scene, uint32_t model);
+bool MapSceneDate_IsSlotHidden(MapScene* scene, int slot);
+const SCNMap_State* MapSceneDate_MapState(MapScene* scene, bool atDate);
+int MapSceneDate_ModelSlot(MapScene* scene, uint32_t model, bool* loaded);
+// The program closes the door at the date: its sign shows CLOSE (else OPEN)
+bool MapSceneDate_IsDoorClosed(MapScene* scene, uint32_t door);
+// The state of the door at the date, NULL if it has no record of the program
+const char* MapSceneDate_DoorText(MapScene* scene, uint32_t door);
+const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model);
+const char* MapSceneDate_SkyFile(MapScene* scene);
+const char* MapSceneDate_SkyText(MapScene* scene);
+bool MapSceneDate_Air(MapScene* scene, SCNSky_Air* air);
+// The rain and the snow that the weather module draws at the date for a state of the map at a frame (scnWeather.h;
+// state NULL: the one of the program at the date). Returns false if the program doesn't enable the module
+bool MapSceneDate_Weather(MapScene* scene, const SCNMap_State* state, int32_t frame, SCNWeather* weather);
+// The state of the map for the weather module (state NULL: the one of the program at the date), with what the emulation
+// finds the program does at any time: it enables the module, and gives its tables of volumes without particles (e.g. in
+// a thread started after the first frame). Returns state, merged (filled) or NULL
+const SCNMap_State* MapSceneDate_WeatherState(MapScene* scene, const SCNMap_State* state, SCNMap_State* merged);
+bool MapSceneDate_Fog(MapScene* scene, MAPINFO_Fog* fog);
+
+// mapSceneDraw.c. The functions that take a scene do nothing (or return nothing) when it is NULL (no map open)
+// What another view changes of the map it draws (the program of the map during a cutscene). Each function can be NULL
+typedef struct {
+    // Fade of a character (MT5Render_Instance.fade): 0 drawn as the map draws it, 1 not drawn
+    float   (*characterFade)(const char* id);
+    // The MAP model of a slot (MapModelDisplay): changes shown, whether the map shows it at its date, and sets its fade
+    void    (*mapModel)(int slot, bool* shown, float* fade);
+    // The slot of a MAP model of a package of the map (the name of the package, e.g. "op99#026", and of the model without
+    // extension, e.g. "OMADO"), as the packages loaded by the program give them: false if not known (the slot of the
+    // view is kept, and its display at the date); slot -1 if the model isn't loaded (not drawn)
+    bool    (*mapModelSlot)(const char* package, const char* model, int* slot);
+    // The fog instead of the one of the map (present false: none), NULL to keep it
+    const MAPINFO_Fog* fog;
+    // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
+    const MT5Render_Lighting* lighting;
+    // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
+    // time of the scene
+    float   frame;
+} MapScene_Changes;
+
+// Number of lights of the open map (of all its groups), 0 if scene is NULL
+uint32_t MapScene_LightCount(MapScene* scene);
+// Whether a group of lights of the open map lights an exterior, which the game also lights by the hour and the weather
+// (not known, so not lit by its lights)
+bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group);
+// The switched-on lights of a group of lights of the open map (its LGHT chunk of that number) as the scene has them (they
+// can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Returns their
+// number
+uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max);
+// The light that the game gives to each person of the map (MAPSCENE_CHARACTER_LIGHT, a white light switched off in
+// most groups), from the camera: the gray that the game gives it times its intensity into color. Returns false if the
+// group hasn't it
+#define MAPSCENE_CHARACTER_LIGHT 31
+#define MAPSCENE_CHARACTER_LIGHT_COLOR 0.3f
+bool MapScene_CharacterLight(MapScene* scene, uint32_t group, float color[3]);
+
+// Draws the visible models of the map, of the doors and of the characters (MapScene_Visible), from camera, inside a 3D
+// mode begun by the caller, with the changes of another view (the cutscenes of the map; NULL for none). Does nothing if
+// scene is NULL
+void MapScene_DrawMap(MapScene* scene, Camera3D camera, const MapScene_Changes* changes);
+// The fog that the last call to MapScene_DrawMap gave to the models (off if it drew none or the sky is hidden): the
+// game fogs the people and the objects of the cutscenes as the map, with the same fog table of the frame
+const MT5Render_Fog* MapScene_Fog(MapScene* scene);
+// The transform of a character (its ID, e.g. 'KOI0') that follows a path given by the program of the map (lineWalk.h),
+// at a height and at a frame of the game (1/30 s): from the first point of the path at the frame 0. Returns false if
+// the program gives it no path, or no speed. The paths of the persons (e.g. Ryo, AKIR, in scene/01/d000) are given by
+// the programs for their events: the callers don't move them
+bool MapScene_WalkTransform(uint32_t id, float y, float frame, Matrix* transform);
+// Draws the sky of the open map seen from camera in area (pixels of the screen, with the aspect ratio of the camera), as
+// the options show it (sky and date), before a 3D mode begun by the caller. Does nothing if scene is NULL or
+// the map has no sky
+void MapScene_DrawSky(MapScene* scene, Camera3D camera, Rectangle area);
+// The emulation of the program of the map at the date of the options (scnDisplay.h: its date, and the state of the map at
+// its first frame), for a setup of the same packages as the scene (setup: what the map loads at its start). NULL if scene
+// is NULL, has no date or doesn't follow the state of the map
+const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setup);
+// The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
+// background and the clear color, or the sky of the scene if its scroll isn't known
+void MapScene_DrawSkyState(MapScene* scene, Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame);
+// Draws the rain and the snow of a state of the map at a frame (scnWeather.h) seen from camera in area, inside a 3D mode
+// begun by the caller, the particles moved by a number of frames of the game since the previous draw (0 when paused),
+// as the options show them (weather and date). Does nothing if scene is NULL
+void MapScene_DrawWeather(MapScene* scene, Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame, float frames);
+
+#endif

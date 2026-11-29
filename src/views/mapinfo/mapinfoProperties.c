@@ -3,7 +3,7 @@
 
 // The calls that read it and those that set it, with the values set
 static void FlagProperties(Properties* properties, uint32_t index) {
-    int32_t key = g_map.flags[index];
+    int32_t key = g_map.scene.flags[index];
     bool byte = key >= SD_FLAGS;
     Properties_Text(properties, "Kind", byte ? "byte value of the game (0x0C225B68 in 1ST_READ.BIN)" :
         "flag of the game (bits at 0x0C225AE8 in 1ST_READ.BIN)");
@@ -13,8 +13,8 @@ static void FlagProperties(Properties* properties, uint32_t index) {
     // The different values set, each one once (SD_UNKNOWN for those that aren't constant)
     int32_t values[8];
     uint32_t valueCount = 0;
-    for (uint32_t i = 0; i < g_map.program.count; i++) {
-        const SD_Reference* reference = &g_map.program.references[i];
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
+        const SD_Reference* reference = &g_map.scene.program.references[i];
         if ((reference->kind != SD_FLAG_SET && reference->kind != SD_BYTE_SET) || MAPINFOItems_FlagKey(reference) != key)
             continue;
         bool found = false;
@@ -23,7 +23,7 @@ static void FlagProperties(Properties* properties, uint32_t index) {
         if (!found && valueCount < 8)
             values[valueCount++] = reference->value;
     }
-    char text[MAPINFOVIEW_LABEL_SIZE] = "";
+    char text[MAPSCENE_LABEL_SIZE] = "";
     int length = 0;
     for (uint32_t v = 0; v < valueCount && length < (int)sizeof(text); v++)
         length += snprintf(text + length, sizeof(text) - length, v > 0 ? ", %s" : "%s",
@@ -37,46 +37,46 @@ static const char* g_cameraCurves[AUTH_CAMERA_CURVES] = { "X", "Y", "Z", "Target
 // A model of the map: its slot and package, and what the program does with it at the date
 static void MapModelProperties(Properties* properties, uint32_t index) {
     bool loaded;
-    int slot = MAPINFODate_ModelSlot(index, &loaded);
-    const char* package = g_map.mapModelPackages != NULL ? g_map.mapModelPackages[index] : "";
+    int slot = MapSceneDate_ModelSlot(&g_map.scene, index, &loaded);
+    const char* package = g_map.scene.mapModelPackages != NULL ? g_map.scene.mapModelPackages[index] : "";
     if (slot >= 0)
         Properties_Int(properties, "Slot", slot);
     Properties_Text(properties, "Package", package[0] != '\0' ? package : "none");
-    if (g_map.mapModelUnloaded != NULL && g_map.mapModelUnloaded[index]) {
+    if (g_map.scene.mapModelUnloaded != NULL && g_map.scene.mapModelUnloaded[index]) {
         uint32_t count = 0;
-        MAPINFO_ChunkValue(&g_map.file, "MAPR", &count);
+        MAPINFO_ChunkValue(&g_map.scene.file, "MAPR", &count);
         Properties_Text(properties, "Loaded by the game", TextFormat("no: MAPR is %d", (int32_t)count));
     }
-    if (g_map.hasDate && g_mapOptions.date)
-        Properties_Text(properties, "At the date", MAPINFODate_MapModelText(index));
+    if (g_map.scene.hasDate && g_mapOptions.scene.date)
+        Properties_Text(properties, "At the date", MapSceneDate_MapModelText(&g_map.scene, index));
     Properties_Section(properties, "Model");
 }
 
 // The chunks of the file, when nothing is selected
 static void FileProperties(Properties* properties) {
-    const MAPINFO_File* file = &g_map.file;
-    const GameDB_Map* map = GameDB_MapOfFile(g_map.filename);
+    const MAPINFO_File* file = &g_map.scene.file;
+    const GameDB_Map* map = GameDB_MapOfFile(g_map.scene.filename);
     Properties_Note(properties, "Select an item of the tree");
     if (map != NULL) {
         Properties_Text(properties, "Map", map->name);
         if (map->area[0] != '\0')
             Properties_Text(properties, "Area", map->area);
     }
-    MAPINFODate_Properties(properties);
+    MapSceneDate_Properties(properties);
     Properties_Section(properties, TextFormat("%u chunks", file->chunkCount));
     for (uint32_t i = 0; i < file->chunkCount; i++)
         Properties_Text(properties, file->chunks[i].id, TextFormat("0x%X bytes at 0x%X", file->chunks[i].size, file->chunks[i].offset));
 }
 
 static void CameraProperties(Properties* properties, uint32_t index) {
-    const MAPINFO_Camera* camera = &g_map.file.cameras[index];
+    const MAPINFO_Camera* camera = &g_map.scene.file.cameras[index];
     float values[AUTH_CAMERA_CURVES];
     MAPINFOView_MapCameraValues(camera, values);
     Properties_Text(properties, "ID", camera->id);
     Properties_Hex(properties, "Flags", camera->flags);
     Properties_Bool(properties, "From the current camera", (camera->flags & MAPINFO_CAMERA_FROM_CURRENT) != 0);
     Properties_Bool(properties, "Relative", (camera->flags & MAPINFO_CAMERA_RELATIVE) != 0);
-    if (g_map.program.count > 0 && MAPINFOItems_CameraNumber(camera->id) >= 0) {
+    if (g_map.scene.program.count > 0 && MAPINFOItems_CameraNumber(camera->id) >= 0) {
         Properties_Text(properties, "Shown by the program", MAPINFOItems_ProgramCalls(SD_CAMERA, MAPINFOItems_CameraNumber(camera->id), NULL));
         const char* characters = MAPINFOItems_CameraCharacters(MAPINFOItems_CameraNumber(camera->id));
         if (characters[0] != '\0')
@@ -96,8 +96,8 @@ static void CameraProperties(Properties* properties, uint32_t index) {
 
 // Its color, intensity, position, direction and angle can be edited
 static void LightProperties(Properties* properties, uint32_t index) {
-    MAPINFO_Light* light = &g_map.file.lights[index];
-    const MAPINFO_Light* original = &g_map.originalLights[index];
+    MAPINFO_Light* light = &g_map.scene.file.lights[index];
+    const MAPINFO_Light* original = &g_map.scene.originalLights[index];
     Properties_Int(properties, "Group", light->group);
     Properties_Int(properties, "ID", light->id);
     Properties_Hex(properties, "Flags", light->flags);
@@ -113,7 +113,7 @@ static void LightProperties(Properties* properties, uint32_t index) {
 
 // The fields of the prefix that the group of the shape has, then its points
 static void ShapeProperties(Properties* properties, uint32_t index) {
-    const MAPINFO_Shape* shape = &g_map.file.shapes[index];
+    const MAPINFO_Shape* shape = &g_map.scene.file.shapes[index];
     Properties_Text(properties, "Group", TextFormat("%s (%s)", g_mapLayerNames[LAYER_GROUPS + shape->group],
         MAPINFO_GroupName(shape->group)));
     Properties_Text(properties, "Type", MAPINFOItems_ShapeType(shape));
@@ -140,9 +140,9 @@ static void ShapeProperties(Properties* properties, uint32_t index) {
 
 // Its placement can be edited
 static void DoorProperties(Properties* properties, uint32_t index) {
-    MAPINFO_Door* door = &g_map.file.doors[index];
-    const MAPINFO_Door* original = &g_map.originalDoors[index];
-    const char* error = g_map.doorErrors != NULL ? g_map.doorErrors[index] : NULL;
+    MAPINFO_Door* door = &g_map.scene.file.doors[index];
+    const MAPINFO_Door* original = &g_map.scene.originalDoors[index];
+    const char* error = g_map.scene.doorErrors != NULL ? g_map.scene.doorErrors[index] : NULL;
     Properties_Text(properties, "Model", door->model);
     Properties_Text(properties, "Type", door->type == MAPINFO_DOOR_DOOR ? "door" : door->type == MAPINFO_DOOR_MODEL ? "model" :
         TextFormat("%u", door->type));
@@ -152,11 +152,11 @@ static void DoorProperties(Properties* properties, uint32_t index) {
     Properties_Text(properties, "Model file", error != NULL ? error : "loaded");
     if (door->record >= 0)
         Properties_Int(properties, "Record of the program", door->record);
-    const char* state = MAPINFODate_DoorText(index);
+    const char* state = MapSceneDate_DoorText(&g_map.scene, index);
     if (state != NULL)
         Properties_Text(properties, "State at the date", state);
-    if (g_map.doorSource[0] != '\0')
-        Properties_Text(properties, "Door table", TextFormat("of %s: this map has none", g_map.doorSource));
+    if (g_map.scene.doorSource[0] != '\0')
+        Properties_Text(properties, "Door table", TextFormat("of %s: this map has none", g_map.scene.doorSource));
     if (changed)
         MAPINFOView_UpdateDoor(index);
 }
@@ -174,11 +174,11 @@ static void ModelProperties(Properties* properties, const MT5Render_Model* model
 
 // Its position, if it is in the scene, and its angle can be edited
 static void CharacterProperties(Properties* properties, uint32_t index) {
-    MapCharacter* character = &g_map.characters[index];
+    MapCharacter* character = &g_map.scene.characters[index];
     CHRT_Character* info = &character->info;
-    const char* package = MAPINFOModels_PackageName(character->package);
+    const char* package = MapSceneModels_PackageName(&g_map.scene, character->package);
     Properties_Text(properties, "ID", info->id);
-    GameDB_CharacterProperties(properties, info->id);
+    Views_CharacterProperties(properties, info->id);
     Properties_Text(properties, "Package", package != NULL ? package : "CHRD chunk");
     Properties_Text(properties, "Image", info->image != NULL ? info->image : "none");
     bool changed = false;
@@ -188,29 +188,29 @@ static void CharacterProperties(Properties* properties, uint32_t index) {
         Properties_Text(properties, "Position", info->hasPosition ? "off the scene" : "none");
     changed |= Properties_EditVector(properties, "Angle", info->angle, character->original.angle, 3, 0.5f);
     if (changed)
-        MAPINFOModels_ShowCharacters();
+        MapSceneModels_ShowCharacters(&g_map.scene);
     Properties_Bool(properties, "Sleep", info->sleep);
     Properties_Bool(properties, "Human", info->human);
     Properties_Bool(properties, "Arm of Ryo", info->arm);
-    if (g_map.program.count > 0) {
+    if (g_map.scene.program.count > 0) {
         Properties_Text(properties, "Woken by the program", MAPINFOItems_ProgramCalls(SD_WAKE, -1, info->id));
         Properties_Text(properties, "Put to sleep by it", MAPINFOItems_ProgramCalls(SD_SLEEP, -1, info->id));
         Properties_Text(properties, "Used by it", MAPINFOItems_ProgramCalls(SD_CHARACTER, -1, info->id));
     }
     // A shown package can have it hidden by a character with its ID of a previous package
-    Properties_Text(properties, "Shown", character->shown ? "yes" : character->package >= 0 && !g_map.packages[character->package].shown ?
+    Properties_Text(properties, "Shown", character->shown ? "yes" : character->package >= 0 && !g_map.scene.packages[character->package].shown ?
         "no, its package is hidden" : "no, another package has its ID");
     if (character->model >= 0) {
         Properties_Section(properties, "Model");
-        ModelProperties(properties, &g_map.models[character->model]);
+        ModelProperties(properties, &g_map.scene.models[character->model]);
     }
     else
         Properties_Text(properties, "Model", character->error != NULL ? character->error : "none");
 }
 
 static void CutsceneProperties(Properties* properties, uint32_t index) {
-    const MapCutscene* cutscene = &g_map.cutscenes[index];
-    const MAPINFO_Cutscene* chunk = &g_map.file.cutscenes[index];
+    const MapCutscene* cutscene = &g_map.scene.cutscenes[index];
+    const MAPINFO_Cutscene* chunk = &g_map.scene.file.cutscenes[index];
     Properties_Text(properties, "Chunk", TextFormat("0x%X bytes at 0x%X", chunk->size, chunk->offset));
     Properties_Text(properties, "Played by the program", MAPINFOItems_ProgramCalls(SD_CUTSCENE, (int32_t)index, NULL));
     if (!cutscene->valid) {
@@ -235,13 +235,13 @@ static void SequenceProperties(Properties* properties, uint32_t index) {
     Properties_Text(properties, "File", sequence->name);
     Properties_Text(properties, strchr(sequence->folder, '/') != NULL ? "Folder" : "Package", sequence->folder);
     uint32_t loads = 0;
-    for (uint32_t i = 0; i < g_map.program.count; i++)
-        loads += MAPINFOItems_SameReference(&g_map.program.references[i], sequence);
+    for (uint32_t i = 0; i < g_map.scene.program.count; i++)
+        loads += MAPINFOItems_SameReference(&g_map.scene.program.references[i], sequence);
     Properties_Int(properties, "Loaded by calls", loads);
     Properties_Text(properties, "Played by the program", MAPINFOItems_ProgramCalls(SD_CUTSCENE, sequence->number, NULL));
-    if ((uint32_t)sequence->number < g_map.file.cutsceneCount)
+    if ((uint32_t)sequence->number < g_map.scene.file.cutsceneCount)
         Properties_Note(properties, "The slot of a TRCK chunk of the map: the program replaces its cutscene");
-    if (g_map.sequenceFound[index])
+    if (g_map.scene.sequenceFound[index])
         Properties_Note(properties, "Play it with the Play button of the toolbar (Enter)");
     else
         Properties_Note(properties, "Its file isn't in the game files: it can't be played");
@@ -251,13 +251,13 @@ static void SequenceProperties(Properties* properties, uint32_t index) {
 void MAPINFOProperties_Draw(Rectangle bounds) {
     Properties* properties = &g_map.properties;
     if (g_map.selected < 0) {
-        Properties_Begin(properties, bounds, GetFileName(g_map.filename));
+        Properties_Begin(properties, bounds, GetFileName(g_map.scene.filename));
         FileProperties(properties);
         Properties_End(properties);
         return;
     }
     const Item* item = &g_map.items[g_map.selected];
-    const MAPINFO_File* file = &g_map.file;
+    const MAPINFO_File* file = &g_map.scene.file;
     switch (item->kind) {
     case ITEM_CAMERA:
         Properties_Begin(properties, bounds, TextFormat("Camera %s", file->cameras[item->index].id));
@@ -276,12 +276,12 @@ void MAPINFOProperties_Draw(Rectangle bounds) {
         DoorProperties(properties, item->index);
         break;
     case ITEM_MAP_MODEL:
-        Properties_Begin(properties, bounds, TextFormat("Model %s", g_map.mapModelNames[item->index]));
+        Properties_Begin(properties, bounds, TextFormat("Model %s", g_map.scene.mapModelNames[item->index]));
         MapModelProperties(properties, item->index);
-        ModelProperties(properties, &g_map.models[item->index]);
+        ModelProperties(properties, &g_map.scene.models[item->index]);
         break;
     case ITEM_CHARACTER:
-        Properties_Begin(properties, bounds, TextFormat("Character %s", GameDB_CharacterDisplay(g_map.characters[item->index].info.id)));
+        Properties_Begin(properties, bounds, TextFormat("Character %s", GameDB_CharacterDisplay(g_map.scene.characters[item->index].info.id)));
         CharacterProperties(properties, item->index);
         break;
     case ITEM_CUTSCENE:
@@ -302,4 +302,88 @@ void MAPINFOProperties_Draw(Rectangle bounds) {
         break;
     }
     Properties_End(properties);
+}
+
+// The date, its events and weather, and what the program shows then
+void MapSceneDate_Properties(Properties* properties) {
+    const WEATHER_Date* date = &g_mapOptions.scene.gameDate;
+    const WEATHER_File* weather = MapDate_Weather();
+    Properties_Section(properties, "Date of the game");
+    if (!g_map.scene.hasDate) {
+        Properties_Note(properties, "The program of the map has no bytecode to emulate (SCN file)");
+        return;
+    }
+    Properties_Text(properties, "Date", TextFormat("%s %d %s %d, %02d:%02d", MapSceneDate_WeekdayName(date), date->day,
+        MapSceneDate_MonthName(date->month), date->year, date->hour, date->minute));
+    if (weather == NULL)
+        Properties_Note(properties, "No WEATHER.BIN in misc/coldinit, misc/cold_s or sprite: no events");
+    else {
+        Properties_Text(properties, "Events", MapSceneDate_EventsText(MapDate_Events(date), false));
+        Properties_Text(properties, "Clouds", TextFormat("%.0f%%", WEATHER_Intensity(weather, WEATHER_CLOUDS, date) * 100.0f));
+        Properties_Text(properties, "Rain", TextFormat("%.0f%%", WEATHER_Intensity(weather, WEATHER_RAIN, date) * 100.0f));
+        Properties_Text(properties, "Snowfall", TextFormat("%.0f%%", WEATHER_Intensity(weather, WEATHER_SNOW, date) * 100.0f));
+    }
+    if (g_map.scene.sky.source == SCNSKY_WEATHER)
+        Properties_Text(properties, "Sky", MapSceneDate_SkyText(&g_map.scene));
+    SCNWeather particles;
+    if (MapSceneDate_Weather(&g_map.scene, NULL, INT32_MIN, &particles)) {
+        Properties_Text(properties, "Rain and snow", TextFormat("rain %.0f%%, snowfall %.0f%% (#%08X, #%08X)",
+            particles.levels[SCNMAP_RAIN] * 100.0f, particles.levels[SCNMAP_SNOW] * 100.0f,
+            particles.colors[SCNMAP_PARTICLE_RAIN], particles.colors[SCNMAP_PARTICLE_SNOW]));
+        SCNMap_State merged;
+        const SCNMap_State* state = MapSceneDate_WeatherState(&g_map.scene, NULL, &merged);
+        uint32_t volumes = 0, varies = 0, entries = 0;
+        for (int v = 0; v < SCNMAP_VOLUMES; v++) {
+            volumes += state->volumes[v].set == SCNMAP_SET;
+            varies += state->volumes[v].set == SCNMAP_VARIES;
+            entries += state->tables[v].count;
+        }
+        Properties_Text(properties, "Dry volumes", TextFormat("%u set by the program, %u not known, %u in tables", volumes,
+            varies, entries));
+    }
+    else if (MapDate_Current())
+        Properties_Text(properties, "Rain and snow", "none: the program doesn't enable the weather module");
+    SCNSky_Air air;
+    if (MapSceneDate_Air(&g_map.scene, &air)) {
+        Properties_Text(properties, "Tables of the hours", TextFormat("clear %.0f%%, clouds %.0f%%, rain %.0f%%, snowfall %.0f%%",
+            air.weights[SCNSKY_TABLE_CLEAR] * 100.0f, air.weights[SCNSKY_TABLE_CLOUDS] * 100.0f,
+            air.weights[SCNSKY_TABLE_RAIN] * 100.0f, air.weights[SCNSKY_TABLE_SNOW] * 100.0f));
+        if (g_map.scene.sky.air & SCNSKY_AIR_FOG)
+            Properties_Text(properties, "Fog", TextFormat("%.1f to %.0f, density %.2f, #%06X", air.fog.nearDistance,
+                air.fog.farDistance, air.fog.density, air.fog.color));
+        if (g_map.scene.sky.air & SCNSKY_AIR_BACK)
+            Properties_Text(properties, "Background", TextFormat("#%08X at the top, #%08X at the bottom (ARGB)", air.fog.top,
+                air.fog.bottom));
+        if (g_map.scene.sky.air & SCNSKY_AIR_LIGHT)
+            Properties_Text(properties, "Light", TextFormat("ambient %.2f, light 0 %.2f", air.ambient, air.intensity));
+    }
+    const SCNDisplay* display = g_map.scene.hasDate ? MapDate_Display() : NULL;
+    if (!MapDate_Current())
+        Properties_Text(properties, "Program", MapDate_Busy() ? "emulating..." : "not emulated");
+    else if (display != NULL) {
+        uint32_t counts[4] = { 0 };
+        for (int s = 0; s < SCNDISPLAY_SLOTS; s++)
+            counts[display->slots[s]]++;
+        Properties_Text(properties, "MAP models", TextFormat("%u shown, %u hidden, %u depending on the paths",
+            counts[SCNDISPLAY_SHOWN], counts[SCNDISPLAY_HIDDEN], counts[SCNDISPLAY_VARIES]));
+        if (display->doorCount > 0) {
+            uint32_t doors[4] = { 0 };
+            for (uint32_t d = 0; d < display->doorCount; d++)
+                doors[display->doors[d]]++;
+            Properties_Text(properties, "Doors", TextFormat("%u open, %u closed, %u depending on the paths, %u not set",
+                doors[SCNDISPLAY_DOOR_OPEN], doors[SCNDISPLAY_DOOR_CLOSED], doors[SCNDISPLAY_DOOR_VARIES], doors[SCNDISPLAY_DOOR_UNSET]));
+        }
+        uint32_t variants = 0, loaded = 0;
+        for (uint32_t i = 0; i < g_map.scene.mapModelCount; i++) {
+            variants += g_map.scene.mapModelVariants[i];
+            loaded += g_map.scene.mapModelVariants[i] && SCNDisplay_Loads(display, g_map.scene.mapModelPackages[i]);
+        }
+        if (variants > 0)
+            Properties_Text(properties, "Variants", TextFormat("%u of %u models of packages loaded", loaded, variants));
+        Properties_Text(properties, "Packages loaded", TextFormat("%u", display->packageCount));
+        if (display->truncated > 0 || display->skipped > 0)
+            Properties_Note(properties, "The emulation stopped at its limits: some paths weren't followed");
+    }
+    if (!g_mapOptions.scene.date)
+        Properties_Note(properties, "Not applied: Date is off in the toolbar");
 }
