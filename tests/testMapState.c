@@ -107,6 +107,30 @@ static const char* CarriedBank(const SCNCutscene* cutscene, uint32_t slot) {
     return name;
 }
 
+// The cutscenes of d000 with the ground MAP23 of map0, loaded by the start of the program at the date (no snow on the
+// ground) in its slot: the 16, found from a function of the loop of the map, and the 2, found from the entry point on
+// a path that doesn't load it
+static void CheckD000Ground(const BC_Program* program, const SCNMap_Setup* setup, const SCNDisplay* display) {
+    SCNCutscene_Scene scene = { 0 };
+    scene.map = setup;
+    scene.mapStart = display->mapFollowed ? &display->map : NULL;
+    scene.time = &display->time;
+    // seqdata0.bin of AUTH (890 frames) and seqdata1.bin of BUSS (325), loaded by the program in the slots 2 and 16
+    const uint32_t slots[2] = { 2, 16 }, frames[2] = { 890, 325 };
+    const char* files[2] = { "seqdata0.bin", "seqdata1.bin" };
+    for (int i = 0; i < 2; i++) {
+        SCNCutscene cutscene;
+        SCNMap_State state;
+        int slot = -2;
+        if (SCNCutscene_Run(program, slots[i], files[i], frames[i], &scene, &cutscene)) {
+            if (cutscene.found && SCNCutscene_MapAt(&cutscene, setup, 0, &state))
+                slot = SCNMap_SlotOf(setup, &state, SCNMap_FindPackage(setup, "map0"), "MAP23");
+            SCNCutscene_Free(&cutscene);
+        }
+        CHECK(slot == 23, "d000 cutscene %u: slot of the ground MAP23 of map0 (%d)", slots[i], slot);
+    }
+}
+
 static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* setup, const MAPINFO_File* mapinfo) {
     uint32_t* frames = CutsceneFrames(mapinfo);
     if (frames == NULL || mapinfo->cutsceneCount != 47) {
@@ -386,9 +410,11 @@ void Test_MapState(const TestContext* context) {
             CHECK(SCNWeather_Inside(&state->volumes[0], 2.3f, 1.4f, -1.3f) && !SCNWeather_Inside(&state->volumes[0], 2.3f, 1.4f, 3.0f),
                 "dbyo: volume without particles of the room");
         }
-        if (strcmp(name, "scenario/act01_d000.scn") == 0)
+        if (strcmp(name, "scenario/act01_d000.scn") == 0) {
             CHECK(display->volumeTables[0].count == 85 && display->volumeTables[1].count == 14, "d000: tables of volumes (%u, %u)",
                 display->volumeTables[0].count, display->volumeTables[1].count);
+            CheckD000Ground(&program, &setup, display);
+        }
         SCNMap_FreeSetup(&setup);
         MAPINFO_Free(&mapinfo);
         BC_FreeProgram(&program);

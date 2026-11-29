@@ -973,7 +973,7 @@ bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
 
 #define SCNMAP_CHUNK    32      // Bytes read or written at once in the memory of the emulation
 
-void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state) {
+bool SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state) {
     uint8_t* bytes = (uint8_t*)state;
     bool known = true;
     for (uint32_t offset = 0; offset < sizeof(*state) && known; offset += SCNMAP_CHUNK) {
@@ -981,8 +981,10 @@ void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* sta
         known = VM_ReadMemory(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset, &bits) &&
             bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
     }
-    if (!known || state->marker != SCNMAP_MARKER)
-        SCNMap_Init(setup, state);
+    if (known && state->marker == SCNMAP_MARKER)
+        return true;
+    SCNMap_Init(setup, state);
+    return false;
 }
 
 void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state) {
@@ -1005,7 +1007,30 @@ bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_C
     return true;
 }
 
-void SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state) {
+void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
+    for (uint32_t s = 0; s < SCNMAP_SLOTS; s++) {
+        uint8_t p = start->slotPackages[s];
+        if (p >= SCNMAP_PACKAGES || state->slotPackages[s] != SCNMAP_SLOT_FREE || (state->loaded[p / 32] & (1u << (p % 32))) ||
+            !(start->loaded[p / 32] & (1u << (p % 32))))
+            continue;
+        uint32_t bit = 1u << s;
+        state->slotPackages[s] = p;
+        state->slotModels[s] = start->slotModels[s];
+        state->displaySet = (state->displaySet & ~bit) | (start->displaySet & bit);
+        state->shown = (state->shown & ~bit) | (start->shown & bit);
+        state->displayVaries = (state->displayVaries & ~bit) | (start->displayVaries & bit);
+        state->opacitySet = (state->opacitySet & ~bit) | (start->opacitySet & bit);
+        state->opacity[s] = start->opacity[s];
+    }
+    // Once all its models are placed
+    for (uint32_t s = 0; s < SCNMAP_SLOTS; s++) {
+        uint8_t p = state->slotPackages[s];
+        if (p < SCNMAP_PACKAGES && (start->loaded[p / 32] & (1u << (p % 32))))
+            state->loaded[p / 32] |= 1u << (p % 32);
+    }
+}
+
+bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state) {
     uint8_t* bytes = (uint8_t*)state;
     bool known = true;
     for (uint32_t offset = 0; offset < sizeof(*state) && known; offset += SCNMAP_CHUNK) {
@@ -1013,6 +1038,8 @@ void SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot,
         known = VM_ReadSnapshotGame(snapshot, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset, &bits) &&
             bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
     }
-    if (!known || state->marker != SCNMAP_MARKER)
-        SCNMap_Init(setup, state);
+    if (known && state->marker == SCNMAP_MARKER)
+        return true;
+    SCNMap_Init(setup, state);
+    return false;
 }

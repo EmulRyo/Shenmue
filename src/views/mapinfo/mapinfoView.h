@@ -5,6 +5,7 @@
 #include <raylib.h>
 #include "formats/map/mapinfo.h"
 #include "render/mt5Render.h"
+#include "scenario/scnDisplay.h"
 #include "scenario/scnMap.h"
 #include "views/views.h"
 
@@ -84,6 +85,10 @@ bool MAPINFOView_WalkTransform(uint32_t id, float y, float frame, Matrix* transf
 // the view shows it (its Sky toggle and its date), before a 3D mode begun by another view. Does nothing if the view isn't
 // open or the map has no sky
 void MAPINFOView_DrawSky(Camera3D camera, Rectangle area);
+// The emulation of the program of the map at the date of the view (scnDisplay.h: its date, and the state of the map at
+// its first frame), for a setup of the same packages as the view (setup: what the map loads at its start). NULL if the
+// view isn't open, has no date or doesn't follow the state of the map
+const SCNDisplay* MAPINFOView_DateDisplay(const SCNMap_Setup* setup);
 // The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
 // background and the clear color, or the sky of the view if its scroll isn't known
 void MAPINFOView_DrawSkyState(Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame);

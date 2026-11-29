@@ -723,6 +723,19 @@ const MT5Render_Fog* MAPINFOView_Fog(void) {
     return &g_map.fog;
 }
 
+const SCNDisplay* MAPINFOView_DateDisplay(const SCNMap_Setup* setup) {
+    const SCNMap_Setup* own = g_map.open ? MapDate_Map() : NULL;
+    if (own == NULL || setup == NULL || own->packageCount != setup->packageCount)
+        return NULL;
+    // The slots of the state give the packages by their index
+    for (uint32_t i = 0; i < own->packageCount; i++) {
+        if (strcmp(own->packages[i].name, setup->packages[i].name) != 0)
+            return NULL;
+    }
+    const SCNDisplay* display = g_map.hasDate ? MapDate_Display() : NULL;
+    return display != NULL && display->mapFollowed ? display : NULL;
+}
+
 static void DrawShape(const MAPINFO_Shape* shape, Color color) {
     const float* v = shape->values;
     Vector3 points[4];

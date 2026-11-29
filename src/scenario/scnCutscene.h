@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "scenario/scnBytecode.h"
+#include "scenario/scnDisplay.h"
 #include "scenario/scnMap.h"
 #include "scenario/scnVm.h"
 
@@ -438,7 +439,15 @@ typedef struct {
     const uint32_t* characters;
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if not known (the state of the map isn't
                                     // followed)
-    SCNCutscene_Chain*  chain;      // The cutscenes played before carry their state into it, NULL for none
+    const SCNMap_State* mapStart;   // The state of the map at the first frame of its program (at the date of the game),
+                                    // from which the program goes on when the emulation gets to the cutscene from one of
+                                    // its functions instead of its entry point (e.g. the cutscene 16 of scene/01/d000,
+                                    // with the ground of map0 or map1 loaded at the start by the snow); NULL: as the map
+                                    // loads it, without the packages that the program loads at its start
+    const SCNDisplay_Time* time;    // The date and the hour of the game, which the program asks for (GetDate, the events
+                                    // of the day of Weather) to load the variants of the map (e.g. the ground of map0 or
+                                    // map1 of scene/01/d000 in its cutscene 2); NULL if not known
+    SCNCutscene_Chain*  chain;     // The cutscenes played before carry their state into it, NULL for none
     bool                next;       // Find the cutscene played after it (SCNCutscene.next)
 } SCNCutscene_Scene;
 

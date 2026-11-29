@@ -115,6 +115,7 @@ typedef struct {
     uint32_t    truncated;
     uint32_t    eventQueries;               // Calls to 0x176 with the operation 12 answered
     uint32_t    dateQueries;                // Calls to 0x059 answered
+    SCNDisplay_Time time;                   // At which the program was run
     uint32_t    doorCount;                  // Door records of the program (MAPINFO_DoorTable), up to SCNDISPLAY_DOORS
     uint8_t     doors[SCNDISPLAY_DOORS];    // SCNDisplay_Door of each record
     uint32_t    doorWrites;                 // Writes of the state of a door
@@ -135,6 +136,10 @@ typedef struct {
 
 // The path given to a character, NULL if none
 const SCNDisplay_Walk* SCNDisplay_FindWalk(const SCNDisplay* display, uint32_t character);
+
+// Answers a call to GetDate (0x059) or to the events of the day of Weather (0x176, operation 12) at a time. Returns false
+// if the call isn't one of them or its arguments aren't known
+bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_Answer* answer);
 
 // Runs the program at a time. map: what the map loads at its start, NULL not to follow the state of the map. Returns
 // false on memory error

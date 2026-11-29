@@ -2,6 +2,7 @@
 #include "core/log.h"
 #include "views/auth/authMusic.h"
 #include "views/auth/authViewInternal.h"
+#include "views/mapinfo/mapinfoView.h"
 
 static const char* g_programFields[] = { "rotation", "position", "scale" };
 
@@ -284,8 +285,12 @@ bool AUTHProgram_Run(int cutscene, const char* file) {
         if (g_auth.hasMapSetup)
             SCNMap_FreeSetup(&g_auth.mapSetup);
         g_auth.hasMapSetup = SCNMap_LoadSetup(g_auth.mapinfoPath, &mapinfo, &bytecode.program, &g_auth.mapSetup);
-        if (g_auth.hasMapSetup)
+        if (g_auth.hasMapSetup) {
             scene.map = &g_auth.mapSetup;
+            const SCNDisplay* display = MAPINFOView_DateDisplay(scene.map);
+            scene.mapStart = display != NULL ? &display->map : NULL;
+            scene.time = display != NULL ? &display->time : NULL;
+        }
         for (uint32_t i = 0; characters != NULL && i < sequence->characterCount; i++) {
             const AUTH_Character* character = &sequence->characters[i];
             characters[scene.characterCount++] = character->idValue;

@@ -279,13 +279,17 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
 // an object of the particles that the program deletes with 7, here a handle made of the address of the call. Returns
 // false if none
 bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer);
-// The state in the memory of the game of a path (that at the start of the map if it isn't set), and its update
-void SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state);
+// The state in the memory of the game of a path (that at the start of the map if it isn't set: returns false), and its
+// update
+bool SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state);
 void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state);
 // Applies a call of the program to the state in the memory, if it changes it. Returns true if it does (out: the call)
 bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame,
     SCNMap_Call* out);
-// The state kept in a snapshot (that at the start of the map if it isn't set)
-void SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
+// Adds to a state the packages loaded in another one (start) that it hasn't loaded, in their slots and as start shows
+// them, where its slots are free
+void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state);
+// The state kept in a snapshot (that at the start of the map if it isn't set: returns false)
+bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
 
 #endif

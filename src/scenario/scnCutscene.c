@@ -93,6 +93,8 @@ typedef struct {
     uint32_t            poolBankCapacity;
     SCNCutscene_Bank*   poolBanks;
     bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
+    bool                startMap;   // Found from a function of the program: the state of the map is that of its start
+                                    // (SCNCutscene_Scene.mapStart) until the path sets it
 } Context;
 
 // A call to a function of the program that loads the package of a character (SCNCUTSCENE_PACKAGE until
@@ -422,11 +424,23 @@ static void Initialize(void* context, VM_Memory* memory) {
     }
 }
 
-// The state of the map (scnMap.h): changed by the calls on the path and during the cutscene, whose calls are kept
+// The state of the map at the start of the program, on a path that hasn't set it yet, for a cutscene found from a
+// function of the program (the paths from it don't run the start of the map, which loads the packages of the variants)
+static void StartMap(const Context* c, VM_Memory* memory) {
+    SCNMap_State state;
+    if (c->startMap && c->map != NULL && c->scene->mapStart != NULL && !SCNMap_Load(c->map, memory, &state))
+        SCNMap_Store(memory, c->scene->mapStart);
+}
+
+// The state of the map (scnMap.h): changed by the calls on the path and during the cutscene, whose calls are kept. The
+// date of the game, for the variants of the map that the program loads by it
 static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
+    if (c->scene != NULL && c->scene->time != NULL && SCNDisplay_AnswerTime(c->scene->time, call, answer))
+        return;
     if (c->map == NULL)
         return;
     SCNMap_Answer(call, answer);
+    StartMap(c, memory);
     SCNMap_Call mapCall;
     if (!SCNMap_Run(c->map, c->program, call, memory, frame, &mapCall) || frame == INT32_MIN)
         return;
@@ -1553,6 +1567,7 @@ static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
     // The map: its calls at their frames before the end of the cutscene
     if (played != NULL && c->map != NULL && played->mapFollowed && played->mapCallCount > 0) {
         SCNMap_State state;
+        StartMap(c, memory);
         SCNMap_Load(c->map, memory, &state);
         for (uint32_t i = 0; i < played->mapCallCount; i++) {
             SCNMap_Call call = played->mapCalls[i];
@@ -1863,6 +1878,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     VM_Snapshot* snapshot = VM_Capture(program, &environment);
     context.fromEntry = false;
     int start = snapshot != NULL ? BC_FunctionAt(program, program->scn->header.entry) : -1;
+    context.startMap = snapshot == NULL && scene != NULL && scene->mapStart != NULL;
     // From the functions that give the slot as a constant to a call that plays it, when the emulation from the entry
     // point doesn't get to it (a call deep in the loops of the map, e.g. the cutscene 16 of scene/01/d000, played by
     // func(16) when Ryo takes the bus)
@@ -1921,7 +1937,12 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     // The state of the map when the program plays the cutscene, as its path to the call leaves it
     if (context.map != NULL) {
         cutscene->mapFollowed = true;
-        SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart);
+        if (!SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart) && context.startMap)
+            cutscene->mapStart = *scene->mapStart;
+        // With the packages that the start of the map loads on the paths not followed to the cutscene (e.g. the ground
+        // of map0 of scene/01/d000, loaded before the first frame on a path other than that to its cutscene 2)
+        if (scene->mapStart != NULL)
+            SCNMap_AddPackages(scene->mapStart, &cutscene->mapStart);
     }
     // What the cutscenes played before and the path carry to it, before its calls (those of the start of the function
     // are run again)

@@ -229,29 +229,37 @@ static void NoteMap(Context* c, VM_Memory* memory) {
     NoteState(c->map, &state, c->display);
 }
 
+bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_Answer* answer) {
+    if (call->id == SCNDISPLAY_GET_DATE && Known(call, 0)) {
+        const uint8_t bytes[7] = { (uint8_t)(time->year - 1900), (uint8_t)time->month, (uint8_t)time->day, 0,
+            (uint8_t)time->hour, (uint8_t)time->minute, 0 };
+        answer->address = call->values[0];
+        answer->size = sizeof(bytes);
+        memcpy(answer->bytes, bytes, sizeof(bytes));
+        answer->knownBytes = 0x77;  // The day of the week isn't given
+        return true;
+    }
+    if (call->id == SCNDISPLAY_WEATHER && Known(call, 0) && Known(call, 1) && call->values[0] == SCNDISPLAY_EVENTS_OP &&
+        call->values[1] <= 5) {
+        uint32_t n = call->values[1];
+        answer->known = true;
+        answer->value = n == 0 ? time->events : n == 1 ? time->events == 0 : (time->events >> (n - 2)) & 1;
+        return true;
+    }
+    return false;
+}
+
 static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory,
     VM_Answer* answer) {
     Context* c = context;
-    const SCNDisplay_Time* time = c->time;
     switch (call->id) {
     case SCNDISPLAY_GET_DATE:
-        if (Known(call, 0)) {
-            const uint8_t bytes[7] = { (uint8_t)(time->year - 1900), (uint8_t)time->month, (uint8_t)time->day, 0,
-                (uint8_t)time->hour, (uint8_t)time->minute, 0 };
-            answer->address = call->values[0];
-            answer->size = sizeof(bytes);
-            memcpy(answer->bytes, bytes, sizeof(bytes));
-            answer->knownBytes = 0x77;  // The day of the week isn't given
+        if (SCNDisplay_AnswerTime(c->time, call, answer))
             c->display->dateQueries++;
-        }
         break;
     case SCNDISPLAY_WEATHER:
-        if (Known(call, 0) && Known(call, 1) && call->values[0] == SCNDISPLAY_EVENTS_OP && call->values[1] <= 5) {
-            uint32_t n = call->values[1];
-            answer->known = true;
-            answer->value = n == 0 ? time->events : n == 1 ? time->events == 0 : (time->events >> (n - 2)) & 1;
+        if (SCNDisplay_AnswerTime(c->time, call, answer))
             c->display->eventQueries++;
-        }
         break;
     case SCNDISPLAY_MAP_MODEL:
         if (!yielded && Known(call, 0) && call->values[0] < SCNDISPLAY_SLOTS) {
@@ -340,6 +348,7 @@ static void OnEnded(void* context, uint32_t thread, const uint8_t* path) {
 
 bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, const SCNMap_Setup* map, SCNDisplay* display) {
     memset(display, 0, sizeof(*display));
+    display->time = *time;
     memset(display->modelSlots, -1, sizeof(display->modelSlots));
     display->firstScroll = SCNMAP_SCROLL_UNKNOWN;
     // The models and the scroll of the start of the map, before the program
