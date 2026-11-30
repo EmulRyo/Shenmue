@@ -639,3 +639,6 @@ const ClothSim_Body g_clothBodies[] = {
 };
 
 const uint32_t g_clothBodyCount = sizeof(g_clothBodies) / sizeof(g_clothBodies[0]);
+
+// The entry that ends the table (name 0xFFFFFFFF), used by the bodies not found in it
+const ClothSim_Body g_clothDefaultBody = { "", 30, { 0x00, 0xFE, 0x01, 0x00, 0x00, 0x00 } };

@@ -1270,7 +1270,10 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
         if (strncmp(g_clothBodies[i].name, body, 3) == 0)
             sim->body = &g_clothBodies[i];
     }
-    if (sim->body == NULL || sim->body->rules[0] > 2)
+    // The search of the game (0x0C0AE0DE) stops at the entry that ends the table, which has its spheres and rules
+    if (sim->body == NULL)
+        sim->body = &g_clothDefaultBody;
+    if (sim->body->rules[0] > 2)
         return;
     sim->ground = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0;
     sim->panels = calloc(5, sizeof(ClothPanel));

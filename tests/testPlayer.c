@@ -461,6 +461,27 @@ static void CheckJacket(const TestContext* context) {
 // The skirt of Nozomi (0xFFBA, a panel closed around her hips, and its inside 0x5A) and her hair (nodes 0x79) in the
 // first cutscene of scene/01/dnoz where she is: the skirt moves and its rows stay closed without stretching, the hair
 // sways a little
+// A body that isn't in the table of the cloth (KVE) takes the entry that ends it, as in the game
+static void CheckDefaultCloth(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/model/chara/kve_l.mt5", context->content);
+    MT5_Model model;
+    MT5Mesh mesh;
+    if (!MT5_Load(path, &model)) {
+        CHECK(false, "kve_l.mt5 loaded");
+        return;
+    }
+    if (MT5Mesh_Build(&model, &mesh)) {
+        ClothSim* sim = ClothSim_Create(&model, &mesh, "KVE", 0, 0);
+        CHECK(sim != NULL && ClothSim_Panels(sim) == 1, "kve_l: the skirt 0xFFBA of a body without entry is simulated");
+        ClothSim_Free(sim);
+        MT5Mesh_Free(&mesh);
+    } else {
+        CHECK(false, "kve_l.mt5 built");
+    }
+    MT5_Free(&model);
+}
+
 static void CheckSkirt(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/dnoz/mapinfo.bin", context->content);
@@ -760,6 +781,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckCloth(context, 8);
     CheckJacket(context);
     CheckSkirt(context);
+    CheckDefaultCloth(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

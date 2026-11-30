@@ -44,6 +44,8 @@ typedef struct {
 extern const ClothSim_Sphere g_clothSpheres[];
 extern const ClothSim_Body g_clothBodies[];
 extern const uint32_t g_clothBodyCount;
+// The last entry of the table, that ends it, is the one of the bodies that aren't in it
+extern const ClothSim_Body g_clothDefaultBody;
 
 typedef struct ClothSim ClothSim;
 
