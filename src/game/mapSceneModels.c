@@ -33,6 +33,33 @@ static void AddCharacters(MapScene* scene, uint32_t script, int package) {
         character->script = script;
         character->package = package;
         character->model = -1;
+        character->shop = -1;
+    }
+}
+
+// The shutters and the insides of the shops of cycleman.bin (e.g. BS01 and BN01 of the package shuki of scene/01/d000,
+// sleeping and without position in its script) at their places, both at the angle of the shop
+static void PlaceShops(MapScene* scene, const char* folder) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/cycleman.bin", folder);
+    if (!FileExists(path) || !CYCLEMAN_Load(path, &scene->cycleman))
+        return;
+    for (uint32_t i = 0; i < scene->characterCount; i++) {
+        MapCharacter* character = &scene->characters[i];
+        for (uint32_t s = 0; s < scene->cycleman.shopCount && character->shop < 0 && !character->info.hasPosition; s++) {
+            const CYCLEMAN_Shop* shop = &scene->cycleman.shops[s];
+            bool shutter = strcmp(character->info.id, shop->shutter) == 0;
+            if (!shutter && (shop->shop[0] == '\0' || strcmp(character->info.id, shop->shop) != 0))
+                continue;
+            character->shop = (int)s;
+            character->shutter = shutter;
+            memcpy(character->info.position, shutter ? shop->shutterPosition : shop->shopPosition, sizeof(character->info.position));
+            character->info.angle[0] = character->info.angle[2] = 0.0f;
+            // The models of the insides are turned already in their vertices: the angle is the one of the shutter
+            character->info.angle[1] = shutter ? shop->angle : 0.0f;
+            character->info.hasPosition = character->info.positioned = true;
+            character->original = character->info;
+        }
     }
 }
 
@@ -457,6 +484,7 @@ void MapSceneModels_Load(MapScene* scene, const char* folder) {
             fileModels[i] = -1;
 
         LoadScripts(scene, files, count);
+        PlaceShops(scene, folder);
         DoorFiles own = { files, count, fileModels, &mapFiles.packed, scene->scripts, scene->scriptCount };
         borrowed = BorrowDoors(scene, folder, &own, &doorMapFiles, &doorFiles);
         if (!borrowed)
@@ -534,6 +562,7 @@ void MapScene_Free(MapScene* scene) {
     free(scene->originalLights);
     MT5Render_Free(&scene->render);
     free(scene->characters);
+    CYCLEMAN_Free(&scene->cycleman);
     free(scene->packages);
     for (uint32_t i = 0; i < scene->scriptCount; i++)
         CHRT_Free(&scene->scripts[i]);

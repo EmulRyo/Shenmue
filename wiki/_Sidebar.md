@@ -17,6 +17,7 @@
 - [MAPINFO](MAPINFO)
 - [SCN](SCN)
 - [WEATHER](WEATHER)
+- [CYCLEMAN](CYCLEMAN)
 
 **Scripts**
 - [CHRT](CHRT)

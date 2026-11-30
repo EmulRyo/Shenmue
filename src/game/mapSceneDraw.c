@@ -146,7 +146,10 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         const MapCharacter* character = &scene->characters[i];
         if (!character->shown || character->model < 0 || !MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)i))
             continue;
-        float fade = changes != NULL && changes->characterFade != NULL ? changes->characterFade(character->info.id) : 0.0f;
+        // The shutters and the insides of the shops by the hour of the date
+        float fade = MapSceneDate_IsCharacterHidden(scene, i) ? 1.0f : 0.0f;
+        if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
+            fade = changes->characterFade(character->info.id);
         if (fade < 1.0f) {
             scene->visibleInstances[count] = scene->instances[instance];
             WalkInstance(character, frame, &scene->visibleInstances[count]);

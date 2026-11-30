@@ -104,9 +104,30 @@ void Test_MapScene(const TestContext* context) {
         PackageModels(&scene, days[d].hidden, &shown, &hidden);
         CHECK(shown == 0, "d000 %s: %s hidden (%u shown, %u hidden)", date, days[d].hidden, shown, hidden);
     }
-    // The hour: the sky of the weather module and the doors of the shops (open from 8:30 to 18:30)
+    // The shops seen from the street (the SHF2 block of cycleman.bin): their shutters and their insides, sleeping and
+    // without position in the package shuki, placed with their models (e.g. the pharmacy BN06, open from 10:00 to 20:00)
+    uint32_t shutters = 0, insides = 0, modelled = 0;
+    bool pharmacy = false;
+    for (uint32_t i = 0; i < scene.characterCount; i++) {
+        const MapCharacter* character = &scene.characters[i];
+        if (character->shop < 0)
+            continue;
+        shutters += character->shutter;
+        insides += !character->shutter;
+        modelled += character->model >= 0 && character->shown;
+        const CYCLEMAN_Shop* shop = &scene.cycleman.shops[character->shop];
+        pharmacy |= strcmp(character->info.id, "BN06") == 0 && shop->opens == 600 && shop->closes == 1200 &&
+            fabsf(character->info.position[0] + 92.3f) < 0.01f && character->info.angle[1] == 0.0f &&
+            fabsf(shop->angle - 15.2f) < 0.01f;
+    }
+    CHECK(scene.cycleman.shopCount == 16 && shutters == 16 && insides == 13 && modelled == 29,
+        "d000: %u shops, %u shutters and %u insides placed, %u with their model", scene.cycleman.shopCount, shutters, insides,
+        modelled);
+    CHECK(pharmacy, "d000: the inside of the pharmacy BN06 at (-92.3, 0, 59.9), not turned (the shutter by 15.2), open from 10:00 to 20:00");
+    // The hour: the sky of the weather module, the doors of the shops (open from 8:30 to 18:30) and the shops seen from
+    // the street (open at 10:00, closed at 23:00)
     char sky[2][64];
-    uint32_t closed[2] = { 0 };
+    uint32_t closed[2] = { 0 }, shownShutters[2] = { 0 }, shownInsides[2] = { 0 };
     for (int h = 0; h < 2; h++) {
         options.hour = h == 0 ? 1 : 5;  // 10:00, 23:00
         MapSceneDate_Set(&scene, days[0].date);
@@ -115,10 +136,19 @@ void Test_MapScene(const TestContext* context) {
         snprintf(sky[h], sizeof(sky[h]), "%s", file != NULL ? file : "");
         for (uint32_t i = 0; i < scene.file.doorCount; i++)
             closed[h] += MapSceneDate_IsDoorClosed(&scene, i);
+        for (uint32_t i = 0; i < scene.characterCount; i++) {
+            if (scene.characters[i].shop >= 0 && !MapSceneDate_IsCharacterHidden(&scene, i)) {
+                shownShutters[h] += scene.characters[i].shutter;
+                shownInsides[h] += !scene.characters[i].shutter;
+            }
+        }
     }
     CHECK(sky[0][0] != '\0' && sky[1][0] != '\0' && strcmp(sky[0], sky[1]) != 0, "d000: sky %s at 10:00, %s at 23:00",
         sky[0], sky[1]);
     CHECK(closed[0] != closed[1], "d000: %u doors closed at 10:00, %u at 23:00", closed[0], closed[1]);
+    CHECK(shownShutters[0] == 0 && shownInsides[0] == 13 && shownShutters[1] == 16 && shownInsides[1] == 0,
+        "d000: %u shutters and %u insides of shops shown at 10:00, %u and %u at 23:00", shownShutters[0], shownInsides[0],
+        shownShutters[1], shownInsides[1]);
     Test_Info("d000: %u map models, %u doors (%u closed at 10:00, %u at 23:00), sky %s at 10:00, %s at 23:00",
         scene.mapModelCount, scene.file.doorCount, closed[0], closed[1], sky[0], sky[1]);
     MapScene_Free(&scene);

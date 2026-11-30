@@ -724,7 +724,8 @@ static void DrawTree(Rectangle bounds) {
             package != NULL ? &package->shown : NULL);
         for (uint32_t i = 0; i < g_map.scene.characterCount; i++) {
             if (g_map.scene.characters[i].package == p)
-                changed |= TreeItem(g_map.firstItems[ITEM_CHARACTER] + i, true, !g_map.scene.characters[i].shown, &clicked);
+                changed |= TreeItem(g_map.firstItems[ITEM_CHARACTER] + i, true, !g_map.scene.characters[i].shown ||
+                    MapSceneDate_IsCharacterHidden(&g_map.scene, i), &clicked);
         }
         changed |= Tree_EndGroup(tree);
     }

@@ -16,6 +16,7 @@ This wiki describes the file formats of Shenmue, with their fields and sizes.
 | [MAPINFO](MAPINFO) | `.bin`        | —                | Map               | Program, characters, cameras, lights, fog, collisions, sounds and cutscenes of a map |
 | [SCN](SCN)         | `.scn`        | `SCN3`           | Map               | Program of a map, as a bytecode              |
 | [WEATHER](WEATHER) | `.bin`        | `WDAT`           | Map               | Weather of the game day by day: clouds, rain, snow and the events of the days (snow on the ground, Christmas, New Year) |
+| [CYCLEMAN](CYCLEMAN) | `.bin` (`cycleman.bin`, `cm_*.bin`) | `MOBJ` | Map     | Objects of the day of a map: the shutters and the insides of the shops of Dobuita, with their opening hours |
 | [SCNF](SCNF)       | — (`BIN`)     | `SCNF`           | Dialogue          | Voice and subtitle of each dialogue line     |
 | [Lip-sync](Lip-sync) | —           | —                | Dialogue          | Speaker, subtitle and mouth movements of each voice clip |
 | [AUTH](AUTH)       | `.auth`       | `TRCK`           | Cutscene          | Commands, camera and character movement of a cutscene |
@@ -45,6 +46,7 @@ TAD/TAC
  ├─ MAPINFO → CHRT, AUTH, SCNF
  ├─ SCN (scenario/*.scn, the program of each MAPINFO)
  ├─ WEATHER (misc/coldinit/WEATHER.bin, misc/cold_s/WEATHER.bin, sprite/weather.bin, sprite/weat_org.bin)
+ ├─ CYCLEMAN (cycleman.bin of d000, jomo and mfsy, misc/cm_*.bin)
  ├─ MOTN (motion/motion.bin, m_*.bin of the maps)
  ├─ MT5 → TEXN → PVR / DDS
  ├─ FTBL, TALK (model/face, with the faces _F.MT5)

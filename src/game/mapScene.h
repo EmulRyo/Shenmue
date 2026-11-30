@@ -17,6 +17,7 @@
 #include "app/gameDB.h"
 #include "core/text.h"
 #include "formats/animation/auth.h"
+#include "formats/map/cycleman.h"
 #include "formats/map/mapinfo.h"
 #include "formats/map/weather.h"
 #include "formats/script/chrt.h"
@@ -54,8 +55,11 @@ typedef struct {
     uint32_t            script;         // In the scripts of the scene
     int                 package;        // In the packages of the scene, -1 for the CHRD chunk
     int                 model;          // In the models of the scene, -1 if it isn't drawn with a model
+    int                 shop;           // A shutter or the inside of a shop of cycleman.bin (its index in cycleman.shops),
+                                        // placed there and shown by the hours of the shop; -1 if not
+    bool                shutter;        // With shop: the shutter, else the inside
     bool                shown;          // The CHRD chunk or a shown package, and no character shown before has its ID. Drawn
-                                        // if it is visible in the tree too
+                                        // if it is visible in the tree too, and for a shop if the hour shows it
     const char*         error;          // Why the model of a displayed character couldn't be loaded, NULL otherwise
 } MapCharacter;
 
@@ -113,6 +117,7 @@ typedef struct {
     uint32_t            characterCount;
     MapCharacter*       characters;     // Of the CHRD chunk, then of each package
     uint32_t            modelledCharacters; // Shown with their model
+    CYCLEMAN_File       cycleman;       // The cycleman.bin of the folder (its shops), empty if none
     MT5Render           render;
     uint32_t            modelCount;
     MT5Render_Model*    models;         // The models of the map, then the models of the doors and of the characters
@@ -194,6 +199,11 @@ int MapSceneDate_ModelSlot(MapScene* scene, uint32_t model, bool* loaded);
 bool MapSceneDate_IsDoorClosed(MapScene* scene, uint32_t door);
 // The state of the door at the date, NULL if it has no record of the program
 const char* MapSceneDate_DoorText(MapScene* scene, uint32_t door);
+// A shutter or the inside of a shop (MapCharacter.shop) that the hour of the date hides: the shutter while the shop is
+// open, the inside while it is closed. Without the date, the shops are open
+bool MapSceneDate_IsCharacterHidden(MapScene* scene, uint32_t character);
+// The hours of the shop of a character and whether the hour shows it, NULL if it isn't one
+const char* MapSceneDate_CharacterText(MapScene* scene, uint32_t character);
 const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model);
 const char* MapSceneDate_SkyFile(MapScene* scene);
 const char* MapSceneDate_SkyText(MapScene* scene);

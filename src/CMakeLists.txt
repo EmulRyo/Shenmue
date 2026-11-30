@@ -51,6 +51,8 @@ set(SRC_CORE
     src/formats/font/fon.c
     src/formats/font/fon.h
 
+    src/formats/map/cycleman.c
+    src/formats/map/cycleman.h
     src/formats/map/mapinfo.c
     src/formats/map/mapinfo.h
     src/formats/map/weather.c

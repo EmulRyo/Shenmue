@@ -240,6 +240,37 @@ const char* MapSceneDate_DoorText(MapScene* scene, uint32_t door) {
     }
 }
 
+// The shop of a character (MapCharacter.shop), NULL if none
+static const CYCLEMAN_Shop* CharacterShop(MapScene* scene, uint32_t character) {
+    int shop = character < scene->characterCount ? scene->characters[character].shop : -1;
+    return shop >= 0 && (uint32_t)shop < scene->cycleman.shopCount ? &scene->cycleman.shops[shop] : NULL;
+}
+
+// The shop is open at the hour of the date, or the date isn't applied
+static bool ShopOpen(MapScene* scene, const CYCLEMAN_Shop* shop) {
+    const WEATHER_Date* date = &scene->options->gameDate;
+    return !scene->options->date || CYCLEMAN_ShopOpen(shop, date->hour * 60 + date->minute);
+}
+
+bool MapSceneDate_IsCharacterHidden(MapScene* scene, uint32_t character) {
+    const CYCLEMAN_Shop* shop = CharacterShop(scene, character);
+    return shop != NULL && ShopOpen(scene, shop) == scene->characters[character].shutter;
+}
+
+// e.g. "open from 10:00 to 20:00: shown at 15:00"
+const char* MapSceneDate_CharacterText(MapScene* scene, uint32_t character) {
+    const CYCLEMAN_Shop* shop = CharacterShop(scene, character);
+    if (shop == NULL)
+        return NULL;
+    const char* hours = TextFormat("open from %d:%02d to %d:%02d", shop->opens / 60, shop->opens % 60, shop->closes / 60,
+        shop->closes % 60);
+    if (!scene->options->date)
+        return TextFormat("%s: shown as open (the date isn't applied)", hours);
+    const WEATHER_Date* date = &scene->options->gameDate;
+    return TextFormat("%s: %s at %d:%02d", hours, MapSceneDate_IsCharacterHidden(scene, character) ? "hidden" : "shown",
+        date->hour, date->minute);
+}
+
 // e.g. "SCROLL64.SPR (rain or snowfall), chosen by the hour and the weather"
 const char* MapSceneDate_SkyText(MapScene* scene) {
     int scroll = StartScroll(scene);
