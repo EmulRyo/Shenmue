@@ -23,6 +23,11 @@ static bool OpenWindow(void) {
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(FLAG_WINDOW_HIDDEN);
     InitWindow(160, 90, "ShenmueTests");
+    // The sounds and the music of the cutscenes open the audio device when they need it: it is opened now, muted,
+    // so the tests are never heard
+    InitAudioDevice();
+    if (IsAudioDeviceReady())
+        SetMasterVolume(0.0f);
     return IsWindowReady();
 }
 
