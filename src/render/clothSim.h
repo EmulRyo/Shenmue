@@ -14,13 +14,15 @@
 //   0x0C131878, run by 0x0C13258C from the drawing of the character): the first two nodes of the braid swing back with
 //   the speed of the head and rise until they leave the back, the others fall with gravity (Verlet), keep their length
 //   and their bend, stay above the ground and outside the capsules of the body (28 spheres on its bones); the sleeves
-//   sway with the speed of the arms and the turn of the hands. Only the body KOK has its parameters here (the others keep
-//   the pose of their file).
-// - The cloth panels 0xFFB6 to 0xFFB9 (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
-//   the robe of Lan Di): the vertices of the mesh make a grid of rows hanging from the first one, which follows the body;
-//   each frame every row falls from the one above with half the speed of that one and a step towards the knees or the
-//   ankles, keeps its distances, is pushed out of the spheres of the legs of the body (table 0x0C293378) and stays above
-//   the ground. The inside of a panel (its twin node, 0x56 to 0x59) takes its vertices.
+//   sway with the speed of the arms and the turn of the hands. Only the body KOK has its parameters here, and the nodes
+//   0x79 of NZM and HGN (the hair of Nozomi), which sway a little with the speed of the head or the gusts of the wind
+//   (the others keep the pose of their file).
+// - The cloth panels 0xFFB6 to 0xFFBA (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
+//   the robe of Lan Di, the skirt of Nozomi): the vertices of the mesh make a grid of rows hanging from the first one,
+//   which follows the body; each frame every row falls from the one above with half the speed of that one and a step
+//   towards the knees or the ankles, keeps its distances, is pushed out of the spheres of the legs of the body (table
+//   0x0C293378) and stays above the ground. The rows of 0xFFBA close around the body, at most twice the smallest sphere
+//   between two vertices. The inside of a panel (its twin node, 0x56 to 0x5A) takes its vertices.
 // The positions are in metres, in the space of the map; the bones of the motions are the nodes of the bodies
 
 // A sphere of a list of the cloth panels: in millimetres in the space of a bone of the motions

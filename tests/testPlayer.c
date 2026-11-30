@@ -458,6 +458,121 @@ static void CheckJacket(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The skirt of Nozomi (0xFFBA, a panel closed around her hips, and its inside 0x5A) and her hair (nodes 0x79) in the
+// first cutscene of scene/01/dnoz where she is: the skirt moves and its rows stay closed without stretching, the hair
+// sways a little
+static void CheckSkirt(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/dnoz/mapinfo.bin", context->content);
+    // The cutscenes that the program of the map loads
+    MAPINFO_File file;
+    SD_Data data;
+    if (!MAPINFO_Load(path, &file)) {
+        CHECK(false, "dnoz: mapinfo.bin");
+        return;
+    }
+    bool read = MapProgram_Read(path, &file, &data);
+    MAPINFO_Free(&file);
+    CutscenePlayer player;
+    int32_t nozomi = -1;
+    char what[64] = "dnoz";
+    for (uint32_t i = 0; read && i < data.count && nozomi < 0; i++) {
+        const SD_Reference* reference = &data.references[i];
+        AUTH_Sequence sequence;
+        char package[SD_NAME_SIZE], motionBank[1024];
+        bool ran;
+        if (reference->kind != SD_SEQUENCE || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
+            continue;
+        bool hasBank = MapProgram_SequenceMotionBank(path, &data, reference, motionBank, sizeof(motionBank));
+        if (!CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference->name,
+            hasBank ? motionBank : NULL, NULL, &ran))
+            continue;
+        for (uint32_t c = 0; c < player.sequence.characterCount && nozomi < 0; c++) {
+            if (player.characterModels[c].model >= 0 && player.cloth[c].sim != NULL &&
+                ClothSim_Panels(player.cloth[c].sim) == 1)
+                nozomi = (int32_t)c;
+        }
+        if (nozomi < 0)
+            CutscenePlayer_Close(&player);
+        else
+            snprintf(what, sizeof(what), "dnoz %s of %s", reference->name, reference->folder);
+    }
+    if (read)
+        SD_FreeData(&data);
+    if (nozomi < 0) {
+        CHECK(false, "dnoz: a cutscene with the skirt of Nozomi opened");
+        return;
+    }
+    ClothSim* sim = player.cloth[nozomi].sim;
+    const MT5Mesh* mesh = &player.models[player.characterModels[nozomi].model].model.mesh;
+    uint32_t frames = player.sequence.duration < 300 ? player.sequence.duration : 300;
+    Vector3 rest[64], shape[64], restLocal[64], hairFirst = Vector3Zero();
+    uint32_t count = 0, twins = 0;
+    float moved = 0.0f, stretch = 0.0f, hair = 0.0f;
+    bool finite = true;
+    // The head: the first node 0xFFBD (the last one is an empty node under the root)
+    int32_t hairTip = LastNode(mesh, 0x79), head = -1;
+    for (uint32_t i = 0; i < mesh->nodeCount && head < 0; i++)
+        head = (mesh->nodes[i].id & 0xFFFF) == 0xFFBD ? (int32_t)i : -1;
+    for (uint32_t frame = 0; frame < frames; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)nozomi);
+        // The tip of the last lock of the hair in the space of the head
+        if (hairTip >= 0 && head >= 0) {
+            const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)nozomi);
+            Vector3 local = Vector3Transform(Vector3Transform(Vector3Zero(), world[hairTip]), MatrixInvert(world[head]));
+            if (frame == 0)
+                hairFirst = local;
+            hair = fmaxf(hair, Vector3Distance(local, hairFirst));
+        }
+        const MT5Mesh_Replaced* replaced;
+        uint32_t n = ClothSim_Replaced(sim, &replaced);
+        for (uint32_t r = 0; r < n; r++) {
+            uint32_t id = mesh->nodes[replaced[r].node].id & 0xFFFF;
+            twins += frame == 0 && id == 0x5A;
+            if (id != 0xFFBA)
+                continue;
+            count = ReplacedWorld(&player, (uint32_t)nozomi, &replaced[r], frame == 0 ? rest : shape, 64);
+            for (uint32_t v = 0; v < count * 3; v++)
+                finite = finite && isfinite(replaced[r].positions[v]);
+            for (uint32_t v = 0; frame == 0 && v < count; v++)
+                restLocal[v] = (Vector3) { replaced[r].positions[v * 3], replaced[r].positions[v * 3 + 1], replaced[r].positions[v * 3 + 2] };
+        }
+        if (frame < 2)
+            continue;
+        // In the space of the hips: from where its mesh puts it, and the distance to the nearest other vertex
+        for (uint32_t v = 0; v < count; v++) {
+            float nearest = INFINITY, nearestRest = INFINITY;
+            for (uint32_t w = 0; w < count; w++) {
+                if (w == v)
+                    continue;
+                nearest = fminf(nearest, Vector3Distance(shape[v], shape[w]));
+                nearestRest = fminf(nearestRest, Vector3Distance(rest[v], rest[w]));
+            }
+            stretch = fmaxf(stretch, nearest - nearestRest);
+        }
+        for (uint32_t i = 0; i < n; i++) {
+            if ((mesh->nodes[replaced[i].node].id & 0xFFFF) != 0xFFBA)
+                continue;
+            for (uint32_t v = 0; v < count; v++) {
+                Vector3 p = { replaced[i].positions[v * 3], replaced[i].positions[v * 3 + 1], replaced[i].positions[v * 3 + 2] };
+                moved = fmaxf(moved, Vector3Distance(p, restLocal[v]));
+            }
+        }
+    }
+    CHECK(count == 40 && twins == 1, "%s: the 40 vertices of the skirt and its inside are replaced (%u, %u)", what, count, twins);
+    // 4 locks of 2 nodes and 4 of 4 under the head
+    CHECK(ClothSim_ChainNodes(sim) == 24, "%s: the 24 nodes 0x79 of the hair sway (%u)", what, ClothSim_ChainNodes(sim));
+    CHECK(finite, "%s: the skirt stays finite", what);
+    CHECK(moved > 0.01f, "%s: the skirt moves %.3f from its first frame", what, moved);
+    CHECK(stretch < 0.05f, "%s: the vertices of the skirt stay near each other (%.3f more than at rest)", what, stretch);
+    // The hair sways by a degree or so at each of its nodes
+    CHECK(hair > 0.0005f && hair < 0.02f, "%s: the tip of a lock of hair sways %.4f in the space of the head", what, hair);
+    Test_Info("%s: %u frames, skirt moves up to %.3f, stretches up to %.3f, hair sways %.4f", what, frames, moved, stretch,
+        hair);
+    CutscenePlayer_Close(&player);
+}
+
 // The next cutscene of a chain, prepared in another thread as the cutscene view does while the previous one plays
 typedef struct {
     const char*             path;
@@ -644,6 +759,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckCloth(context, 19);
     CheckCloth(context, 8);
     CheckJacket(context);
+    CheckSkirt(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

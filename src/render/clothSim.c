@@ -217,6 +217,7 @@ typedef struct {
     int32_t     node;
     uint16_t    id;
     int32_t     partner;    // Panel simulated with it (0xFFB6 and 0xFFB7, 0xFFB8 and 0xFFB9), -1 if none
+    bool        loop;       // Closes around the body (0xFFBA): the ends of the rows are linked
     uint16_t    mask;       // Of the spheres that push it
     uint32_t    vertexCount;
     float*      original;   // Position and normal of each vertex of the mesh
@@ -251,12 +252,14 @@ struct ClothSim {
     float           sphereRadii[CLOTHSIM_SPHERES];
     int32_t         headingNodes[CLOTHSIM_HEADINGS];
     int32_t         hands[2];   // 0xFFBE (side 0) and 0xFFBF (side 1)
+    bool            sway;       // The nodes 0x79 sway with the wind (bodies NZM and HGN), else they keep their pose (KOK)
     // The panels
     uint32_t        panelCount;
     ClothPanel*     panels;
     uint32_t        clothSphereCount;
     ClothSphere*    clothSpheres;
     Vector3*        clothCenters; // In the map at the last frame
+    float           minRadius;  // Of the spheres (+0x30 of the component): twice it limits the rows of the closed panels
     const ClothSim_Body* body;
     bool            ground;     // Stays above the ground (bodies CHA, SYU and KOK)
     int32_t         hips;       // Node of the bone 0
@@ -268,6 +271,7 @@ struct ClothSim {
     uint8_t*        initial;
     size_t          osageAt;    // OsageState [recordCount]
     size_t          rngAt;      // uint32_t
+    size_t          windAt;     // float [2]: time to the next change and magnitude of the wind (0x0C21F56C, 0x0C21F568)
     size_t          resetAt;    // uint8_t: reset of the panels asked (0x10 of the component)
     uint32_t        replacedCount;
     MT5Mesh_Replaced* replaced;
@@ -610,6 +614,54 @@ static void Sleeve(ClothSim* sim, int32_t record, const MT5Mesh* mesh, const Mat
     s->moved = 1;
 }
 
+// The gusts of the wind (task 0x0C137104, once per frame): calm at 0.5 for 1 to 5 seconds, then a gust of 0.5 to 5.5
+// for 0.5 to 1.5 seconds. Returns the magnitude of the wind (0x0C1371A6)
+static float StepWind(ClothSim* sim) {
+    float* wind = STATE(sim, float, sim->windAt);
+    const float frame = 0.0333333f;
+    if (wind[0] > 0.0f) {
+        wind[0] -= frame;
+        if (wind[0] < 0.0f) {
+            wind[1] = 0.5f + 5.0f * Random(sim);
+            wind[0] = Random(sim) - 1.5f;
+        }
+    }
+    else {
+        wind[0] += frame;
+        if (wind[0] > 0.0f) {
+            wind[1] = 0.5f;
+            wind[0] = 1.0f + 4.0f * Random(sim);
+        }
+    }
+    return wind[1];
+}
+
+// 0x79 of the bodies NZM and HGN (0x0C1340C8): the first one of the frame takes its amplitudes towards its speed or the
+// wind, at most 1.2 degrees, and the others share them (0x0C21F550, 0x0C21F354); each one swings with its own phases
+// around X and, at the root of its chain, Y (else Z), on top of its pose
+static void SwayHair(ClothSim* sim, int32_t record, const int32_t rotation[3], Matrix current, const float jitter[2],
+    float wind, bool* shared, float amplitudes[2]) {
+    OsageState* s = Osage(sim, record);
+    if (*shared)
+        memcpy(s->amplitudes, amplitudes, sizeof(s->amplitudes));
+    else {
+        float target = fminf(fmaxf(Speed(s), wind), 1.2f);
+        StepAmplitudes(s, 0.2f, 0.2f, target, target);
+        memcpy(amplitudes, s->amplitudes, sizeof(s->amplitudes));
+        *shared = true;
+    }
+    StepPhases(s, jitter, 20.0f, -30.0f);
+    float x = s->amplitudes[0] * SinDegrees(s->phases[0]), z = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    memcpy(s->angles, rotation, sizeof(s->angles));
+    s->angles[0] += DegreesAngle(x);
+    if (sim->records[record].depth == 0)
+        s->angles[1] += DegreesAngle(-z);
+    else
+        s->angles[2] += DegreesAngle(z);
+    s->matrix = Mul(current, RotXYZ(s->angles));
+    s->moved = 1;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The step of the chains (0x0C13258C and its walker 0x0C132F9C)
 
@@ -638,6 +690,9 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
         sim->sphereRadii[i] = g_osageKOK[i][3] * 0.01f;
     }
     float floor = -100000.0f;
+    // The wind only moves the nodes 0x79 here (the sleeves take it as at least 0.5)
+    float wind = sim->sway ? StepWind(sim) : 0.5f, sharedAmplitudes[2] = { 0.0f, 0.0f };
+    bool shared = false;
 
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
         int32_t parent = mesh->nodes[i].parent;
@@ -673,6 +728,11 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
                 Braid(sim, record, mesh, base, headings, jitter, ground, &floor);
             else if (r->id == 0x81)
                 Sleeve(sim, record, mesh, world, base, headings, jitter);
+            else if (sim->sway) {
+                s->heading = HeadingOf(sim, record, headings, 0, 0);
+                s->anchor = Origin(current);
+                SwayHair(sim, record, rotation, current, jitter, wind, &shared, sharedAmplitudes);
+            }
             else {
                 // 0x79 (0x0C1340C8): its sway has no amplitude for KOK, the node keeps its rotation
                 s->heading = HeadingOf(sim, record, headings, 0, 0);
@@ -798,6 +858,8 @@ static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
             int32_t up = c->links[LINK_UP];
             uint32_t uv = (uint32_t)panel->cells[up].vertex, vv = (uint32_t)c->vertex;
             Vector3 velocity = Vector3Subtract(a[2 * uv], last[2 * uv]);
+            if (strncmp(sim->body->name, "SIN", 3) == 0)
+                velocity = Vector3Scale(velocity, 1.15f);
             if (hits[index] == -1 && !grounded[index]) {
                 if (panel->id == 0xFFBA)
                     velocity.y *= 0.5f;
@@ -846,6 +908,34 @@ static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
                 Vector3 middle = Vector3Add(w, Vector3Scale(Vector3Subtract(x, w), 0.5f));
                 a[2 * uv] = Vector3Add(a[2 * uv], Vector3Scale(Vector3Subtract(middle, a[2 * uv]), 0.5f));
             }
+        }
+        if (panel->loop) {
+            // A closed row (0x0C0AFEFA): its mean width, at most twice the smallest sphere, then each vertex not on the
+            // ground in turn at the middle of the points at that distance from its left and right neighbours
+            float mean = 0.0f;
+            for (uint32_t k = 0; k < elems; k++) {
+                const ClothCell* c = &panel->cells[l * elems + k];
+                mean += Vector3Distance(a[2 * c->vertex], a[2 * panel->cells[c->links[LINK_RIGHT]].vertex]);
+            }
+            mean /= (float)elems;
+            if (mean > sim->minRadius * 2.0f)
+                mean = sim->minRadius * 2.0f;
+            for (uint32_t k = 0; k < elems; k++) {
+                uint32_t index = l * elems + k;
+                if (grounded[index])
+                    continue;
+                const ClothCell* c = &panel->cells[index];
+                float lengths[2] = { mean, mean };
+                if (rules[5] == 3) {
+                    lengths[0] = c->rests[LINK_LEFT] * 0.3f;
+                    lengths[1] = lengths[0];
+                }
+                Vector3 x = a[2 * c->vertex];
+                Vector3 left = FixLengthTo(a[2 * panel->cells[c->links[LINK_LEFT]].vertex], x, lengths[0]);
+                Vector3 right = FixLengthTo(a[2 * panel->cells[c->links[LINK_RIGHT]].vertex], x, lengths[1]);
+                a[2 * c->vertex] = Vector3Scale(Vector3Add(left, right), 0.5f);
+            }
+            continue;
         }
         // The distances along the row, from the pivot column to both ends
         int32_t p = panel->pivot;
@@ -992,8 +1082,10 @@ static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, floa
 // ---------------------------------------------------------------------------------------------------------------------
 // The setup
 
-static bool IsOsageID(uint32_t id) {
-    return id == 0x78 || id == 0x79 || id == 0x81;
+// The nodes of the chains whose handlers are known: the braid, the nodes 0x79 and the sleeves of KOK, the nodes 0x79 of
+// NZM and HGN
+static bool IsOsageID(const ClothSim* sim, uint32_t id) {
+    return sim->sway ? id == 0x79 : id == 0x78 || id == 0x79 || id == 0x81;
 }
 
 static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
@@ -1004,7 +1096,7 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
         sim->recordOf[i] = -1;
         uint32_t id = mesh->nodes[i].id & 0xFFFF;
-        if (!IsOsageID(id))
+        if (!IsOsageID(sim, id))
             continue;
         OsageRecord* r = &sim->records[sim->recordCount];
         r->node = (int32_t)i;
@@ -1023,9 +1115,9 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
     sim->hands[1] = FindNode(mesh, 0xFFBF);
 }
 
-// The twin of a panel: 0x56 to 0x59 for 0xFFB9 to 0xFFB6
+// The twin of a panel: 0x56 to 0x59 for 0xFFB9 to 0xFFB6, 0x5A for 0xFFBA
 static uint32_t TwinID(uint32_t id) {
-    return 0x56 + (0xFFB9 - id);
+    return id == 0xFFBA ? 0x5A : 0x56 + (0xFFB9 - id);
 }
 
 static Vector3 SetupSpace(Vector3 v) {
@@ -1133,6 +1225,15 @@ static bool BuildGrid(ClothPanel* panel) {
                     panel->rest[2 * panel->cells[links[j]].vertex]) : 0.0f;
             }
         }
+        // The panels closed around the body link the ends of their rows (0x0C0B0DB0)
+        if (panel->loop) {
+            ClothCell* first = &panel->cells[l * elems], * last = &panel->cells[l * elems + elems - 1];
+            float rest = Vector3Distance(panel->rest[2 * first->vertex], panel->rest[2 * last->vertex]);
+            first->links[LINK_LEFT] = (int16_t)(l * elems + elems - 1);
+            first->rests[LINK_LEFT] = rest;
+            last->links[LINK_RIGHT] = (int16_t)(l * elems);
+            last->rests[LINK_RIGHT] = rest;
+        }
     }
     return true;
 }
@@ -1162,7 +1263,7 @@ static float* NodeVertices(const MT5_Node* node) {
 
 static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant) {
     // Only the variant 0 (no Cloth command, or one without arguments) and the edges of the types 0 to 2; the panels
-    // that close around the body (0xFFB2 to 0xFFB5, 0xFFBA) and the other edges aren't known well enough
+    // 0xFFB2 to 0xFFB5 and the other edges aren't known well enough
     if (variant != 0 || model->nodeCount != mesh->nodeCount)
         return;
     for (uint32_t i = 0; i < g_clothBodyCount && sim->body == NULL; i++) {
@@ -1172,10 +1273,10 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
     if (sim->body == NULL || sim->body->rules[0] > 2)
         return;
     sim->ground = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0;
-    sim->panels = calloc(4, sizeof(ClothPanel));
+    sim->panels = calloc(5, sizeof(ClothPanel));
     if (sim->panels == NULL)
         return;
-    for (uint32_t id = 0xFFB9; id >= 0xFFB6; id--) {
+    for (uint32_t id = 0xFFBA; id >= 0xFFB6; id--) {
         int32_t node = FindNode(mesh, id);
         if (node < 0 || model->nodes[node].vertexCount == 0)
             continue;
@@ -1184,6 +1285,7 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
         panel->node = node;
         panel->id = (uint16_t)id;
         panel->partner = -1;
+        panel->loop = id == 0xFFBA;
         panel->mask = 0xFFFF;
         panel->vertexCount = model->nodes[node].vertexCount;
         panel->original = NodeVertices(&model->nodes[node]);
@@ -1243,22 +1345,24 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
     }
     for (uint32_t p = 0; p < sim->panelCount; p++) {
         sim->panels[p].partner = -1;
-        uint32_t id = sim->panels[p].id, partner = id == 0xFFB6 ? 0xFFB7 : id == 0xFFB7 ? 0xFFB6 : id == 0xFFB8 ? 0xFFB9 : 0xFFB8;
+        uint32_t id = sim->panels[p].id, partner = id == 0xFFB6 ? 0xFFB7 : id == 0xFFB7 ? 0xFFB6 : id == 0xFFB8 ? 0xFFB9 :
+            id == 0xFFB9 ? 0xFFB8 : 0;
         for (uint32_t q = 0; q < sim->panelCount; q++) {
             if (sim->panels[q].id == partner)
                 sim->panels[p].partner = (int32_t)q;
         }
     }
-    // The spheres of the body, with the terminator of the list
+    // The spheres of the body, without the one that ends the list (0x0C0AE182), and the smallest radius (0x0C0AED22)
     uint32_t count = 0;
     while (g_clothSpheres[sim->body->spheres + count].group != 0xFF)
         count++;
-    count++;
-    sim->clothSpheres = calloc(count, sizeof(ClothSphere));
+    sim->clothSpheres = calloc(count + 1, sizeof(ClothSphere));
     if (sim->clothSpheres == NULL)
         return;
+    sim->minRadius = 10.0f;
     for (uint32_t i = 0; i < count; i++) {
         const ClothSim_Sphere* s = &g_clothSpheres[sim->body->spheres + i];
+        sim->minRadius = fminf(sim->minRadius, s->radius * 0.001f);
         int32_t node = BoneNodeIndex(mesh, s->bone);
         if (node < 0)
             continue;
@@ -1278,8 +1382,9 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
         return NULL;
     sim->nodeCount = mesh->nodeCount;
     sim->hips = -1;
-    // The parameters of the chains are only known for the body of Lan Di
-    if (strncmp(body, "KOK", 3) == 0)
+    // The parameters of the chains are only known for the body of Lan Di, and the nodes 0x79 of NZM (Nozomi) and HGN
+    sim->sway = strncmp(body, "NZM", 3) == 0 || strncmp(body, "HGN", 3) == 0;
+    if (strncmp(body, "KOK", 3) == 0 || sim->sway)
         SetupOsage(sim, mesh);
     SetupCloth(sim, model, mesh, body, variant);
     if (sim->recordCount == 0 && sim->panelCount == 0) {
@@ -1292,6 +1397,8 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
     size += sim->recordCount * sizeof(OsageState);
     sim->rngAt = size;
     size += sizeof(uint32_t);
+    sim->windAt = size;
+    size += 2 * sizeof(float);
     sim->resetAt = size;
     size += 4;
     for (uint32_t p = 0; p < sim->panelCount; p++) {
