@@ -197,6 +197,7 @@ typedef struct {
 typedef struct {
     int16_t     vertex;
     uint8_t     pinned;     // The first row (0x10)
+    uint8_t     edge;       // 0x20 | n: sewn to the vertex of the partner panel with the same mark; 0 if none
     int16_t     links[4];   // Up, down, left, right: index in the grid, -1 if none
     float       rests[4];   // Their distances
 } ClothCell;
@@ -745,7 +746,23 @@ static Vector3 StepDirection(const ClothSim* sim, const Matrix* world, Matrix pl
     return l < 1.19e-7f ? Vector3Zero() : Vector3Scale(d, CLOTH_STEP / l);
 }
 
-static void SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vector3 steps[2], const Vector3* centers,
+// The twin: the same positions, the normals turned
+static void CopyToTwin(ClothSim* sim, const ClothPanel* panel) {
+    if (panel->twin < 0)
+        return;
+    const float* out = STATE(sim, float, panel->outAt);
+    float* twin = STATE(sim, float, panel->twinOutAt);
+    uint32_t n = panel->vertexCount;
+    for (uint32_t v = 0; v < n; v++) {
+        uint32_t t = panel->twinOf[v];
+        memcpy(&twin[t * 3], &out[v * 3], 3 * sizeof(float));
+        for (int j = 0; j < 3; j++)
+            twin[(panel->twinCount + t) * 3 + j] = -out[(n + v) * 3 + j];
+    }
+}
+
+// Returns false at the first frame, which draws the mesh at rest
+static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vector3 steps[2], const Vector3* centers,
     float ground) {
     uint8_t* flags = STATE(sim, uint8_t, panel->flagsAt);
     Vector3* last = STATE(sim, Vector3, panel->lastAt);
@@ -757,12 +774,12 @@ static void SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
         // The first frame draws the mesh at rest, and keeps it in the space of the setup as the last frame
         *flags &= (uint8_t)~PANEL_FIRST;
         memcpy(last, panel->rest, 2 * n * sizeof(Vector3));
-        return;
+        return false;
     }
     // The vertices in the map, both fields as points (the normal too)
     Vector3* a = malloc(2 * n * sizeof(Vector3));
     if (a == NULL)
-        return;
+        return false;
     for (uint32_t v = 0; v < n; v++) {
         const float* o = &panel->original[v * 6];
         a[2 * v] = Point(m, (Vector3) { o[0], o[1], o[2] });
@@ -784,6 +801,10 @@ static void SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
             if (hits[index] == -1 && !grounded[index]) {
                 if (panel->id == 0xFFBA)
                     velocity.y *= 0.5f;
+                else if (rules[5] == 1)
+                    velocity = Vector3Multiply(velocity, (Vector3) { 0.8f, 0.65f, 0.8f });
+                else if (rules[5] == 2)
+                    velocity = Vector3Multiply(velocity, (Vector3) { 0.2f, 0.1f, 0.2f });
                 else if (rules[5] != 3)
                     velocity = Vector3Scale(velocity, 0.5f);
             }
@@ -894,16 +915,45 @@ static void SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
     }
     free(simulated);
     free(a);
-    // The twin: the same positions, the normals turned
-    if (panel->twin >= 0) {
-        float* twin = STATE(sim, float, panel->twinOutAt);
-        for (uint32_t v = 0; v < n; v++) {
-            uint32_t t = panel->twinOf[v];
-            memcpy(&twin[t * 3], &out[v * 3], 3 * sizeof(float));
-            for (int j = 0; j < 3; j++)
-                twin[(panel->twinCount + t) * 3 + j] = -out[(n + v) * 3 + j];
+    CopyToTwin(sim, panel);
+    return true;
+}
+
+// Sews the marked edges of two panels (0x0C0B13B4), in the space of the node of the first one, where both were
+// simulated: the vertices with the same mark go to their middle, with the mean of their normals. Only the partner keeps
+// the sewn positions for the next frame
+static void SewPanels(ClothSim* sim, ClothPanel* first, ClothPanel* partner, Matrix m) {
+    float* outA = STATE(sim, float, first->outAt);
+    float* outB = STATE(sim, float, partner->outAt);
+    Vector3* lastB = STATE(sim, Vector3, partner->lastAt);
+    uint32_t nA = first->vertexCount, nB = partner->vertexCount;
+    for (uint32_t i = first->elems; i < first->levels * first->elems; i++) {
+        uint8_t edge = first->cells[i].edge;
+        if (edge == 0)
+            continue;
+        for (uint32_t j = partner->elems; j < partner->levels * partner->elems; j++) {
+            if (partner->cells[j].edge != edge)
+                continue;
+            uint32_t va = (uint32_t)first->cells[i].vertex, vb = (uint32_t)partner->cells[j].vertex;
+            Vector3 pa, pb, na, nb;
+            memcpy(&pa, &outA[va * 3], sizeof(Vector3));
+            memcpy(&pb, &outB[vb * 3], sizeof(Vector3));
+            memcpy(&na, &outA[(nA + va) * 3], sizeof(Vector3));
+            memcpy(&nb, &outB[(nB + vb) * 3], sizeof(Vector3));
+            Vector3 p = Vector3Lerp(pa, pb, 0.5f);
+            // The normal fields are points (position plus normal): their middle minus the sewn position, unit
+            Vector3 n = Vector3Scale(Vector3Add(na, nb), 0.5f);
+            float l = Length(n);
+            n = l < 1.1920929e-7f ? Vector3Zero() : Vector3Scale(n, 1.0f / l);
+            memcpy(&outA[va * 3], &p, sizeof(Vector3));
+            memcpy(&outB[vb * 3], &p, sizeof(Vector3));
+            memcpy(&outA[(nA + va) * 3], &n, sizeof(Vector3));
+            memcpy(&outB[(nB + vb) * 3], &n, sizeof(Vector3));
+            lastB[2 * vb] = Point(m, p);
         }
     }
+    CopyToTwin(sim, first);
+    CopyToTwin(sim, partner);
 }
 
 static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, float ground) {
@@ -931,7 +981,8 @@ static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, floa
         SimulatePanel(sim, panel, m, steps, centers, ground);
         done[p] = true;
         if (panel->partner >= 0 && !done[panel->partner]) {
-            SimulatePanel(sim, &sim->panels[panel->partner], m, steps, centers, ground);
+            if (SimulatePanel(sim, &sim->panels[panel->partner], m, steps, centers, ground))
+                SewPanels(sim, panel, &sim->panels[panel->partner], m);
             done[panel->partner] = true;
         }
     }
@@ -1110,15 +1161,15 @@ static float* NodeVertices(const MT5_Node* node) {
 }
 
 static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant) {
-    // Only the bodies of the table without the Cloth command (variant 0); the stitched edges, the panels that close
-    // around the body (0xFFB2 to 0xFFB5, 0xFFBA) and the speed rules 1 and 2 aren't known well enough
+    // Only the variant 0 (no Cloth command, or one without arguments) and the edges of the types 0 to 2; the panels
+    // that close around the body (0xFFB2 to 0xFFB5, 0xFFBA) and the other edges aren't known well enough
     if (variant != 0 || model->nodeCount != mesh->nodeCount)
         return;
     for (uint32_t i = 0; i < g_clothBodyCount && sim->body == NULL; i++) {
         if (strncmp(g_clothBodies[i].name, body, 3) == 0)
             sim->body = &g_clothBodies[i];
     }
-    if (sim->body == NULL || sim->body->rules[0] != 0 || (sim->body->rules[5] != 0 && sim->body->rules[5] != 3))
+    if (sim->body == NULL || sim->body->rules[0] > 2)
         return;
     sim->ground = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0;
     sim->panels = calloc(4, sizeof(ClothPanel));
@@ -1150,6 +1201,10 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
             free(panel->cells);
             continue;
         }
+        // The edges sewn to the partner (0x0C0AEF5E), from the second row: the first column (type 1) or the last one
+        // (type 2), marked 0x20 | row - 1
+        for (uint32_t l = 1; sim->body->rules[0] != 0 && l < panel->levels; l++)
+            panel->cells[l * panel->elems + (sim->body->rules[0] == 1 ? 0 : panel->elems - 1)].edge = (uint8_t)(0x20 | (l - 1));
         panel->pivot = Pivot(sim->body->rules[1], id, panel->elems);
         if (panel->pivot < 0 || panel->pivot > (int32_t)panel->elems)
             panel->pivot = (int32_t)panel->elems / 2;

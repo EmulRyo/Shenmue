@@ -324,6 +324,105 @@ static void CheckCloth(const TestContext* context, uint32_t cutscene) {
     CutscenePlayer_Close(&player);
 }
 
+// The world positions of the vertices of a replaced node of a character
+static uint32_t ReplacedWorld(CutscenePlayer* player, uint32_t c, const MT5Mesh_Replaced* replaced, Vector3* out, uint32_t max) {
+    const Matrix* world = CutscenePose_BodyWorld(player, c);
+    Matrix node = MatrixMultiply(world[replaced->node], CutscenePose_CharacterTransform(player, c));
+    uint32_t count = 0;
+    for (; count < replaced->count && count < max; count++) {
+        const float* p = &replaced->positions[count * 3];
+        out[count] = Vector3Transform((Vector3) { p[0], p[1], p[2] }, node);
+    }
+    return count;
+}
+
+// Ryo (AKIR, ykb_m.mt5) in the first cutscene of scene/01/op00 where he is: the two halves of the bottom of his jacket
+// (the panels 0xFFB6 and 0xFFB7, under the torso) move with his body, sewn together along their last column
+static void CheckJacket(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    int32_t cutscene = -1;
+    for (uint32_t n = 0; n < 40 && cutscene < 0; n++) {
+        if (!CutscenePlayer_LoadMapCutscene(path, n, &sequence))
+            continue;
+        for (uint32_t c = 0; c < sequence.characterCount && cutscene < 0; c++) {
+            if (strcmp(sequence.characters[c].id, "AKIR") == 0)
+                cutscene = (int32_t)n;
+        }
+        AUTH_Free(&sequence);
+    }
+    CutscenePlayer player;
+    bool ran;
+    if (cutscene < 0 || !CutscenePlayer_LoadMapCutscene(path, (uint32_t)cutscene, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, cutscene, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "op00: a cutscene with Ryo (%d) opened", cutscene);
+        return;
+    }
+    char what[64];
+    snprintf(what, sizeof(what), "op00 cutscene %d", cutscene);
+    int32_t ryo = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "AKIR") == 0 && player.characterModels[c].model >= 0)
+            ryo = (int32_t)c;
+    }
+    ClothSim* sim = ryo >= 0 ? player.cloth[ryo].sim : NULL;
+    CHECK(sim != NULL && ClothSim_ChainNodes(sim) == 0 && ClothSim_Panels(sim) == 2, "%s: Ryo with the 2 panels of his jacket",
+        what);
+    if (sim == NULL) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    const MT5Mesh* mesh = &player.models[player.characterModels[ryo].model].model.mesh;
+    uint32_t frames = player.sequence.duration < 240 ? player.sequence.duration : 240;
+    Vector3 rest[2][64], shape[2][64], restLocal[2][64];
+    uint32_t counts[2] = { 0, 0 }, restSewn = 0, sewnMin = UINT32_MAX;
+    float moved = 0.0f;
+    for (uint32_t frame = 0; frame < frames; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        const MT5Mesh_Replaced* replaced;
+        uint32_t count = ClothSim_Replaced(sim, &replaced), panels = 0;
+        for (uint32_t r = 0; r < count && panels < 2; r++) {
+            uint32_t id = mesh->nodes[replaced[r].node].id & 0xFFFF;
+            if (id != 0xFFB6 && id != 0xFFB7)
+                continue;
+            counts[panels] = ReplacedWorld(&player, (uint32_t)ryo, &replaced[r], frame == 0 ? rest[panels] : shape[panels], 64);
+            // The jacket moves in the space of the torso, from where its mesh puts it
+            for (uint32_t v = 0; v < counts[panels]; v++) {
+                Vector3 p = { replaced[r].positions[v * 3], replaced[r].positions[v * 3 + 1], replaced[r].positions[v * 3 + 2] };
+                if (frame == 0)
+                    restLocal[panels][v] = p;
+                else if (frame > 1)
+                    moved = fmaxf(moved, Vector3Distance(p, restLocal[panels][v]));
+            }
+            panels++;
+        }
+        if (panels < 2)
+            continue;
+        // The vertices of a half at the place of a vertex of the other one
+        uint32_t sewn = 0;
+        const Vector3(*s)[64] = frame == 0 ? rest : shape;
+        for (uint32_t a = 0; a < counts[0]; a++) {
+            for (uint32_t b = 0; b < counts[1]; b++)
+                sewn += Vector3Distance(s[0][a], s[1][b]) < 1e-4f;
+        }
+        if (frame == 0) {
+            restSewn = sewn;
+            continue;
+        }
+        if (frame > 1)
+            sewnMin = sewn < sewnMin ? sewn : sewnMin;
+    }
+    CHECK(moved > 0.01f, "%s: the jacket moves %.3f in the space of the torso", what, moved);
+    // 3 rows of 6 in each half: the first row is fixed, the other two are sewn
+    CHECK(sewnMin != UINT32_MAX && restSewn == 3 && sewnMin == restSewn,
+        "%s: %u vertices of the halves of the jacket stay together while it moves (%u at rest, expected 3)", what, sewnMin, restSewn);
+    Test_Info("%s: %u frames, jacket moves up to %.3f, %u+%u vertices, %u sewn at rest, at least %u while moving", what, frames,
+        moved, counts[0], counts[1], restSewn, sewnMin);
+    CutscenePlayer_Close(&player);
+}
+
 // The next cutscene of a chain, prepared in another thread as the cutscene view does while the previous one plays
 typedef struct {
     const char*             path;
@@ -509,6 +608,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckChain(context);
     CheckCloth(context, 19);
     CheckCloth(context, 8);
+    CheckJacket(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

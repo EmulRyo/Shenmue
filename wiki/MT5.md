@@ -180,11 +180,11 @@ Some bodies have nodes that the game moves with the motions of the character, by
 | Node IDs | Content |
 |----------|---------|
 | `0x0078` to `0x0083`, `0x008D`, `0x0041` | Chains of nodes ("osage", a pigtail): each node is the child of the previous one, along its −Y axis. E.g. the braid of Lan Di (`kok_m.mt5`): 14 nodes `0x0078` under the head, 0.05 to 0.10 apart; two `0x0079` under the head; three `0x0081` under each lower arm (the sleeves); the moustache of Iwao (`iwa_m.mt5`) is `0x007A` |
-| `0xFFB6` to `0xFFB9` | Cloth panels hanging from the pelvis (e.g. the front and back of the robe of Lan Di, `0xFFB8` and `0xFFB9`, under `0x000E`). Their vertices make a grid: rows at the same height, the same number of vertices in each row (7 rows of 7 in `kok_m.mt5`, from just below the waist to the ankles) |
+| `0xFFB6` to `0xFFB9` | Cloth panels hanging from the pelvis or the torso (e.g. the front and back of the robe of Lan Di, `0xFFB8` and `0xFFB9`, under `0x000E`; the two halves of the bottom of the jacket of Ryo, `0xFFB6` and `0xFFB7`, under `0x0001` in `ykb_m.mt5`, `ykc_m.mt5`, `yke_m.mt5`...). Their vertices make a grid: rows at the same height, the same number of vertices in each row (7 rows of 7 in `kok_m.mt5`, from just below the waist to the ankles; 3 rows of 6 in each half of the jacket of Ryo) |
 | `0xFFB2` to `0xFFB5`, `0xFFBA` | Cloth panels closed around the body (e.g. skirts, `0xFFBA`) |
 | `0x0056` to `0x005A`, `0x0092` to `0x0095` | The inside of the panels `0xFFB9` to `0xFFBA` and `0xFFB5` to `0xFFB2`: the same vertices (positions) with the normals reversed, drawn with the panel |
 
-The game finds these nodes when it creates the character: it simulates the chains (the first nodes of the braid swing with the speed of the head, the others fall with gravity and stay outside capsules on the bones of the body) and the panels (each row falls from the one above, out of spheres on the bones of the legs, above the ground); the inside of a panel takes its vertices.
+The game finds these nodes when it creates the character: it simulates the chains (the first nodes of the braid swing with the speed of the head, the others fall with gravity and stay outside capsules on the bones of the body) and the panels (each row falls from the one above, out of spheres on the bones of the legs, above the ground); the inside of a panel takes its vertices. The panels `0xFFB6` and `0xFFB7`, and `0xFFB8` and `0xFFB9`, move together, and for some bodies (e.g. Ryo) an edge of both is sewn: the vertices of the same row of that column of the two panels (the last column for Ryo, below the first row) go to their middle, so the two halves of the jacket stay joined along that edge.
 
 ## Door signs
 
