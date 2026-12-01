@@ -461,8 +461,8 @@ static void CheckJacket(const TestContext* context) {
 // The skirt of Nozomi (0xFFBA, a panel closed around her hips, and its inside 0x5A) and her hair (nodes 0x79) in the
 // first cutscene of scene/01/dnoz where she is: the skirt moves and its rows stay closed without stretching, the hair
 // sways a little
-// The hair of Shenhua (body MGR, character SINF) in the cutscenes of op02: her braids 0x78 fall with the parameters of
-// her body and her locks 0x79 sway
+// The hair and the sleeves of Shenhua (body MGR, character SINF) in the cutscenes of op02: her braids 0x78 fall with the
+// parameters of her body, her locks 0x79 and her sleeves 0x81 sway
 static void CheckBraids(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/op02/mapinfo.bin", context->content);
@@ -489,16 +489,20 @@ static void CheckBraids(const TestContext* context) {
     }
     ClothSim* sim = player.cloth[shenhua].sim;
     const MT5Mesh* mesh = &player.models[player.characterModels[shenhua].model].model.mesh;
-    // 14 nodes 0x78 and 29 nodes 0x79; her sleeves 0x81 aren't simulated
-    CHECK(ClothSim_ChainNodes(sim) == 43, "op02: %u nodes of chains of Shenhua (expected 43)", ClothSim_ChainNodes(sim));
-    int32_t braidTip = LastNode(mesh, 0x78), lockTip = LastNode(mesh, 0x79), head = -1;
+    // 14 nodes 0x78, 29 nodes 0x79 and 8 nodes 0x81
+    CHECK(ClothSim_ChainNodes(sim) == 51, "op02: %u nodes of chains of Shenhua (expected 51)", ClothSim_ChainNodes(sim));
+    int32_t braidTip = LastNode(mesh, 0x78), lockTip = LastNode(mesh, 0x79), sleeveTip = LastNode(mesh, 0x81), head = -1;
+    int32_t forearm = sleeveTip >= 0 ? mesh->nodes[sleeveTip].parent : -1;
+    while (forearm >= 0 && (mesh->nodes[forearm].id & 0xFFFF) == 0x81)
+        forearm = mesh->nodes[forearm].parent;
     for (uint32_t i = 0; i < mesh->nodeCount && head < 0; i++)
         head = (mesh->nodes[i].id & 0xFFFF) == 0xFFBD ? (int32_t)i : -1;
     uint32_t frames = player.sequence.duration < 300 ? player.sequence.duration : 300;
     Vector3 braidFirst = Vector3Zero(), lockFirst = Vector3Zero();
-    float braid = 0.0f, lock = 0.0f, farthest = 0.0f;
+    Matrix sleeveFirst = MatrixIdentity();
+    float braid = 0.0f, lock = 0.0f, farthest = 0.0f, sleeve = 0.0f;
     bool finite = true;
-    for (uint32_t frame = 0; frame < frames && braidTip >= 0 && lockTip >= 0 && head >= 0; frame++) {
+    for (uint32_t frame = 0; frame < frames && braidTip >= 0 && lockTip >= 0 && forearm >= 0 && head >= 0; frame++) {
         player.time = frame / AUTH_FRAME_RATE;
         CutscenePose_PoseCharacter(&player, (uint32_t)shenhua);
         const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)shenhua);
@@ -506,16 +510,22 @@ static void CheckBraids(const TestContext* context) {
         Vector3 b = Vector3Transform(Vector3Transform(Vector3Zero(), world[braidTip]), toHead);
         Vector3 l = Vector3Transform(Vector3Transform(Vector3Zero(), world[lockTip]), toHead);
         finite = finite && isfinite(b.x) && isfinite(b.y) && isfinite(b.z) && isfinite(l.x) && isfinite(l.y) && isfinite(l.z);
+        // The turn of the last node of a sleeve in the space of its forearm (degrees)
+        Matrix s = MatrixMultiply(world[sleeveTip], MatrixInvert(world[forearm]));
         if (frame == 0) {
             braidFirst = b;
             lockFirst = l;
+            sleeveFirst = s;
         }
         braid = fmaxf(braid, Vector3Distance(b, braidFirst));
         lock = fmaxf(lock, Vector3Distance(l, lockFirst));
         farthest = fmaxf(farthest, Vector3Length(b));
+        Vector3 up = Vector3Normalize((Vector3) { s.m4, s.m5, s.m6 }), upFirst = Vector3Normalize((Vector3) { sleeveFirst.m4, sleeveFirst.m5, sleeveFirst.m6 });
+        sleeve = fmaxf(sleeve, acosf(fminf(Vector3DotProduct(up, upFirst), 1.0f)) * RAD2DEG);
     }
-    printf("  op02 cutscene %u: %u frames, braid tip moves up to %.3f from the head (at most %.2f from it), lock %.4f\n",
-        cutscene - 1, frames, braid, farthest, lock);
+    printf("  op02 cutscene %u: %u frames, braid tip moves up to %.3f from the head (at most %.2f from it), lock %.4f, "
+        "sleeve turns up to %.2f degrees\n", cutscene - 1, frames, braid, farthest, lock, sleeve);
+    CHECK(sleeve > 0.5f && sleeve < 30.0f, "op02: the sleeves of Shenhua sway a little (%.2f degrees)", sleeve);
     CHECK(finite, "op02: the hair of Shenhua stays finite");
     CHECK(braid > 0.01f, "op02: the braid of Shenhua moves (%.3f)", braid);
     CHECK(farthest < 1.5f, "op02: the braid of Shenhua stays near her head (%.2f)", farthest);

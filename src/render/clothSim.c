@@ -249,7 +249,7 @@ struct ClothSim {
     int32_t         hands[2];   // 0xFFBE (side 0) and 0xFFBF (side 1)
     char            name[5];    // Of the body for the chains (+0 of the component): three letters and a space, or JOJL, JOJM
     const int8_t    (*osageSpheres)[4]; // Of the body (0x0C1321F0)
-    bool            hasHair;    // Has nodes 0x79, which sway with the gusts of the wind
+    bool            windy;      // Has nodes 0x79 or 0x81, which sway with the gusts of the wind
     // The panels
     uint32_t        panelCount;
     ClothPanel*     panels;
@@ -636,23 +636,35 @@ static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix bas
     s->moved = 1;
 }
 
-// The sleeves 0x81 (0x0C136130): they sway, without collisions
+// The sleeves 0x81 (0x0C136130): they sway with the speed of the arm and the wind (its gusts, 0x0C1371A6), without
+// collisions. KOK: also with the turn of the hand; the bodies of WIND_BODIES: a little and tilted by 1.5 degrees
 static void Sleeve(ClothSim* sim, int32_t record, const MT5Mesh* mesh, const Matrix* world, Matrix base,
-    const uint16_t* headings, const float jitter[2]) {
+    const uint16_t* headings, const float jitter[2], float wind) {
     const OsageRecord* r = &sim->records[record];
     OsageState* s = Osage(sim, record);
     const MT5Mesh_Node* node = &mesh->nodes[r->node];
     s->heading = HeadingOf(sim, record, headings, 1, 0);
     Matrix current = Mul(base, Translate(node->position));
     s->anchor = Origin(current);
-    // The magnitude of the wind (0x0C1371A6), at least 0.5 while its gusts blow (task 0x0C137104), taken up to 0.1
-    const float wind = 0.1f;
     float speed = Speed(s);
     s->offsets[0] = s->offsets[1] = 0.0f;
     s->scale = 1.0f;
     s->turn = 0.0f;
     float targetA, targetB;
-    if (r->depth == 0) {
+    if (IsBody(sim, WIND_BODIES)) {
+        // 0x0C136546
+        targetA = fminf(2.0f * speed + wind, 1.5f);
+        targetB = fminf(3.0f * speed + wind, 1.5f);
+        s->offsets[0] = s->offsets[1] = -1.5f;
+    }
+    else if (!IsBody(sim, "KOK ")) {
+        // 0x0C1365A8
+        targetA = 2.0f * speed + wind;
+        targetB = 4.0f * speed + wind;
+    }
+    else if (r->depth == 0) {
+        // The wind is taken up to 0.1 (it is at least 0.5)
+        wind = fminf(wind, 0.1f);
         targetA = fminf(speed + wind, 3.0f);
         targetB = fminf(2.0f * speed + wind, 3.0f);
         // The turn of the hand of the side (its rotation in the space of its parent) lifts and shortens the sleeve
@@ -847,7 +859,7 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
     float floor = -100000.0f;
     // The wind moves the nodes 0x79; those of KOK don't sway and his sleeves take at most 0.1 of it (it is at least 0.5),
     // so his gusts aren't stepped
-    float wind = sim->hasHair && !IsBody(sim, "KOK ") ? StepWind(sim) : 0.5f;
+    float wind = sim->windy && !IsBody(sim, "KOK ") ? StepWind(sim) : 0.5f;
     HairShare share = { 0 };
 
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
@@ -883,7 +895,7 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
             if (r->id == 0x78)
                 Braid(sim, record, mesh, base, headings, jitter, ground, &floor);
             else if (r->id == 0x81)
-                Sleeve(sim, record, mesh, world, base, headings, jitter);
+                Sleeve(sim, record, mesh, world, base, headings, jitter, wind);
             else {
                 s->heading = HeadingOf(sim, record, headings, 0, 0);
                 s->anchor = Origin(current);
@@ -1231,10 +1243,9 @@ static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, floa
 // ---------------------------------------------------------------------------------------------------------------------
 // The setup
 
-// The nodes of the chains whose handlers are known: the braids 0x78 and the nodes 0x79 of every body, the sleeves 0x81
-// of KOK
-static bool IsOsageID(const ClothSim* sim, uint32_t id) {
-    return id == 0x78 || id == 0x79 || (id == 0x81 && IsBody(sim, "KOK "));
+// The nodes of the chains whose handlers are known: the braids 0x78, the nodes 0x79 and the sleeves 0x81
+static bool IsOsageID(uint32_t id) {
+    return id == 0x78 || id == 0x79 || id == 0x81;
 }
 
 // The name of the body of the chains (+0 of the component, 0x0C131968): the first three letters of the name of the model
@@ -1266,7 +1277,7 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
         sim->recordOf[i] = -1;
         uint32_t id = mesh->nodes[i].id & 0xFFFF;
-        if (!IsOsageID(sim, id))
+        if (!IsOsageID(id))
             continue;
         OsageRecord* r = &sim->records[sim->recordCount];
         r->node = (int32_t)i;
@@ -1276,7 +1287,7 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
         r->depth = r->parent >= 0 ? (uint8_t)((sim->records[r->parent].depth + 1) & 0x1F) : 0;
         r->side = r->parent >= 0 ? sim->records[r->parent].side : (uint8_t)(mesh->pose[i].m12 > 0.0f);
         r->front = r->parent >= 0 ? sim->records[r->parent].front : (uint8_t)(mesh->pose[i].m14 > 0.0f);
-        sim->hasHair = sim->hasHair || id == 0x79;
+        sim->windy = sim->windy || id == 0x79 || id == 0x81;
         sim->recordOf[i] = (int32_t)sim->recordCount++;
     }
     for (int i = 0; i < CLOTHSIM_SPHERES; i++)

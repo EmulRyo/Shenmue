@@ -16,8 +16,8 @@
 //   and their bend, stay above the ground and outside the capsules of the body (28 spheres on its bones); the sleeves
 //   sway with the speed of the arms and the turn of the hands. The chains 0x78 and 0x79 of every body take the
 //   parameters of their body (gravity, damping, length, radius, swing or rigid root, how much they sway with the speed
-//   of the head or the gusts of the wind), and the capsules of their body; the sleeves 0x81 are only those of KOK, and
-//   the other chains (0x7A to 0x8D) keep the pose of their file.
+//   of the head or the gusts of the wind), and the capsules of their body; the sleeves 0x81 of the other bodies sway
+//   with the speed of the arms and the wind. The other chains (0x7A to 0x8D) keep the pose of their file.
 // - The cloth panels 0xFFB6 to 0xFFBA (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
 //   the robe of Lan Di, the skirt of Nozomi): the vertices of the mesh make a grid of rows hanging from the first one,
 //   which follows the body; each frame every row falls from the one above with half the speed of that one and a step
