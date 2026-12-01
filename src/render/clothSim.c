@@ -1,6 +1,7 @@
 // The hair and the clothes of the characters, as the game simulates them (see clothSim.h). The names of the fields of
 // the game are given with their offsets in its records (e.g. "+0x94") where it helps to follow its code
 #include "render/clothSim.h"
+#include <ctype.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,17 +127,10 @@ static int32_t FirstChild(const MT5Mesh* mesh, int32_t node) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The chains (OSAG)
 
-// The spheres of the body: bones (0x0C2A6150) and, for KOK (0x0C2A63B8), x, y, z and radius in centimetres
+// The bones of the spheres of the body (0x0C2A6150); their positions and radii are those of the body (g_osageSpheres)
 static const uint8_t g_osageBones[CLOTHSIM_SPHERES] = {
     0x2F, 0x2F, 0x2F, 0x2F, 0x02, 0x02, 0x02, 0x02, 0x07, 0x07, 0x0D, 0x0D, 0x09, 0x09,
     0x0F, 0x0F, 0x0A, 0x0A, 0x10, 0x10, 0x14, 0x14, 0x14, 0x14, 0x18, 0x18, 0x1F, 0x1F,
-};
-static const int8_t g_osageKOK[CLOTHSIM_SPHERES][4] = {
-    { 1, 0, 12, 11 }, { 4, 0, 4, 8 }, { 1, 0, 8, 8 }, { 1, 0, -7, 9 }, { 25, 0, -12, 14 }, { 25, 0, 12, 14 },
-    { -1, 1, 7, 11 }, { -1, -1, -7, 11 }, { -1, 0, -15, 10 }, { 4, 1, 5, 12 }, { -1, 0, 15, 10 }, { 4, 1, -5, 12 },
-    { 2, 0, 1, 9 }, { 24, 0, 0, 9 }, { 2, 0, -1, 9 }, { 24, 0, 0, 9 }, { 0, 0, 0, 9 }, { 32, -2, 0, 10 },
-    { 0, 0, 0, 9 }, { 32, -2, 0, 10 }, { -1, 0, -6, 12 }, { -1, 0, 6, 12 }, { 20, -2, 4, 18 }, { 20, -2, -4, 18 },
-    { 0, 1, 1, 14 }, { 34, -1, 2, 13 }, { 0, 1, -1, 14 }, { 34, -1, -2, 13 },
 };
 // The capsules of the body that the braid can't enter: first sphere and number of spheres (0x0C094914)
 static const uint8_t g_osageCapsules[][2] = {
@@ -165,6 +159,7 @@ typedef struct {
     uint16_t    id;
     uint8_t     depth;      // In its chain (+0xE low 5 bits)
     uint8_t     side;       // 1 if at rest on the +X side of the body (+0xE 0x20)
+    uint8_t     front;      // 1 if at rest on the +Z side of the body (+0xE 0x40)
 } OsageRecord;
 
 // What changes each frame
@@ -252,7 +247,9 @@ struct ClothSim {
     float           sphereRadii[CLOTHSIM_SPHERES];
     int32_t         headingNodes[CLOTHSIM_HEADINGS];
     int32_t         hands[2];   // 0xFFBE (side 0) and 0xFFBF (side 1)
-    bool            sway;       // The nodes 0x79 sway with the wind (bodies NZM and HGN), else they keep their pose (KOK)
+    char            name[5];    // Of the body for the chains (+0 of the component): three letters and a space, or JOJL, JOJM
+    const int8_t    (*osageSpheres)[4]; // Of the body (0x0C1321F0)
+    bool            hasHair;    // Has nodes 0x79, which sway with the gusts of the wind
     // The panels
     uint32_t        panelCount;
     ClothPanel*     panels;
@@ -452,42 +449,119 @@ static Vector3 Swing(OsageState* s, float degrees, Vector3 child, float k) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// The handlers of the nodes of the chains, for the body KOK
+// The handlers of the nodes of the chains
 
-// The braid 0x78 (0x0C133358)
+// The body of the chains is one of these (groups of 4 characters)
+static bool IsBody(const ClothSim* sim, const char* names) {
+    for (; names[0] != '\0'; names += 4) {
+        if (memcmp(sim->name, names, 4) == 0)
+            return true;
+    }
+    return false;
+}
+
+// The bodies whose chains sway with the wind of the program (0x0C21F540) and never meet the ground
+#define WIND_BODIES "SIH SIN HGR MGR SIX SIY "
+
+enum { BRAID_FALL, BRAID_RIGID, BRAID_SWING };
+
+typedef struct {
+    int     mode;       // BRAID_FALL (Verlet), BRAID_RIGID (keeps its pose) or BRAID_SWING (raised by the speed)
+    float   gravity, damping, k, radius;
+    int     entry;      // Of the heading of the part of the body (0x0C136DC0)
+} BraidParameters;
+
+// The parameters of a node 0x78 by its body and its depth in the chain (0x0C133358 up to 0x0C13383E)
+static BraidParameters BraidParametersOf(const ClothSim* sim, const OsageRecord* r, bool hasChild) {
+    BraidParameters p = { BRAID_FALL, 0.01f, 0.8f, 1.0f, 0.001f, 0 };
+    uint8_t d = r->depth;
+    if (IsBody(sim, "X62 "))
+        p = (BraidParameters) { BRAID_FALL, 0.02f, 0.7f, 1.0f, d == 0 ? 0.01f : 0.005f, 0 };
+    else if (IsBody(sim, "SIA TWA MIH "))
+        p = (BraidParameters) { BRAID_FALL, 0.02f, 0.7f, 1.0f, 0.01f, 0 };
+    else if (IsBody(sim, "GKB KAO THS JOJL"))
+        p = (BraidParameters) { BRAID_FALL, 0.025f, 0.9f, 1.2f, 0.001f, 0 };
+    else if (IsBody(sim, "HSB KHY "))
+        p = (BraidParameters) { BRAID_FALL, 0.025f, 0.75f, 1.5f, 0.01f, 0 };
+    else if (IsBody(sim, "AME AMG "))
+        p = (BraidParameters) { BRAID_FALL, 0.015f, 0.75f, (d & 1) ? 0.75f : 1.25f, 0.015f, 0 };
+    else if (IsBody(sim, "MME FRO "))
+        p = (BraidParameters) { BRAID_FALL, 0.015f, 0.8f, 2.5f, 0.025f, 0 };
+    else if (IsBody(sim, "HPE "))
+        p = (BraidParameters) { BRAID_FALL, 0.02f, 0.7f, 1.1f, 0.01f, 0 };
+    else if (IsBody(sim, "SYE SYJ SYP "))
+        p = (BraidParameters) { d == 0 ? BRAID_SWING : BRAID_FALL, 0.015f, 0.85f, 1.0f, 0.002f, 0 };
+    else if (IsBody(sim, "SIH SIN SIX SIY "))
+        p = (BraidParameters) { BRAID_FALL, 0.013f, 0.8f, d == 0 ? 3.5f : d == 1 ? 2.4f : d == 2 ? 1.3f : 1.7f, 0.005f, 0 };
+    else if (IsBody(sim, "YYI ACS "))
+        p = (BraidParameters) { BRAID_FALL, 0.015f, 0.85f, hasChild ? 1.1f : 0.5f, hasChild ? 0.01f : 0.005f, 0 };
+    else if (IsBody(sim, "CHJ "))
+        p = (BraidParameters) { BRAID_FALL, 0.025f, 0.8f, d == 0 ? 0.75f : 1.0f, d == 0 ? 0.01f : 0.005f, 0 };
+    else if (IsBody(sim, "KOK ")) {
+        p = (BraidParameters) { BRAID_FALL, 0.025f, 0.6f, 1.5f, 0.01f, 0 };
+        if (d == 0) {
+            p.mode = BRAID_SWING;
+            p.k = 0.8f;
+            p.radius = 0.015f;
+        }
+        else if (d == 1) {
+            p.mode = BRAID_SWING;
+            p.k = 1.0f;
+        }
+        else if (d == 2) {
+            p.gravity = 0.035f;
+            p.k = 1.2f;
+        }
+        else if (d == 3)
+            p.gravity = 0.03f;
+    }
+    else if (IsBody(sim, "HHM HHN HHT HHY "))
+        // The heading of the upper arm of their side (0x0C133808)
+        p = (BraidParameters) { BRAID_FALL, 0.03f, 0.7f, 1.2f, 0.015f, r->side ? 4 : 3 };
+    else if (IsBody(sim, "REN "))
+        p = d == 0 ? (BraidParameters) { BRAID_RIGID, 0.02f, 0.75f, 1.0f, 0.01f, 0 } :
+            (BraidParameters) { BRAID_FALL, 0.02f, 0.75f, 1.1f, 0.002f, 0 };
+    else if (IsBody(sim, "HGR MGR "))
+        p = (BraidParameters) { BRAID_FALL, 0.01f, 0.8f, d <= 1 ? 1.5f : d <= 3 ? 1.7f : d == 4 ? 1.3f : 1.1f, 0.01f, 0 };
+    else if (IsBody(sim, "HPX "))
+        p = (BraidParameters) { BRAID_SWING, 0.025f, 0.65f, r->front ? 1.5f : 10.0f, 0.015f, 0 };
+    else if (IsBody(sim, "HPY "))
+        p = (BraidParameters) { BRAID_FALL, 0.015f, 0.75f, 1.6f, 0.001f, 0 };
+    else if (IsBody(sim, "JOJM"))
+        p = (BraidParameters) { BRAID_FALL, 0.0055f, 0.85f, 1.2f, 0.025f, 0 };
+    return p;
+}
+
+// The braids and locks 0x78 (0x0C133358). The wind of the program (0x0C21F540, the bodies of WIND_BODIES) is 0 unless
+// a program sets it, so its sway isn't here, nor the extra rule of the children of REN
 static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix base, const uint16_t* headings,
     const float jitter[2], float ground, float* floor) {
     const OsageRecord* r = &sim->records[record];
     OsageState* s = Osage(sim, record);
     int32_t childNode = FirstChild(mesh, r->node);
     Vector3 child = mesh->nodes[childNode >= 0 ? childNode : r->node].position;
-    s->heading = HeadingOf(sim, record, headings, 0, 0x8000);
-    float gravity = 0.025f, damping = 0.6f, k = 1.5f, radius = 0.01f;
-    bool hinge = false;
-    if (r->depth == 0) {
-        k = 0.8f;
-        radius = 0.015f;
-        hinge = true;
-    }
-    else if (r->depth == 1) {
-        k = 1.0f;
-        hinge = true;
-    }
-    else if (r->depth == 2) {
-        gravity = 0.035f;
-        k = 1.2f;
-    }
-    else if (r->depth == 3)
-        gravity = 0.03f;
-    if (r->depth > 0 && r->parent >= 0) {
+    BraidParameters p = BraidParametersOf(sim, r, childNode >= 0);
+    s->heading = HeadingOf(sim, record, headings, p.entry, 0x8000);
+    float gravity = p.gravity, damping = p.damping, k = p.k, radius = p.radius;
+    if (IsBody(sim, "KOK ") && r->depth > 0 && r->parent >= 0) {
         s->speed = Osage(sim, r->parent)->speed;
         if (s->speed > 4.0f)
             gravity = 0.7f;
     }
     Vector3 old = s->anchor;
-    s->anchor = Origin(Mul(base, Translate(mesh->nodes[r->node].position)));
+    Matrix current = Mul(base, Translate(mesh->nodes[r->node].position));
+    s->anchor = Origin(current);
 
-    if (hinge) {
+    if (p.mode == BRAID_RIGID) {
+        // 0x0C133B7E: the rotation of the node
+        const MT5Mesh_Node* node = &mesh->nodes[r->node];
+        const int32_t rotation[3] = { NodeAngle(node->rotation.x), NodeAngle(node->rotation.y), NodeAngle(node->rotation.z) };
+        memcpy(s->angles, rotation, sizeof(rotation));
+        s->matrix = Mul(current, RotXYZ(rotation));
+        s->moved = 1;
+        return;
+    }
+    if (p.mode == BRAID_SWING) {
         float speed = Speed(s);
         StepAmplitudes(s, 5.0f, 0.0f, fminf(speed * 12.0f, 50.0f), 0.0f);
         StepPhases(s, jitter, 20.0f, 0.0f);
@@ -543,21 +617,22 @@ static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix bas
             (s->tip.z - s->previous.z) * damping };
     }
     s->previous = s->tip;
-    Vector3 p = Vector3Add(s->tip, v);
-    if (*floor < -10000.0f)
+    Vector3 tip = Vector3Add(s->tip, v);
+    // The bodies swayed by the wind of the program never ask the ground (0x0C133E7C)
+    if (*floor < -10000.0f && !IsBody(sim, WIND_BODIES))
         *floor = ground;
-    if (p.y < *floor) {
-        p.y = *floor;
+    if (tip.y < *floor) {
+        tip.y = *floor;
         s->flags |= 1;
     }
     float length = k * Length(child);
-    FixLength(s->anchor, &p, length);
+    FixLength(s->anchor, &tip, length);
     if (r->depth > 0 && r->parent >= 0)
-        Bend(s->anchor, &p, Osage(sim, r->parent)->anchor, length);
-    if (Body(sim, s->anchor, &p, length, radius))
+        Bend(s->anchor, &tip, Osage(sim, r->parent)->anchor, length);
+    if (Body(sim, s->anchor, &tip, length, radius))
         s->flags |= 1;
-    s->tip = p;
-    s->matrix = Mul(Aim(s->anchor, p), RotY(s->heading));
+    s->tip = tip;
+    s->matrix = Mul(Aim(s->anchor, tip), RotY(s->heading));
     s->moved = 1;
 }
 
@@ -636,28 +711,107 @@ static float StepWind(ClothSim* sim) {
     return wind[1];
 }
 
-// 0x79 of the bodies NZM and HGN (0x0C1340C8): the first one of the frame takes its amplitudes towards its speed or the
-// wind, at most 1.2 degrees, and the others share them (0x0C21F550, 0x0C21F354); each one swings with its own phases
-// around X and, at the root of its chain, Y (else Z), on top of its pose
-static void SwayHair(ClothSim* sim, int32_t record, const int32_t rotation[3], Matrix current, const float jitter[2],
-    float wind, bool* shared, float amplitudes[2]) {
-    OsageState* s = Osage(sim, record);
-    if (*shared)
-        memcpy(s->amplitudes, amplitudes, sizeof(s->amplitudes));
-    else {
-        float target = fminf(fmaxf(Speed(s), wind), 1.2f);
-        StepAmplitudes(s, 0.2f, 0.2f, target, target);
-        memcpy(amplitudes, s->amplitudes, sizeof(s->amplitudes));
-        *shared = true;
+// The sway of the nodes 0x79 shared by those of a character in a frame (0x0C21F550 to 0x0C21F55C, 0x0C21F354)
+typedef struct {
+    bool    set;
+    float   amplitudes[2];
+    float   steps[2];       // Of the phases (degrees per frame)
+} HairShare;
+
+// The amplitudes towards which the first node 0x79 of a frame goes, from its speed and the wind, and the steps of the
+// phases, by body (0x0C134170 up to 0x0C134596)
+static void HairTargets(const ClothSim* sim, float speed, float wind, float targets[2], float steps[2]) {
+    float most = fmaxf(speed, wind);
+    steps[0] = 20.0f;
+    steps[1] = -30.0f;
+    if (IsBody(sim, "TAT ")) {
+        targets[0] = 0.0f;
+        targets[1] = fmaxf(speed, wind * 0.33f);
     }
-    StepPhases(s, jitter, 20.0f, -30.0f);
+    else if (IsBody(sim, "ONO ")) {
+        targets[0] = 0.0f;
+        targets[1] = fminf(fmaxf(speed * 0.2f, wind * 0.1f), 0.1f);
+        steps[0] = 10.0f;
+        steps[1] = -15.0f;
+    }
+    else if (IsBody(sim, "YDA YYI MCZ JOJLJOJM"))
+        targets[0] = targets[1] = fminf(most, 1.5f);
+    else if (IsBody(sim, "HSA HSB SHD HPH HPI HPJ HHM HHN KIS HHT HHY SHY "))
+        targets[0] = targets[1] = fminf(most * 0.25f, 0.5f);
+    else if (IsBody(sim, "NAT ")) {
+        targets[0] = targets[1] = fminf(most * 0.2f, 0.4f);
+        steps[0] = 8.0f;
+        steps[1] = -12.0f;
+    }
+    else if (IsBody(sim, "HGC KRN ")) {
+        targets[0] = targets[1] = fminf(most, 1.0f);
+        steps[0] = 16.0f;
+        steps[1] = -24.0f;
+    }
+    else if (IsBody(sim, "HGN ")) {
+        targets[0] = targets[1] = fminf(most, 0.5f);
+        steps[0] = 16.0f;
+        steps[1] = -24.0f;
+    }
+    else if (IsBody(sim, "RFD JMF NZM HGR MGR HGS SEU HGY KHY "))
+        targets[0] = targets[1] = fminf(most, 1.2f);
+    else if (IsBody(sim, "KOK "))
+        targets[0] = targets[1] = 0.0f;
+    else if (IsBody(sim, "YAA ")) {
+        targets[1] = fmaxf(speed * 2.0f, wind);
+        targets[0] = targets[1] * 2.0f;
+    }
+    else
+        // X62 and the bodies not listed
+        targets[0] = targets[1] = fmaxf(speed * 2.0f, wind);
+}
+
+// 0x79 (0x0C1340C8): the first one of a character in the frame takes its amplitudes towards the targets of its body and
+// the others share them and the steps of the phases; each one swings with its own phases around X and Z on top of its
+// pose (NZM and HGN: around Y instead of Z at the root of the chain)
+static void SwayHair(ClothSim* sim, int32_t record, const int32_t rotation[3], Matrix current, const uint16_t* headings,
+    const float jitter[2], float wind, HairShare* share) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    if (share->set)
+        memcpy(s->amplitudes, share->amplitudes, sizeof(s->amplitudes));
+    else {
+        float targets[2];
+        HairTargets(sim, Speed(s), wind, targets, share->steps);
+        StepAmplitudes(s, 0.2f, 0.2f, targets[0], targets[1]);
+        memcpy(share->amplitudes, s->amplitudes, sizeof(s->amplitudes));
+        share->set = true;
+    }
+    // The amplitudes of the node only (0x0C1345BE)
+    if (IsBody(sim, "X62 ") && r->depth == 0)
+        s->amplitudes[0] = s->amplitudes[1] = 0.0f;
+    if (IsBody(sim, "RFD ")) {
+        if (r->depth == 0)
+            s->amplitudes[0] = s->amplitudes[1] = 0.0f;
+        else if (r->depth == 2) {
+            s->amplitudes[0] *= 1.2f;
+            s->amplitudes[1] *= 1.2f;
+        }
+    }
+    StepPhases(s, jitter, share->steps[0], share->steps[1]);
     float x = s->amplitudes[0] * SinDegrees(s->phases[0]), z = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    // HGC: the nodes below the root take +0xAC and +0xB0 of their parent, which the nodes 0x79 never set (0)
+    if (IsBody(sim, "HGC ") && r->depth > 0 && r->parent >= 0) {
+        x = Osage(sim, r->parent)->offsets[0];
+        z = Osage(sim, r->parent)->offsets[1];
+    }
     memcpy(s->angles, rotation, sizeof(s->angles));
     s->angles[0] += DegreesAngle(x);
-    if (sim->records[record].depth == 0)
+    if (IsBody(sim, "NZM HGN ") && r->depth == 0)
         s->angles[1] += DegreesAngle(-z);
     else
         s->angles[2] += DegreesAngle(z);
+    // YAA: the root bends forward by half the turn of the pelvis from the head when it is positive (0x0C134814)
+    if (IsBody(sim, "YAA ") && r->depth == 0) {
+        int16_t turn = (int16_t)(uint16_t)(headings[2] - headings[0]);
+        if (turn > 0)
+            s->angles[0] -= turn >> 1;
+    }
     s->matrix = Mul(current, RotXYZ(s->angles));
     s->moved = 1;
 }
@@ -685,14 +839,16 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
     // The spheres of the body
     for (int i = 0; i < CLOTHSIM_SPHERES; i++) {
         int32_t node = sim->sphereNodes[i];
-        Vector3 local = { g_osageKOK[i][0] * 0.01f, g_osageKOK[i][1] * 0.01f, g_osageKOK[i][2] * 0.01f };
+        const int8_t* sphere = sim->osageSpheres[i];
+        Vector3 local = { sphere[0] * 0.01f, sphere[1] * 0.01f, sphere[2] * 0.01f };
         sim->sphereCenters[i] = node >= 0 ? Point(Mul(placement, world[node]), local) : (Vector3) { 0.0f, -100000.0f, 0.0f };
-        sim->sphereRadii[i] = g_osageKOK[i][3] * 0.01f;
+        sim->sphereRadii[i] = sphere[3] * 0.01f;
     }
     float floor = -100000.0f;
-    // The wind only moves the nodes 0x79 here (the sleeves take it as at least 0.5)
-    float wind = sim->sway ? StepWind(sim) : 0.5f, sharedAmplitudes[2] = { 0.0f, 0.0f };
-    bool shared = false;
+    // The wind moves the nodes 0x79; those of KOK don't sway and his sleeves take at most 0.1 of it (it is at least 0.5),
+    // so his gusts aren't stepped
+    float wind = sim->hasHair && !IsBody(sim, "KOK ") ? StepWind(sim) : 0.5f;
+    HairShare share = { 0 };
 
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
         int32_t parent = mesh->nodes[i].parent;
@@ -728,17 +884,10 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
                 Braid(sim, record, mesh, base, headings, jitter, ground, &floor);
             else if (r->id == 0x81)
                 Sleeve(sim, record, mesh, world, base, headings, jitter);
-            else if (sim->sway) {
-                s->heading = HeadingOf(sim, record, headings, 0, 0);
-                s->anchor = Origin(current);
-                SwayHair(sim, record, rotation, current, jitter, wind, &shared, sharedAmplitudes);
-            }
             else {
-                // 0x79 (0x0C1340C8): its sway has no amplitude for KOK, the node keeps its rotation
                 s->heading = HeadingOf(sim, record, headings, 0, 0);
                 s->anchor = Origin(current);
-                s->matrix = Mul(current, RotXYZ(rotation));
-                s->moved = 1;
+                SwayHair(sim, record, rotation, current, headings, jitter, wind, &share);
             }
             if (s->moved) {
                 if (s->flags & 0xF0)
@@ -1082,10 +1231,31 @@ static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, floa
 // ---------------------------------------------------------------------------------------------------------------------
 // The setup
 
-// The nodes of the chains whose handlers are known: the braid, the nodes 0x79 and the sleeves of KOK, the nodes 0x79 of
-// NZM and HGN
+// The nodes of the chains whose handlers are known: the braids 0x78 and the nodes 0x79 of every body, the sleeves 0x81
+// of KOK
 static bool IsOsageID(const ClothSim* sim, uint32_t id) {
-    return sim->sway ? id == 0x79 : id == 0x78 || id == 0x79 || id == 0x81;
+    return id == 0x78 || id == 0x79 || (id == 0x81 && IsBody(sim, "KOK "));
+}
+
+// The name of the body of the chains (+0 of the component, 0x0C131968): the first three letters of the name of the model
+// (on its root node, else the body given), but JOJL and JOJM keep their four; and the spheres of that body
+static void SetupOsageBody(ClothSim* sim, const MT5_Model* model, const char* body) {
+    char root[4] = { 0 };
+    if (model->nodeCount > 0)
+        memcpy(root, &model->nodes[0].name, sizeof(root));
+    bool named = isalnum((unsigned char)root[0]) && isalnum((unsigned char)root[1]) && isalnum((unsigned char)root[2]);
+    memcpy(sim->name, named ? root : body, 3);
+    sim->name[3] = named && memcmp(root, "JOJ", 3) == 0 && (root[3] == 'L' || root[3] == 'M') ? root[3] : ' ';
+    sim->name[4] = '\0';
+    for (int i = 0; i < 3; i++)
+        sim->name[i] = (char)toupper((unsigned char)sim->name[i]);
+    sim->osageSpheres = g_osageDefaultSpheres.spheres;
+    for (uint32_t i = 0; i < g_osageSphereCount; i++) {
+        if (IsBody(sim, g_osageSpheres[i].names)) {
+            sim->osageSpheres = g_osageSpheres[i].spheres;
+            break;
+        }
+    }
 }
 
 static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
@@ -1105,6 +1275,8 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
         r->parent = parent >= 0 ? sim->recordOf[parent] : -1;
         r->depth = r->parent >= 0 ? (uint8_t)((sim->records[r->parent].depth + 1) & 0x1F) : 0;
         r->side = r->parent >= 0 ? sim->records[r->parent].side : (uint8_t)(mesh->pose[i].m12 > 0.0f);
+        r->front = r->parent >= 0 ? sim->records[r->parent].front : (uint8_t)(mesh->pose[i].m14 > 0.0f);
+        sim->hasHair = sim->hasHair || id == 0x79;
         sim->recordOf[i] = (int32_t)sim->recordCount++;
     }
     for (int i = 0; i < CLOTHSIM_SPHERES; i++)
@@ -1385,10 +1557,8 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
         return NULL;
     sim->nodeCount = mesh->nodeCount;
     sim->hips = -1;
-    // The parameters of the chains are only known for the body of Lan Di, and the nodes 0x79 of NZM (Nozomi) and HGN
-    sim->sway = strncmp(body, "NZM", 3) == 0 || strncmp(body, "HGN", 3) == 0;
-    if (strncmp(body, "KOK", 3) == 0 || sim->sway)
-        SetupOsage(sim, mesh);
+    SetupOsageBody(sim, model, body);
+    SetupOsage(sim, mesh);
     SetupCloth(sim, model, mesh, body, variant);
     if (sim->recordCount == 0 && sim->panelCount == 0) {
         ClothSim_Free(sim);

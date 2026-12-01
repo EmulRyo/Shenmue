@@ -14,9 +14,10 @@
 //   0x0C131878, run by 0x0C13258C from the drawing of the character): the first two nodes of the braid swing back with
 //   the speed of the head and rise until they leave the back, the others fall with gravity (Verlet), keep their length
 //   and their bend, stay above the ground and outside the capsules of the body (28 spheres on its bones); the sleeves
-//   sway with the speed of the arms and the turn of the hands. Only the body KOK has its parameters here, and the nodes
-//   0x79 of NZM and HGN (the hair of Nozomi), which sway a little with the speed of the head or the gusts of the wind
-//   (the others keep the pose of their file).
+//   sway with the speed of the arms and the turn of the hands. The chains 0x78 and 0x79 of every body take the
+//   parameters of their body (gravity, damping, length, radius, swing or rigid root, how much they sway with the speed
+//   of the head or the gusts of the wind), and the capsules of their body; the sleeves 0x81 are only those of KOK, and
+//   the other chains (0x7A to 0x8D) keep the pose of their file.
 // - The cloth panels 0xFFB6 to 0xFFBA (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
 //   the robe of Lan Di, the skirt of Nozomi): the vertices of the mesh make a grid of rows hanging from the first one,
 //   which follows the body; each frame every row falls from the one above with half the speed of that one and a step
@@ -46,6 +47,18 @@ extern const ClothSim_Body g_clothBodies[];
 extern const uint32_t g_clothBodyCount;
 // The last entry of the table, that ends it, is the one of the bodies that aren't in it
 extern const ClothSim_Body g_clothDefaultBody;
+
+// The 28 spheres of the body that the chains can't enter (0x0C1321F0): x, y, z and radius in centimetres in the space of
+// their bones, for a list of bodies
+typedef struct {
+    const char* names;          // Groups of 4 characters: the three letters of the body and a space, or JOJL and JOJM
+    int8_t      spheres[28][4];
+} ClothSim_OsageSpheres;
+
+extern const ClothSim_OsageSpheres g_osageSpheres[];
+extern const uint32_t g_osageSphereCount;
+// The spheres of the bodies that aren't in the list (0x0C2A6658)
+extern const ClothSim_OsageSpheres g_osageDefaultSpheres;
 
 typedef struct ClothSim ClothSim;
 

@@ -461,6 +461,68 @@ static void CheckJacket(const TestContext* context) {
 // The skirt of Nozomi (0xFFBA, a panel closed around her hips, and its inside 0x5A) and her hair (nodes 0x79) in the
 // first cutscene of scene/01/dnoz where she is: the skirt moves and its rows stay closed without stretching, the hair
 // sways a little
+// The hair of Shenhua (body MGR, character SINF) in the cutscenes of op02: her braids 0x78 fall with the parameters of
+// her body and her locks 0x79 sway
+static void CheckBraids(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op02/mapinfo.bin", context->content);
+    CutscenePlayer player;
+    int32_t shenhua = -1;
+    uint32_t cutscene = 0;
+    for (; cutscene < 7 && shenhua < 0; cutscene++) {
+        AUTH_Sequence sequence;
+        bool ran;
+        if (!CutscenePlayer_LoadMapCutscene(path, cutscene, &sequence) ||
+            !CutscenePlayer_Open(&player, &sequence, path, (int)cutscene, NULL, NULL, NULL, NULL, &ran))
+            continue;
+        for (uint32_t c = 0; c < player.sequence.characterCount && shenhua < 0; c++) {
+            if (strcmp(player.sequence.characters[c].id, "SINF") == 0 && player.characterModels[c].model >= 0 &&
+                player.cloth[c].sim != NULL && player.sequence.duration >= 100)
+                shenhua = (int32_t)c;
+        }
+        if (shenhua < 0)
+            CutscenePlayer_Close(&player);
+    }
+    if (shenhua < 0) {
+        CHECK(false, "op02: a cutscene of 100 frames with the hair of Shenhua opened");
+        return;
+    }
+    ClothSim* sim = player.cloth[shenhua].sim;
+    const MT5Mesh* mesh = &player.models[player.characterModels[shenhua].model].model.mesh;
+    // 14 nodes 0x78 and 29 nodes 0x79; her sleeves 0x81 aren't simulated
+    CHECK(ClothSim_ChainNodes(sim) == 43, "op02: %u nodes of chains of Shenhua (expected 43)", ClothSim_ChainNodes(sim));
+    int32_t braidTip = LastNode(mesh, 0x78), lockTip = LastNode(mesh, 0x79), head = -1;
+    for (uint32_t i = 0; i < mesh->nodeCount && head < 0; i++)
+        head = (mesh->nodes[i].id & 0xFFFF) == 0xFFBD ? (int32_t)i : -1;
+    uint32_t frames = player.sequence.duration < 300 ? player.sequence.duration : 300;
+    Vector3 braidFirst = Vector3Zero(), lockFirst = Vector3Zero();
+    float braid = 0.0f, lock = 0.0f, farthest = 0.0f;
+    bool finite = true;
+    for (uint32_t frame = 0; frame < frames && braidTip >= 0 && lockTip >= 0 && head >= 0; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)shenhua);
+        const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)shenhua);
+        Matrix toHead = MatrixInvert(world[head]);
+        Vector3 b = Vector3Transform(Vector3Transform(Vector3Zero(), world[braidTip]), toHead);
+        Vector3 l = Vector3Transform(Vector3Transform(Vector3Zero(), world[lockTip]), toHead);
+        finite = finite && isfinite(b.x) && isfinite(b.y) && isfinite(b.z) && isfinite(l.x) && isfinite(l.y) && isfinite(l.z);
+        if (frame == 0) {
+            braidFirst = b;
+            lockFirst = l;
+        }
+        braid = fmaxf(braid, Vector3Distance(b, braidFirst));
+        lock = fmaxf(lock, Vector3Distance(l, lockFirst));
+        farthest = fmaxf(farthest, Vector3Length(b));
+    }
+    printf("  op02 cutscene %u: %u frames, braid tip moves up to %.3f from the head (at most %.2f from it), lock %.4f\n",
+        cutscene - 1, frames, braid, farthest, lock);
+    CHECK(finite, "op02: the hair of Shenhua stays finite");
+    CHECK(braid > 0.01f, "op02: the braid of Shenhua moves (%.3f)", braid);
+    CHECK(farthest < 1.5f, "op02: the braid of Shenhua stays near her head (%.2f)", farthest);
+    CHECK(lock > 0.0001f, "op02: the locks of Shenhua sway (%.4f)", lock);
+    CutscenePlayer_Close(&player);
+}
+
 // A body that isn't in the table of the cloth (KVE) takes the entry that ends it, as in the game
 static void CheckDefaultCloth(const TestContext* context) {
     char path[1024];
@@ -782,6 +844,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckJacket(context);
     CheckSkirt(context);
     CheckDefaultCloth(context);
+    CheckBraids(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };
