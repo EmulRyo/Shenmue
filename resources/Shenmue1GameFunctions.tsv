@@ -235,7 +235,7 @@ id	handler	arguments	name	description	character
 0E9	0x0C165A74	4, 5			yes
 0EA	0x0C165AC8	3			yes
 0EB	0x0C165AF2	4	HandTurn	Turns a detailed hand of the character of ID argument 0 (argument 1: 0 left, else right) at the wrist: argument 3 points to 3 angles around X, Y and Z (0x10000 = 360 degrees); for each axis, bit 2 x axis of argument 2 sets its angle and the next bit adds it. The hand keeps them until the next call	yes
-0EC	0x0C166D9A	7			yes
+0EC	0x0C166D9A	7	ObjectMotion	Plays on the nodes of the model of the character of ID argument 0 the sampled MOTN motion of ID argument 1 (0: the one playing goes on), which starts at frame 0 up to its last frame at the speed of its header; then sets the first frame (argument 2), the last one (3) and the current one (4) if 0 or more, the speed (5) if below 32767, and clears (0) or ors (more than 0) the flags (6, bit 4: loop, else it stops at the end) (e.g. the wings of the hawk of scene/01/op02)	yes
 0ED	0x0C172E30	1			
 0EE	0x0C172E30				
 0EF	0x0C1590B2	3			yes

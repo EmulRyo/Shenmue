@@ -210,6 +210,46 @@ static void CheckOp00(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The hawk of the cutscene 0 of scene/01/op02 beats its wings: the program plays the sampled motion 0xE002 of M_TORI on
+// it in a loop (ObjectMotion), the AUTH file has no motion
+static void CheckHawk(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op02/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 0, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 0, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "op02: cutscene 0 opened");
+        return;
+    }
+    int32_t hawk = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "HAWK") == 0 && player.characterModels[c].model >= 0)
+            hawk = (int32_t)c;
+    }
+    CHECK(ran && hawk >= 0, "op02 cutscene 0: the hawk HAWK with its model");
+    if (hawk < 0) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    // The tips of the wings move up and down between the frames
+    const CutscenePlayer_Model* model = &player.models[player.characterModels[hawk].model];
+    uint32_t posed = 0;
+    float low = INFINITY, high = -INFINITY;
+    for (uint32_t frame = 180; frame < 200; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)hawk);
+        posed += model->posed;
+        const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)hawk);
+        float y = world[model->model.mesh.nodeCount - 1].m13 - world[0].m13;
+        low = fminf(low, y);
+        high = fmaxf(high, y);
+    }
+    CHECK(posed == 20 && high - low > 0.01f, "op02 cutscene 0: wings of the hawk posed %u/20, moved %.3f", posed, high - low);
+    CutscenePlayer_Close(&player);
+}
+
 static int32_t LastNode(const MT5Mesh* mesh, uint32_t id) {
     int32_t found = -1;
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
@@ -970,6 +1010,7 @@ void Test_CutscenePlayer(const TestContext* context) {
         return;
     }
     CheckOp00(context);
+    CheckHawk(context);
     CheckChain(context);
     CheckCloth(context, 19);
     CheckCloth(context, 8);

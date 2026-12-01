@@ -50,7 +50,8 @@ void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
     memcpy(setup->fogSets, file->fogSets, sizeof(setup->fogSets));
 }
 
-bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count) {
+bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count,
+    const int8_t* scrolls) {
     if (setup->packageCount == SCNMAP_PACKAGES)
         return false;
     SCNMap_Package* packages = realloc(setup->packages, (setup->packageCount + 1) * sizeof(SCNMap_Package));
@@ -65,6 +66,8 @@ bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*model
         return false;
     memcpy(package->models, models, count * sizeof(*package->models));
     package->modelCount = count;
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+        package->scrolls[s] = scrolls != NULL ? scrolls[s] : SCNMAP_SCROLL_NONE;
     setup->packageCount++;
     return true;
 }
@@ -133,9 +136,37 @@ int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model)
 
 // The packages of the folder of the map
 
-// The models of type MAPM of the IPAC block of a PKF or PKS file in memory (its dictionary: 8 characters of name, 4 of
-// type), added to models in order
-static void AddMapModels(const uint8_t* data, size_t size, char (*models)[SCNMAP_NAME_SIZE], uint32_t* count) {
+// What a package loads in the state of the map: its MAP models and the scrolls of its slots
+typedef struct {
+    char        models[SCNMAP_SLOTS][SCNMAP_NAME_SIZE];
+    uint32_t    count;
+    int8_t      scrolls[SCNMAP_SCROLL_SLOTS];
+} PackageContents;
+
+static void ClearContents(PackageContents* contents) {
+    contents->count = 0;
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+        contents->scrolls[s] = SCNMAP_SCROLL_NONE;
+}
+
+static bool HasContents(const PackageContents* contents) {
+    bool scrolls = false;
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
+        scrolls |= contents->scrolls[s] != SCNMAP_SCROLL_NONE;
+    return contents->count > 0 || scrolls;
+}
+
+static bool AddContents(SCNMap_Setup* setup, const char* name, const PackageContents* contents) {
+    return SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])contents->models, contents->count,
+        contents->scrolls);
+}
+
+static int8_t ScrollOfName(const char* name);
+
+// The models of type MAPM and the scrolls of the types SCR0 and SCR1 (loaded in the slots 0 and 1 by the loader of the
+// packages 0x0C138374) of the IPAC block of a PKF or PKS file in memory (its dictionary: 8 characters of name, 4 of type),
+// added to contents in order
+static void AddPackageContents(const uint8_t* data, size_t size, PackageContents* contents) {
     if (size < 8 || (memcmp(data, "PAKF", 4) != 0 && memcmp(data, "PAKS", 4) != 0))
         return;
     uint32_t ipac = Bytes_ReadU32(data + 4);
@@ -144,34 +175,39 @@ static void AddMapModels(const uint8_t* data, size_t size, char (*models)[SCNMAP
     const uint8_t* block = data + ipac;
     size_t blockSize = size - ipac;
     uint32_t dictionary = Bytes_ReadU32(block + 4), entries = Bytes_ReadU32(block + 8);
-    for (uint32_t i = 0; i < entries && *count < SCNMAP_SLOTS; i++) {
+    for (uint32_t i = 0; i < entries; i++) {
         size_t entry = (size_t)dictionary + (size_t)i * 20;
         if (entry + 20 > blockSize)
             return;
-        if (memcmp(block + entry + 8, "MAPM", 4) != 0)
-            continue;
-        char* name = models[(*count)++];
+        char name[SCNMAP_NAME_SIZE];
         size_t length = 0;
         for (; length < 8 && block[entry + length] != '\0' && block[entry + length] != ' '; length++)
             name[length] = (char)toupper(block[entry + length]);
         name[length] = '\0';
+        const uint8_t* type = block + entry + 8;
+        if (memcmp(type, "MAPM", 4) == 0 && contents->count < SCNMAP_SLOTS)
+            memcpy(contents->models[contents->count++], name, sizeof(name));
+        else if (memcmp(type, "SCR0", 4) == 0 || memcmp(type, "SCR1", 4) == 0) {
+            strcat(name, ".SPR");
+            contents->scrolls[type[3] - '0'] = ScrollOfName(name);
+        }
     }
 }
 
-// The models of a PKF or PKS file of the folder
-static void AddFileMapModels(const char* path, char (*models)[SCNMAP_NAME_SIZE], uint32_t* count) {
+// The contents of a PKF or PKS file of the folder
+static void AddFileContents(const char* path, PackageContents* contents) {
     size_t size = 0;
     uint8_t* data = FileExists(path) ? File_LoadToMemoryDecompressed(path, &size) : NULL;
     if (data != NULL)
-        AddMapModels(data, size, models, count);
+        AddPackageContents(data, size, contents);
     free(data);
 }
 
 // The packages of the PKF/PKS files of the folder: each name once, its PKF then its PKS
 static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
     FilePathList files = LoadDirectoryFilesEx(folder, ".pkf;.pks", false);
-    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
-    bool ok = models != NULL;
+    PackageContents* contents = malloc(sizeof(PackageContents));
+    bool ok = contents != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char name[SCNMAP_NAME_SIZE];
         Path_BaseName(files.paths[i], name, sizeof(name));
@@ -184,16 +220,16 @@ static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
         }
         if (seen)
             continue;
-        uint32_t count = 0;
+        ClearContents(contents);
         char path[1200];
         snprintf(path, sizeof(path), "%s/%s.pkf", folder, name);
-        AddFileMapModels(path, models, &count);
+        AddFileContents(path, contents);
         snprintf(path, sizeof(path), "%s/%s.pks", folder, name);
-        AddFileMapModels(path, models, &count);
-        if (count > 0)
-            ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+        AddFileContents(path, contents);
+        if (HasContents(contents))
+            ok = AddContents(setup, name, contents);
     }
-    free(models);
+    free(contents);
     UnloadDirectoryFiles(files);
     return ok;
 }
@@ -202,16 +238,17 @@ static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
 // entry after it, named <AFS>#<entry of the PKF>
 static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
     FilePathList files = LoadDirectoryFilesEx(folder, ".afs", false);
-    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
-    bool ok = models != NULL;
+    PackageContents* contents = malloc(sizeof(PackageContents));
+    bool ok = contents != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char idx[1200], base[SCNMAP_NAME_SIZE];
         Path_BaseName(files.paths[i], base, sizeof(base));
         snprintf(idx, sizeof(idx), "%s/%s.idx", folder, base);
         if (FileExists(idx))
             continue;
-        uint32_t entries = 1, count = 0, pair = 0;
+        uint32_t entries = 1, pair = 0;
         bool hasPair = false;
+        ClearContents(contents);
         for (uint32_t e = 0; e < entries && ok; e++) {
             size_t size = 0;
             uint8_t* data = AFS_LoadEntry(files.paths[i], e, &size, &entries);
@@ -225,26 +262,26 @@ static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
             bool pkf = data != NULL && size >= 4 && memcmp(data, "PAKF", 4) == 0;
             // A PKF starts a package: the previous one is complete
             if (pkf || data == NULL) {
-                if (hasPair && count > 0) {
+                if (hasPair && HasContents(contents)) {
                     char name[SCNMAP_NAME_SIZE];
                     snprintf(name, sizeof(name), "%s#%03u", base, pair);
-                    ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+                    ok = AddContents(setup, name, contents);
                 }
                 hasPair = pkf;
                 pair = e;
-                count = 0;
+                ClearContents(contents);
             }
             if (data != NULL && hasPair)
-                AddMapModels(data, size, models, &count);
+                AddPackageContents(data, size, contents);
             free(data);
         }
-        if (ok && hasPair && count > 0) {
+        if (ok && hasPair && HasContents(contents)) {
             char name[SCNMAP_NAME_SIZE];
             snprintf(name, sizeof(name), "%s#%03u", base, pair);
-            ok = SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+            ok = AddContents(setup, name, contents);
         }
     }
-    free(models);
+    free(contents);
     UnloadDirectoryFiles(files);
     return ok;
 }
@@ -275,8 +312,8 @@ static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* progra
     Path_ToSlashes(content);
     for (int level = 0; level < 3; level++)
         Path_ToParent(content);
-    char (*models)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_SLOTS * SCNMAP_NAME_SIZE);
-    bool ok = models != NULL;
+    PackageContents* contents = malloc(sizeof(PackageContents));
+    bool ok = contents != NULL;
     for (uint32_t i = 0; program != NULL && i < program->callCount && ok; i++) {
         const SH4_Call* call = &program->calls[i];
         const SH4_Value* a = call->arguments;
@@ -297,17 +334,17 @@ static bool AddProgramPackages(const char* mapinfoPath, const BC_Program* progra
             continue;
         while (*folder == '/' || *folder == '\\')
             folder++;
-        uint32_t count = 0;
+        ClearContents(contents);
         char path[1400], lowerName[SCNMAP_NAME_SIZE];
         Text_Lower(name, lowerName, sizeof(lowerName));
         snprintf(path, sizeof(path), "%s/%s/%s.pkf", content, folder, lowerName);
-        AddFileMapModels(path, models, &count);
+        AddFileContents(path, contents);
         snprintf(path, sizeof(path), "%s/%s/%s.pks", content, folder, lowerName);
-        AddFileMapModels(path, models, &count);
-        if (count > 0)
-            ok = SCNMap_AddPackage(setup, lower, (const char (*)[SCNMAP_NAME_SIZE])models, count);
+        AddFileContents(path, contents);
+        if (HasContents(contents))
+            ok = AddContents(setup, lower, contents);
     }
-    free(models);
+    free(contents);
     return ok;
 }
 
@@ -329,12 +366,17 @@ static bool IsLoaded(const SCNMap_State* state, int package) {
     return (state->loaded[package / 32] >> (package % 32)) & 1;
 }
 
-// The models of a package take the first free slots, in order (0x0C13895E): hidden or shown as their slot is
+// The scrolls of a package replace those of their slots (0x0C09BAB0), and its models take the first free slots, in
+// order (0x0C13895E): hidden or shown as their slot is
 static void LoadPackage(const SCNMap_Setup* setup, SCNMap_State* state, int package) {
     if (package < 0 || IsLoaded(state, package))
         return;
     state->loaded[package / 32] |= 1u << (package % 32);
     const SCNMap_Package* p = &setup->packages[package];
+    for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++) {
+        if (p->scrolls[s] != SCNMAP_SCROLL_NONE)
+            state->preloads[s] = p->scrolls[s];
+    }
     for (uint32_t m = 0; m < p->modelCount; m++) {
         int slot = 0;
         while (slot < SCNMAP_SLOTS && state->slotPackages[slot] != SCNMAP_SLOT_FREE)

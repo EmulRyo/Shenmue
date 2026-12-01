@@ -124,6 +124,9 @@ typedef struct {
     uint32_t    modelCount;
     char        (*models)[SCNMAP_NAME_SIZE]; // Names of its models of type MAPM (e.g. "OMADO"), in the order of the IPAC
                                              // dictionaries, in upper case
+    int8_t      scrolls[SCNMAP_SCROLL_SLOTS]; // The scrolls of its entries of type SCR0 and SCR1 (e.g. SCROLL67 in the
+                                              // package SHDR of scene/01/op02), loaded in the slots 0 and 1 with the
+                                              // package (0x0C09BAB0), SCNMAP_SCROLL_NONE for none
 } SCNMap_Package;
 
 // What the map loads at its start, from its mapinfo.bin and its files
@@ -226,10 +229,12 @@ typedef struct {
 
 // The setup of a map, from its mapinfo.bin (MAPR, MAPT, SCRL, SCLM, FOG), without packages
 void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup);
-// Adds a package and its MAP models (names in upper case, without extension). Returns false on memory error or if there
-// are SCNMAP_PACKAGES already
-bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count);
-// The setup of a map from its mapinfo.bin and the MAP models (type MAPM) of the packages of its folder: its PKF/PKS files
+// Adds a package, its MAP models (names in upper case, without extension) and the scrolls of its slots (NULL for none).
+// Returns false on memory error or if there are SCNMAP_PACKAGES already
+bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count,
+    const int8_t* scrolls);
+// The setup of a map from its mapinfo.bin and the MAP models (type MAPM) and the scrolls (types SCR0 and SCR1) of the
+// packages of its folder: its PKF/PKS files
 // and the pairs of PKF and PKS entries of its AFS files without IDX file; and of the packages of other folders that its
 // program (NULL if none) loads with constant names. Returns false on memory error
 bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const BC_Program* program, SCNMap_Setup* setup);

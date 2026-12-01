@@ -20,6 +20,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->handCount = 0;
     cutscene->shakeCount = 0;
     cutscene->scaleCount = 0;
+    cutscene->objectMotionCount = 0;
     cutscene->screenCount = 0;
     cutscene->mapCallCount = 0;
 }
@@ -270,6 +271,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->hands);
     free(cutscene->shakes);
     free(cutscene->scales);
+    free(cutscene->objectMotions);
     free(cutscene->screens);
     free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));

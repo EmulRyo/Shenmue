@@ -53,6 +53,8 @@
 #define SCNGAME_ATTACH              0x0E6   // (character, to character, node, &position, &angles)
 #define SCNGAME_HAND_MOTION         0x0E7   // (character, side, motion, first, last, current, flags, speed, blend)
 #define SCNGAME_HAND_TURN           0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
+#define SCNGAME_OBJECT_MOTION       0x0EC   // (character, motion, first, last, current, speed, flags): a sampled
+                                            // motion on the nodes of the model
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
 #define SCNGAME_LIGHT_GROUP         0x10F   // (group)
 #define SCNGAME_EXPRESSION          0x113   // (character, expression, mouth (pose within the expression, -1 rest),

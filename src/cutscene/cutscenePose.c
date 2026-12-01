@@ -259,6 +259,32 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
     return any;
 }
 
+// Puts the model of a character in the pose of the sampled motion that the program plays on it at the current time
+// (ObjectMotion, e.g. the wings of the hawk of scene/01/op02). Returns false if none
+static bool ObjectMotionPose(CutscenePlayer* player, uint32_t character, CutscenePlayer_Model* model) {
+    float time = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
+    SCNCutscene_ObjectState state;
+    if (!SCNCutscene_ObjectMotionAt(&player->program, character, (uint32_t)time, &state))
+        return false;
+    const MOTN_Motion* motion = CutsceneMotions_Find(player, state.motion);
+    const MT5Mesh* mesh = &model->model.mesh;
+    if (motion == NULL || !MT5Pose_CanPoseNodes(mesh, motion))
+        return false;
+    if (model->pose == NULL && (model->pose = malloc((mesh->nodeCount + 1) * sizeof(Matrix))) == NULL)
+        return false;
+    // Moved by the speed from the last call, and kept between the first and the last frames as the game does every
+    // frame (0x0C183324): from the other end in a loop, else stopped at the end
+    float frames = (float)motion->frames;
+    float first = Clamp(state.first, 0.0f, frames), last = Clamp(state.last, 0.0f, frames);
+    float current = state.current + (time - (float)state.frame) * state.speed;
+    if ((state.flags & SCNCUTSCENE_OBJECT_LOOP) && last > first) {
+        float span = last - first;
+        current = first + fmodf(fmodf(current - first, span) + span, span);
+    } else
+        current = Clamp(current, fminf(first, last), last);
+    return MT5Pose_ComputeNodes(mesh, motion, current, model->pose);
+}
+
 void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
@@ -279,6 +305,8 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         motion, frame, reaching ? &reach : NULL, model->pose);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
+    if (motion == NULL)
+        model->posed = ObjectMotionPose(player, character->idValue, model);
     model->programPosed = !model->posed && ProgramPose(player, character->idValue, model);
 }
 

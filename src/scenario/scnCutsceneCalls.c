@@ -438,6 +438,26 @@ static void ScaleCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
     c->ok &= GROWARRAY_PUSH(cutscene->scales, cutscene->scaleCount, 8, scale);
 }
 
+// A call that plays a sampled motion on a character, with all its arguments known
+static void ObjectMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
+    if (call->count < 7)
+        return;
+    for (uint32_t i = 0; i < 7; i++) {
+        if (!VM_Known(call, i))
+            return;
+    }
+    float values[4];
+    for (int i = 0; i < 4; i++) {
+        values[i] = Bytes_FloatFromBits(call->values[2 + i]);
+        if (!isfinite(values[i]))
+            return;
+    }
+    SCNCutscene_ObjectMotion motion = { frame, call->address, call->values[0], call->values[1], values[0], values[1],
+        values[2], values[3], (int32_t)call->values[6] };
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->objectMotions, cutscene->objectMotionCount, 8, motion);
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -998,6 +1018,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_CHARACTER_SCALE:
         ScaleCall(c, frame, call, memory);
+        break;
+    case SCNGAME_OBJECT_MOTION:
+        ObjectMotionCall(c, frame, call);
         break;
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);

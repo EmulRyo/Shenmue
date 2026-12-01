@@ -404,6 +404,13 @@ void Test_MapState(const TestContext* context) {
             CHECK_EQ(FirstSlot(&setup, display, "endmap", "MAP01"), 0, "mend: slot of MAP01 of ENDMAP");
         if (strcmp(name, "scenario/act03_msbs.scn") == 0)
             CHECK_EQ(setup.preloads[0], 99, "msbs: SCLM");
+        if (strcmp(name, "scenario/act01_op02.scn") == 0) {
+            // The skies of the slots come with the packages (types SCR0 and SCR1), the program shows the slot 0
+            int shdr = SCNMap_FindPackage(&setup, "shdr"), shd2 = SCNMap_FindPackage(&setup, "shd2");
+            CHECK(shdr >= 0 && shd2 >= 0 && setup.packages[shdr].scrolls[0] == 67 &&
+                setup.packages[shd2].scrolls[1] == 53, "op02: SCROLL67 (SCR0) of SHDR and SCROLL53 (SCR1) of SHD2");
+            CHECK_EQ(display->firstScroll, 67, "op02: first scroll shown (the slot 0 of SHDR)");
+        }
         if (strcmp(name, "scenario/act01_dbyo.scn") == 0) {
             // The bar is kept dry: a point in the room, one outside
             CHECK(state->weather == SCNMAP_SET && state->weatherOn, "dbyo: weather module enabled");

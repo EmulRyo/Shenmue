@@ -82,6 +82,13 @@
 //                 and how they turn at the wrist (kept by the hand until another HandTurn, also in the next cutscenes).
 //                 BodyHand (0x081): the shape of the fingers of the hands of the body (kept by the model, also in the
 //                 next cutscenes), one call per hand
+//   ObjectMotion  (0x0EC): (character, motion, first, last, current, speed, flags) plays a sampled motion of a MOTN
+//                 file on the nodes of the model of a character (handler 0x0C166D9A of 1ST_READ.BIN; e.g. the wings of
+//                 the hawk HAWK of scene/01/op02, motions 0xE00n of M_TORI): a motion (not 0) starts from the frame 0
+//                 to the last one at the speed of its header (0x0C182FDA), then the first, last and current frames
+//                 are set if 0 or more, the speed if below 32767, and the flags are cleared (0) or or-ed (more than 0);
+//                 every frame the current one moves by the speed, and past the first or the last frame goes on from
+//                 the other end with the flag 4 or else stops there (0x0C183324)
 //   CameraShake   (0x0D8): (x, y, damping) shakes the camera (0x0C09F544 of 1ST_READ.BIN): every frame the game moves
 //                 the view by (x, y, 0) in the space of the camera, each one times a random factor from 0.75 to 1.25,
 //                 then multiplies x by damping and y by -damping, and changes the sign of x at random (always when y is
@@ -340,6 +347,34 @@ typedef struct {
     float       scale[3];
 } SCNCutscene_Scale;
 
+#define SCNCUTSCENE_OBJECT_LOOP     4           // Flag of the object motions: loop
+#define SCNCUTSCENE_OBJECT_SPEED    32767.0f    // A speed of a call from it up doesn't change it
+
+// A call that plays a sampled motion on a character (ObjectMotion), with its arguments known
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    motion;     // 0: the motion that plays goes on
+    float       first;      // Frames, not changed if below 0
+    float       last;
+    float       current;
+    float       speed;      // Not changed from SCNCUTSCENE_OBJECT_SPEED up
+    int32_t     flags;      // Below 0 not changed, 0 cleared, else or-ed
+} SCNCutscene_ObjectMotion;
+
+// The sampled motion that the calls play on a character at a frame
+typedef struct {
+    uint32_t    motion;
+    float       first;
+    float       last;       // Can be past the end of the motion
+    float       current;    // At the frame of the last call, before it is kept between the first and the last frames
+    float       speed;      // Frames of the motion per frame of the cutscene (1 at the start: that of the header of
+                            // the MOTN files, always 1)
+    uint32_t    flags;      // SCNCUTSCENE_OBJECT_LOOP
+    uint32_t    frame;      // Of the last call
+} SCNCutscene_ObjectState;
+
 typedef struct {
     bool                found;      // The program plays the slot
     uint32_t            function;   // Start of the function that plays it, in the bytecode
@@ -373,6 +408,8 @@ typedef struct {
     SCNCutscene_Shake*  shakes;     // In the order of the calls
     uint32_t            scaleCount;
     SCNCutscene_Scale*  scales;     // In the order of the calls
+    uint32_t            objectMotionCount;
+    SCNCutscene_ObjectMotion* objectMotions; // In the order of the calls
     uint32_t            screenCount;
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
@@ -459,6 +496,10 @@ bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t c
 uint32_t SCNCutscene_ScreenEnd(const SCNCutscene* cutscene);
 // The scale of a character at a frame (CharacterScale), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]);
+// The sampled motion that the program plays on a character up to a frame (ObjectMotion), with the state of its last
+// call (the current frame of the motion moved by the speed up to it). Returns false if none
+bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,
+    SCNCutscene_ObjectState* state);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change

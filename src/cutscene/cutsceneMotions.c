@@ -195,42 +195,49 @@ static uint32_t LastPlayedFrame(CutscenePlayer* player, uint32_t id) {
     return last;
 }
 
-// Decodes the motions of the motion commands. Several banks can have the same ID (e.g. 0x1001 in m_01114.bin and
-// m_0114.bin of scene/01/yq14): the motion is the first one that lasts up to the last frame that the commands play, or
-// else the first one found
+// Decodes a motion, once, lasting up to a frame if possible
+static void AddMotion(CutscenePlayer* player, uint32_t id, uint32_t last) {
+    for (uint32_t m = 0; m < player->motionCount; m++) {
+        if (player->motions[m].id == id)
+            return;
+    }
+    CutscenePlayer_Motion* motion = &player->motions[player->motionCount++];
+    motion->id = id;
+    for (uint32_t b = 0; b < player->bankCount && !(motion->valid && motion->motion.frames >= last); b++) {
+        int32_t index = MOTN_FindMotion(&player->banks[b], id);
+        MOTN_Motion candidate;
+        if (index < 0 || !MOTN_ReadMotion(&player->banks[b], (uint32_t)index, &candidate))
+            continue;
+        if (motion->valid && candidate.frames < last) {
+            MOTN_FreeMotion(&candidate);
+            continue;
+        }
+        if (motion->valid)
+            MOTN_FreeMotion(&motion->motion);
+        motion->motion = candidate;
+        motion->valid = true;
+        motion->name = MOTN_FindName(&player->banks[b], id);
+    }
+}
+
+// Decodes the motions of the motion commands, and the sampled motions that the program plays on the characters
+// (ObjectMotion). Several banks can have the same ID (e.g. 0x1001 in m_01114.bin and m_0114.bin of scene/01/yq14): the
+// motion is the first one that lasts up to the last frame that the commands play, or else the first one found
 bool CutsceneMotions_Load(CutscenePlayer* player) {
     const AUTH_Sequence* sequence = &player->sequence;
-    player->motions = calloc(sequence->commandCount + 1, sizeof(CutscenePlayer_Motion));
+    const SCNCutscene* program = &player->program;
+    player->motions = calloc(sequence->commandCount + program->objectMotionCount + 1, sizeof(CutscenePlayer_Motion));
     if (player->motions == NULL)
         return false;
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
         const AUTH_Command* command = &sequence->commands[i];
-        if (command->opcode != AUTH_COMMAND_MOTION)
-            continue;
-        uint32_t id = Arg(command, 1);
-        bool known = false;
-        for (uint32_t m = 0; m < player->motionCount && !known; m++)
-            known = player->motions[m].id == id;
-        if (known)
-            continue;
-        CutscenePlayer_Motion* motion = &player->motions[player->motionCount++];
-        motion->id = id;
-        uint32_t last = LastPlayedFrame(player, id);
-        for (uint32_t b = 0; b < player->bankCount && !(motion->valid && motion->motion.frames >= last); b++) {
-            int32_t index = MOTN_FindMotion(&player->banks[b], id);
-            MOTN_Motion candidate;
-            if (index < 0 || !MOTN_ReadMotion(&player->banks[b], (uint32_t)index, &candidate))
-                continue;
-            if (motion->valid && candidate.frames < last) {
-                MOTN_FreeMotion(&candidate);
-                continue;
-            }
-            if (motion->valid)
-                MOTN_FreeMotion(&motion->motion);
-            motion->motion = candidate;
-            motion->valid = true;
-            motion->name = MOTN_FindName(&player->banks[b], id);
-        }    }
+        if (command->opcode == AUTH_COMMAND_MOTION)
+            AddMotion(player, Arg(command, 1), LastPlayedFrame(player, Arg(command, 1)));
+    }
+    for (uint32_t i = 0; i < program->objectMotionCount; i++) {
+        if (program->objectMotions[i].motion != 0)
+            AddMotion(player, program->objectMotions[i].motion, 0);
+    }
     return true;
 }
 

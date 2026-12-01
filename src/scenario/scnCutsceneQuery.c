@@ -141,6 +141,33 @@ bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32
     return found;
 }
 
+bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,
+    SCNCutscene_ObjectState* state) {
+    bool found = false;
+    for (uint32_t i = 0; i < cutscene->objectMotionCount && cutscene->objectMotions[i].frame <= frame; i++) {
+        const SCNCutscene_ObjectMotion* call = &cutscene->objectMotions[i];
+        if (call->character != character || (!found && call->motion == 0))
+            continue;
+        if (found)
+            state->current += (float)(call->frame - state->frame) * state->speed;
+        state->frame = call->frame;
+        if (call->motion != 0)
+            *state = (SCNCutscene_ObjectState) { call->motion, 0.0f, SCNCUTSCENE_OBJECT_SPEED, 0.0f, 1.0f, 0, call->frame };
+        found = true;
+        if (call->first >= 0.0f)
+            state->first = call->first;
+        if (call->last >= 0.0f)
+            state->last = call->last;
+        if (call->current >= 0.0f)
+            state->current = call->current;
+        if (call->speed < SCNCUTSCENE_OBJECT_SPEED)
+            state->speed = call->speed;
+        if (call->flags >= 0)
+            state->flags = call->flags == 0 ? 0 : state->flags | (uint32_t)call->flags;
+    }
+    return found;
+}
+
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state) {
     if (!cutscene->mapFollowed || setup == NULL)
         return false;

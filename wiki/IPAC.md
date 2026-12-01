@@ -42,4 +42,5 @@ All offsets are relative to the start of the IPAC block.
 - A file can be compressed with [gzip](Home#compression).
 - The `extension` field doesn't always match the content (e.g. textures are stored as `BIN`); the [magic](Home#magic-numbers) of the data is more reliable.
 - The entries with the `CHRM` extension are [MT5](MT5) models (magic `HRCM`) whose textures are stored outside the model.
+- The entries with the `SCR0` and `SCR1` extensions are [SPR](SPR#scroll-files-skies) scroll files (skies) that the game loads in its slots of skies 0 and 1 with the package, and `SCRL` the sky shown (see [MAPINFO](MAPINFO#sky)); e.g. `SCROLL67.SCR0` in `scene/01/op02/shdr.pks`.
 - The dialogue lines of the characters ([SCNF](SCNF), magic `SCNF`) have the `BIN` extension.
