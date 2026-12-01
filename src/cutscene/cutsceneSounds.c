@@ -250,6 +250,107 @@ static bool LoadLipSync(const FilePathList* scenes, const char* afs, const char*
     return false;
 }
 
+// The folder of the authoring tool of a voice path, lower-case: "01114" for .../AUTH01/01114/SOUND/01201014166.aiff
+static bool VoiceFolder(const char* path, char* folder) {
+    const char* sound = strstr(path, "/SOUND/");
+    if (sound == NULL)
+        return false;
+    const char* start = sound;
+    while (start > path && start[-1] != '/')
+        start--;
+    int length = (int)(sound - start);
+    if (length == 0 || length >= CUTSCENESOUNDS_NAME_SIZE)
+        return false;
+    for (int i = 0; i < length; i++)
+        folder[i] = (char)tolower((unsigned char)start[i]);
+    folder[length] = '\0';
+    return true;
+}
+
+static int CompareNames(const void* a, const void* b) {
+    return strcmp((const char*)a, (const char*)b);
+}
+
+// The voice clips of an AFS, in the order of their names, from its IDX, in the first scene folder that has it, in
+// English or else in Japanese. Returns their number, 0 if there is no such AFS
+static uint32_t ArchiveClips(const FilePathList* scenes, const char* afs, char (**clips)[IDX_NAME_SIZE]) {
+    const char* languages[2] = { "eng", "jap" };
+    for (int l = 0; l < 2; l++) {
+        for (unsigned int r = 0; r < scenes->count; r++) {
+            char path[CUTSCENESOUNDS_PATH_SIZE], idx[CUTSCENESOUNDS_PATH_SIZE];
+            snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
+            snprintf(idx, sizeof(idx), "%s/stream/pc/%s/%s.idx", scenes->paths[r], languages[l], afs);
+            FILE* file = fopen(path, "rb");
+            if (file == NULL)
+                continue;
+            uint32_t header[2] = { 0 };
+            bool read = fread(header, sizeof(header), 1, file) == 1 && memcmp(header, "AFS\0", 4) == 0;
+            fclose(file);
+            if (!read || header[1] == 0 || header[1] > 4096)
+                continue;
+            char (*names)[IDX_NAME_SIZE] = calloc(header[1], IDX_NAME_SIZE);
+            if (names == NULL || !IDX_LoadEntryNames(idx, names, header[1])) {
+                free(names);
+                continue;
+            }
+            // The lip-sync tables have no name
+            uint32_t count = 0;
+            for (uint32_t i = 0; i < header[1]; i++) {
+                if (names[i][0] != '\0')
+                    memmove(names[count++], names[i], IDX_NAME_SIZE);
+            }
+            qsort(names, count, IDX_NAME_SIZE, CompareNames);
+            *clips = names;
+            return count;
+        }
+    }
+    return 0;
+}
+
+// The clip of a voice whose name is in no voice AFS: the clips of /AUTH01/01114/SOUND/01201014166.aiff and
+// 01201014167.aiff of scene/01/yq14 are A01114A001 and A01114B001 of a01114.afs, the AFS of the folder (that the
+// program of the map also names). The voices of the folder in the cutscene are taken in the order of their names, as
+// the clips of the AFS, when there are as many
+static bool RenamedVoice(const AUTH_Sequence* sequence, const FilePathList* scenes, uint32_t name, char* afs, char* clip) {
+    char folder[CUTSCENESOUNDS_NAME_SIZE];
+    if (!VoiceFolder(sequence->sounds[name], folder))
+        return false;
+    // The distinct clips of the voices of the folder, sorted
+    char (*voices)[CUTSCENESOUNDS_NAME_SIZE] = calloc(sequence->commandCount + 1, CUTSCENESOUNDS_NAME_SIZE);
+    if (voices == NULL)
+        return false;
+    uint32_t voiceCount = 0;
+    for (uint32_t i = 0; i < sequence->commandCount; i++) {
+        const AUTH_Command* command = &sequence->commands[i];
+        char other[CUTSCENESOUNDS_NAME_SIZE], otherAfs[CUTSCENESOUNDS_NAME_SIZE], otherClip[CUTSCENESOUNDS_NAME_SIZE];
+        if (command->opcode != AUTH_COMMAND_VOICE || Arg(command, 1) >= sequence->soundCount ||
+            !VoiceFolder(sequence->sounds[Arg(command, 1)], other) || strcmp(other, folder) != 0 ||
+            !VoiceNames(sequence->sounds[Arg(command, 1)], otherAfs, otherClip))
+            continue;
+        bool known = false;
+        for (uint32_t k = 0; k < voiceCount && !known; k++)
+            known = strcmp(voices[k], otherClip) == 0;
+        if (!known)
+            snprintf(voices[voiceCount++], CUTSCENESOUNDS_NAME_SIZE, "%s", otherClip);
+    }
+    qsort(voices, voiceCount, CUTSCENESOUNDS_NAME_SIZE, CompareNames);
+    char archive[CUTSCENESOUNDS_NAME_SIZE + 1];
+    snprintf(archive, sizeof(archive), "a%s", folder);
+    char (*clips)[IDX_NAME_SIZE] = NULL;
+    uint32_t clipCount = ArchiveClips(scenes, archive, &clips);
+    bool found = false;
+    for (uint32_t k = 0; clipCount == voiceCount && k < voiceCount && !found; k++) {
+        if (strcmp(voices[k], clip) == 0) {
+            snprintf(afs, CUTSCENESOUNDS_NAME_SIZE, "%s", archive);
+            snprintf(clip, CUTSCENESOUNDS_NAME_SIZE, "%s", clips[k]);
+            found = true;
+        }
+    }
+    free(clips);
+    free(voices);
+    return found;
+}
+
 int16_t* CutsceneSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate) {
     FilePathList scenes = AudioScenes(sceneFolder);
     int16_t* pcm = NULL;
@@ -285,12 +386,24 @@ static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
         if (sound < 0) {
             XWM_Info info;
             int16_t* pcm = DecodeVoice(&scenes, afs, clip, &info);
-            if (pcm == NULL) {
+            char renamedAfs[CUTSCENESOUNDS_NAME_SIZE], renamed[CUTSCENESOUNDS_NAME_SIZE];
+            snprintf(renamed, sizeof(renamed), "%s", clip);
+            if (pcm == NULL && RenamedVoice(sequence, &scenes, name, renamedAfs, renamed)) {
+                Log_Info("[CutsceneSounds_Load]: Voice clip %s is %s of %s.afs\n", clip, renamed, renamedAfs);
+                snprintf(afs, sizeof(afs), "%s", renamedAfs);
+                snprintf(clip, sizeof(clip), "%s", renamed);
+                sound = FindSound(clip);
+                if (sound < 0)
+                    pcm = DecodeVoice(&scenes, afs, clip, &info);
+            }
+            if (sound < 0 && pcm == NULL) {
                 Log_Warning("[CutsceneSounds_Load]: Voice clip %s not found in %s.afs\n", clip, afs);
                 continue;
             }
-            sound = AddSound(clip, pcm, info.frameCount, info.sampleRate);
-            free(pcm);
+            if (sound < 0) {
+                sound = AddSound(clip, pcm, info.frameCount, info.sampleRate);
+                free(pcm);
+            }
         }
         g_sounds.commandSounds[i] = sound;
         g_sounds.info.voices += sound >= 0;
