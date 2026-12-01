@@ -165,7 +165,7 @@ The channels are numbered in the order of the list, and inside a bone from bit 8
 |-----|--------:|-----------------|-------|
 | Human | 3381 | 0–5, 7, 8, 10, 12, 13 | `0pr 1r 5r 8p 9r 12r 15p 16r 18r 20p 21r 23p 25r 26r 29p 30r 31r 32r 35p 36r`. 211 motions add `4r` and `11r` |
 | Human, other numbering | 121 | 9, 15, 19 | `0pr 1r 5r 8p 9r 11r 14p 15r 16r 18p 19r 21p 23r 24r 27p 28r 29r 30r 33p 34r`: the same structure as the human set, from bone 11 on numbered one or two lower |
-| Quadruped | 115 | 18, 20 | `0pr 1r 4r 5r 8p 9r 10r 11r 14p 15r 16r 17r 18r 19r 21p 22r 25r 27p 31r 32r 35p 36r 37r 38r 41p 42r` |
+| Quadruped | 115 | 18, 20 | `0pr 1r 4r 5r 8p 9r 10r 11r 14p 15r 16r 17r 18r 19r 21p 22r 25r 27p 31r 32r 35p 36r 37r 38r 41p 42r`. Some add the ears, `29r 30r` (e.g. `KCT_YOKOTAWARU_TABERU`). See [skeleton of the animals](#skeleton-of-the-animals) |
 
 (Counts of different motions, without the repeated files. One motion of type 20 is in the second set but with the bones of the quadruped one.)
 
@@ -187,7 +187,7 @@ Bones of the human set (the numbers of the second set in parentheses, when they 
 |-----:|----------|-------:|------|--------------------|-------------|
 | 0    | p, r | — | Hips | — | Position of the hips (y ≈ 1.13 for Ryo standing, 0.56 in the motions of characters sitting on a seat that is not in the motion, e.g. `OTH_TKA_KAIWA_LP_HB_A`) and rotation of the whole body. The position moves the character in the walks, up to several meters. The rotation can change from one frame to the next between two ways of writing the same rotation, `(x, y, z)` and `(x + 0.5, 0.5 - y, z + 0.5)` turns, with keys whose tangents are of about 25 turns per second: in `AK_KOUTEN_KI_01` it is `(-0.09, -0.444, -0.029)` at frame 6 and `(0.41, -0.056, 0.471)` at frame 7, the same rotation, and the curves between both frames go through other ones |
 | 1    | r | 0 | Pelvis | `0x0E` | About a quarter turn around Y (`(0, 0.25, 0)`, or other angles of the same rotation such as `(0.25, 0.25, 0.25)`) when the pelvis is as in the models. With this rotation, the positions of the feet are within reach of the legs of `YKB_M` in 199 of the 204 motions of Ryo; with the pelvis turned as the torso, only in 106 |
-| 4, 11 | r | | Unknown | | In 211 motions only |
+| 4, 11 | r | 3 | Hip | — | In 211 motions only. The hips of the +Z and −Z sides in the skeleton of the game (at `(-0.110, 0, ±0.056)` from the end of the pelvis, bone 3), parents of the thighs; the models of the people have no node for them, unlike the [animals](#skeleton-of-the-animals) |
 | 5    | r | 1 | Thigh | `0x10` | Rotation of the thigh, which is not the direction of the leg: in `AKI_QOK_QOK_HIGHKICK_HB_QTE` it only turns around the axis of the thigh (X) while the ankle goes from the floor to above the head. It gives the plane in which the knee bends, once the leg points to the ankle position (see [how the game poses a body](#how-the-game-poses-a-body)) |
 | 8    | p | | Ankle | `0x12` | Position of the ankle (y ≈ 0.12 standing), on the +Z side of the pelvis of the models |
 | 9    | r | | Foot | `0x12` | Rotation of the foot, about 0 when it is flat on the floor and points to the front (*probably* in the space of the character) |
@@ -223,6 +223,57 @@ The pose is then built from the hips (code from `0x0C109C54`), with these rules:
 - **Feet and hands.** The ankle and the wrist are only placed at the end of the limb. The rotation of the foot (bone 9) is in the space of the character, whatever the shin; the rotation of the hand (bone 30) is relative to the forearm.
 
 When a motion is changed, the game blends the two: the rotations of each bone (and the aimed ones) with a quaternion interpolation, the targets linearly.
+
+**Skeleton entries.** Each skeleton of the table is a count (uint16) followed by one 36-byte entry per bone, in the order of the bone numbers of the motions:
+
+| Offset | Size | Type     | Name       | Description |
+|-------:|-----:|----------|------------|-------------|
+| 0x00   | 1    | uint8    | `id`       | Joint of the body, the same in all the skeletons (e.g. `0x01` the torso, `0x04` the head, `0x1D` the hip of the +Z side). Not the node IDs of the models |
+| 0x01   | 1    | uint8    | `kind`     | 0 or 1 a rotation of the motion, 2 the root of an inverse kinematics chain, 3 a joint of a chain, 4 the end of a chain (a position of the motion), 6 the hips (bone 0) |
+| 0x02   | 1    | uint8    | `ik`       | Of a root: 1 aimed at the end of its chain (torso, neck, head), 2 two bones (legs, arms). Of the joint at the middle of a two-bone chain (the knee or the elbow): the side of the bend, 1 to +Y (the knees of the people), 0 to −Y (the elbows, and all the legs of the animals) |
+| 0x03   | 1    | uint8    | `space`    | Of an end: 1 if the rotation of the next bone (the foot) is in the space of the character, 0 if relative to the limb (the hand) |
+| 0x04   | 1    | uint8    | `unknown`  | 0 or 1 |
+| 0x05   | 1    | uint8    | `children` | Number of children |
+| 0x06   | 1    | uint8    | `mirror`   | Index of the same bone of the other side, on the bones of one side; 0 otherwise |
+| 0x07   | 1    | uint8    | `unknown`  | 0 to 4 |
+| 0x08   | 12   | float[3] | `position` | Relative to the parent: the lengths of the limbs |
+| 0x14   | 12   | int32[3] | `rest`     | Rotation at rest, around X, Y, Z (`0x10000` = 360°) |
+| 0x20   | 4    | uint32   | `children` | Address of the indices of the children (uint8 each) |
+
+A bone aimed at a position that the motion doesn't give keeps its rotation, and the joint after it its rest (e.g. the neck of the animals). With the position, the joint takes the aim, without its rest.
+
+#### Skeleton of the animals
+
+The dogs (type 18, `DOG`) and the cats (type 20, `KCT`) have skeletons of their own in the table, with 43 bones: hips between the pelvis and the thighs, a tail, a neck and ears, and the front legs numbered as the arms of the people. The models of the animals are made to them: their nodes are the bones of the skeleton at rest, the rotations of the bones of a chain combined (e.g. the node `0x02` of the neck is turned 48.1° around Z, the 1.67° of bone 22 and the 46.45° of bone 23; the upper arm `0x05` of `KC1_M.chrm`, the kitten, 170.6°, the −90° of bone 38 and the −99.4° of bone 39). The positions below are those of the skeletons of the dogs and of the cats (`DG2_M.chrm` of `stream/humans/DOGA.pks` measures the same; `KC1_M.chrm` the same but 0.047 instead of 0.052 for the paws).
+
+| Bone | Channels | Parent | Part | Node of the dogs (cats) | Description |
+|-----:|----------|-------:|------|-------------------------|-------------|
+| 0    | p, r | — | Hips | — | Position and rotation of the body. Height at rest 0.40 (dogs), 0.12 (cats); 0.063 in `KCT_YOKOTAWARU_TABERU`, where the kitten lies |
+| 1    | r | 0 | Pelvis | `0x0E` | As bone 1 of the people: `(0, 0.25, 0)` at rest |
+| 2, 3 | — | 1 | Pelvis | — | Joint and end of the pelvis, 0.162 (0.079) behind the hips: the hind legs and the tail hang from bone 3 |
+| 4    | r | 3 | Hip | `0x0F` (`0x14`) | Rotation of the hip of the +Z side of the dogs (the −Z side of the cats) |
+| 5    | r | 4 | Thigh | `0x10` (`0x15`) | As bone 5 of the people: aimed at bone 8, the leg bends in its XY plane |
+| 6, 7 | — | | Knee | `0x11` (`0x16`) | Joints of the leg: bone 7 is the shin, 0.114 (0.036) from the thigh |
+| 8    | p | | Foot | `0x12` (`0x17`) | Position of the foot, 0.095 (0.030) from the shin |
+| 9    | r | | Foot | `0x12` (`0x17`) | Rotation of the foot, in the space of the character |
+| 10–15 | r, r, —, —, p, r | | Hind leg | `0x14`–`0x17` (`0x0F`–`0x12`) | As bones 4 to 9, for the other side |
+| 16–18 | r | 3 | Tail | `0x37`–`0x39` | Rotations of the three parts of the tail, each relative to the previous one |
+| 19   | r | 0 | Torso | `0x01` | Rotation of the torso, aimed at bone 21. At rest `(0, 90°, 0)` for the cats, `(270°, 88.33°, 270°)` for the dogs (−1.67° around Z) |
+| 20   | — | 19 | Torso | — | Joint |
+| 21   | p | | Neck | `0x02` | Position of the base of the neck, 0.164 (0.083) from the hips |
+| 22   | r | 21 | Neck | `0x02` | Rotation of the neck. Bone 23 adds 46.45° around Z, its rest: nothing aims it (bone 24 has no channel) |
+| 23, 24 | — | | Neck | — | Joint and end of the neck: the head is 0.155 (0.019) from its base |
+| 25   | r | 24 | Head | `0xFFBD` | Rotation of the head, aimed at bone 27, as bone 21 of the people |
+| 26   | — | 25 | Head | — | Joint: the node of the head is its frame |
+| 27   | p | | Look | — | A point 0.135 (0.053) in front of the face, which the head looks at |
+| 28   | — | 26 | Ears | — | Base of the ears |
+| 29, 30 | r | 28 | Ears | `0x3A`, `0x3B` | Rotations of the ears of the −Y and +Y sides of the head of the dogs (+Y and −Y for the cats, whose models have no ears) |
+| 31–36 | r, r, —, —, p, r | 21 | Front leg | `0x09`, `0x0A`, `0x0B`, `0xFFBE` | The leg of the −Z side, as the arm of the people (bones 25 to 30): shoulder, upper arm aimed at the paw, two joints (34 is the forearm), position of the paw, rotation of the paw relative to the forearm |
+| 37–42 | r, r, —, —, p, r | 21 | Front leg | `0x04`, `0x05`, `0x06`, `0xFFBF` | The leg of the +Z side |
+
+All four legs of the animals bend to −Y, as the elbows of the people: the hind legs of the models fold with their hock to the back. The models of the dogs come with a lighter one without paws, feet and ears (17 nodes, in the same packages), and `DOGC.pks` has one without front legs.
+
+The other skeletons of animals in the table, types 16 (41 bones) and 17 (42 bones), are numbered differently (e.g. the torso is bone 19 in type 16 and 17 in type 17, with one bone of tail). The raw motions of the cat (`EXB_CAT_*`, type 16) have bones up to 42 in their mask, out of the skeleton of type 16: how they map is unknown. `DOG_DOG_WALK_LP` of `free/m_dog.bin` (type 18) has yet another numbering, with bones up to 44 (`0pr 1r 4r 7p 8r 9r 13p 14r 15r 19p 20r 23p 24r 27r 29p 31r 32r 33r 34r 37p 38r 39r 40r 43p 44r`), which fits no skeleton of the table; the 21 dog motions of `free/m_free.bin` use the quadruped set.
 
 **Section 0 — Keyframe counts.** One uint8 per channel (uint16 if `wide` is set): the number of keys of the channel besides the first and the last one, which always exist. If the next section uses uint16 and the size is odd, one padding byte follows.
 

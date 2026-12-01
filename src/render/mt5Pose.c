@@ -9,12 +9,14 @@
 #include "render/mt5Mesh.h"
 #include "render/mt5Pose.h"
 
-// Bones of the motions that pose a body. The motions of most characters use one numbering; those of a few (types 9,
-// 15 and 19) number the bones after the first leg one or two lower
+// Bones of the motions that pose a body: the indices of the bones of the skeleton of the character type in the game
+// (table at 0x0C2A22C4 of 1ST_READ.BIN). The motions of most characters use one numbering; those of a few (types 9,
+// 15 and 19) number the bones after the first leg one or two lower. The dogs (type 18) and the cats (type 20) have a
+// skeleton of their own, with hips, a neck and a tail, and their front legs as arms. 0 is no bone (it is the root)
 typedef struct {
     uint8_t     pelvis;
     uint8_t     torso;
-    uint8_t     headTarget; // Position of the head: the torso turns to reach it
+    uint8_t     headTarget; // Position of the head (of the neck of the animals): the torso turns to reach it
     uint8_t     head;
     uint8_t     lookTarget; // A point in front of the face: the head turns to look at it
     uint8_t     legs[2][3]; // Rotation of the thigh, position of the foot, rotation of the foot
@@ -24,14 +26,38 @@ typedef struct {
     // Bend of the knees and the elbows (one rotation around Z), in the raw motions, which have no targets
     uint8_t     knees[2];
     uint8_t     elbows[2];
+    Vector3     torsoRest;  // Rotation of the torso at rest, in turns, as the node 0x01 of the models
+    Vector3     kneeAxis;   // Direction of the bend of the knees in the space of the thigh
+    uint8_t     hips[2];    // Rotation of the hips, between the pelvis and the thighs
+    uint8_t     neck;       // Rotation of the neck
+    float       neckJoint;  // Rotation around Z of the neck after the one of the motion, in turns (the joint of the neck
+                            // of the skeleton, which no target turns)
+    uint8_t     tail[3];
+    uint8_t     ears[2];    // Of the -Y and +Y sides of the head
 } BoneSet;
 
+// The knees of the people bend to the front (+Y of the thigh), the knees of the animals and the elbows to the back (-Y):
+// the side of the bend is byte 2 of the bone of the knee or the elbow in the skeletons of the game (code at 0x0C109B60)
 static const BoneSet g_human = { 1, 18, 20, 21, 23, { { 5, 8, 9 }, { 12, 15, 16 } }, { { 25, 26, 29, 30 }, { 31, 32, 35, 36 } }, 36,
-    { 0, 8, 15, 20, 23, 29, 35 }, { 7, 14 }, { 28, 34 } };
+    { 0, 8, 15, 20, 23, 29, 35 }, { 7, 14 }, { 28, 34 }, { 0.25f, 0.0f, 0.25f }, { 0.0f, 1.0f, 0.0f } };
 static const BoneSet g_other = { 1, 16, 18, 19, 21, { { 5, 8, 9 }, { 11, 14, 15 } }, { { 23, 24, 27, 28 }, { 29, 30, 33, 34 } }, 34,
-    { 0, 8, 14, 18, 21, 27, 33 }, { 7, 13 }, { 26, 32 } };
+    { 0, 8, 14, 18, 21, 27, 33 }, { 7, 13 }, { 26, 32 }, { 0.25f, 0.0f, 0.25f }, { 0.0f, 1.0f, 0.0f } };
+// The animals: bones 1-3 the pelvis, 4-9 and 10-15 the hind legs (hip, thigh, two joints, position of the foot,
+// rotation of the foot), 16-18 the tail, 19-21 the torso (21 the position of the neck), 22-24 the neck, 25-27 the head
+// (27 the look position), 28-30 the ears (29 and 30), 31-36 and 37-42 the front legs (shoulder, upper arm, two joints,
+// position of the paw, rotation of the paw). The first hind leg and the first ear are on the +Z and -Y sides for the
+// dogs, on the -Z and +Y sides for the cats. The neck turns by 46.45 degrees more than its rotation in the motions in
+// both skeletons; the torso of the dogs rests turned by -1.67 degrees around Z
+static const BoneSet g_dog = { 1, 19, 21, 25, 27, { { 5, 8, 9 }, { 11, 14, 15 } }, { { 31, 32, 35, 36 }, { 37, 38, 41, 42 } }, 42,
+    { 0, 8, 14, 21, 27, 35, 41 }, { 0, 0 }, { 0, 0 }, { 0.75f, 88.33f / 360.0f, 0.75f }, { 0.0f, -1.0f, 0.0f }, { 4, 10 }, 22,
+    46.45f / 360.0f, { 16, 17, 18 }, { 29, 30 } };
+static const BoneSet g_cat = { 1, 19, 21, 25, 27, { { 11, 14, 15 }, { 5, 8, 9 } }, { { 31, 32, 35, 36 }, { 37, 38, 41, 42 } }, 42,
+    { 0, 8, 14, 21, 27, 35, 41 }, { 0, 0 }, { 0, 0 }, { 0.0f, 0.25f, 0.0f }, { 0.0f, -1.0f, 0.0f }, { 10, 4 }, 22,
+    46.45f / 360.0f, { 16, 17, 18 }, { 30, 29 } };
 
 #define MT5POSE_BONE_ROOT 0
+#define MT5POSE_TYPE_DOG 18
+#define MT5POSE_TYPE_CAT 20
 
 // The motions of a few character types (4: GAK, JAK; 5: GEN, GIW; 7: JIJ; 19: PNW) have the bones of the two arms
 // swapped: the first arm of the set is the one of the +Z side, on the same side as the first leg
@@ -39,15 +65,12 @@ static bool SwappedArms(const MOTN_Motion* motion) {
     return motion->type == 4 || motion->type == 5 || motion->type == 7 || motion->type == 19;
 }
 
-// Direction of the bend of the knees and the elbows in the space of the thigh and the upper arm: the knees bend to the
-// front, the elbows to the back
-static const Vector3 g_kneeAxis = { 0.0f, 1.0f, 0.0f };
+// Direction of the bend of the elbows in the space of the upper arm: to the back
 static const Vector3 g_elbowAxis = { 0.0f, -1.0f, 0.0f };
 
-// Rotation of the torso (bone 18) at rest, in turns, as the node 0x01 of most models: the X axis up. Most motions of Ryo
-// have (0, 0.25, 0) instead, the X axis to the front, with the same Z axis (the side): the torso is then turned to the
-// position of the head (see Aim)
-static const Vector3 g_torsoRest = { 0.25f, 0.0f, 0.25f };
+// The rotation of the torso (bone 18) at rest of the people is (0.25, 0, 0.25) turns, as the node 0x01 of most models:
+// the X axis up. Most motions of Ryo have (0, 0.25, 0) instead, the X axis to the front, with the same Z axis (the
+// side): the torso is then turned to the position of the head (see Aim). The torso of the animals rests at (0, 0.25, 0)
 // Rotation of the pelvis (bone 1) in the rest of the motions, in turns: the pelvis as in the models
 static const Vector3 g_pelvisRest = { 0.0f, 0.25f, 0.0f };
 
@@ -170,10 +193,24 @@ bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body) {
     const uint32_t legs[2][3] = { { 0x10, 0x11, 0x12 }, { 0x15, 0x16, 0x17 } };
     const uint32_t arms[2][4] = { { 0x09, 0x0A, 0x0B, 0xFFBE }, { 0x04, 0x05, 0x06, 0xFFBF } };
     const uint32_t oldHands[2] = { 0x0C, 0x07 };
+    // The animals (e.g. KC1_M.chrm, a kitten) have hips between the pelvis and the thighs, a neck between the torso and
+    // the head, and a tail
+    const uint32_t hips[2] = { 0x0F, 0x14 };
+    body->neck = body->head >= 0 && IsChild(mesh, body->head, FindNode(mesh, 0x02, 0x01)) ? mesh->nodes[body->head].parent : -1;
+    body->tail[0] = FindNode(mesh, 0x37, 0x0E);
+    body->tail[1] = FindNode(mesh, 0x38, 0x37);
+    body->tail[2] = FindNode(mesh, 0x39, 0x38);
+    body->ears[0] = FindNode(mesh, 0x3A, 0xFFBD);
+    body->ears[1] = FindNode(mesh, 0x3B, 0xFFBD);
     bool found = body->torso >= 0 && body->pelvis >= 0 && body->head >= 0;
     for (int side = 0; side < 2; side++) {
+        body->hips[side] = -1;
         for (int i = 0; i < 3; i++) {
             body->legs[side][i] = FindNode(mesh, legs[side][i], i == 0 ? 0x0E : legs[side][i - 1]);
+            if (i == 0 && body->legs[side][i] < 0) {
+                body->hips[side] = FindNode(mesh, hips[side], 0x0E);
+                body->legs[side][i] = FindNode(mesh, legs[side][i], hips[side]);
+            }
             found = found && body->legs[side][i] >= 0;
         }
         for (int i = 0; i < 4; i++) {
@@ -214,11 +251,15 @@ static bool FitsBoneSet(const MOTN_Motion* motion, const BoneSet* set) {
 }
 
 // Some motions leave out bones: the rotations of the hands (e.g. AKI_AKI_L_STAND), or every bone but those of an arm or
-// of the upper body (e.g. AKI_UDE_AISATU), so the set is recognized by the bones the motion has. The animals (types 16
-// to 18 and 20) have other bones and fit none
+// of the upper body (e.g. AKI_UDE_AISATU), so the set is recognized by the bones the motion has. The animals have the
+// set of their type; the raw motions of the cat (type 16, EXB_CAT_*) have other joints and fit none
 static const BoneSet* FindBoneSet(const MOTN_Motion* motion) {
     if (motion->kind == MOTN_SAMPLED)
         return NULL;
+    if (motion->type == MT5POSE_TYPE_DOG || motion->type == MT5POSE_TYPE_CAT) {
+        const BoneSet* set = motion->type == MT5POSE_TYPE_DOG ? &g_dog : &g_cat;
+        return motion->kind == MOTN_KEYFRAME && FitsBoneSet(motion, set) ? set : NULL;
+    }
     // The bones of a part of the body can be in both sets: the character types of the second one try it first
     bool other = motion->type == 9 || motion->type == 15 || motion->type == 19;
     const BoneSet* sets[2] = { other ? &g_other : &g_human, other ? &g_human : &g_other };
@@ -271,6 +312,11 @@ static Matrix BoneRotationOr(const MOTN_Motion* motion, uint32_t bone, float fra
 // Rotation of a bone, or the rotation of the node in the file if the motion doesn't have it
 static Matrix BoneRotation(const MOTN_Motion* motion, uint32_t bone, float frame, const MT5Mesh_Node* node) {
     return BoneRotationOr(motion, bone, frame, LocalRotation(node));
+}
+
+// Rotation of a knee or an elbow without target, the one of the node in the file if the set has no bone for it
+static Matrix JointRotation(const MOTN_Motion* motion, uint32_t bone, float frame, const MT5Mesh_Node* node) {
+    return bone != MT5POSE_BONE_ROOT ? BoneRotation(motion, bone, frame, node) : LocalRotation(node);
 }
 
 // Bends a limb of two segments (upper, mid and end nodes, each one the child of the previous one) so that the end
@@ -356,9 +402,10 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
         for (uint32_t i = 0; i < mesh->nodeCount; i++)
             bind[i] = Mul(inverse, bind[i]);
     }
-    // The torso of the motions rests at (90, 0, 90) degrees, as in most models. A few have another rest, the whole body
-    // turned (e.g. (270, 0, 90) in BAT_L.chrm, turned 180 degrees around Y): the turn is removed as the one of the root
-    Matrix turn = Mul(RotationOf(bind[body->torso]), MatrixTranspose(Euler(g_torsoRest)));
+    // The torso of the motions of the people rests at (90, 0, 90) degrees, as in most models. A few have another rest,
+    // the whole body turned (e.g. (270, 0, 90) in BAT_L.chrm, turned 180 degrees around Y): the turn is removed as the
+    // one of the root
+    Matrix turn = Mul(RotationOf(bind[body->torso]), MatrixTranspose(Euler(bones->torsoRest)));
     for (uint32_t i = 0; i < mesh->nodeCount; i++)
         bind[i] = Mul(MatrixTranspose(turn), bind[i]);
 
@@ -368,6 +415,8 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
         hips = (Vector3) { 0.0f, torsoHeight, 0.0f };
     Matrix root = Euler(BoneValue(motion, MT5POSE_BONE_ROOT, false, frame, NULL));
     bool swappedArms = SwappedArms(motion);
+    // The neck of the animals: the torso turns to bring it to its position
+    int32_t neck = bones->neck != 0 ? body->neck : -1;
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
         if (done[i])
             continue;
@@ -379,10 +428,10 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
 
         if (index == body->torso) {
             // At the hips, turned so that the head reaches its position, keeping the side of the torso (Z axis) of the motion
-            Matrix rotation = Mul(root, BoneRotationOr(motion, bones->torso, frame, Euler(g_torsoRest)));
+            Matrix rotation = Mul(root, BoneRotationOr(motion, bones->torso, frame, Euler(bones->torsoRest)));
             bool found;
             Vector3 headTarget = BoneValue(motion, bones->headTarget, true, frame, &found);
-            Vector3 head = Vector3Transform(Origin(bind[body->head]), MatrixInvert(bind[i]));
+            Vector3 head = Vector3Transform(Origin(bind[neck >= 0 ? neck : body->head]), MatrixInvert(bind[i]));
             if (found)
                 rotation = Mul(Aim(rotation, head, (Vector3) { 0.0f, 0.0f, 1.0f }, Vector3Subtract(headTarget, hips)), rotation);
             world[i] = Place(hips, rotation);
@@ -404,20 +453,36 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             if (found)
                 world[i] = Place(head, Mul(LookAt(world[i], Vector3Subtract(lookTarget, head)), RotationOf(world[i])));
         }
+        else if (index == neck) {
+            // The rotation of the motion, then the one of the joint of the neck (code at 0x0C1097D2: a bone aimed at a
+            // target that the motion doesn't give takes its rotation, and the joint after it its rest)
+            Matrix rotation = Mul(BoneRotation(motion, bones->neck, frame, node), MatrixRotateZ(bones->neckJoint * 2.0f * PI));
+            world[i] = Mul(parentWorld, LocalWith(node, rotation));
+        }
+        for (int t = 0; t < 3; t++) {
+            if (bones->tail[t] != 0 && index == body->tail[t])
+                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->tail[t], frame, node)));
+        }
+        for (int side = 0; side < 2; side++) {
+            if (bones->ears[side] != 0 && index == body->ears[side])
+                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->ears[side], frame, node)));
+        }
 
         for (int side = 0; side < 2; side++) {
             const int32_t* leg = body->legs[side];
             const int32_t* arm = body->arms[side];
             const uint8_t* armBones = bones->arms[swappedArms ? 1 - side : side];
+            if (bones->hips[side] != 0 && index == body->hips[side])
+                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->hips[side], frame, node)));
             if (index == leg[0]) {
                 world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->legs[side][0], frame, node)));
                 bool found;
                 Vector3 target = BoneValue(motion, bones->legs[side][1], true, frame, &found);
                 const MT5Mesh_Node* shin = &mesh->nodes[leg[1]];
                 if (found)
-                    SolveLimb(mesh, world, leg[0], leg[1], leg[2], target, g_kneeAxis);
+                    SolveLimb(mesh, world, leg[0], leg[1], leg[2], target, bones->kneeAxis);
                 else
-                    world[leg[1]] = Mul(world[i], LocalWith(shin, BoneRotation(motion, bones->knees[side], frame, shin)));
+                    world[leg[1]] = Mul(world[i], LocalWith(shin, JointRotation(motion, bones->knees[side], frame, shin)));
                 // The rotation of the foot is in the space of the character, from the pose of the file
                 Matrix rotation = Mul(Euler(BoneValue(motion, bones->legs[side][2], false, frame, NULL)), RotationOf(bind[leg[2]]));
                 world[leg[2]] = Place(Vector3Transform(mesh->nodes[leg[2]].position, world[leg[1]]), rotation);
@@ -440,7 +505,7 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
                 if (found)
                     SolveLimb(mesh, world, arm[1], arm[2], arm[3], target, g_elbowAxis);
                 else
-                    world[arm[2]] = Mul(world[i], LocalWith(forearm, BoneRotation(motion, bones->elbows[swappedArms ? 1 - side : side], frame, forearm)));
+                    world[arm[2]] = Mul(world[i], LocalWith(forearm, JointRotation(motion, bones->elbows[swappedArms ? 1 - side : side], frame, forearm)));
                 // The rotation of the hand is relative to the forearm
                 const MT5Mesh_Node* hand = &mesh->nodes[arm[3]];
                 world[arm[3]] = Mul(world[arm[2]], LocalWith(hand, BoneRotation(motion, armBones[3], frame, hand)));

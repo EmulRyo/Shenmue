@@ -8,7 +8,7 @@
 #include "render/mt5Mesh.h"
 
 // Poses of the bodies of the characters (MT5/CHRM models) from the keyframe motions of the MOTN files. The bones of the
-// motions are not the nodes of the models: the motions give the position and the rotation of the hips (bone 0), the
+// motions are not the nodes of the models (the animals have their own numbering): the motions give the position and the rotation of the hips (bone 0), the
 // rotations of the pelvis, the torso, the head, the shoulders, the hands and the feet, the positions the head, the
 // hands and the feet reach (inverse kinematics), and a point the head looks at. The upper arms and the thighs have a
 // rotation that orients the limb before it is bent to reach its target: the elbows and the knees bend in the plane of
@@ -22,11 +22,18 @@ typedef struct {
     int32_t     legs[2][3]; // Thigh, shin and foot: 0x10-0x12 (+Z side of the pelvis), 0x15-0x17
     int32_t     arms[2][4]; // Shoulder, upper arm, forearm and hand: 0x09-0x0B and 0xFFBE (-Z side), 0x04-0x06 and 0xFFBF.
                             // The hand is the child of the forearm: 0xC and 7 in the bodies that have them
+    // Nodes of the animals (quadrupeds), -1 in the bodies of the people: the hips between the pelvis and the thighs
+    // (0x0F, 0x14; the front legs are the arms), the neck between the torso and the head (0x02), the tail (0x37-0x39)
+    // and the ears (0x3A, 0x3B under the head, -Y and +Y sides of the head)
+    int32_t     hips[2];
+    int32_t     neck;
+    int32_t     tail[3];
+    int32_t     ears[2];
 } MT5Pose_Body;
 
 // Finds the nodes of a body. Returns false if the model is not the body of a character
 bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body);
-// Whether the motion can pose a body: a keyframe or raw motion of a person (not the animals)
+// Whether the motion can pose a body: a keyframe or raw motion of a person, or a keyframe motion of a dog or a cat
 bool MT5Pose_CanPose(const MOTN_Motion* motion);
 // World matrix of each node of the body (mesh->nodeCount of them) at a frame of the motion. Returns false if the motion
 // can't pose it

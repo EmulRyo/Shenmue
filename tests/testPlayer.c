@@ -7,6 +7,10 @@
 #include <raymath.h>
 #include "core/path.h"
 #include "formats/archive/afs.h"
+#include "formats/archive/pks.h"
+#include "formats/animation/motn.h"
+#include "render/mt5Pose.h"
+#include "render/mt5Render.h"
 #include "core/thread.h"
 #include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutscenePlayer.h"
@@ -915,18 +919,14 @@ static void CheckChain(const TestContext* context) {
 // A cutscene that the program of scene/01/d000 loads (the file name and package of its SD_SEQUENCE reference): the
 // characters that the program places in it (placed, count of them) have their model, and those that it attaches to a
 // character of the cutscene stay near it
-static void CheckD000(const TestContext* context, const char* name, const char* folder, const char* const* placed,
-    int count) {
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
-    const char* title = TextFormat("d000 %s of %s", name, folder);
-    char what[128];
-    snprintf(what, sizeof(what), "%s", title);
+// Opens a cutscene that the program of a map loads by its name and folder (e.g. seqdata1.bin of D0W0)
+static bool OpenProgramSequence(const char* path, const char* name, const char* folder, const char* what,
+    AUTH_Sequence* sequence, CutscenePlayer* player, bool* ran) {
     MAPINFO_File file;
     SD_Data data;
     if (!MAPINFO_Load(path, &file)) {
         CHECK(false, "%s: mapinfo.bin", what);
-        return;
+        return false;
     }
     bool read = MapProgram_Read(path, &file, &data);
     MAPINFO_Free(&file);
@@ -936,24 +936,182 @@ static void CheckD000(const TestContext* context, const char* name, const char* 
         if (r->kind == SD_SEQUENCE && TextIsEqual(TextToLower(r->name), name) && TextIsEqual(TextToUpper(r->folder), folder))
             reference = r;
     }
-    AUTH_Sequence sequence;
     char package[SD_NAME_SIZE], motionBank[1024];
-    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package)) {
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, sequence, package)) {
         CHECK(false, "%s: loaded by the program", what);
         if (read)
             SD_FreeData(&data);
-        return;
+        return false;
     }
     bool hasBank = MapProgram_SequenceMotionBank(path, &data, reference, motionBank, sizeof(motionBank));
+    bool opened = CutscenePlayer_Open(player, sequence, path, reference->number, package, reference->name,
+        hasBank ? motionBank : NULL, NULL, ran);
+    SD_FreeData(&data);
+    CHECK(opened, "%s: opened", what);
+    return opened;
+}
+
+// The kitten of the cutscene seqdata1.bin of CATA1 in scene/01/ju00 lies in its box and eats a dried fish
+// (KCT_YOKOTAWARU_TABERU): a keyframe motion of the cats (type 20), with their own skeleton
+static void CheckKitten(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/ju00/mapinfo.bin", context->content);
+    const char* what = "ju00 seqdata1.bin of CATA1";
+    AUTH_Sequence sequence;
     CutscenePlayer player;
     bool ran;
-    bool opened = CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference->name,
-        hasBank ? motionBank : NULL, NULL, &ran);
-    SD_FreeData(&data);
-    if (!opened) {
-        CHECK(false, "%s: opened", what);
+    if (!OpenProgramSequence(path, "seqdata1.bin", "CATA1", what, &sequence, &player, &ran))
+        return;
+    int32_t kitten = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "CATM") == 0 && player.characterModels[c].model >= 0)
+            kitten = (int32_t)c;
+    }
+    const CutscenePlayer_Model* model = kitten >= 0 ? &player.models[player.characterModels[kitten].model] : NULL;
+    CHECK(model != NULL && model->body, "%s: the kitten CATM with the body of a cat", what);
+    if (model == NULL || !model->body) {
+        CutscenePlayer_Close(&player);
         return;
     }
+    // Lying: the torso low, the head down to the fish on the floor, the paws on the floor and the hind legs folded
+    const MT5Pose_Body* body = &model->bodyNodes;
+    uint32_t posed = 0, lying = 0;
+    float headHigh = -INFINITY, pawHigh = -INFINITY, legLong = 0.0f;
+    for (uint32_t frame = 520; frame < 560; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)kitten);
+        if (!model->posed)
+            continue;
+        posed++;
+        const Matrix* pose = model->pose;
+        lying += pose[body->torso].m13 < 0.08f;
+        headHigh = fmaxf(headHigh, pose[body->head].m13);
+        for (int side = 0; side < 2; side++) {
+            pawHigh = fmaxf(pawHigh, pose[body->arms[side][3]].m13);
+            Vector3 thigh = { pose[body->legs[side][0]].m12, pose[body->legs[side][0]].m13, pose[body->legs[side][0]].m14 };
+            Vector3 foot = { pose[body->legs[side][2]].m12, pose[body->legs[side][2]].m13, pose[body->legs[side][2]].m14 };
+            legLong = fmaxf(legLong, Vector3Distance(thigh, foot));
+        }
+    }
+    CHECK(posed == 40 && lying == 40, "%s: kitten posed %u/40, lying %u/40", what, posed, lying);
+    CHECK(headHigh < 0.06f && pawHigh < 0.03f && legLong < 0.05f,
+        "%s: head at most %.3f high, paws %.3f, hind legs %.3f long (folded: 0.066 stretched)", what, headHigh, pawHigh, legLong);
+    Test_Info("%s: kitten head at most %.3f high, paws %.3f, hind legs %.3f", what, headHigh, pawHigh, legLong);
+    CutscenePlayer_Close(&player);
+}
+
+static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
+    float values[3] = { 0 };
+    *found = false;
+    for (int axis = 0; axis < 3; axis++) {
+        const MOTN_Channel* channel = MOTN_FindChannel(motion, bone, (MOTN_Axis)(MOTN_POSITION_X + axis));
+        if (channel != NULL) {
+            values[axis] = MOTN_ChannelValue(channel, frame);
+            *found = true;
+        }
+    }
+    return (Vector3) { values[0], values[1], values[2] };
+}
+
+// Every motion of a dog or a cat in a MOTN file poses its model: the feet and the paws end at the positions of the
+// motion when they are within reach (bones 8 and 14 the hind feet, 35 and 41 the front paws, numbered as in the
+// skeleton of the type, whose first hind leg is on the +Z side of the dogs and on the -Z side of the cats)
+static void CheckAnimalMotions(const TestContext* context, const char* motions, const char* package, const char* modelName,
+    uint32_t type) {
+    char path[1024];
+    const char* what = TextFormat("%s on %s", motions, modelName);
+    char title[128];
+    snprintf(title, sizeof(title), "%s", what);
+    MT5Render_Model model = { 0 };
+    MT5Pose_Body body;
+    bool loaded, isBody = false;
+    IPAC_FileList files = { 0 };
+    if (package != NULL) {
+        // The first model of the package with a whole body (the packages of the dogs also have one without paws)
+        snprintf(path, sizeof(path), "%s/scene/01/%s", context->content, package);
+        loaded = false;
+        if (PKS_LoadFiles(path, &files)) {
+            for (uint32_t i = 0; i < files.count && !isBody; i++) {
+                if (strcmp(files.files[i].type, "CHRM") != 0 || !MT5Render_LoadPackedModel(&files.files[i], &files, &model))
+                    continue;
+                isBody = MT5Pose_FindBody(&model.mesh, &body);
+                if (isBody)
+                    snprintf(title, sizeof(title), "%s on %s", motions, files.files[i].filename);
+                else
+                    MT5Render_FreeModel(&model);
+            }
+            loaded = isBody;
+        }
+    }
+    else {
+        snprintf(path, sizeof(path), "%s/scene/01/%s", context->content, modelName);
+        loaded = MT5Render_LoadModel(path, &model);
+        isBody = loaded && MT5Pose_FindBody(&model.mesh, &body);
+    }
+    IPAC_FreeFiles(&files);
+    CHECK(isBody && body.neck >= 0 && body.hips[0] >= 0 && body.hips[1] >= 0 && body.tail[2] >= 0,
+        "%s: the model has the body of an animal", title);
+    MOTN_Bank bank;
+    snprintf(path, sizeof(path), "%s/%s", context->content, motions);
+    if (!isBody || !MOTN_Load(path, &bank)) {
+        CHECK(isBody, "%s: motions", title);
+        if (loaded)
+            MT5Render_FreeModel(&model);
+        return;
+    }
+    Matrix* world = malloc((model.mesh.nodeCount + 1) * sizeof(Matrix));
+    // The ends of the legs: the hind feet of the body (legs, +Z side first) and the front paws (arms, -Z side first)
+    const uint32_t ends[4] = { type == 18 ? 8u : 14u, type == 18 ? 14u : 8u, 35, 41 };
+    int32_t nodes[4] = { body.legs[0][2], body.legs[1][2], body.arms[0][3], body.arms[1][3] };
+    uint32_t count = 0, posed = 0, reached = 0, targets = 0;
+    float worst = 0.0f;
+    for (uint32_t m = 0; m < bank.count && world != NULL; m++) {
+        MOTN_Motion motion;
+        if (!MOTN_ReadMotion(&bank, m, &motion))
+            continue;
+        if (motion.type == type && motion.kind == MOTN_KEYFRAME) {
+            count++;
+            bool all = MT5Pose_CanPose(&motion);
+            for (int k = 0; k <= 4 && all; k++) {
+                float frame = motion.frames * k / 4.0f;
+                all = MT5Pose_Compute(&model.mesh, &body, &motion, frame, world);
+                for (int e = 0; e < 4 && all; e++) {
+                    bool found;
+                    Vector3 target = ChannelPosition(&motion, ends[e], frame, &found);
+                    if (!found)
+                        continue;
+                    float distance = Vector3Distance(target, (Vector3) { world[nodes[e]].m12, world[nodes[e]].m13, world[nodes[e]].m14 });
+                    targets++;
+                    reached += distance < 0.005f;
+                    worst = fmaxf(worst, distance);
+                }
+            }
+            posed += all;
+        }
+        MOTN_FreeMotion(&motion);
+    }
+    free(world);
+    MOTN_Free(&bank);
+    MT5Render_FreeModel(&model);
+    // Out of reach, the leg points to its target: a few feet stop short
+    CHECK(count > 0 && posed == count && reached >= targets * 9 / 10, "%s: %u/%u motions posed, %u/%u ends of the legs at their "
+        "target (at most %.3f away)", title, posed, count, reached, targets, worst);
+    Test_Info("%s: %u motions posed, %u/%u ends of the legs at their target (at most %.3f away)", title, posed, reached,
+        targets, worst);
+}
+
+static void CheckD000(const TestContext* context, const char* name, const char* folder, const char* const* placed,
+    int count) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
+    const char* title = TextFormat("d000 %s of %s", name, folder);
+    char what[128];
+    snprintf(what, sizeof(what), "%s", title);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!OpenProgramSequence(path, name, folder, what, &sequence, &player, &ran))
+        return;
     CHECK(ran && player.program.found, "%s: played by the program", what);
     for (int p = 0; p < count; p++) {
         bool found = false;
@@ -1011,6 +1169,11 @@ void Test_CutscenePlayer(const TestContext* context) {
     }
     CheckOp00(context);
     CheckHawk(context);
+    CheckKitten(context);
+    CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
+    CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
+    CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans/DOGA.pks", "", 18);
+    CheckAnimalMotions(context, "scene/01/djaz/m_mobj.bin", "stream/humans/DOGA.pks", "", 18);
     CheckChain(context);
     CheckCloth(context, 19);
     CheckCloth(context, 8);
