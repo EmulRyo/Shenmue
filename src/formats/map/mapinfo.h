@@ -201,7 +201,8 @@ bool MAPINFO_ChunkValue(const MAPINFO_File* file, const char* id, uint32_t* valu
 // Names of the sound banks (strings of the data ending in ".snd") loaded by the functions of the SH-4 scene program that
 // also load one of the keys (compared ignoring case), or by all the functions if keys is NULL: the code loads the offsets of the strings from the start of the
 // data with mov.l @(disp,PC), and each function ends with an rts. Up to maxBanks names, pointers into the data of the
-// file. Returns their number, 0 if the program isn't SH-4 code
+// file. Of a bytecode program, whose functions aren't known, all its banks if keys is NULL (each string of its data
+// ending in ".snd"), else none. Returns their number
 uint32_t MAPINFO_ProgramBanks(const MAPINFO_File* file, const char* const* keys, uint32_t keyCount, const char** banks,
     uint32_t maxBanks);
 // Name of a COLS group, e.g. "COLI"

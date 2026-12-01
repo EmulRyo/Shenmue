@@ -33,6 +33,11 @@ typedef struct {
 void CutsceneSounds_Load(const char* sceneFolder, const char* mapinfo, const char* name, const AUTH_Sequence* sequence,
     const SCNCutscene* program);
 void CutsceneSounds_Free(void);
+// Path of a bank named by a program (e.g. "a1_yanji.snd", as named or in lower case) in the sound folder of a scene
+// folder, or else of another scene folder next to it: a map of a disk can be played by the scenes of another one, whose
+// banks are only in the scene folder of that disk (a1_sokos.snd of scene/01/yd8s, in scene/02/sound). Returns false if
+// there is none
+bool CutsceneSounds_BankPath(const char* sceneFolder, const char* name, char* path, size_t size);
 // The same loaded apart, without changing the sounds played, e.g. in another thread (the audio device must be ready, as
 // CutsceneSounds_Load leaves it). CutsceneSounds_Use plays them instead of the sounds played, with program where the
 // program given to the load is now; with carry (a cutscene played right after the current one), the music that it goes

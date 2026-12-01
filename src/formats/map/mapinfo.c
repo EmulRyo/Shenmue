@@ -597,9 +597,31 @@ static bool IsBankName(const char* name) {
     return length > 4 && EqualsNoCase(name + length - 4, ".snd");
 }
 
+// The names of banks among the strings of a bytecode program: each "<letters, digits or _>.snd", ended by a 0 (the
+// strings follow each other, right after the floats of the data, e.g. "a1_sokos.snd" of scene/01/yd8s)
+static uint32_t BytecodeBanks(const uint8_t* scn, uint32_t size, const char** banks, uint32_t maxBanks) {
+    uint32_t count = 0;
+    for (uint32_t end = 5; end < size; end++) {
+        if (scn[end] != '\0' || !EqualsNoCase((const char*)scn + end - 4, ".snd"))
+            continue;
+        uint32_t start = end - 4;
+        while (start > 0 && (isalnum(scn[start - 1]) || scn[start - 1] == '_'))
+            start--;
+        const char* name = (const char*)scn + start;
+        bool known = start == end - 4;
+        for (uint32_t b = 0; b < count && !known; b++)
+            known = EqualsNoCase(banks[b], name);
+        if (!known && count < maxBanks)
+            banks[count++] = name;
+    }
+    return count;
+}
+
 uint32_t MAPINFO_ProgramBanks(const MAPINFO_File* file, const char* const* keys, uint32_t keyCount, const char** banks,
     uint32_t maxBanks) {
     const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "SCN3");
+    if (chunk != NULL && file->scnVersion != MAPINFO_SCN_SH4 && file->scnVersion != 0 && keys == NULL)
+        return BytecodeBanks(file->data + chunk->offset, chunk->size, banks, maxBanks);
     if (chunk == NULL || file->scnVersion != MAPINFO_SCN_SH4 || chunk->size < 0x30)
         return 0;
     const uint8_t* scn = file->data + chunk->offset;

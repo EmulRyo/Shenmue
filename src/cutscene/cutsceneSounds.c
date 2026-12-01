@@ -112,18 +112,17 @@ static bool VoiceNames(const char* path, char* afs, char* clip) {
     return true;
 }
 
-// Decodes a voice clip of the scene: the extracted clip <root>/scene/<NN>/stream/pc/<language>/<afs>/<clip>.xwm, or the
-// clip in <afs>.afs, in the folders next to the folder that contains the scene folders (the audio archives are extracted
-// next to the disk archive) or in that folder, in English or else in Japanese
-static int16_t* DecodeVoice(const FilePathList* roots, const char* scene, const char* afs, const char* clip, XWM_Info* info) {
+// Decodes a voice clip: the extracted clip <scene>/stream/pc/<language>/<afs>/<clip>.xwm, or the clip in <afs>.afs, in
+// the scene folders of AudioScenes, in English or else in Japanese
+static int16_t* DecodeVoice(const FilePathList* scenes, const char* afs, const char* clip, XWM_Info* info) {
     const char* languages[2] = { "eng", "jap" };
     for (int l = 0; l < 2; l++) {
-        for (unsigned int r = 0; r < roots->count; r++) {
+        for (unsigned int r = 0; r < scenes->count; r++) {
             char path[CUTSCENESOUNDS_PATH_SIZE];
-            snprintf(path, sizeof(path), "%s/scene/%s/stream/pc/%s/%s/%s.xwm", roots->paths[r], scene, languages[l], afs, clip);
+            snprintf(path, sizeof(path), "%s/stream/pc/%s/%s/%s.xwm", scenes->paths[r], languages[l], afs, clip);
             if (FileExists(path))
                 return XWM_Decode(path, info);
-            snprintf(path, sizeof(path), "%s/scene/%s/stream/pc/%s/%s.afs", roots->paths[r], scene, languages[l], afs);
+            snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
             if (!FileExists(path))
                 continue;
             size_t size = 0;
@@ -180,15 +179,61 @@ static void FreeRoots(FilePathList* roots) {
     free(roots->paths);
 }
 
+// Adds a copy of a path to a list with room for it
+static void AddPath(FilePathList* list, const char* path) {
+    list->paths[list->count] = malloc(strlen(path) + 1);
+    if (list->paths[list->count] != NULL)
+        strcpy(list->paths[list->count++], path);
+}
+
+// The scene folders where the voices of a scene folder can be (e.g. scene/01): that one in each of the audio roots
+// (AudioRoots), then the other scene folders of the roots. A map of a disk can be played by the scenes of another one,
+// whose voices are only in the scene folder of that disk (scene/01/yd8s by the scenes of scene/02, whose 01gar.afs is
+// in scene/02/stream)
+static FilePathList AudioScenes(const char* sceneFolder) {
+    FilePathList roots = AudioRoots(sceneFolder);
+    const char* scene = Path_LastComponent(sceneFolder);
+    FilePathList* others = calloc(roots.count + 1, sizeof(FilePathList));
+    unsigned int total = roots.count;
+    for (unsigned int r = 0; others != NULL && r < roots.count; r++) {
+        char folder[CUTSCENESOUNDS_PATH_SIZE];
+        snprintf(folder, sizeof(folder), "%s/scene", roots.paths[r]);
+        if (DirectoryExists(folder))
+            others[r] = LoadDirectoryFilesEx(folder, "DIRS*", false);
+        total += others[r].count;
+    }
+    FilePathList all = { 0 };
+    all.paths = calloc(total + 1, sizeof(char*));
+    for (unsigned int r = 0; all.paths != NULL && r < roots.count; r++) {
+        char path[CUTSCENESOUNDS_PATH_SIZE];
+        snprintf(path, sizeof(path), "%s/scene/%s", roots.paths[r], scene);
+        AddPath(&all, path);
+    }
+    for (unsigned int r = 0; others != NULL && r < roots.count; r++) {
+        for (unsigned int i = 0; all.paths != NULL && i < others[r].count; i++) {
+            char path[CUTSCENESOUNDS_PATH_SIZE], stream[CUTSCENESOUNDS_PATH_SIZE];
+            snprintf(path, sizeof(path), "%s", others[r].paths[i]);
+            Path_ToSlashes(path);
+            snprintf(stream, sizeof(stream), "%s/stream", path);
+            if (strcmp(Path_LastComponent(path), scene) != 0 && DirectoryExists(stream))
+                AddPath(&all, path);
+        }
+        UnloadDirectoryFiles(others[r]);
+    }
+    free(others);
+    FreeRoots(&roots);
+    return all;
+}
+
 // The lip-sync record of a voice clip: in the table that the IDX file of its voice AFS gives for it, in English or else in
 // Japanese. Returns false if there is none
-static bool LoadLipSync(const FilePathList* roots, const char* scene, const char* afs, const char* clip, LIPSYNC_Record* record) {
+static bool LoadLipSync(const FilePathList* scenes, const char* afs, const char* clip, LIPSYNC_Record* record) {
     const char* languages[2] = { "eng", "jap" };
     for (int l = 0; l < 2; l++) {
-        for (unsigned int r = 0; r < roots->count; r++) {
+        for (unsigned int r = 0; r < scenes->count; r++) {
             char path[CUTSCENESOUNDS_PATH_SIZE], idx[CUTSCENESOUNDS_PATH_SIZE];
-            snprintf(path, sizeof(path), "%s/scene/%s/stream/pc/%s/%s.afs", roots->paths[r], scene, languages[l], afs);
-            snprintf(idx, sizeof(idx), "%s/scene/%s/stream/pc/%s/%s.idx", roots->paths[r], scene, languages[l], afs);
+            snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
+            snprintf(idx, sizeof(idx), "%s/stream/pc/%s/%s.idx", scenes->paths[r], languages[l], afs);
             uint32_t table, offset, count;
             if (!FileExists(path) || !FileExists(idx) || !IDX_FindLipSync(idx, clip, &table, &offset))
                 continue;
@@ -206,16 +251,15 @@ static bool LoadLipSync(const FilePathList* roots, const char* scene, const char
 }
 
 int16_t* CutsceneSounds_DecodeMusicClip(const char* sceneFolder, const char* clip, uint32_t* frameCount, uint32_t* sampleRate) {
-    FilePathList roots = AudioRoots(sceneFolder);
-    const char* scene = Path_LastComponent(sceneFolder);
+    FilePathList scenes = AudioScenes(sceneFolder);
     int16_t* pcm = NULL;
     XWM_Info info = { 0 };
     for (int n = 1; n <= 9 && pcm == NULL; n++) {
         char afs[CUTSCENESOUNDS_NAME_SIZE];
         snprintf(afs, sizeof(afs), "bgm%02d", n);
-        pcm = DecodeVoice(&roots, scene, afs, clip, &info);
+        pcm = DecodeVoice(&scenes, afs, clip, &info);
     }
-    FreeRoots(&roots);
+    FreeRoots(&scenes);
     // The clips are mono: the first channel of another
     if (pcm != NULL && info.channels > 1) {
         for (uint32_t i = 0; i < info.frameCount; i++)
@@ -227,8 +271,7 @@ int16_t* CutsceneSounds_DecodeMusicClip(const char* sceneFolder, const char* cli
 }
 
 static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
-    FilePathList roots = AudioRoots(sceneFolder);
-    const char* scene = Path_LastComponent(sceneFolder);
+    FilePathList scenes = AudioScenes(sceneFolder);
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
         const AUTH_Command* command = &sequence->commands[i];
         if (command->opcode != AUTH_COMMAND_VOICE)
@@ -241,7 +284,7 @@ static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
         int sound = FindSound(clip);
         if (sound < 0) {
             XWM_Info info;
-            int16_t* pcm = DecodeVoice(&roots, scene, afs, clip, &info);
+            int16_t* pcm = DecodeVoice(&scenes, afs, clip, &info);
             if (pcm == NULL) {
                 Log_Warning("[CutsceneSounds_Load]: Voice clip %s not found in %s.afs\n", clip, afs);
                 continue;
@@ -251,10 +294,10 @@ static void LoadVoices(const AUTH_Sequence* sequence, const char* sceneFolder) {
         }
         g_sounds.commandSounds[i] = sound;
         g_sounds.info.voices += sound >= 0;
-        if (LoadLipSync(&roots, scene, afs, clip, &g_sounds.lipSyncs[i]))
+        if (LoadLipSync(&scenes, afs, clip, &g_sounds.lipSyncs[i]))
             g_sounds.info.lipSyncs++;
     }
-    FreeRoots(&roots);
+    FreeRoots(&scenes);
 }
 
 // Group and sequence of the sound of a sound command: the low and the high 16 bits of its sound ID. Returns false if the
@@ -301,9 +344,8 @@ static const SND_Split* EffectSplit(const SND_Bank* bank, int effect) {
     return &layer->splits[split];
 }
 
-// Path of a bank of the sound folder of the scene, as named by the program (e.g. "a1_yanji.snd"). Returns false if the
-// file doesn't exist
-static bool BankPath(const char* sceneFolder, const char* name, char* path, size_t size) {
+// Path of a bank in the sound folder of a scene folder, as named or in lower case. Returns false if there is none
+static bool SceneBankPath(const char* sceneFolder, const char* name, char* path, size_t size) {
     snprintf(path, size, "%s/sound/%s", sceneFolder, name);
     if (FileExists(path))
         return true;
@@ -311,6 +353,21 @@ static bool BankPath(const char* sceneFolder, const char* name, char* path, size
     Text_Lower(name, lower, sizeof(lower));
     snprintf(path, size, "%s/sound/%s", sceneFolder, lower);
     return FileExists(path);
+}
+
+bool CutsceneSounds_BankPath(const char* sceneFolder, const char* name, char* path, size_t size) {
+    if (SceneBankPath(sceneFolder, name, path, size))
+        return true;
+    char parent[CUTSCENESOUNDS_PATH_SIZE];
+    snprintf(parent, sizeof(parent), "%s", sceneFolder);
+    if (!Path_ToParent(parent) || !DirectoryExists(parent))
+        return false;
+    FilePathList others = LoadDirectoryFilesEx(parent, "DIRS*", false);
+    bool found = false;
+    for (unsigned int i = 0; i < others.count && !found; i++)
+        found = !Path_Equals(others.paths[i], sceneFolder) && SceneBankPath(others.paths[i], name, path, size);
+    UnloadDirectoryFiles(others);
+    return found;
 }
 
 // Names the program of the map loads with the cutscene: its name (the name of its PKS, e.g. DJHN_07) and the names of
@@ -343,7 +400,7 @@ static bool LoadBestBank(const AUTH_Sequence* sequence, const char* sceneFolder,
     for (uint32_t n = 0; n < nameCount; n++) {
         char path[CUTSCENESOUNDS_PATH_SIZE];
         SND_Bank candidate;
-        if (!BankPath(sceneFolder, names[n], path, sizeof(path)) || !SND_Load(path, &candidate))
+        if (!CutsceneSounds_BankPath(sceneFolder, names[n], path, sizeof(path)) || !SND_Load(path, &candidate))
             continue;
         int score = 0;
         for (uint32_t i = 0; i < sequence->commandCount; i++)

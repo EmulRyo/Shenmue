@@ -103,7 +103,7 @@ static uint32_t Operation(uint32_t command) {
     return command & 0xFF;
 }
 
-// Loads a bank of the sound folder of the scene (or of the misc folder next to it) the first time. Returns its index,
+// Loads a bank of the sound folder of the scene (CutsceneSounds_BankPath, or of the misc folder next to it) the first time. Returns its index,
 // -1 if it can't be loaded
 static int LoadBank(const char* sceneFolder, const char* name) {
     for (uint32_t i = 0; i < g_music.bankCount; i++) {
@@ -119,13 +119,11 @@ static int LoadBank(const char* sceneFolder, const char* name) {
     MusicBank* bank = &g_music.banks[g_music.bankCount++];
     memset(bank, 0, sizeof(*bank));
     snprintf(bank->name, sizeof(bank->name), "%s", name);
-    char lower[CUTSCENEMUSIC_NAME_SIZE];
+    char lower[CUTSCENEMUSIC_NAME_SIZE], path[CUTSCENEMUSIC_PATH_SIZE];
     Text_Lower(name, lower, sizeof(lower));
-    const char* formats[3] = { "%s/sound/%s", "%s/sound/%s", "%s/../../misc/%s" };
-    const char* names[3] = { name, lower, lower };
-    char path[CUTSCENEMUSIC_PATH_SIZE];
-    for (int p = 0; p < 3 && !bank->valid; p++) {
-        snprintf(path, sizeof(path), formats[p], sceneFolder, names[p]);
+    bank->valid = CutsceneSounds_BankPath(sceneFolder, name, path, sizeof(path)) && SND_Load(path, &bank->bank);
+    if (!bank->valid) {
+        snprintf(path, sizeof(path), "%s/../../misc/%s", sceneFolder, lower);
         bank->valid = FileExists(path) && SND_Load(path, &bank->bank);
     }
     return bank->valid ? (int)(g_music.bankCount - 1) : -1;
