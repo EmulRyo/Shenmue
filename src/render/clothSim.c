@@ -156,6 +156,7 @@ static const Heading g_headings[CLOTHSIM_HEADINGS] = {
 typedef struct {
     int32_t     node;
     int32_t     parent;     // Record of the parent node, -1 if none (+0xFC)
+    int32_t     child;      // Last record of a child node with the same ID, -1 if none (+0x100)
     uint16_t    id;
     uint8_t     depth;      // In its chain (+0xE low 5 bits)
     uint8_t     side;       // 1 if at rest on the +X side of the body (+0xE 0x20)
@@ -542,7 +543,7 @@ static BraidParameters BraidParametersOf(const ClothSim* sim, const OsageRecord*
 }
 
 // The braids and locks 0x78 (0x0C133358). The wind of the program (0x0C21F540, the bodies of WIND_BODIES) is 0 unless
-// a program sets it, so its sway isn't here, nor the extra rule of the children of REN
+// a program sets it, so its sway isn't here
 static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix base, const uint16_t* headings,
     const float jitter[2], float ground, float* floor) {
     const OsageRecord* r = &sim->records[record];
@@ -638,6 +639,16 @@ static void Braid(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix bas
     FixLength(s->anchor, &tip, length);
     if (r->depth > 0 && r->parent >= 0)
         Bend(s->anchor, &tip, Osage(sim, r->parent)->anchor, length);
+    // REN (0x0C133F08): the tip pulled by a fifth towards the tip of its child at the last frame, unless the anchor is
+    // far beyond the tip from the child, and set back to its length
+    if (r->child >= 0 && !(s->flags & 0xF0) && IsBody(sim, "REN ")) {
+        Vector3 d = Vector3Subtract(Osage(sim, r->child)->tip, tip);
+        float t = Vector3DotProduct(Vector3Subtract(s->anchor, tip), d) / Vector3DotProduct(d, d);
+        if (t > -0.6f) {
+            tip = Vector3Add(tip, Vector3Scale(d, 0.2f));
+            FixLength(s->anchor, &tip, length);
+        }
+    }
     if (Body(sim, s->anchor, &tip, length, radius))
         s->flags |= 1;
     s->tip = tip;
@@ -1726,6 +1737,10 @@ static void SetupOsage(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
         r->id = (uint16_t)id;
         int32_t parent = mesh->nodes[i].parent;
         r->parent = parent >= 0 ? sim->recordOf[parent] : -1;
+        r->child = -1;
+        // 0x0C131D0E: linked to the record of the parent node if it has the same ID
+        if (r->parent >= 0 && sim->records[r->parent].id == r->id)
+            sim->records[r->parent].child = (int32_t)sim->recordCount;
         r->depth = r->parent >= 0 ? (uint8_t)((sim->records[r->parent].depth + 1) & 0x1F) : 0;
         r->side = r->parent >= 0 ? sim->records[r->parent].side : (uint8_t)(mesh->pose[i].m12 > 0.0f);
         r->front = r->parent >= 0 ? sim->records[r->parent].front : (uint8_t)(mesh->pose[i].m14 > 0.0f);

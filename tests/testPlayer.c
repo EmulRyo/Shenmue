@@ -565,11 +565,12 @@ static void CheckChains(const TestContext* context) {
         uint16_t    id;
         uint32_t    nodes;
         bool        moves;      // 0x83 keeps its pose and pushes the vertices of its mesh out of the head
+        const char* body;       // Simulated as this body, if not NULL (REN has no model in Shenmue I)
     } models[] = {
         { "fub_m", -1, 0x7A, 6, true }, { "ZZEL", 461, 0x7B, 6, true }, { "TOSL", 659, 0x7B, 10, true },
         { "bww_l", -1, 0x7C, 6, true }, { "FLML", 201, 0x7C, 4, true }, { "acs_m", -1, 0x7D, 6, true },
         { "kaz_l", -1, 0x7D, 2, true }, { "MCZL", 661, 0x7D, 5, true }, { "TATM", 251, 0x7E, 4, true },
-        { "syu_m", -1, 0x83, 1, false }, { "SYPM", 585, 0x8D, 16, true },
+        { "syu_m", -1, 0x83, 1, false }, { "SYPM", 585, 0x8D, 16, true }, { "kok_m", -1, 0x78, 8, true, "REN" },
     };
     for (size_t m = 0; m < sizeof(models) / sizeof(models[0]); m++) {
         char path[1024];
@@ -588,7 +589,10 @@ static void CheckChains(const TestContext* context) {
         }
         char body[4] = { 0 };
         for (int i = 0; i < 3; i++)
-            body[i] = (char)toupper((unsigned char)models[m].file[i]);
+            body[i] = (char)toupper((unsigned char)(models[m].body != NULL ? models[m].body : models[m].file)[i]);
+        // The name of the root node, which names the body, replaced
+        if (models[m].body != NULL && model.nodeCount > 0)
+            model.nodes[0].name = 0;
         ClothSim* sim = ClothSim_Create(&model, &mesh, body, 0, 1);
         Matrix* world = malloc(mesh.nodeCount * sizeof(Matrix));
         int32_t tip = LastNode(&mesh, models[m].id), head = LastNode(&mesh, 0xFFBD);
