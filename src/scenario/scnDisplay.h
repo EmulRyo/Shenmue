@@ -114,7 +114,8 @@ typedef struct {
     uint8_t     doors[SCNDISPLAY_DOORS];    // SCNDisplay_Door of each record
     uint32_t    doorWrites;                 // Writes of the state of a door
     bool        mapFollowed;                // The state of the map is followed:
-    SCNMap_State map;                       // At the first frame of the thread of the entry point (its first path)
+    SCNMap_State map;                       // At the end of the thread of the entry point (its first path that ends),
+                                            // else at its first frame
     int8_t      modelSlots[SCNMAP_PACKAGES][SCNMAP_SLOTS]; // Slot of each model of each package of the setup the first
                                             // time its package is loaded, -1 if never
     int8_t      firstScroll;                // The first scroll that the program shows (SCNMAP_SCROLL_*: a number or the

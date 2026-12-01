@@ -1130,8 +1130,11 @@ static void RunThread(Machine* machine, const Root* root) {
         State* path = machine->work[--machine->workCount];
         if (states++ < VM_MAX_STATES && machine->steps < machine->maxSteps) {
             RunPath(machine, path);
-            if (machine->environment != NULL && machine->environment->ended != NULL)
-                machine->environment->ended(machine->environment->context, machine->thread, path->path);
+            if (machine->environment != NULL && machine->environment->ended != NULL) {
+                VM_Memory memory = { machine, path };
+                machine->environment->ended(machine->environment->context, machine->thread, path->path,
+                    path->status == THREAD_ENDED, &memory);
+            }
         }
         RecycleState(machine, path);
     }

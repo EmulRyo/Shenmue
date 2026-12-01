@@ -27,6 +27,7 @@ typedef struct {
     uint32_t                lastThread; // Highest thread settled + 1
     int64_t                 records;    // Offset of the door records in the data, -1 if none
     uint8_t                 doorStates[SCNDISPLAY_DOORS]; // Per door: bit SCNDisplay_Door, at the end of a path
+    bool                    mapEnded;   // The state of the map is the one at the end of the thread of the entry point
 } Context;
 
 static SCNDisplay_Door PathDoor(const PathSlots* slots, uint32_t door) {
@@ -280,7 +281,9 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
     }
 }
 
-// The state of the map at the first frame of the thread of the entry point: that of its first path
+// The state of the map at the first frame of the thread of the entry point: that of its first path. The thread often
+// goes on loading the map after it (e.g. scene/01/ju00 waits for the fade of the screen, then loads its ground MAPN and
+// starts the thread that plays its cutscenes), so when the thread ends, the state at its end (OnEnded) replaces it
 static void SettleMap(Context* c, VM_Memory* memory) {
     SCNDisplay* display = c->display;
     if (display->mapFollowed)
@@ -308,9 +311,13 @@ static void OnSettled(void* context, uint32_t thread, const uint8_t* path, VM_Me
 // The doors are opened and closed after the first frame, and only those of the area of the map where Ryo is (e.g.
 // scene/01/d000 checks the hours every minute, by areas): the state of a door is the one at the end of the paths, open
 // if a path opens it (the paths of the other areas leave it as it starts, closed)
-static void OnEnded(void* context, uint32_t thread, const uint8_t* path) {
-    (void)thread;
+static void OnEnded(void* context, uint32_t thread, const uint8_t* path, bool returned, VM_Memory* memory) {
     Context* c = context;
+    if (thread == 0 && returned && c->map != NULL && !c->mapEnded) {
+        c->mapEnded = true;
+        c->display->mapFollowed = true;
+        SCNMap_Load(c->map, memory, &c->display->map);
+    }
     PathSlots slots;
     memcpy(&slots, path, sizeof(slots));
     for (uint32_t d = 0; d < c->display->doorCount; d++)
