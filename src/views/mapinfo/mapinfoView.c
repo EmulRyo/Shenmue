@@ -442,15 +442,12 @@ void MAPINFOView_Toolbar(void) {
     Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map (the group 0 of the LGHT chunk: its "
         "ambient color and its point lights), else from the camera. The exteriors are always lit from the camera: the game "
         "also lights them by the hour and the weather", KEY_I, &g_mapOptions.scene.lights);
-    MAPINFO_Fog fog;
-    if (MapSceneDate_SkyFile(&g_map.scene) == NULL && !MapSceneDate_Fog(&g_map.scene, &fog))
-        GuiDisable();
     Toolbar_Toggle(ICON_FILETYPE_IMAGE, "Sky", "Draw the sky of the map behind it (SCROLLnn.SPR of the sprite folder): the one of its "
-        "SCRL chunk or of its program, or the one that the game chooses by the hour and the weather of the date. With it, the "
+        "SCRL chunk or of its program, or the one that the game chooses by the hour and the weather of the date; without one, "
+        "the color the game clears the screen with (black unless the program sets it). With it, the "
         "fog and the light that the game sets by the hour and the weather in the maps whose program lets it, or the fog of the "
         "set of the FOG chunk that the program applies", KEY_Y,
         &g_mapOptions.scene.sky);
-    GuiEnable();
     SCNWeather weather;
     if (!MapSceneDate_Weather(&g_map.scene, NULL, INT32_MIN, &weather))
         GuiDisable();

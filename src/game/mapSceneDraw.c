@@ -272,16 +272,41 @@ static const char* ScrollFile(MapScene* scene, int scroll) {
     return NULL;
 }
 
+// The map shows no scroll: in a state of the map, its scroll is none; without one, the map has no SCRL, SCLM nor SENT
+// chunk and its program never calls ScrollSprite (0x0B4) nor SkyWeather (0x175) (e.g. scene/01/yd8s). The game then
+// clears the screen with the clear color of the scroll module, which every map starts at 0 (0x0C099A58, called by
+// 0x0C09A022) and only the scrolls (their first pixel) and BackColors (0x06F, with its flag) change (0x0C09A288)
+static bool HasNoScroll(const MapScene* scene, const SCNMap_State* state) {
+    if (state != NULL)
+        return state->scroll == SCNMAP_SCROLL_NONE;
+    uint32_t value;
+    if (scene->sky.source != SCNSKY_NONE || (MAPINFO_ChunkValue(&scene->file, "SCRL", &value) && (int32_t)value >= 0) ||
+        MAPINFO_FindChunk(&scene->file, "SCLM") != NULL || MAPINFO_FindChunk(&scene->file, "SENT") != NULL)
+        return false;
+    for (uint32_t i = 0; i < scene->program.count; i++) {
+        if (scene->program.references[i].game == SCNGAME_SCROLL || scene->program.references[i].game == SCNGAME_SKY_WEATHER)
+            return false;
+    }
+    return true;
+}
+
 // The sky of the map seen from the camera, in the view, if it is shown: as a state of the map leaves it at a frame (the
 // scroll shown, and the one that appears in a crossfade over it), or as found in the program and the chunks of the map
 // (state NULL, or its scroll not known). Over it the colors of the background that the weather module sets every frame,
-// or else those of the state; below it, the clear color of the state if its flag is set
+// or else those of the state; below it, the clear color of the state if its flag is set. Without a scroll, the view is
+// cleared as the game does (HasNoScroll)
 static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNMap_State* state, int32_t frame) {
     if (!scene->options->sky || (state != NULL && state->skyHidden == SCNMAP_SET))
         return;
+    bool clear = state != NULL && state->clear == SCNMAP_SET && state->clearFlag && state->clearColorSet == SCNMAP_SET;
     const char* name = state != NULL ? ScrollFile(scene, state->scroll) : NULL;
     if (name == NULL)
         name = MapSceneDate_SkyFile(scene);
+    if (name == NULL && HasNoScroll(scene, state)) {
+        uint32_t color = clear ? state->clearColor : 0;
+        DrawRectangleRec(view, (Color) { (uint8_t)(color >> 16), (uint8_t)(color >> 8), (uint8_t)color, 255 });
+        return;
+    }
     char path[1200];
     if (name == NULL || !SkyPath(scene, name, path, sizeof(path)))
         return;
@@ -299,7 +324,6 @@ static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNM
         top = state->backColors[0];
         bottom = state->backColors[2];
     }
-    bool clear = state != NULL && state->clear == SCNMAP_SET && state->clearFlag && state->clearColorSet == SCNMAP_SET;
     if (!SkyRender_Load(&g_skyRender, path))
         return;
     SkyRender_Draw(&g_skyRender, camera, view, scene->sky.offset, top, bottom, 1.0f, clear ? &state->clearColor : NULL);
