@@ -422,6 +422,23 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
     // The pose of the character at that frame, then back to the current time
     float time = player->time;
     bool other = frame != CutscenePlayer_Frame(player);
+    uint32_t index = (uint32_t)(attach - player->program.attaches);
+    if (other && index < player->program.attachCount) {
+        if (player->detached == NULL) {
+            player->detached = malloc(player->program.attachCount * sizeof(Matrix));
+            player->detachedKnown = calloc(player->program.attachCount, sizeof(bool));
+            if (player->detached == NULL || player->detachedKnown == NULL) {
+                free(player->detached);
+                free(player->detachedKnown);
+                player->detached = NULL;
+                player->detachedKnown = NULL;
+            }
+        }
+        if (player->detachedKnown != NULL && player->detachedKnown[index]) {
+            *transform = player->detached[index];
+            return true;
+        }
+    }
     if (other)
         player->time = frame / AUTH_FRAME_RATE;
     if (other || !(player->characterDrawn != NULL && player->characterDrawn(player->drawnContext, (uint32_t)parent)))
@@ -441,6 +458,10 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
         (&local.rotation.x)[v] = attach->angles[v] * 360.0f / 65536.0f;
     }
     *transform = MatrixMultiply(MT5Mesh_NodeMatrix(&local), world);
+    if (other && player->detachedKnown != NULL && index < player->program.attachCount) {
+        player->detached[index] = *transform;
+        player->detachedKnown[index] = true;
+    }
     return true;
 }
 

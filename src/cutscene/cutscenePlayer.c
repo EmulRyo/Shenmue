@@ -124,6 +124,8 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
         IPAC_FreeFiles(&player->placed[i].files);
     }
     free(player->placed);
+    free(player->detached);
+    free(player->detachedKnown);
     if (player->open)
         MT5Render_Free(&player->render);
     free(player->models);

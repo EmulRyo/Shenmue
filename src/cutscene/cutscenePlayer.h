@@ -202,6 +202,10 @@ typedef struct {
     bool            hasMapSetup;
     uint32_t        placedCount;
     CutscenePlayer_Placed* placed;    // Characters placed by the program that the AUTH file doesn't declare
+    // Of each attach call of the program: where it left the character when it was detached (the pose of its parent at
+    // that frame, kept as posing it again would simulate the cloth of the parent back and forth at every frame)
+    Matrix*         detached;
+    bool*           detachedKnown;
     // Set by the user of the player: the character is already in its pose at the time (the view poses those it draws),
     // NULL if none is
     bool            (*characterDrawn)(void* context, uint32_t character);
