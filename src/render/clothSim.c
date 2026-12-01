@@ -160,6 +160,11 @@ typedef struct {
     uint8_t     depth;      // In its chain (+0xE low 5 bits)
     uint8_t     side;       // 1 if at rest on the +X side of the body (+0xE 0x20)
     uint8_t     front;      // 1 if at rest on the +Z side of the body (+0xE 0x40)
+    // 0x83: the vertices of its mesh (position and normal, +0xF8), their number and their moved positions and normals
+    // in the state (float [6 * vertexCount])
+    float*      original;
+    uint32_t    vertexCount;
+    size_t      outAt;
 } OsageRecord;
 
 // What changes each frame
@@ -181,6 +186,10 @@ typedef struct {
     float       scale;      // +0xB4
     float       chainScale; // +0xB8
     float       turn;       // +0xBC
+    // +0xA4 to +0xEB for the chains 0x7A to 0x7C: the angles X and Z (degrees) of the last 9 frames, the first one of
+    // this frame; for 0x8D: its offset, the lowest and highest heights of the anchor and the frames since them, the
+    // height and the half period of its bounce
+    float       work[18];
     Matrix      matrix;     // +0x10, in the map
     Matrix      model;      // The same in the space of the model
 } OsageState;
@@ -249,7 +258,7 @@ struct ClothSim {
     int32_t         hands[2];   // 0xFFBE (side 0) and 0xFFBF (side 1)
     char            name[5];    // Of the body for the chains (+0 of the component): three letters and a space, or JOJL, JOJM
     const int8_t    (*osageSpheres)[4]; // Of the body (0x0C1321F0)
-    bool            windy;      // Has nodes 0x79 or 0x81, which sway with the gusts of the wind
+    bool            windy;      // Has nodes 0x79, 0x7C, 0x7E or 0x81, which sway with the gusts of the wind
     // The panels
     uint32_t        panelCount;
     ClothPanel*     panels;
@@ -828,8 +837,430 @@ static void SwayHair(ClothSim* sim, int32_t record, const int32_t rotation[3], M
     s->moved = 1;
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The step of the chains (0x0C13258C and its walker 0x0C132F9C)
+// The heading of a node of a chain at rest: entry of the part of the body and turn, by its ID (0x0C131F9C)
+static uint16_t RestHeading(ClothSim* sim, int32_t record, const uint16_t* headings) {
+    switch (sim->records[record].id) {
+    case 0x78: return HeadingOf(sim, record, headings, 0, 0x8000);
+    case 0x7A: return HeadingOf(sim, record, headings, 2, 0x8000);
+    case 0x7B: case 0x7D: return HeadingOf(sim, record, headings, 1, 0x8000);
+    case 0x79: case 0x7C: case 0x7E: return HeadingOf(sim, record, headings, 0, 0);
+    default: return HeadingOf(sim, record, headings, 1, 0);
+    }
+}
+
+// The angles X and Z of the last frames (+0xA4 of the chains 0x7A to 0x7C) move back by a frame (0x0C1348F8)
+static void ShiftAngles(OsageState* s) {
+    memmove(&s->work[2], &s->work[0], 16 * sizeof(float));
+}
+
+// The amplitudes go down to their targets by a step, or up to them at once (0x7A and 0x7B)
+static void FollowAmplitudes(OsageState* s, float step, float targetA, float targetB) {
+    const float targets[2] = { targetA, targetB };
+    for (int i = 0; i < 2; i++)
+        s->amplitudes[i] = s->amplitudes[i] > targets[i] ? fmaxf(s->amplitudes[i] - step, 0.0f) : targets[i];
+}
+
+// Capsules of the body (first sphere, number of spheres) that a swinging node can't enter
+typedef struct {
+    uint8_t     count;
+    uint8_t     capsules[6][2];
+} OsageCapsules;
+
+// Whether the tip is in one of the capsules (pushed out of the first one it is in)
+static bool InCapsules(const ClothSim* sim, const OsageCapsules* c, Vector3* tip, float radius) {
+    for (uint32_t i = 0; i < c->count; i++) {
+        uint32_t first = c->capsules[i][0];
+        if (Capsule(&sim->sphereCenters[first], &sim->sphereRadii[first], c->capsules[i][1], tip, radius))
+            return true;
+    }
+    return false;
+}
+
+static bool SwingHits(const ClothSim* sim, OsageState* s, float angle, Vector3 child, const OsageCapsules* c,
+    float radius) {
+    Vector3 tip = Swing(s, angle, child, 1.0f);
+    return InCapsules(sim, c, &tip, radius);
+}
+
+// A swinging node in the capsules goes down by 10 degrees until it leaves them (down to -120), then up by 1 degree until
+// it touches them (up to top), then down by 0.1 degree out of them (0x0C134C02, 0x0C135A4E)
+static void LowerOutOf(const ClothSim* sim, OsageState* s, float angle, Vector3 child, const OsageCapsules* c,
+    float radius, float top) {
+    if (!SwingHits(sim, s, angle, child, c, radius))
+        return;
+    s->flags |= 1;
+    while (SwingHits(sim, s, angle, child, c, radius)) {
+        angle -= 10.0f;
+        if (angle < -120.0f)
+            break;
+    }
+    while (!SwingHits(sim, s, angle, child, c, radius)) {
+        angle += 1.0f;
+        if (angle > top)
+            break;
+    }
+    while (SwingHits(sim, s, angle, child, c, radius)) {
+        angle -= 0.1f;
+        if (angle < -120.0f)
+            break;
+    }
+}
+
+// The same upwards (0x0C1350CE): up by 10 degrees until out (up to top), down by 1 degree until in, up by 0.1 out
+static float RaiseOutOf(const ClothSim* sim, OsageState* s, float angle, Vector3 child, const OsageCapsules* c,
+    float radius, float top) {
+    if (!SwingHits(sim, s, angle, child, c, radius))
+        return angle;
+    s->flags |= 1;
+    while (SwingHits(sim, s, angle, child, c, radius)) {
+        angle += 10.0f;
+        if (angle > top)
+            break;
+    }
+    while (!SwingHits(sim, s, angle, child, c, radius)) {
+        angle -= 1.0f;
+        if (angle < -120.0f)
+            break;
+    }
+    while (SwingHits(sim, s, angle, child, c, radius)) {
+        angle += 0.1f;
+        if (angle > top)
+            break;
+    }
+    return angle;
+}
+
+// The position of the child of a node (the node itself if it has none), in its space
+static Vector3 ChildPosition(const MT5Mesh* mesh, int32_t node) {
+    int32_t child = FirstChild(mesh, node);
+    return mesh->nodes[child >= 0 ? child : node].position;
+}
+
+// The root of a chain swings backwards by the speed of its anchor, X always forwards (negative): the angles go to +0xA4
+static void SwingBack(OsageState* s, const float jitter[2], float targetA, float targetB, float step) {
+    FollowAmplitudes(s, step, targetA, targetB);
+    StepPhases(s, jitter, 15.0f, -20.0f);
+    s->work[0] = -fabsf(s->amplitudes[0] * SinDegrees(s->phases[0]));
+    s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+}
+
+// The chains 0x7A (0x0C1348C4), at the waist of IWA, IWO, FUK, FUB, FUC, FUD, JKA, JKB and YKW: the root swings with the
+// speed of its anchor, the other nodes take the angles of their parent some frames before; they swing from the anchor
+// turned by the heading of the pelvis and go out of the capsules of the hips and the thighs
+static void Hang(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix current, const uint16_t* headings,
+    const float jitter[2]) {
+    static const OsageCapsules hips = { 3, { { 20, 4 }, { 24, 2 }, { 26, 2 } } };
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    s->heading = HeadingOf(sim, record, headings, 2, 0x8000);
+    s->anchor = Origin(current);
+    ShiftAngles(s);
+    if (r->depth == 0 || r->parent < 0) {
+        float speed = Speed(s);
+        if (IsBody(sim, "HGC "))
+            SwingBack(s, jitter, fminf(speed * 12.0f, 30.0f), fminf(speed * 9.0f, 30.0f), 0.2f);
+        else
+            SwingBack(s, jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
+    }
+    else {
+        // The frames before (0x0C134AC0)
+        int a = 5, b = 5;
+        if (IsBody(sim, "JKA IWA JKB FUB HGC FUC FUD FUK IWO "))
+            a = 3, b = 2;
+        else if (IsBody(sim, "TOG "))
+            a = 2, b = 1;
+        const OsageState* p = Osage(sim, r->parent);
+        s->work[0] = p->work[a * 2];
+        s->work[1] = p->work[b * 2 + 1];
+    }
+    s->angles[1] = s->heading;
+    s->angles[2] = DegreesAngle(s->work[1]);
+    LowerOutOf(sim, s, s->work[0], ChildPosition(mesh, r->node), &hips, 0.01f, 0.0f);
+}
+
+// The chains 0x7B (0x0C134DB8), of TOS and ZZE: as 0x7A, from the heading of the torso, which they follow slowly, and
+// out of the capsules of the upper arms; the first two nodes of TOS also rise up to 90 degrees until they touch the body
+// (torso, shoulders, hips and thighs) and stay out of it
+static void Dreadlock(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix current, const uint16_t* headings,
+    const float jitter[2]) {
+    static const OsageCapsules arms = { 2, { { 16, 2 }, { 18, 2 } } };
+    static const OsageCapsules body = { 6, { { 4, 4 }, { 8, 2 }, { 10, 2 }, { 20, 4 }, { 24, 2 }, { 26, 2 } } };
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    uint16_t old = s->heading;
+    s->heading = HeadingOf(sim, record, headings, 1, 0x8000);
+    s->anchor = Origin(current);
+    ShiftAngles(s);
+    if (r->depth == 0 || r->parent < 0) {
+        float speed = Speed(s);
+        SwingBack(s, jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
+    }
+    else {
+        const OsageState* p = Osage(sim, r->parent);
+        s->work[0] = p->work[10];
+        s->work[1] = p->work[11];
+    }
+    float top = 0.0f;
+    // ZZE: turned aside by 30 degrees (40 for the second node) when the thigh is raised (0x0C134F96)
+    if (IsBody(sim, "ZZE ") && sim->sphereCenters[25].y > sim->sphereCenters[24].y) {
+        int32_t turn = r->depth == 1 ? 0x1C71 : 0x1555;
+        s->heading = (uint16_t)(s->heading + (r->side ? -turn : turn));
+    }
+    else if (IsBody(sim, "TOS ") && r->depth < 2)
+        top = 90.0f;
+    // The heading follows by a tenth of the difference, at most 18 when small (0x0C134FDE); the difference isn't wrapped
+    int32_t delta = (int32_t)s->heading - (int32_t)old;
+    if (delta > 0xB6 || delta < -0xB6)
+        delta /= 10;
+    else
+        delta = delta > 18 ? 18 : delta < -18 ? -18 : delta;
+    s->heading = (uint16_t)(old + delta);
+    s->angles[1] = s->heading;
+    s->angles[2] = DegreesAngle(s->work[1]);
+    Vector3 child = ChildPosition(mesh, r->node);
+    float angle = RaiseOutOf(sim, s, s->work[0], child, &arms, 0.015f, top);
+    if (top > 0.0f) {
+        // 0x0C135210: raised by 10 degrees above the top unless already in the body (the tip isn't moved meanwhile)
+        Vector3 tip = Swing(s, angle, child, 1.0f);
+        while (!InCapsules(sim, &body, &tip, 0.015f)) {
+            angle += 10.0f;
+            if (angle > top)
+                break;
+        }
+        LowerOutOf(sim, s, angle, child, &body, 0.015f, top);
+    }
+}
+
+// The pose of the node turned by the angles X and Z (degrees)
+static void SwayPose(OsageState* s, Matrix current, const int32_t rotation[3], float x, float z) {
+    memcpy(s->angles, rotation, sizeof(s->angles));
+    s->angles[0] += DegreesAngle(x);
+    s->angles[2] += DegreesAngle(z);
+    s->matrix = Mul(current, RotXYZ(s->angles));
+    s->moved = 1;
+}
+
+// The chains 0x7C (0x0C13569C), of BWW, FLM and HSB: the root sways with the speed of its anchor and the wind, the other nodes
+// take the angles of their parent 6 frames before; all keep the pose of their node turned by those angles
+static void Ribbon(ClothSim* sim, int32_t record, Matrix current, const int32_t rotation[3], const uint16_t* headings,
+    const float jitter[2], float wind) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    s->heading = HeadingOf(sim, record, headings, 0, 0);
+    s->anchor = Origin(current);
+    ShiftAngles(s);
+    if (r->depth == 0 || r->parent < 0) {
+        float speed = Speed(s);
+        if (IsBody(sim, "REN ")) {
+            float w = fminf(wind, 1.5f);
+            StepAmplitudes(s, 0.2f, 0.2f, (speed + w) * 0.8f, (speed + w) * 1.2f);
+        }
+        else
+            StepAmplitudes(s, 0.2f, 0.2f, speed + wind, speed + wind);
+        StepPhases(s, jitter, 10.0f, -15.0f);
+        s->work[0] = s->amplitudes[0] * SinDegrees(s->phases[0]);
+        s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    }
+    else {
+        const OsageState* p = Osage(sim, r->parent);
+        float scale = IsBody(sim, "REN ") ? 1.2f : 1.0f;
+        s->work[0] = p->work[12] * scale;
+        s->work[1] = p->work[13] * scale;
+    }
+    SwayPose(s, current, rotation, s->work[0], s->work[1]);
+}
+
+// The chains 0x7D (0x0C135896), of ACS, KAZ and MCZ: the root (the node below for REN) swings backwards by the speed of its anchor from the
+// heading of the torso, with the phases of the root for its child, out of the capsule of the torso; the other nodes keep
+// their pose, but the last one, which sways with the speed of its anchor
+static void Tail(ClothSim* sim, int32_t record, const MT5Mesh* mesh, Matrix current, const int32_t rotation[3],
+    const uint16_t* headings, const float jitter[2]) {
+    static const OsageCapsules torso = { 1, { { 4, 4 } } };
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    s->heading = HeadingOf(sim, record, headings, 1, 0x8000);
+    s->anchor = Origin(current);
+    float speed = Speed(s);
+    int root = IsBody(sim, "REN ") ? 1 : 0;
+    const OsageState* p = r->parent >= 0 ? Osage(sim, r->parent) : NULL;
+    if (r->depth == root || r->depth == root + 1) {
+        StepAmplitudes(s, 0.2f, 0.2f, speed * 6.0f, speed * 4.0f);
+        if (r->depth == root || p == NULL)
+            StepPhases(s, jitter, 20.0f, -30.0f);
+        else
+            memcpy(s->phases, p->phases, sizeof(s->phases));
+        float x = -fabsf(s->amplitudes[0] * SinDegrees(s->phases[0]));
+        s->work[0] = x;
+        s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+        s->angles[1] = s->heading;
+        s->angles[2] = DegreesAngle(s->work[1]);
+        LowerOutOf(sim, s, x, ChildPosition(mesh, r->node), &torso, 0.01f, 0.0f);
+        return;
+    }
+    if (FirstChild(mesh, r->node) >= 0) {
+        // 0x0C135B54
+        if (r->depth != 0 && p != NULL)
+            memcpy(s->phases, p->phases, sizeof(s->phases));
+        SwayPose(s, current, rotation, 0.0f, 0.0f);
+        return;
+    }
+    StepAmplitudes(s, 0.2f, 0.2f, speed * 8.0f, speed * 8.0f);
+    if (p != NULL)
+        memcpy(s->phases, p->phases, sizeof(s->phases));
+    s->work[0] = s->amplitudes[0] * SinDegrees(s->phases[0]);
+    s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    SwayPose(s, current, rotation, s->work[0], s->work[1]);
+}
+
+// The chains 0x7E (0x0C135C58), of TAT: they sway with the speed of their anchor and the wind, the root from its anchor turned
+// by the heading of the head, the other nodes with the phases of their parent from the pose of their node
+static void Flap(ClothSim* sim, int32_t record, Matrix current, const int32_t rotation[3], const uint16_t* headings,
+    const float jitter[2], float wind) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    s->heading = HeadingOf(sim, record, headings, 0, 0);
+    s->anchor = Origin(current);
+    float speed = Speed(s);
+    if (r->depth == 0 || r->parent < 0) {
+        float target = 2.0f * wind + 5.0f * speed;
+        StepAmplitudes(s, 0.2f, 0.2f, target, target);
+        StepPhases(s, jitter, 20.0f, -30.0f);
+        s->work[0] = s->amplitudes[0] * SinDegrees(s->phases[0]);
+        s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+        s->angles[0] = DegreesAngle(s->work[0]);
+        s->angles[1] = s->heading;
+        s->angles[2] = DegreesAngle(s->work[1]);
+        s->matrix = Mul(Mul(Mul(Translate(s->anchor), RotY(s->angles[1])), RotX(s->angles[0])), RotZ(s->angles[2]));
+        s->moved = 1;
+        return;
+    }
+    float target = 2.0f * wind + 12.0f * speed;
+    StepAmplitudes(s, 0.2f, 0.2f, target, target);
+    memcpy(s->phases, Osage(sim, r->parent)->phases, sizeof(s->phases));
+    s->work[0] = s->amplitudes[0] * SinDegrees(s->phases[0]);
+    s->work[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    SwayPose(s, current, rotation, s->work[0], s->work[1]);
+}
+
+// The nodes 0x83 (0x0C136C70), at the back of the neck of SYU and YAB: they keep their pose, and the vertices of their
+// mesh are pushed out of the first sphere of the head
+static void Hood(ClothSim* sim, int32_t record, Matrix current, const int32_t rotation[3], const uint16_t* headings) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    s->heading = HeadingOf(sim, record, headings, 1, 0);
+    s->anchor = Origin(current);
+    SwayPose(s, current, rotation, 0.0f, 0.0f);
+    if (r->original == NULL)
+        return;
+    Vector3 center = Point(MatrixInvert(s->matrix), sim->sphereCenters[0]);
+    float radius = sim->sphereRadii[0];
+    float* out = STATE(sim, float, r->outAt);
+    for (uint32_t v = 0; v < r->vertexCount; v++) {
+        Vector3 d = Vector3Subtract((Vector3) { r->original[v * 6], r->original[v * 6 + 1], r->original[v * 6 + 2] },
+            center);
+        float l = fmaxf(Length(d), 0.0001f);
+        if (radius > l)
+            d = Vector3Scale(d, radius / l);
+        out[v * 3] = center.x + d.x;
+        out[v * 3 + 1] = center.y + d.y;
+        out[v * 3 + 2] = center.z + d.z;
+    }
+}
+
+// The nodes 0x8D (0x0C1367E4), of the bodies SYE, SYJ, SYP and CHJ: they keep their pose, the root moved aside by up to
+// 5 mm at the rhythm of the bounce of its anchor (the time between its lowest and its highest heights), across by its
+// height and forwards by its speed
+static void Bounce(ClothSim* sim, int32_t record, Matrix current, const int32_t rotation[3], const uint16_t* headings) {
+    const OsageRecord* r = &sim->records[record];
+    OsageState* s = Osage(sim, record);
+    float* w = s->work;
+    s->heading = HeadingOf(sim, record, headings, 1, 0);
+    s->anchor = Origin(current);
+    // The speed forwards, measured every 6 frames, with its sign
+    if (s->flags & 0xF0) {
+        s->count = 6;
+        s->sum.x = 0.0f;
+        s->speed = 0.0f;
+    }
+    else {
+        float a = Radians(s->heading);
+        s->sum.x += (s->anchor.x - s->previous.x) * cosf(a) - (s->anchor.z - s->previous.z) * sinf(a);
+        if (--s->count <= 0) {
+            s->count = 6;
+            s->speed = 5.0f * s->sum.x;
+            s->sum.x = 0.0f;
+        }
+    }
+    float speed = s->speed;
+    s->previous = s->anchor;
+    // The lowest (+0xAC) and highest (+0xBC) heights, the frames since them (+0xB4, +0xC4) and whether they are new
+    if (w[2] > s->anchor.y) {
+        w[2] = s->anchor.y;
+        w[4] = 0.0f;
+        w[5] = 1.0f;
+    }
+    if (s->anchor.y > w[6]) {
+        w[6] = s->anchor.y;
+        w[8] = 0.0f;
+        w[9] = 1.0f;
+    }
+    w[4] += 1.0f;
+    w[8] += 1.0f;
+    bool turned = false;
+    if (w[4] >= 4.0f && w[5] > 0.0f) {
+        w[10] = w[6] - w[2];
+        w[6] = -10000.0f;
+        s->phases[0] = 180.0f;
+        w[5] = -1.0f;
+        turned = true;
+    }
+    if (w[8] >= 4.0f && w[9] > 0.0f) {
+        w[10] = w[6] - w[2];
+        w[2] = 10000.0f;
+        s->phases[0] = 0.0f;
+        w[9] = -1.0f;
+        turned = true;
+    }
+    if (turned) {
+        // The height (+0xDC) and the half period (+0xE4) of a bounce of less than 30 cm in 3 to 20 frames
+        w[12] = fabsf(w[8] - w[4]);
+        if (w[10] >= 0.0f && w[10] < 0.3f && w[12] >= 3.0f && w[12] < 20.0f) {
+            w[14] = w[10];
+            w[16] = w[12];
+        }
+        else
+            w[14] = 0.0f;
+    }
+    float scale = 0.0f, top = 0.0f;
+    if (IsBody(sim, "SYE SYJ SYP "))
+        scale = 0.05f, top = 0.005f;
+    else if (IsBody(sim, "CHJ "))
+        scale = 0.13f, top = 0.005f;
+    float t = 0.0f;
+    for (int i = 0; i < 2; i++) {
+        t = (i == 0 ? w[14] : t > 0.0f ? fabsf(speed) : 0.0f) * scale;
+        t = t < 0.0005f ? 0.0f : fminf(t, top);
+        if (t > s->amplitudes[i])
+            s->amplitudes[i] = fminf(s->amplitudes[i] + 0.001f, t);
+        else if (s->amplitudes[i] > t)
+            s->amplitudes[i] = fmaxf(s->amplitudes[i] - 0.0005f, t);
+    }
+    float period = w[16] * 2.0f;
+    if (period < 6.0f)
+        period = 12.0f;
+    if (period > 40.0f)
+        period = 40.0f;
+    for (int i = 0; i < 2; i++) {
+        s->phases[i] += 360.0f / period;
+        if (s->phases[i] >= 360.0f)
+            s->phases[i] -= 360.0f;
+    }
+    w[0] = s->amplitudes[0] * SinDegrees(s->phases[0]);
+    w[1] = s->amplitudes[1] * SinDegrees(s->phases[1]);
+    if (r->depth == 0)
+        current = Mul(current, Translate((Vector3) { w[0], 0.0f, w[1] }));
+    SwayPose(s, current, rotation, 0.0f, 0.0f);
+}
 
 // The matrix of each node in the map, with those moved by the chains and their children: work, moved (per node)
 static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground,
@@ -880,7 +1311,7 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
         if (!s->started) {
             // First frame: the node at rest
             s->started = 1;
-            s->heading = HeadingOf(sim, record, headings, r->id == 0x81 ? 1 : 0, r->id == 0x78 ? 0x8000 : 0);
+            s->heading = RestHeading(sim, record, headings);
             s->anchor = Origin(current);
             s->previous = s->anchor;
             memcpy(s->angles, rotation, sizeof(rotation));
@@ -892,14 +1323,21 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
         else {
             const float jitter[2] = { Random(sim) * 5.0f - 2.5f, Random(sim) * 5.0f - 2.5f };
             s->moved = 0;
-            if (r->id == 0x78)
-                Braid(sim, record, mesh, base, headings, jitter, ground, &floor);
-            else if (r->id == 0x81)
-                Sleeve(sim, record, mesh, world, base, headings, jitter, wind);
-            else {
+            switch (r->id) {
+            case 0x78: Braid(sim, record, mesh, base, headings, jitter, ground, &floor); break;
+            case 0x79:
                 s->heading = HeadingOf(sim, record, headings, 0, 0);
                 s->anchor = Origin(current);
                 SwayHair(sim, record, rotation, current, headings, jitter, wind, &share);
+                break;
+            case 0x7A: Hang(sim, record, mesh, current, headings, jitter); break;
+            case 0x7B: Dreadlock(sim, record, mesh, current, headings, jitter); break;
+            case 0x7C: Ribbon(sim, record, current, rotation, headings, jitter, wind); break;
+            case 0x7D: Tail(sim, record, mesh, current, rotation, headings, jitter); break;
+            case 0x7E: Flap(sim, record, current, rotation, headings, jitter, wind); break;
+            case 0x81: Sleeve(sim, record, mesh, world, base, headings, jitter, wind); break;
+            case 0x83: Hood(sim, record, current, rotation, headings); break;
+            case 0x8D: Bounce(sim, record, current, rotation, headings); break;
             }
             if (s->moved) {
                 if (s->flags & 0xF0)
@@ -908,7 +1346,7 @@ static void StepOsage(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, M
             else {
                 // 0x0C136D6E: at rest, following the body
                 s->flags |= 0x80;
-                s->heading = HeadingOf(sim, record, headings, r->id == 0x81 ? 1 : 0, r->id == 0x78 ? 0x8000 : 0);
+                s->heading = RestHeading(sim, record, headings);
                 s->anchor = Origin(current);
                 memcpy(s->angles, rotation, sizeof(rotation));
                 s->matrix = Mul(current, RotXYZ(rotation));
@@ -1244,8 +1682,10 @@ static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, floa
 // The setup
 
 // The nodes of the chains whose handlers are known: the braids 0x78, the nodes 0x79 and the sleeves 0x81
+// The nodes of the chains that have a handler (0x0C2A6E38, without 0x41, which has none, and 0x7F, 0x80 and 0x82, which
+// no model has)
 static bool IsOsageID(uint32_t id) {
-    return id == 0x78 || id == 0x79 || id == 0x81;
+    return (id >= 0x78 && id <= 0x7E) || id == 0x81 || id == 0x83 || id == 0x8D;
 }
 
 // The name of the body of the chains (+0 of the component, 0x0C131968): the first three letters of the name of the model
@@ -1269,7 +1709,9 @@ static void SetupOsageBody(ClothSim* sim, const MT5_Model* model, const char* bo
     }
 }
 
-static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
+static float* NodeVertices(const MT5_Node* node);
+
+static void SetupOsage(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mesh) {
     sim->records = calloc(mesh->nodeCount + 1, sizeof(OsageRecord));
     sim->recordOf = malloc((mesh->nodeCount + 1) * sizeof(int32_t));
     if (sim->records == NULL || sim->recordOf == NULL)
@@ -1287,7 +1729,11 @@ static void SetupOsage(ClothSim* sim, const MT5Mesh* mesh) {
         r->depth = r->parent >= 0 ? (uint8_t)((sim->records[r->parent].depth + 1) & 0x1F) : 0;
         r->side = r->parent >= 0 ? sim->records[r->parent].side : (uint8_t)(mesh->pose[i].m12 > 0.0f);
         r->front = r->parent >= 0 ? sim->records[r->parent].front : (uint8_t)(mesh->pose[i].m14 > 0.0f);
-        sim->windy = sim->windy || id == 0x79 || id == 0x81;
+        sim->windy = sim->windy || id == 0x79 || id == 0x7C || id == 0x7E || id == 0x81;
+        if (id == 0x83 && i < model->nodeCount && model->nodes[i].vertexCount > 0) {
+            r->original = NodeVertices(&model->nodes[i]);
+            r->vertexCount = r->original != NULL ? model->nodes[i].vertexCount : 0;
+        }
         sim->recordOf[i] = (int32_t)sim->recordCount++;
     }
     for (int i = 0; i < CLOTHSIM_SPHERES; i++)
@@ -1569,7 +2015,7 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
     sim->nodeCount = mesh->nodeCount;
     sim->hips = -1;
     SetupOsageBody(sim, model, body);
-    SetupOsage(sim, mesh);
+    SetupOsage(sim, model, mesh);
     SetupCloth(sim, model, mesh, body, variant);
     if (sim->recordCount == 0 && sim->panelCount == 0) {
         ClothSim_Free(sim);
@@ -1585,6 +2031,16 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
     size += 2 * sizeof(float);
     sim->resetAt = size;
     size += 4;
+    uint32_t hoods = 0;
+    for (uint32_t r = 0; r < sim->recordCount; r++) {
+        OsageRecord* record = &sim->records[r];
+        if (record->original == NULL)
+            continue;
+        size = (size + 15) & ~(size_t)15;
+        record->outAt = size;
+        size += 6 * record->vertexCount * sizeof(float);
+        hoods++;
+    }
     for (uint32_t p = 0; p < sim->panelCount; p++) {
         ClothPanel* panel = &sim->panels[p];
         uint32_t cells = panel->levels * panel->elems;
@@ -1605,7 +2061,7 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
     sim->stateSize = (size + 15) & ~(size_t)15;
     sim->state = calloc(1, sim->stateSize);
     sim->initial = malloc(sim->stateSize);
-    sim->replaced = calloc(2 * sim->panelCount + 1, sizeof(MT5Mesh_Replaced));
+    sim->replaced = calloc(2 * sim->panelCount + hoods + 1, sizeof(MT5Mesh_Replaced));
     if (sim->state == NULL || sim->initial == NULL || sim->replaced == NULL) {
         ClothSim_Free(sim);
         return NULL;
@@ -1618,6 +2074,16 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
         s->matrix = s->model = MatrixIdentity();
         s->phases[0] = Random(sim) * 360.0f;
         s->phases[1] = Random(sim) * 360.0f;
+        const OsageRecord* record = &sim->records[r];
+        if (record->original != NULL) {
+            float* out = STATE(sim, float, record->outAt);
+            for (uint32_t v = 0; v < record->vertexCount; v++) {
+                memcpy(&out[v * 3], &record->original[v * 6], 3 * sizeof(float));
+                memcpy(&out[(record->vertexCount + v) * 3], &record->original[v * 6 + 3], 3 * sizeof(float));
+            }
+            sim->replaced[sim->replacedCount++] = (MT5Mesh_Replaced) { (uint32_t)record->node, record->vertexCount, out,
+                &out[record->vertexCount * 3] };
+        }
     }
     for (uint32_t p = 0; p < sim->panelCount; p++) {
         ClothPanel* panel = &sim->panels[p];
@@ -1657,6 +2123,8 @@ void ClothSim_Free(ClothSim* sim) {
     free(sim->panels);
     free(sim->clothSpheres);
     free(sim->clothCenters);
+    for (uint32_t r = 0; sim->records != NULL && r < sim->recordCount; r++)
+        free(sim->records[r].original);
     free(sim->records);
     free(sim->recordOf);
     free(sim->state);

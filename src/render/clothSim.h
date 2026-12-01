@@ -17,7 +17,10 @@
 //   sway with the speed of the arms and the turn of the hands. The chains 0x78 and 0x79 of every body take the
 //   parameters of their body (gravity, damping, length, radius, swing or rigid root, how much they sway with the speed
 //   of the head or the gusts of the wind), and the capsules of their body; the sleeves 0x81 of the other bodies sway
-//   with the speed of the arms and the wind. The other chains (0x7A to 0x8D) keep the pose of their file.
+//   with the speed of the arms and the wind. The chains 0x7A and 0x7B swing back with the speed of their root, the
+//   nodes below repeating the angles of their parent some frames later, out of capsules of the body; 0x7C, 0x7D and
+//   0x7E sway with the speed and the wind (0x7D swings at its root, out of the torso); the meshes of the nodes 0x83 are
+//   pushed out of the head; the nodes 0x8D move aside by a few millimetres at the rhythm of the bounce of the body.
 // - The cloth panels 0xFFB6 to 0xFFBA (CLMD component, setup 0x0C0ADC9A, run by 0x0C0AE936 when the node is drawn, e.g.
 //   the robe of Lan Di, the skirt of Nozomi): the vertices of the mesh make a grid of rows hanging from the first one,
 //   which follows the body; each frame every row falls from the one above with half the speed of that one and a step
@@ -82,7 +85,8 @@ void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matr
 // Puts the nodes moved at the last frame in a pose of the body (world: of the frame, or a little later), with their
 // children
 void ClothSim_Apply(const ClothSim* sim, const MT5Mesh* mesh, Matrix* world);
-// The vertices of the meshes moved at the last frame (the cloth panels and their twins), in the space of their nodes.
+// The vertices of the meshes moved at the last frame (the cloth panels and their twins, the nodes 0x83), in the space of
+// their nodes.
 // Returns their number of nodes; replaced points to them
 uint32_t ClothSim_Replaced(const ClothSim* sim, const MT5Mesh_Replaced** replaced);
 // The spheres that push the panels at the last frame, in the map (x, y, z, radius). Returns their number, up to max

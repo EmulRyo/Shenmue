@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -5,6 +6,7 @@
 #include <raylib.h>
 #include <raymath.h>
 #include "core/path.h"
+#include "formats/archive/afs.h"
 #include "core/thread.h"
 #include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutscenePlayer.h"
@@ -533,12 +535,128 @@ static void CheckBraids(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The other chains (0x7A to 0x7E, 0x83): bodies walking forwards and bouncing in their pose at rest, the head nodding,
+// from the files of the characters. Each moves the nodes of its chains, which stay finite and near the body; the head
+// pushes the vertices of the mesh of 0x83
+// The first model of an entry of scene/01/stream/humans.afs that has a node with the ID
+static bool LoadStreamModel(const TestContext* context, uint32_t entry, uint16_t id, MT5_Model* model) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/stream/humans.afs", context->content);
+    size_t size = 0;
+    uint32_t count = 0;
+    uint8_t* data = AFS_LoadEntry(path, entry, &size, &count);
+    bool found = false;
+    for (size_t at = 0; data != NULL && at + 4 <= size && !found; at += 4) {
+        if (memcmp(&data[at], "HRCM", 4) != 0 || !MT5_LoadFromMemory(&data[at], size - at, "humans.afs", model))
+            continue;
+        for (uint32_t i = 0; i < model->nodeCount && !found; i++)
+            found = (model->nodes[i].id & 0xFFFF) == id;
+        if (!found)
+            MT5_Free(model);
+    }
+    free(data);
+    return found;
+}
+
+static void CheckChains(const TestContext* context) {
+    static const struct {
+        const char* file;       // Of scene/01/model/chara, else the model is in an entry of humans.afs
+        int32_t     entry;
+        uint16_t    id;
+        uint32_t    nodes;
+        bool        moves;      // 0x83 keeps its pose and pushes the vertices of its mesh out of the head
+    } models[] = {
+        { "fub_m", -1, 0x7A, 6, true }, { "ZZEL", 461, 0x7B, 6, true }, { "TOSL", 659, 0x7B, 10, true },
+        { "bww_l", -1, 0x7C, 6, true }, { "FLML", 201, 0x7C, 4, true }, { "acs_m", -1, 0x7D, 6, true },
+        { "kaz_l", -1, 0x7D, 2, true }, { "MCZL", 661, 0x7D, 5, true }, { "TATM", 251, 0x7E, 4, true },
+        { "syu_m", -1, 0x83, 1, false }, { "SYPM", 585, 0x8D, 16, true },
+    };
+    for (size_t m = 0; m < sizeof(models) / sizeof(models[0]); m++) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/scene/01/model/chara/%s.mt5", context->content, models[m].file);
+        MT5_Model model;
+        MT5Mesh mesh = { 0 };
+        if (models[m].entry >= 0 ? !LoadStreamModel(context, (uint32_t)models[m].entry, models[m].id, &model) :
+            !MT5_Load(path, &model)) {
+            CHECK(false, "%s.mt5 loaded", models[m].file);
+            continue;
+        }
+        if (!MT5Mesh_Build(&model, &mesh)) {
+            CHECK(false, "%s.mt5 built", models[m].file);
+            MT5_Free(&model);
+            continue;
+        }
+        char body[4] = { 0 };
+        for (int i = 0; i < 3; i++)
+            body[i] = (char)toupper((unsigned char)models[m].file[i]);
+        ClothSim* sim = ClothSim_Create(&model, &mesh, body, 0, 1);
+        Matrix* world = malloc(mesh.nodeCount * sizeof(Matrix));
+        int32_t tip = LastNode(&mesh, models[m].id), head = LastNode(&mesh, 0xFFBD);
+        uint32_t nodes = sim != NULL ? ClothSim_ChainNodes(sim) : 0;
+        CHECK(nodes >= models[m].nodes, "%s: %u nodes of chains (expected at least %u)", models[m].file, nodes,
+            models[m].nodes);
+        float moved = 0.0f, farthest = 0.0f;
+        uint32_t pushed = 0;
+        bool finite = true;
+        for (uint32_t frame = 0; frame < 120 && sim != NULL && world != NULL && tip >= 0; frame++) {
+            for (uint32_t i = 0; i < mesh.nodeCount; i++)
+                world[i] = mesh.pose[i];
+            // The head nods and turns around its origin, up to 60 degrees
+            if (head >= 0) {
+                Vector3 o = Vector3Transform(Vector3Zero(), world[head]);
+                Matrix turn = MatrixMultiply(MatrixMultiply(MatrixTranslate(-o.x, -o.y, -o.z),
+                    MatrixRotateXYZ((Vector3) { 1.0f * sinf(frame * 0.1f), 0.0f, 1.0f * sinf(frame * 0.07f) })),
+                    MatrixTranslate(o.x, o.y, o.z));
+                world[head] = MatrixMultiply(world[head], turn);
+            }
+            // A point 10 cm from the origin of the last node, that also shows its turns
+            const Vector3 point = { 0.1f, 0.1f, 0.1f };
+            Vector3 rest = Vector3Transform(point, world[tip]);
+            Matrix placement = MatrixTranslate(0.05f * frame, 0.03f * sinf(frame * 0.6f), 0.0f);
+            ClothSim_Step(sim, &mesh, world, placement, -10.0f);
+            ClothSim_Apply(sim, &mesh, world);
+            Vector3 p = Vector3Transform(point, world[tip]);
+            finite = finite && isfinite(p.x) && isfinite(p.y) && isfinite(p.z);
+            moved = fmaxf(moved, Vector3Distance(p, rest));
+            farthest = fmaxf(farthest, Vector3Length(p));
+            // The vertices of the mesh of the node pushed out of the head (0x83)
+            const MT5Mesh_Replaced* replaced = NULL;
+            uint32_t replacedCount = ClothSim_Replaced(sim, &replaced), count = 0;
+            for (uint32_t i = 0; i < replacedCount; i++) {
+                if (replaced[i].node != (uint32_t)tip)
+                    continue;
+                for (uint32_t v = 0; v < replaced[i].count && v < model.nodes[tip].vertexCount; v++) {
+                    const float* a = &replaced[i].positions[v * 3];
+                    const float* b = model.nodes[tip].vertices[v].position;
+                    count += fabsf(a[0] - b[0]) + fabsf(a[1] - b[1]) + fabsf(a[2] - b[2]) > 0.001f;
+                }
+            }
+            pushed = count > pushed ? count : pushed;
+        }
+        const MT5Mesh_Replaced* replaced = NULL;
+        uint32_t replacedCount = sim != NULL ? ClothSim_Replaced(sim, &replaced) : 0;
+        printf("  %s: %u nodes of chains, last node 0x%02X moves up to %.3f, at most %.2f from the origin, %u meshes "
+            "replaced, %u vertices pushed\n", models[m].file, nodes, models[m].id, moved, farthest, replacedCount, pushed);
+        CHECK(finite, "%s: the chains stay finite", models[m].file);
+        CHECK(farthest < 3.0f, "%s: the chains stay near the body (%.2f)", models[m].file, farthest);
+        if (models[m].moves)
+            CHECK(moved > 0.001f, "%s: the chains 0x%02X move (%.4f)", models[m].file, models[m].id, moved);
+        else
+            CHECK(pushed > 0, "%s: the head turning pushes vertices of the node 0x%02X (%u)", models[m].file, models[m].id,
+                pushed);
+        free(world);
+        ClothSim_Free(sim);
+        MT5Mesh_Free(&mesh);
+        MT5_Free(&model);
+    }
+}
+
 // A body that isn't in the table of the cloth (KVE) takes the entry that ends it, as in the game
 static void CheckDefaultCloth(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/model/chara/kve_l.mt5", context->content);
     MT5_Model model;
-    MT5Mesh mesh;
+    MT5Mesh mesh = { 0 };
     if (!MT5_Load(path, &model)) {
         CHECK(false, "kve_l.mt5 loaded");
         return;
@@ -855,6 +973,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckSkirt(context);
     CheckDefaultCloth(context);
     CheckBraids(context);
+    CheckChains(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };
