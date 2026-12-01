@@ -41,6 +41,7 @@ typedef struct {
     const char*     image;          // Name of its first Image, NULL if none. Points into the buffer of the script
     char            face[32];       // Model of its detailed face (Face command, e.g. "KAS_F.MT5"), empty if none
     bool            sleep;          // SLEEP flag
+    bool            notMirrored;    // NOTMIRRORED flag: not reflected by the mirror of the map
     bool            flags;          // Has a Flags command
     bool            display;        // DISP flag: with a Flags command without it, hidden when the game creates it until
                                     // the program shows it (CharacterDisplay)

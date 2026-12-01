@@ -325,6 +325,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             characterModel->source = source;
             characterModel->model = LoadModelFile(player, path, packed, textures);
             characterModel->displayed = !info.flags || info.display;
+            characterModel->mirrored = !info.notMirrored;
         }
         if (characterModel->model < 0)
             Log_Warning("[AUTHView_Open]: No model for %s (%s)\n", character->id, characterModel->source != NULL ? "invalid model file" : "not found");
@@ -415,6 +416,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             strcpy(copy, source);
         placed->source = copy;
         placed->displayed = !info.flags || info.display;
+        placed->mirrored = !info.notMirrored;
         memcpy(placed->position, info.position, sizeof(placed->position));
         memcpy(placed->angle, info.angle, sizeof(placed->angle));
         placed->model = LoadModelFile(player, path, packed, textures);

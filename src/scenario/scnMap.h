@@ -209,6 +209,12 @@ typedef struct {
     uint8_t     pad3[2];
     float       densities[SCNMAP_PARTICLES];    // Particles per cube of the volume of a layer, as given (capped when used)
     SCNMap_Area areas[SCNMAP_AREAS];
+    // Mirror (0x10E): the characters drawn again reflected in a plane
+    uint8_t     mirror;                         // SCNMAP_UNSET (none), SCNMAP_SET, SCNMAP_VARIES
+    uint8_t     mirrorTurned;                   // The reflection turned by mirrorAngles around the point
+    uint8_t     pad4[2];
+    float       mirrorPlane[6];                 // A point of the plane and its normal
+    int32_t     mirrorAngles[3];                // Around X, Y and Z, 0x10000 per turn
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -223,6 +229,8 @@ typedef struct {
     uint16_t    known;                          // Bit i: values[i] is known
     uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
     uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog
+    uint16_t    mirrorKnown;                    // Bit i: mirror[i] is known
+    uint32_t    mirror[9];                      // Of Mirror: the 6 floats of the plane, then the 3 angles
     char        name[SCNMAP_NAME_SIZE];         // The package (lower case, e.g. "op99#026", "map0") or the file (e.g.
                                                 // "SCROLL07.SPR")
 } SCNMap_Call;

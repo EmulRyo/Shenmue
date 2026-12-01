@@ -445,7 +445,7 @@ bool SCNMap_Changes(int32_t id) {
     switch (id) {
     case SCNGAME_PACKAGE: case SCNGAME_MAP_DISPLAY: case SCNGAME_MAP_OPACITY: case SCNGAME_SCROLL: case SCNGAME_SKY_WEATHER:
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
-    case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA:
+    case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
         return true;
     default:
         return false;
@@ -552,6 +552,27 @@ static void ScrollCall(SCNMap_State* state, const SCNMap_Call* call) {
 
 // FogSet (0x128, handler 0x0C16BA1A): the fog of the set and its enable flag, the colors of the background, the clear
 // color (0x0C09B366, which also sets the flag) and the flag (0x0C09B376, the value at 0x18 of the BACK chunk)
+// Mirror (0x0C0F4AC6): a NULL plane removes the reflection; else the reflection in the plane, turned around its point if
+// the angles aren't NULL
+static void MirrorCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0)) {
+        state->mirror = SCNMAP_VARIES;
+        return;
+    }
+    if (call->values[0] == 0) {
+        state->mirror = SCNMAP_UNSET;
+        return;
+    }
+    bool turned = !Known(call, 1) || call->values[1] != 0;
+    uint16_t needed = turned ? 0x1FF : 0x3F;
+    state->mirror = Known(call, 1) && (call->mirrorKnown & needed) == needed ? SCNMAP_SET : SCNMAP_VARIES;
+    state->mirrorTurned = turned;
+    for (int v = 0; v < 6; v++)
+        state->mirrorPlane[v] = Bytes_FloatFromBits(call->mirror[v]);
+    for (int v = 0; v < 3; v++)
+        state->mirrorAngles[v] = turned ? (int32_t)call->mirror[6 + v] : 0;
+}
+
 static void FogSetCall(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     if (!Known(call, 0) || call->values[0] >= setup->fogSetCount)
         return;
@@ -905,6 +926,9 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
     case SCNGAME_FOG_SET:
         FogSetCall(setup, state, call);
         break;
+    case SCNGAME_MIRROR:
+        MirrorCall(state, call);
+        break;
     default:
         break;
     }
@@ -934,6 +958,29 @@ static void ReadPointed(const VM_Call* call, uint32_t argument, VM_Memory* memor
         if (((known >> (v * 4)) & 0xF) == 0xF)
             out->pointedKnown |= (uint8_t)(1 << v);
     }
+}
+
+// The words pointed by an argument of Mirror into out->mirror from first
+static void ReadMirrorWords(const VM_Call* call, uint32_t argument, VM_Memory* memory, uint32_t first, uint32_t count,
+    SCNMap_Call* out) {
+    uint8_t bytes[24];
+    uint32_t known = 0;
+    if (memory == NULL || !VM_ReadMemory(memory, call->values[argument], count * 4, bytes, &known))
+        return;
+    for (uint32_t v = 0; v < count; v++) {
+        memcpy(&out->mirror[first + v], bytes + v * 4, 4);
+        if (((known >> (v * 4)) & 0xF) == 0xF)
+            out->mirrorKnown |= (uint16_t)(1u << (first + v));
+    }
+}
+
+// The plane of Mirror and its angles, when they aren't NULL
+static void ReadMirror(const VM_Call* call, VM_Memory* memory, SCNMap_Call* out) {
+    if (call->count < 1 || !(call->known & 1) || call->values[0] == 0)
+        return;
+    ReadMirrorWords(call, 0, memory, 0, 6, out);
+    if (call->count > 1 && (call->known & 2) && call->values[1] != 0)
+        ReadMirrorWords(call, 1, memory, 6, 3, out);
 }
 
 bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame, SCNMap_Call* out) {
@@ -975,6 +1022,9 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         break;
     case SCNGAME_FOG:
         ReadPointed(call, 0, memory, out);
+        break;
+    case SCNGAME_MIRROR:
+        ReadMirror(call, memory, out);
         break;
     default:
         break;

@@ -266,10 +266,10 @@ id	handler	arguments	name	description	character
 108	0x0C165530				
 109	0x0C165EDA	3			yes
 10A	0x0C165534				
-10B	0x0C1608B8	1			
+10B	0x0C1608B8	1	CharacterLightColor	Sets the default color of the light that lights each character (light 31): argument 0 points to 4 floats, the last 3 the red, green and blue (0.3 by default)
 10C	0x0C160914				
 10D	0x0C1578D2	2			
-10E	0x0C165F70	2			
+10E	0x0C165F70	2	Mirror	Draws the characters a second time reflected in a plane (a mirror): argument 0 points to the plane, a point and its normal (6 floats), argument 1 to 3 angles (0x10000 per turn) that turn the reflection around the point, or is 0; a plane 0 removes it. The characters with the NOTMIRRORED flag of their script aren't reflected
 10F	0x0C164EE6	1	LightGroup	Lights the map with the group of lights of argument 0 (below 24): the inner LGHT chunk of that number, with its ambient color and its lights	
 110	0x0C09C288	3			yes
 111	0x0C1578FE				

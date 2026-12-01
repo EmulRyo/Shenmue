@@ -9,6 +9,7 @@
 #include <raymath.h>
 #include "raygui.h"
 #include "core/log.h"
+#include "core/growArray.h"
 #include "app/gameDB.h"
 #include "core/path.h"
 #include "core/text.h"
@@ -868,11 +869,30 @@ static void DrawGround(void) {
     }
 }
 
+// Copies of instances moved by the transform of the mirror, added to *reflected
+static void Reflect(const MT5Render_Instance* instances, uint32_t count, Matrix mirror, MT5Render_Instance** reflected,
+    uint32_t* reflectedCount) {
+    for (uint32_t i = 0; i < count; i++) {
+        MT5Render_Instance copy = instances[i];
+        copy.transform = MatrixMultiply(copy.transform, mirror);
+        copy.center = Vector3Transform(copy.center, mirror);
+        if (!GROWARRAY_PUSH(*reflected, *reflectedCount, 16, copy))
+            return;
+    }
+}
+
 // With their model, or as cylinders with a line to the direction they face if it wasn't found; then the characters placed
-// or attached by the program, from the first call that places or attaches them
-static void DrawCharacters(Camera3D camera) {
+// or attached by the program, from the first call that places or attaches them. With the mirror of the map (Mirror), those
+// without the NOTMIRRORED flag drawn again reflected in it, as the game draws each character a second time with the
+// transform of the mirror after its own (code at 0x0C11D9DA)
+static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
     uint32_t count = 0;
+    Matrix mirror;
+    bool reflects = MapScene_MirrorTransform(mapState, &mirror);
+    MT5Render_Instance* reflected = NULL;
+    uint32_t reflectedCount = 0;
     for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        uint32_t first = count;
         int model = g_auth.player.characterModels[i].model;
         if (!AUTHView_IsCharacterShown(i) || model < 0)
             continue;
@@ -890,6 +910,8 @@ static void DrawCharacters(Camera3D camera) {
         uint32_t handCount = CutsceneHands_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), hands);
         for (uint32_t h = 0; h < handCount; h++)
             g_auth.player.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
+        if (reflects && g_auth.player.characterModels[i].mirrored)
+            Reflect(g_auth.player.instances + first, count - first, mirror, &reflected, &reflectedCount);
     }
     for (uint32_t i = 0; i < g_auth.player.placedCount && g_options.charactersShown; i++) {
         const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
@@ -909,10 +931,15 @@ static void DrawCharacters(Camera3D camera) {
         MT5Render_Model* instanced = &g_auth.player.models[placed->model].model;
         g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
             fade, CharacterLighting(placed->human) };
+        if (reflects && placed->mirrored)
+            Reflect(g_auth.player.instances + count - 1, 1, mirror, &reflected, &reflectedCount);
     }
     // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
     MT5Render_SetFog(&g_auth.player.render, ShowsMap() ? MapScene_Fog(MAPINFOView_Scene()) : NULL);
     MT5Render_DrawInstances(&g_auth.player.render, g_auth.player.instances, count, camera);
+    if (reflectedCount > 0)
+        MT5Render_DrawReflected(&g_auth.player.render, reflected, reflectedCount, camera);
+    free(reflected);
 
     for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
         const AUTH_Character* character = &g_auth.player.sequence.characters[i];
@@ -1049,7 +1076,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         }
         DrawCameraGizmo(ScreenAspect(area));
     }
-    DrawCharacters(camera);
+    DrawCharacters(camera, hasState ? &mapState : NULL);
     FreeCamera_End3D();
     // The color the program puts over the screen (Fade), seen with the camera of the cutscene
     uint8_t color[4];

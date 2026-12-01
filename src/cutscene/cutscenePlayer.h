@@ -141,6 +141,7 @@ typedef struct {
                                 // or no Flags command
                                 // (e.g. the lightning bolts THN1 to THN5 of the cutscene 24 of scene/01/op00, without it,
                                 // shown by the program only while the thunder is heard)
+    bool            mirrored;   // Reflected by the mirror of the map: without the NOTMIRRORED flag of its script
     const char*     source;     // Script where the character was found, NULL if none
 } CutscenePlayer_CharacterModel;
 
@@ -158,6 +159,7 @@ typedef struct {
     int             model;      // Index in the models, -1 if none
     bool            human;
     bool            displayed;  // The DISP flag of its script (see CutscenePlayer_CharacterModel)
+    bool            mirrored;   // Without the NOTMIRRORED flag of its script
     const char*     source;     // Script where it was found (allocated), NULL if none
     float           position[3]; // Of its script, which the calls change
     float           angle[3];   // Degrees

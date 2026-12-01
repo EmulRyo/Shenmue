@@ -134,5 +134,7 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
 // Lights the instances from the camera and draws the opaque part of all of them, then the translucent part from the
 // farthest instance to the nearest one, with the faded instances among them (without writing the depth)
 void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
+// The same for instances whose transforms reflect them (a mirror), whose polygons turn the other way
+void MT5Render_DrawReflected(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
 
 #endif

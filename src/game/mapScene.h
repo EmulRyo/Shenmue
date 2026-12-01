@@ -276,6 +276,9 @@ const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setu
 // The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
 // background and the clear color, or the sky of the scene if its scroll isn't known
 void MapScene_DrawSkyState(MapScene* scene, Camera3D camera, Rectangle area, const SCNMap_State* state, uint32_t frame);
+// The transform of the mirror of a state of the map (Mirror, 0x10E), to apply after the transform of a character to draw
+// it reflected (e.g. Ryo, Xia Xiu Yu and the letter in the mirror of the cutscene of scene/01/toki). False if none
+bool MapScene_MirrorTransform(const SCNMap_State* state, Matrix* transform);
 // Draws the rain and the snow of a state of the map at a frame (scnWeather.h) seen from camera in area, inside a 3D mode
 // begun by the caller, the particles moved by a number of frames of the game since the previous draw (0 when paused),
 // as the options show them (weather and date). Does nothing if scene is NULL

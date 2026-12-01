@@ -356,3 +356,28 @@ void MapScene_DrawSkyState(MapScene* scene, Camera3D camera, Rectangle area, con
         DrawSky(scene, camera, area, state, (int32_t)frame);
 }
 
+// As the game builds it (0x0C0F4AC6): the reflection in the plane (0x0C1D38B0: x - 2 (n.x - n.p) n, with the normal as
+// given), then, if the angles are given, turned around the point of the plane by X, Y and Z
+bool MapScene_MirrorTransform(const SCNMap_State* state, Matrix* transform) {
+    if (state == NULL || state->mirror != SCNMAP_SET)
+        return false;
+    const float* p = state->mirrorPlane;
+    const float* n = state->mirrorPlane + 3;
+    float d = 2.0f * (n[0] * p[0] + n[1] * p[1] + n[2] * p[2]);
+    Matrix reflect = {
+        1.0f - 2.0f * n[0] * n[0], -2.0f * n[0] * n[1], -2.0f * n[0] * n[2], d * n[0],
+        -2.0f * n[1] * n[0], 1.0f - 2.0f * n[1] * n[1], -2.0f * n[1] * n[2], d * n[1],
+        -2.0f * n[2] * n[0], -2.0f * n[2] * n[1], 1.0f - 2.0f * n[2] * n[2], d * n[2],
+        0.0f, 0.0f, 0.0f, 1.0f
+    };
+    if (state->mirrorTurned) {
+        const float units = 2.0f * PI / 65536.0f;
+        Matrix turn = MatrixMultiply(MatrixTranslate(-p[0], -p[1], -p[2]), MatrixRotateX((float)state->mirrorAngles[0] * units));
+        turn = MatrixMultiply(turn, MatrixRotateY((float)state->mirrorAngles[1] * units));
+        turn = MatrixMultiply(turn, MatrixRotateZ((float)state->mirrorAngles[2] * units));
+        reflect = MatrixMultiply(reflect, MatrixMultiply(turn, MatrixTranslate(p[0], p[1], p[2])));
+    }
+    *transform = reflect;
+    return true;
+}
+

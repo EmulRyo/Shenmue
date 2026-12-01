@@ -134,6 +134,7 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
                 bool string = child->args[i].type == CHRT_ARG_STRING;
                 character->sleep |= string && Text_EqualsIgnoreCase(child->args[i].string, "SLEEP");
                 character->display |= string && Text_EqualsIgnoreCase(child->args[i].string, "DISP");
+                character->notMirrored |= string && Text_EqualsIgnoreCase(child->args[i].string, "NOTMIRRORED");
             }
         }
     }

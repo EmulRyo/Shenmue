@@ -56,6 +56,9 @@
 #define SCNGAME_OBJECT_MOTION       0x0EC   // (character, motion, first, last, current, speed, flags): a sampled
                                             // motion on the nodes of the model
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
+#define SCNGAME_MIRROR              0x10E   // (&plane, &angles): the characters drawn again reflected in the plane
+                                            // (point and normal, 6 floats), turned around the point (3 angles of
+                                            // 0x10000 per turn, NULL for none); NULL plane: none (code at 0x0C0F4AC6)
 #define SCNGAME_LIGHT_GROUP         0x10F   // (group)
 #define SCNGAME_EXPRESSION          0x113   // (character, expression, mouth (pose within the expression, -1 rest),
                                             // frames)

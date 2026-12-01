@@ -698,3 +698,11 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
     SetShaderValue(render->shader, render->litLoc, &lit, SHADER_UNIFORM_INT);
     free(order);
 }
+
+void MT5Render_DrawReflected(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera) {
+    rlDrawRenderBatchActive();
+    rlSetCullFace(RL_CULL_FACE_FRONT);
+    MT5Render_DrawInstances(render, instances, count, camera);
+    rlDrawRenderBatchActive();
+    rlSetCullFace(RL_CULL_FACE_BACK);
+}
