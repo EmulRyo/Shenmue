@@ -58,6 +58,8 @@ bool CutsceneSounds_HasSound(uint32_t command);
 bool CutsceneSounds_HasProgramSound(uint32_t sound);
 // The shapes of the mouth of the voice of a command (its lip-sync record), NULL if none
 const LIPSYNC_Record* CutsceneSounds_LipSync(uint32_t command);
+// The same also without shapes, for its subtitle: NULL if the voice has no lip-sync record
+const LIPSYNC_Record* CutsceneSounds_Voice(uint32_t command);
 // Decodes a music clip streamed by the program (StreamMusic, e.g. OPEN1): the entry with its name in the music AFS files
 // of the stream folder of the scene (bgm01.afs to bgm09.afs, extracted or not), in English or else in Japanese. Returns
 // the mono 16-bit samples (to be freed with free) and their count and rate, NULL if not found

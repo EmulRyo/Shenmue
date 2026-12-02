@@ -81,3 +81,12 @@ The three files share the same order and most of their glyphs:
 - `ryou.fon` differs in 1864 glyphs: punctuation, kana and many kanji are drawn in an irregular, handwritten style. 6556 glyphs have ink: 254 glyphs of `dc_kanji.fon` are empty.
 - `waza.fon` differs in 1578 glyphs and is a subset (5568 glyphs with ink): 1242 glyphs of `dc_kanji.fon` are empty, and some glyphs are changed (e.g. the long vowel mark ー is vertical).
 - No glyph that is empty in `dc_kanji.fon` has ink in the other two.
+
+## Subtitles
+
+The subtitles of the voices ([Lip-sync](Lip-sync#subtitle-on-the-screen)) are drawn in an image of 608×38 pixels, shown on the 640×480 screen with its pixels 1 wide and 2 high (code of `1ST_READ.BIN`, PAL v1.001, at `0x0C1C7822`, `0x0C1C7988`, `0x0C1C869C` and `0x0C1C883C`):
+
+- The glyphs of `dc_kana.fon` are placed every 13 pixels, less than their 16, and those of `dc_kanji.fon` every 26. The second line is 17 pixels under the first one, and the shortest line is centred in steps of half a column.
+- Each pixel with ink adds (or) a table of 13×7 values to the pixels around it (at `0x0C28DEAB`): `80` at its place, `40` and `20` next to it, and down to `01` at the edges. The result is the index of a color: from `80` the color of the text, `40` to `7F`, `20` to `3F` and `10` to `1F` the color of the border with an alpha of 15, 12 and 8 (of 15), and under `10` half the index.
+- The image starts at x = 320 − 27/4 of the columns of the longest line, and at y = 410, or 376 with two lines. The text starts 6 pixels to the right and 6 below, the size of the border.
+- It is drawn once per line, the whole image each time, so the border of the subtitles with two lines is more opaque.

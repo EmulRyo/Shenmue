@@ -64,6 +64,7 @@ typedef struct {
     bool            expanded[GROUP_COUNT];
     bool            charactersShown;
     bool            labels;         // Name, sound and motion over the characters
+    bool            subtitles;      // The text of the voices, as the game draws it
     bool            map;            // The models of the map of the cutscene, as its view shows them
     bool            lights;         // The characters are lit by the lights of the map, as the program changes them
     bool            chain;          // At the end of a cutscene of a map, play the one that its program plays next
@@ -91,6 +92,7 @@ AUTHView_State g_auth;
 static AUTHView_Options g_options = {
     .cutsceneCamera = true,
     .labels = true,
+    .subtitles = true,
     .map = true,
     .lights = true,
     .expanded = { true, true, true, true, true, true },
@@ -744,11 +746,11 @@ void AUTHView_Toolbar(void) {
     GuiEnable();
     Toolbar_Separator();
     int mode = g_options.cutsceneCamera ? 1 : 0;
-    if (Toolbar_Choice("Free camera;Cutscene camera", "Show the scene from the free camera or from the camera of the cutscene", KEY_C, &mode))
+    if (Toolbar_Choice("Free camera;Cutscene", "Show the scene from the free camera or from the camera of the cutscene", KEY_C, &mode))
         g_options.cutsceneCamera = mode == 1;
     Toolbar_Choice("4:3;16:9;Fill", "Screen of the camera of the cutscene: 4:3 as the game, 16:9 or the whole view, with "
         "the vertical field of view of the game", KEY_V, &g_options.screen);
-    if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
+    if (Toolbar_Button(ICON_RESTART, NULL, "Reset the free camera", KEY_R)) {
         ResetCamera();
         g_options.cutsceneCamera = false;
     }
@@ -761,6 +763,7 @@ void AUTHView_Toolbar(void) {
         g_options.cutsceneCamera = false;
     }
     Toolbar_Toggle(ICON_TEXT_A, "Labels", "Show the name, sound and motion over the characters", KEY_L, &g_options.labels);
+    Toolbar_Toggle(ICON_TEXT_POPUP, "Subtitles", "Show the subtitles of the voices, as the game does", KEY_T, &g_options.subtitles);
     Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map, as the program of the map changes "
         "them (LightGroup, AmbientColor, LightControl), else from the camera. The exteriors are always lit from the camera: "
         "the game also lights them by the hour and the weather", KEY_I, &g_options.lights);
@@ -1088,6 +1091,8 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         DrawCharacterLabels(camera, view, font, fontSize);
         EndScissorMode();
     }
+    if (g_options.subtitles)
+        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, view);
     DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
 }
 

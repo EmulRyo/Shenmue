@@ -1156,6 +1156,89 @@ static void CheckD000(const TestContext* context, const char* name, const char* 
     CutscenePlayer_Close(&player);
 }
 
+// Counts the changes of the subtitle of a cutscene of scene/01/op00, frame by frame, and finds a text
+static uint32_t CountSubtitles(const TestContext* context, uint32_t cutscene, const char* find, uint32_t* start, uint32_t* end,
+    bool* foundRyo) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, cutscene, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, (int)cutscene, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "op00 cutscene %u: opened for its subtitles", cutscene);
+        return 0;
+    }
+    CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "op00", &player.sequence, NULL);
+    uint32_t count = 0;
+    const char* last = NULL;
+    *start = *end = 0;
+    for (uint32_t frame = 0; frame <= player.sequence.duration; frame++) {
+        bool ryo = false;
+        const char* text = CutsceneSubtitles_At(&player, frame / AUTH_FRAME_RATE, &ryo);
+        if (text != last && last != NULL && strcmp(last, find) == 0)
+            *end = frame;
+        if (text != last && text != NULL) {
+            count++;
+            Test_Info("op00 cutscene %u, frame %u: %s%s", cutscene, frame, ryo ? "Ryo: " : "", text);
+            if (strcmp(text, find) == 0) {
+                *start = frame;
+                *foundRyo = ryo;
+            }
+        }
+        last = text;
+    }
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&player);
+    return count;
+}
+
+// The subtitles of the cutscenes: the lines of a text, its image with the fonts of the game, and the time it is shown
+static void CheckSubtitles(const TestContext* context) {
+    CutsceneSubtitles_Layout layout;
+    CutsceneSubtitles_LayOut("No=@ Father!\xA1\xF5NO!!!", &layout);
+    CHECK_EQ(layout.lineCount, 2, "subtitle: lines");
+    CHECK_EQ(layout.lengths[0], 12, "subtitle: columns of the first line");
+    CHECK_EQ(layout.lengths[1], 5, "subtitle: columns of the second line");
+    CutsceneSubtitles_LayOut("You have managed to learn it rather quickly I see=@", &layout);
+    CHECK_EQ(layout.lengths[0], 45, "subtitle: columns of a line too long");
+    CHECK_EQ(layout.lengths[1], 6, "subtitle: the rest of a line too long");
+    CutsceneSubtitles_LayOut("\xA4\xA2" "A", &layout);
+    CHECK(layout.codes[0][0] == 0x2422 && layout.codes[0][1] == 0 && layout.codes[0][2] == 'A', "subtitle: a kana takes two columns");
+
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/misc/dc_kana.fon", context->content);
+    FON_Font kana, kanji = { 0 };
+    if (!FON_Load(path, &kana)) {
+        CHECK(false, "subtitle: dc_kana.fon");
+        return;
+    }
+    static uint16_t pixels[CUTSCENESUBTITLES_WIDTH * CUTSCENESUBTITLES_HEIGHT];
+    CutsceneSubtitles_LayOut("I", &layout);
+    for (int ryo = 0; ryo < 2; ryo++) {
+        CutsceneSubtitles_Render(&layout, &kana, &kanji, ryo != 0, pixels);
+        uint32_t ink = 0, text = 0, border = 0;
+        for (uint32_t y = 0; y < kana.height; y++) {
+            for (uint32_t x = 0; x < kana.width; x++)
+                ink += FON_Pixel(&kana, 'I', x, y);
+        }
+        for (uint32_t i = 0; i < CUTSCENESUBTITLES_WIDTH * CUTSCENESUBTITLES_HEIGHT; i++) {
+            text += pixels[i] == 0xFDDD;
+            border += pixels[i] >> 12 != 0 && (pixels[i] & 0xFFF) == (ryo ? 0x007 : 0x631);
+        }
+        CHECK_EQ(text, ink, "subtitle: pixels of the text");
+        CHECK(border > ink, "subtitle: %u pixels of the border", border);
+    }
+    FON_Free(&kana);
+
+    uint32_t start, end;
+    bool ryo = false;
+    CHECK_EQ(CountSubtitles(context, 21, "No=@ Father!=@ NO!!!", &start, &end, &ryo), 7, "op00 cutscene 21: subtitles");
+    CHECK(start == 1327 && ryo, "op00 cutscene 21: subtitle of Ryo at the frame %u, expected 1327", start);
+    CHECK_EQ(CountSubtitles(context, 5, "Now then=@", &start, &end, &ryo), 2, "op00 cutscene 5: subtitles");
+    CHECK(start == 32 && end > start && end < 120 && !ryo, "op00 cutscene 5: subtitle of Lan Di at the frames %u to %u", start, end);
+}
+
 void Test_CutscenePlayer(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
@@ -1182,6 +1265,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckDefaultCloth(context);
     CheckBraids(context);
     CheckChains(context);
+    CheckSubtitles(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

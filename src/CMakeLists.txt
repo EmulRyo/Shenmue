@@ -149,6 +149,8 @@ set(SRC_ENGINE
     src/cutscene/cutsceneProgram.c
     src/cutscene/cutsceneSounds.c
     src/cutscene/cutsceneSounds.h
+    src/cutscene/cutsceneSubtitles.c
+    src/cutscene/cutsceneSubtitles.h
     src/game/lineWalk.c
     src/game/lineWalk.h
     src/game/mapDate.c

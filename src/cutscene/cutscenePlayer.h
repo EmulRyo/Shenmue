@@ -4,7 +4,7 @@
 // The playing of a cutscene: an AUTH file (its sequence), with the models of its characters posed by its motions, their
 // faces and hands, and what the program of the map does while it plays (scnCutscene.h). Its files: cutsceneMotions.c,
 // cutsceneModels.c, cutscenePose.c, cutsceneFaces.c, cutsceneHands.c and cutsceneProgram.c; the sounds and the music
-// are played by cutsceneSounds.c and cutsceneMusic.c
+// are played by cutsceneSounds.c and cutsceneMusic.c, and the subtitles drawn by cutsceneSubtitles.c
 
 #include <stdio.h>
 #include <stdbool.h>
@@ -18,6 +18,7 @@
 #include "core/path.h"
 #include "core/text.h"
 #include "cutscene/cutsceneSounds.h"
+#include "cutscene/cutsceneSubtitles.h"
 #include "formats/animation/auth.h"
 #include "formats/animation/hmot.h"
 #include "formats/animation/talk.h"
@@ -166,7 +167,7 @@ typedef struct {
     IPAC_FileList   files;      // Of its PKF/PKS pair in stream/humans if it isn't extracted, or in stream
 } CutscenePlayer_Placed;
 
-typedef struct {
+typedef struct CutscenePlayer {
     bool            open;       // Loaded by CutscenePlayer_Open
     bool            ran;        // The program of the map ran with the cutscene
     char            path[1024];  // Of the open file
@@ -208,6 +209,7 @@ typedef struct {
     // that frame, kept as posing it again would simulate the cloth of the parent back and forth at every frame)
     Matrix*         detached;
     bool*           detachedKnown;
+    CutsceneSubtitles subtitles; // The last one drawn
     // Set by the user of the player: the character is already in its pose at the time (the view poses those it draws),
     // NULL if none is
     bool            (*characterDrawn)(void* context, uint32_t character);

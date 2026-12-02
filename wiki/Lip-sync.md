@@ -51,6 +51,14 @@ A record never crosses a 0x800 byte boundary: when the next record doesn't fit, 
 
 The text is in **EUC-JP**, with the same special characters as the subtitles of the [SCNF](SCNF) files (`A1 F5` `＆` line break, `3D 40` `=@` ellipsis), but without the name of the speaker and the brackets. It is in English in the `eng` folders and in Japanese in the `jap` folders. 1,134 clips (shouts, grunts...) have no text: `textSize` is 4.
 
+### Subtitle on the screen
+
+The game (`1ST_READ.BIN`, PAL v1.001) draws the text with the glyphs of `dc_kana.fon` (one byte) and `dc_kanji.fon` (two bytes) ([FON](FON#subtitles)), in up to 2 lines of 46 columns (a character of two bytes takes 2):
+
+- Lines: `A1 F5` starts the second line. A character after the column 44 also goes to the next line, even in the middle of a word (8 lines of the English texts are longer than 44). What doesn't fit in 2 lines isn't shown.
+- Color: the text is light grey (`DDD` in RGB444), with a blue border (`007`) if the speaker is Ryo (`AKIR`, `AKID`, `JAKR`, `AKI_`, or `null`) and a brown one (`631`) for the others. The speaker is the character of the voice command of the [AUTH](AUTH) file, or the one of the record if the command has none.
+- Time: it is shown from the start of the voice until it ends (code at `0x0C0B48EC` and `0x0C0B49E4`). A voice that starts before the previous one ends replaces its subtitle; if it has no text, the previous one stays until the new voice ends.
+
 ## Keys block
 
 | Offset   | Size | Type      | Name       | Description                                           |

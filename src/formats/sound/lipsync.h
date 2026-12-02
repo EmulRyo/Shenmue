@@ -18,6 +18,7 @@ typedef struct {
 
 typedef struct {
     char            speaker[5];  // Character ID, empty if none
+    char*           text;        // Subtitle in EUC-JP, with the character A1F5 for the line breaks, NULL if none
     uint32_t        keyCount;
     LIPSYNC_Key*    keys;
     uint32_t        duration;    // Sum of the durations of the keys

@@ -128,6 +128,7 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
     free(player->detachedKnown);
     if (player->open)
         MT5Render_Free(&player->render);
+    CutsceneSubtitles_Free(&player->subtitles);
     free(player->models);
     free(player->characterModels);
     free(player->instances);

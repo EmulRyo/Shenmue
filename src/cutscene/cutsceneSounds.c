@@ -45,7 +45,7 @@ typedef struct {
     AUTHSound*      sounds;
     uint32_t        commandCount;
     int*            commandSounds;  // First sound of each command, -1 if none
-    LIPSYNC_Record* lipSyncs;       // Of the voice of each command, without keys if none
+    LIPSYNC_Record* lipSyncs;       // Of the voice of each command, zeroed if none
     const SCNCutscene* program;     // While it loads, NULL if none
     uint32_t        programCount;
     int*            programSounds;  // First sound of each sound command of the program, -1 if none
@@ -875,6 +875,13 @@ bool CutsceneSounds_HasSound(uint32_t command) {
 
 bool CutsceneSounds_HasProgramSound(uint32_t sound) {
     return sound < g_sounds.programCount && g_sounds.programSounds[sound] >= 0;
+}
+
+const LIPSYNC_Record* CutsceneSounds_Voice(uint32_t command) {
+    if (command >= g_sounds.commandCount || g_sounds.lipSyncs == NULL)
+        return NULL;
+    const LIPSYNC_Record* record = &g_sounds.lipSyncs[command];
+    return record->keyCount > 0 || record->text != NULL ? record : NULL;
 }
 
 const LIPSYNC_Record* CutsceneSounds_LipSync(uint32_t command) {
