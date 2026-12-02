@@ -357,11 +357,11 @@ void Test_ScnData(const TestContext* context) {
     CHECK_EQ(stats.kinds[SD_FLAG_SET], 1951, "flags set");
     CHECK_EQ(stats.kinds[SD_BYTE_READ], 123, "bytes read");
     CHECK_EQ(stats.kinds[SD_BYTE_SET], 281, "bytes set");
-    // The skies: the weather module chooses those of Dobuita, Sakuragaoka, the Hazuki house (seen from its rooms), the
-    // harbour of the ending and the Hazuki residence of the third disc
+    // The skies: the weather module chooses those of the maps that start it (Dobuita and its shops, Sakuragaoka, Yamanose,
+    // the Hazuki residence...) or that choose it again (the Hazuki house seen from its rooms, the harbour of the ending)
     CHECK_EQ(stats.kinds[SD_SKY], 488, "calls to the sky and the light of the weather");
-    CHECK_EQ(stats.skies[SCNSKY_WEATHER], 10, "maps whose sky the weather chooses");
-    CHECK_EQ(stats.skies[SCNSKY_PROGRAM], 13, "maps whose sky the program loads");
+    CHECK_EQ(stats.skies[SCNSKY_WEATHER], 111, "maps whose sky the weather chooses");
+    CHECK_EQ(stats.skies[SCNSKY_PROGRAM], 4, "maps whose sky the program loads");
     CHECK_EQ(stats.skies[SCNSKY_CHUNK], 5, "maps whose sky is in the SCRL chunk");
     CHECK_EQ(stats.skyFilesFound, stats.skies[SCNSKY_PROGRAM] + stats.skies[SCNSKY_CHUNK], "files of the skies found");
     CHECK_EQ(stats.airFog, 16, "maps whose fog the weather module sets");

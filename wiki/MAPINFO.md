@@ -324,7 +324,7 @@ The sky of a map is drawn behind it: a panorama of an [SPR](SPR#scroll-files-ski
 - The program, with `0x0B4` (ScrollSprite): 13 other programs load their sky this way, such as `jd00`, `jhd0`, `op02` and `nbik`, some of them several, with the fades of its operation 3 (e.g. `SCROLL27` at night in `op02`). `jomo` loads `SCROLL00` by day, `SCROLL19` in the evening and `SCROLL25` at night for some of its cutscenes.
 - The `SCLM` chunk (see [list chunks](#list-chunks)), which loads skies in the 3 slots of the code of the sky when the map starts (`0x0C09B406`, called after the code of the sky reads `SCRL`), for the program to show them with the operations 2 and 3 of `0x0B4`: `scene/01/op00` (the prologue) loads `SCROLL07` (grey storm clouds) in the slot 0 and `SCROLL28` in the slot 1, and shows the slot 0 with `0x0B4` (2, 0, 0) before its first cutscene; `scene/03/msbs` loads `SCROLL99` (not in the files) in the slot 0.
 - The packages of the map: an [IPAC](IPAC) entry of type `SCR0` or `SCR1` (an [SPR](SPR#scroll-files-skies) scroll file) is loaded in the slot 0 or 1 when its package is loaded (`0x0C09BAB0`, called by the loader of the packages `0x0C138374`), replacing what the slot held; an entry of type `SCRL` becomes the sky shown (`0x0C09B9FE`). `scene/01/op02` (the hawk of the opening) has `SCROLL67` (sunset) as `SCR0` in `shdr` and `SCROLL53` as `SCR1` in `shd2`, and its program shows the slot 0 with `0x0B4` (2, 0, 0), then crossfades to the slot 1 in 560 frames with `0x0B4` (3, 0, 1, 560).
-- The weather module of the game (`0x175`, SkyWeather): 10 programs let it choose the sky with its operation 27, those of `d000` (Dobuita, 3 discs), `dnoz` (Sakuragaoka, discs 1 and 2), `jomo` (the Hazuki house, 3 discs), `mend` and `msbs` (disc 3). The module takes the intensities of the clouds, the rain and the snowfall of [WEATHER](WEATHER) at the date and the hour of the game, and chooses (code at `0x0C1BE78E`, names at `0x0C2AFE80`):
+- The weather module of the game (`0x175`, SkyWeather): it chooses the sky when a program starts it with its operation 1 (`0x0C1BCA18`), since the flag that lets it choose is set when the game starts (`0x0C1BC3D8`) and never cleared, and again with its operation 27. 111 programs do one or the other, those of Dobuita (`d000`) and its shops, Sakuragaoka (`dnoz`), Yamanose (`ju00`), the Hazuki residence (`jhd0`) and others; 10 of them use the operation 27, those of `d000` (3 discs), `dnoz` (discs 1 and 2), `jomo` (the Hazuki house, 3 discs), `mend` and `msbs` (disc 3). The module takes the intensities of the clouds, the rain and the snowfall of [WEATHER](WEATHER) at the date and the hour of the game, and chooses (code at `0x0C1BE78E`, names at `0x0C2AFE80`):
 
 | Condition | Sky | Picture |
 |-----------|-----|---------|
@@ -366,7 +366,7 @@ Only while it is enabled with `0x174` (WeatherEnable) 1, 1: 131 calls in 50 maps
 |------|--------|
 | `0x174(1, 1)` | Enables the module |
 | `0x176(1, 0)` | The levels follow the date and the hour of the game |
-| `0x175(1)` | Starts the sky and the light of the weather |
+| `0x175(1)` | Starts the sky and the light of the weather, choosing the sky |
 | `0x179(38, x1, z1, x2, z2, x3, z3, x4, z4, bottom, top)` | The volume without particles (below), in 92 programs |
 
 ##### Levels

@@ -100,20 +100,26 @@ void SCNSky_Find(const MAPINFO_File* file, const SD_Data* program, SCNSky_Map* s
     if (MAPINFO_ChunkValue(file, "SCOF", &offset))
         memcpy(&sky->offset, &offset, sizeof(sky->offset));
     const SD_Reference* scroll = NULL;
+    bool chosen = false;
     for (uint32_t i = 0; program != NULL && i < program->count; i++) {
         const SD_Reference* reference = &program->references[i];
         if (reference->kind == SD_FOG && (sky->fogSet < 0 || reference->number < sky->fogSet))
             sky->fogSet = reference->number;
-        if (reference->kind == SD_SKY && reference->number == SCNSKY_CHOOSE)
+        if (reference->kind == SD_SKY && (reference->number == SCNSKY_START || reference->number == SCNSKY_CHOOSE))
             sky->source = SCNSKY_WEATHER;
+        chosen |= reference->kind == SD_SKY && reference->number == SCNSKY_CHOOSE;
         int op = reference->number - SCNSKY_AIR_FIRST;
         if (reference->kind == SD_SKY && op >= 0 && op < 6 && reference->value != SD_UNKNOWN && reference->value != 0)
             sky->air |= g_airBits[op];
         if (scroll == NULL && reference->kind == SD_FILE && reference->game == SCNGAME_SCROLL && IsScroll(reference->name))
             scroll = reference;
     }
+    // The maps that choose the sky again (27) after the start of the module take its fog, colors and light, which its
+    // flags, kept from map to map, give in the maps before them (e.g. scene/01/d000 after dnoz); the others only those
+    // that they set
     if (sky->source == SCNSKY_WEATHER) {
-        sky->air |= SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT;
+        if (chosen)
+            sky->air |= SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT;
         return;
     }
     if (scroll != NULL) {

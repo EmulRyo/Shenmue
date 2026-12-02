@@ -10,8 +10,8 @@
 #include "core/text.h"
 #include "formats/archive/afs.h"
 #include "scenario/scnMap.h"
+#include "scenario/scnSky.h"
 
-#define SCNMAP_SKY_CHOOSE   27      // Operation of SkyWeather that shows the scroll of the hour and the weather
 #define SCNMAP_CHUNK_DATA   8       // Size of the header of a chunk
 
 // The setup
@@ -868,7 +868,7 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         ScrollCall(state, call);
         break;
     case SCNGAME_SKY_WEATHER:
-        if (Known(call, 0) && call->values[0] == SCNMAP_SKY_CHOOSE) {
+        if (Known(call, 0) && (call->values[0] == SCNSKY_START || call->values[0] == SCNSKY_CHOOSE)) {
             EndFade(state);
             state->scroll = SCNMAP_SCROLL_WEATHER;
         } else if (Known(call, 0) && call->values[0] == 15) {

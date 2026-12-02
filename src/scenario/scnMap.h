@@ -21,9 +21,9 @@
 //   of the SCRL chunk at the start) and 3 slots of scrolls loaded in advance (those of the SCLM chunk at the start, read
 //   by 0x0C09B406: pairs of slot and scroll number, ended by -1). ScrollSprite (0x0B4) loads the scroll shown (0), loads
 //   a slot (1), shows a slot (2) or crossfades to it (3); SkyWeather (0x175) operation 27 shows the scroll of the hour
-//   and the weather. The 4 colors of the background drawn over the scroll (BackColors 0x06F, operation 0), the color the
-//   screen is cleared with instead of the first pixel of the scroll (operation 2, used if the flag of operation 4 is
-//   set), and whether the sky is drawn (0x073)
+//   and the weather, as its operation 1 when it starts the weather module (scnSky.h). The 4 colors of the background
+//   drawn over the scroll (BackColors 0x06F, operation 0), the color the screen is cleared with instead of the first
+//   pixel of the scroll (operation 2, used if the flag of operation 4 is set), and whether the sky is drawn (0x073)
 // - The fog: Fog (0x049) sets it and enables it, FogEnable (0x04B) enables or disables it, and FogSet (0x128) applies a
 //   set of the FOG chunk of the map: its fog, its 4 colors of the background and its clear color
 // - The rain and the snow of the weather module (state at 0x0C227F50, see scnWeather.h): WeatherEnable (0x174) enables

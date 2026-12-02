@@ -11,10 +11,12 @@
 // camera and 45 degrees high, from just below the horizon, see skyRender.h), drawn behind the map. The map gives it in
 // its SCRL chunk, or its program loads it (ScrollSprite, 0x0B4), or the program lets the game choose it by the hour and
 // the weather of WEATHER.BIN (0x175, operation 27): the weather module of the game (WAIR, "AppendWeatherAir()" in
-// 1ST_READ.BIN).
+// 1ST_READ.BIN). Starting that module (0x175, operation 1, 0x0C1BCA18) also chooses it, since the flag that lets it
+// choose the sky is set when the game starts (0x0C1BC3D8) and never cleared (e.g. scene/01/ju00).
 // Every frame, that module also sets the fog, the colors of the background and the light of the map from its tables of
 // the hours, mixed by the weather, when the program lets it (0x175, operations 23 to 28: SCNSKY_AIR_*)
 
+#define SCNSKY_START            1       // Operation of SCNGAME_SKY_WEATHER that starts the weather module, choosing the sky
 #define SCNSKY_CHOOSE           27      // Operation of SCNGAME_SKY_WEATHER that chooses the sky by the hour and the weather
 #define SCNSKY_FILE_SIZE        16      // e.g. "SCROLL61.SPR"
 // What the weather module sets every frame (bits of its flags, set by the operations 23 to 28 of SCNGAME_SKY_WEATHER with 1)
@@ -26,7 +28,7 @@ typedef enum {
     SCNSKY_NONE,        // The map has no sky
     SCNSKY_CHUNK,       // The SCRL chunk of its mapinfo.bin (-1 for none)
     SCNSKY_PROGRAM,     // The first SCROLLnn.SPR file that its program loads with ScrollSprite (0x0B4)
-    SCNSKY_WEATHER,     // Chosen by the game from the hour and the weather (0x175, operation 27)
+    SCNSKY_WEATHER,     // Chosen by the game from the hour and the weather (0x175, operation 1 or 27)
 } SCNSky_Source;
 
 // The skies chosen by the weather module: by the hour, unless it rains, snows or is cloudy
