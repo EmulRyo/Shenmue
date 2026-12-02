@@ -86,6 +86,11 @@ static bool IsSelected(ItemKind kind, uint32_t index) {
     return g_map.selected >= 0 && g_map.items[g_map.selected].kind == kind && g_map.items[g_map.selected].index == index;
 }
 
+// Shown in the map, and not hidden in the tree
+static bool IsCharacterVisible(uint32_t index) {
+    return g_mapOptions.layers[LAYER_CHARACTERS] && g_map.scene.characters[index].shown && MAPINFOView_IsItemVisible(ITEM_CHARACTER, index);
+}
+
 static Vector3 LightPosition(const MAPINFO_Light* light) {
     return (Vector3) { light->position[0], light->position[1], light->position[2] };
 }
@@ -595,12 +600,12 @@ static void DrawOverlays(void) {
             DrawLine3D(position, Vector3Add(position, Vector3Scale(direction, 0.5f)), selected ? g_selectedColor : color);
         }
     }
-    // The shown characters without their model are drawn as cylinders, and the selected one too
+    // The shown characters whose model couldn't be loaded are drawn as cylinders, and the selected one too. Those that
+    // have no model to draw (e.g. the places used by the program, as ASTD of the jukeboxes) only if selected
     for (uint32_t i = 0; i < g_map.scene.characterCount; i++) {
         const CHRT_Character* character = &g_map.scene.characters[i].info;
         bool selected = IsSelected(ITEM_CHARACTER, i);
-        bool visible = g_mapOptions.layers[LAYER_CHARACTERS] && g_map.scene.characters[i].shown && MAPINFOView_IsItemVisible(ITEM_CHARACTER, i);
-        if (!character->positioned || (!selected && (!visible || g_map.scene.characters[i].model >= 0)))
+        if (!character->positioned || (!selected && (g_map.scene.characters[i].error == NULL || !IsCharacterVisible(i))))
             continue;
         Color color = selected ? g_selectedColor : character->sleep ? GRAY : g_characterColor;
         DrawCylinderWires(MapSceneModels_CharacterPosition(character), SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_HEIGHT, 8, color);
@@ -619,14 +624,15 @@ static void DrawLabel(Camera3D camera, Rectangle area, Font font, float fontSize
         Scene3D_DrawLabel(point, text, font, fontSize, color);
 }
 
-// Names of the visible characters (their ID if they have none) and IDs of the cameras, and of the selected ones
+// Names of the visible characters drawn with their model or a cylinder (their ID if they have none) and IDs of the
+// cameras, and of the selected ones
 static void DrawLabels(Camera3D camera, Rectangle area, Font font, float fontSize) {
     const MAPINFO_File* file = &g_map.scene.file;
     for (uint32_t i = 0; i < g_map.scene.characterCount; i++) {
         const CHRT_Character* character = &g_map.scene.characters[i].info;
         bool selected = IsSelected(ITEM_CHARACTER, i);
-        bool visible = g_mapOptions.layers[LAYER_CHARACTERS] && g_map.scene.characters[i].shown && MAPINFOView_IsItemVisible(ITEM_CHARACTER, i);
-        if (character->positioned && (visible || selected))
+        bool drawn = g_map.scene.characters[i].model >= 0 || g_map.scene.characters[i].error != NULL;
+        if (character->positioned && (selected || (drawn && IsCharacterVisible(i))))
             DrawLabel(camera, area, font, fontSize, Vector3Add(MapSceneModels_CharacterPosition(character), (Vector3) { 0.0f, SCENE3D_CHARACTER_HEIGHT + 0.1f, 0.0f }),
                 GameDB_CharacterDisplay(character->id), selected ? g_selectedColor : character->sleep ? GRAY : g_characterColor);
     }

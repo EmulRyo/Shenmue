@@ -642,6 +642,13 @@ The model file is in the PKS of the same name (e.g. `jukebox.pks`). The package 
 
 The same scripts have the characters `JCNT`, `ASTD` and `D_TE` (with `Position(0, 0, 0)`, or without a position in `dgct`) and `YKUR` (the model `YKB_UR.MT5` of the `DefImage("YKB_UDE_R")`, a right arm, placed next to the jukebox). In `mfsy` they are in another package, `alp_juke.pkf` (named `ALP_JUKE` in the program). `scene/03/m3fb` and `scene/03/ma00` also have `JBOX` in their program, but no jukebox character in their folder.
 
+They are the helpers of the close-up where Ryo uses the jukebox. In the program of `scene/01/dbhb`, `game 0x043` attaches `JCNT` and `ASTD` to `JBOX`, and they get a position and an angle relative to it. `YKUR`, `D_TE` and `ASTD` are inactive, and `YKUR` and `D_TE` hidden, until the jukebox is used:
+
+- `ASTD` (no image) is *probably* the place where Ryo stands, about 1.1 from the jukebox: the program reads its position and angle and passes them to the function that moves `AKIR`.
+- `YKUR` is attached to `JBOX` and shown in place of `AKIR`, with the motion of the hand, then hidden again.
+- `D_TE` is attached to `YKUR` and is the target of the camera 152. It is never shown, although in `dbhb`, `mfsy` and `mkyu` it has the image of the arm.
+- `JCNT` (no image) is another point of the jukebox, of unknown use.
+
 ## CHRD — Characters
 
 Holds a [CHRT](CHRT) script: the characters and objects of the map, with their models, positions and flags.

@@ -102,6 +102,21 @@ static bool ReadPlacement(const CHRT_Script* script, uint32_t block, CHRT_Charac
     return hasPosition;
 }
 
+// The image is the model of an arm of Ryo. The target of the camera of the jukeboxes, D_TE, has it without a Hand command
+static bool IsArmImage(const CHRT_Script* script, const char* image) {
+    static const char* arms[] = { "YKB_UR", "YKB_UL", "YKA_UR", "YKA_UL" };
+    const char* file = image != NULL ? CHRT_ImageFile(script, image) : NULL;
+    if (file == NULL)
+        return false;
+    char base[64];
+    CHRT_ModelBase(file, base, sizeof(base));
+    for (size_t i = 0; i < sizeof(arms) / sizeof(arms[0]); i++) {
+        if (Text_EqualsIgnoreCase(base, arms[i]))
+            return true;
+    }
+    return false;
+}
+
 void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Character* character) {
     memset(character, 0, sizeof(*character));
     const CHRT_Command* command = &script->commands[index];
@@ -138,7 +153,7 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
             }
         }
     }
-    character->arm = object && hand;
+    character->arm = object && (hand || IsArmImage(script, character->image));
 
     // The Entry blocks are only read when the character isn't placed in the scene by its own commands
     character->hasPosition = ReadPlacement(script, index, character);

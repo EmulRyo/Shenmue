@@ -46,8 +46,8 @@ typedef struct {
     bool            display;        // DISP flag: with a Flags command without it, hidden when the game creates it until
                                     // the program shows it (CharacterDisplay)
     bool            human;          // Human command: a person, whose body model has its origin at the hips
-    bool            arm;            // Object and Hand commands: an arm of Ryo for the close-ups (e.g. putting a coin
-                                    // in a jukebox), whose model is scaled 10 times
+    bool            arm;            // Object command, with a Hand command or the model of an arm: an arm of Ryo for the
+                                    // close-ups (e.g. putting a coin in a jukebox), whose model is scaled 10 times
     bool            hasPosition;    // Has a Position, in its block or in its first Entry block
     bool            positioned;     // Its last Position is in the scene (see CHRT_OFF_SCENE)
     float           position[3];    // Of the last Position command, of its first Entry if the character isn't

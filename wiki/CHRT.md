@@ -184,6 +184,8 @@ Character('YKUR', 26)
     ColiOff()
 ```
 
+The character `D_TE` of some bars with a jukebox (`dbhb`, `mfsy` and `mkyu`) is an `Object` with the same image `YKB_UDE_R` and no `Hand`, at `(0, 0, 0)`. It isn't a second arm on screen: the program hides it and only uses its place, as the target of the camera of the close-up (see [MAPINFO](MAPINFO#jukebox)).
+
 ## Empty script
 
 The maps without characters in their [MAPINFO](MAPINFO#chrd--characters) file don't have a script without commands there: the `CHRD` chunk of 26 MAPINFO files holds a 0x44-byte script, with a single placeholder character with no model and no position, and the flag `Kill`, not used anywhere else. The characters of these maps are in the `CHARA` script of their base package (see [MAPINFO](MAPINFO#characters-of-the-base-package)). There are two variants of the placeholder, of the same size:
