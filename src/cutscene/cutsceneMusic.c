@@ -20,6 +20,9 @@
 // next cutscene of a chain is opened (tens of ms without an update). A start or a jump restarts the stream, so a big
 // buffer doesn't delay them
 #define CUTSCENEMUSIC_BUFFER        16384
+// Frames of the next buffer rendered at each update (23 ms of music), so that the buffer is ready when the stream asks for
+// it: rendering it whole then takes the time of several frames of the view
+#define CUTSCENEMUSIC_AHEAD         1024
 #define CUTSCENEMUSIC_RENDERED      2.0f    // Seconds of music rendered before the time where it starts in its middle
 #define CUTSCENEMUSIC_JUMP          0.25f   // Seconds: a bigger step of the time is a jump
 #define CUTSCENEMUSIC_FULL_VOLUME   127
@@ -40,6 +43,8 @@ typedef struct {
     int         sequence;       // Played, -1 if none
     float       start;          // Time of the command that plays it
     bool        streaming;
+    int16_t*    ahead;          // The next buffer of the stream, of CUTSCENEMUSIC_BUFFER stereo frames
+    uint32_t    aheadFrames;    // Rendered of it
 } MusicTrack;
 
 // A music command of the program with the track and the sequence it plays
@@ -168,7 +173,7 @@ static int TrackOf(int bank, int slot) {
     if (tracks == NULL)
         return -1;
     g_music.tracks = tracks;
-    g_music.tracks[g_music.trackCount] = (MusicTrack) { bank, slot, NULL, { 0 }, -1, 0.0f, false };
+    g_music.tracks[g_music.trackCount] = (MusicTrack) { .bank = bank, .slot = slot, .sequence = -1 };
     return (int)g_music.trackCount++;
 }
 
@@ -249,6 +254,7 @@ void CutsceneMusic_Free(void) {
             UnloadAudioStream(track->stream);
         }
         SND_SynthDestroy(track->synth);
+        free(track->ahead);
     }
     for (uint32_t i = 0; i < g_music.streamCount; i++) {
         MusicStream* stream = &g_music.streams[i];
@@ -312,8 +318,9 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
     for (uint32_t i = 0; i < g_music.trackCount; i++) {
         MusicTrack* track = &g_music.tracks[i];
         track->synth = SND_SynthCreate(&g_music.banks[track->bank].bank);
+        track->ahead = malloc(CUTSCENEMUSIC_BUFFER * 2 * sizeof(int16_t));
         track->stream = LoadAudioStream(SND_SYNTH_RATE, 16, 2);
-        if (track->synth == NULL || !IsAudioStreamValid(track->stream))
+        if (track->synth == NULL || track->ahead == NULL || !IsAudioStreamValid(track->stream))
             Log_Error("[CutsceneMusic_Load]: Failed to create the synthesizer of %s\n", g_music.banks[track->bank].name);
         Log_Info("[CutsceneMusic_Load]: music of %s in the slot %d\n", g_music.banks[track->bank].name, track->slot);
     }
@@ -397,14 +404,19 @@ static void CarryMusic(CutsceneMusic_State* previous) {
             }
             SND_Synth* synth = track->synth;
             AudioStream stream = track->stream;
+            int16_t* ahead = track->ahead;
             track->synth = from->synth;
             track->stream = from->stream;
+            track->ahead = from->ahead;
+            track->aheadFrames = from->aheadFrames;
             SND_SynthSetBank(track->synth, &g_music.banks[track->bank].bank);
             track->sequence = sequence;
             track->start = start;
             track->streaming = true;
             from->synth = synth;
             from->stream = stream;
+            from->ahead = ahead;
+            from->aheadFrames = 0;
             from->streaming = false;
             g_music.info.carried++;
             Log_Info("[CutsceneMusic_Use]: the music of %s in the slot %d goes on\n", g_music.banks[track->bank].name, track->slot);
@@ -527,6 +539,7 @@ static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, fl
 static void StartSequence(MusicTrack* track, int sequence, float offset) {
     StopAudioStream(track->stream);
     track->streaming = false;
+    track->aheadFrames = 0;
     track->sequence = sequence;
     if (sequence < 0) {
         SND_SynthStop(track->synth);
@@ -541,6 +554,14 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
         SND_SynthRender(track->synth, g_music.buffer, frames);
         skip -= frames;
     }
+}
+
+// Renders up to some frames of the next buffer of the stream of a track
+static void RenderAhead(MusicTrack* track, uint32_t frames) {
+    uint32_t left = CUTSCENEMUSIC_BUFFER - track->aheadFrames;
+    frames = frames < left ? frames : left;
+    SND_SynthRender(track->synth, track->ahead + track->aheadFrames * 2, frames);
+    track->aheadFrames += frames;
 }
 
 // Plays a streamed music clip at a time: from the frame of the time after a jump, else on from where it was, and stops
@@ -599,7 +620,7 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped) {
         UpdateStream(&g_music.streams[s], time, jumped);
     for (uint32_t t = 0; t < g_music.trackCount; t++) {
         MusicTrack* track = &g_music.tracks[t];
-        if (track->synth == NULL || !IsAudioStreamValid(track->stream))
+        if (track->synth == NULL || track->ahead == NULL || !IsAudioStreamValid(track->stream))
             continue;
         float start = 0.0f;
         int sequence = PlayedSequence(g_music.program, t, time, &start);
@@ -611,9 +632,11 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped) {
             continue;
         SetAudioStreamVolume(track->stream, Gain(SlotVolume(g_music.program, track->slot, time)));
         for (int b = 0; b < 2 && IsAudioStreamProcessed(track->stream); b++) {
-            SND_SynthRender(track->synth, g_music.buffer, CUTSCENEMUSIC_BUFFER);
-            UpdateAudioStream(track->stream, g_music.buffer, CUTSCENEMUSIC_BUFFER);
+            RenderAhead(track, CUTSCENEMUSIC_BUFFER);
+            UpdateAudioStream(track->stream, track->ahead, CUTSCENEMUSIC_BUFFER);
+            track->aheadFrames = 0;
         }
+        RenderAhead(track, CUTSCENEMUSIC_AHEAD);
         if (!track->streaming) {
             PlayAudioStream(track->stream);
             track->streaming = true;

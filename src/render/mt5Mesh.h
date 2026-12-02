@@ -59,6 +59,9 @@ typedef struct {
     bool            posed;            // The meshes are in another pose than the one of the file
     bool            external;         // A part attached to a body: the node nodeCount is the node of the body whose
                                       // mesh the negative vertex indices of the root use
+    uint32_t*       firstVertices;    // First vertex of each node (nodeCount + 2) in the vertices of the pose
+    struct MT5Mesh_PoseVertex* poseVertices; // The vertices of all the nodes, each used by several triangles
+    uint32_t        poseCount;        // Poses computed, to know the vertices already in the current one
 } MT5Mesh;
 
 // The vertices of the mesh of a node in other places (e.g. a cloth that moves), in the space of the node

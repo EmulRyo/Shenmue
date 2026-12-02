@@ -46,6 +46,13 @@ static float ArmSpread(const MT5_Model* model, uint32_t node) {
     return 0.0f;
 }
 
+// A vertex of a node in the last pose that used it
+typedef struct MT5Mesh_PoseVertex {
+    Vector3     position;
+    Vector3     normal;
+    uint32_t    pose;       // MT5Mesh.poseCount, 0 for none
+} MT5Mesh_PoseVertex;
+
 static Vector3 TransformNormal(const float normal[3], Matrix normalMatrix) {
     Vector3 result = {
         normal[0] * normalMatrix.m0 + normal[1] * normalMatrix.m4 + normal[2] * normalMatrix.m8,
@@ -464,6 +471,8 @@ void MT5Mesh_Free(MT5Mesh* meshes) {
     free(meshes->groups);
     free(meshes->nodes);
     free(meshes->pose);
+    free(meshes->firstVertices);
+    free(meshes->poseVertices);
     memset(meshes, 0, sizeof(*meshes));
 }
 
@@ -485,47 +494,103 @@ void MT5Mesh_Pose(MT5Mesh* meshes, const Matrix* world) {
     MT5Mesh_PoseWith(meshes, world, NULL);
 }
 
+// Allocates the vertices of the poses, the first time that the meshes are posed. Returns false on a memory error
+static bool CreatePoseVertices(MT5Mesh* meshes) {
+    if (meshes->poseVertices != NULL)
+        return true;
+    uint32_t nodeCount = meshes->nodeCount + 1; // With the external one
+    uint32_t* first = calloc(nodeCount + 1, sizeof(uint32_t));
+    if (first == NULL)
+        return false;
+    // The number of vertices used of each node, then their sum
+    for (uint32_t g = 0; g < meshes->groupCount; g++) {
+        const MT5Mesh_Group* group = &meshes->groups[g];
+        for (int v = 0; v < group->mesh.vertexCount; v++) {
+            uint32_t* count = &first[group->nodes[v] + 1];
+            *count = group->sources[v] >= *count ? group->sources[v] + 1u : *count;
+        }
+    }
+    for (uint32_t n = 0; n < nodeCount; n++)
+        first[n + 1] += first[n];
+    meshes->poseVertices = calloc(first[nodeCount] + 1, sizeof(MT5Mesh_PoseVertex));
+    if (meshes->poseVertices == NULL) {
+        free(first);
+        return false;
+    }
+    meshes->firstVertices = first;
+    meshes->poseCount = 0;
+    return true;
+}
+
+// The vertex of a corner in the pose given by the matrices of its node
+static void PoseVertex(const MT5Mesh_Group* group, int v, const Matrix* world, const Matrix* normalMatrix,
+    const MT5Mesh_PoseOptions* options, MT5Mesh_PoseVertex* result) {
+    uint32_t node = group->nodes[v], source = group->sources[v];
+    const float* p = &group->positions[v * 3];
+    const float* n = &group->normals[v * 3];
+    float moved[3];
+    if (options != NULL && options->offsets != NULL && node == options->node && source < options->offsetCount) {
+        const float* offset = &options->offsets[source * 3];
+        for (int c = 0; c < 3; c++)
+            moved[c] = p[c] + offset[c];
+        p = moved;
+    }
+    for (uint32_t r = 0; options != NULL && options->replaced != NULL && r < options->replacedCount; r++) {
+        const MT5Mesh_Replaced* replaced = &options->replaced[r];
+        if (replaced->node == node && source < replaced->count) {
+            p = &replaced->positions[source * 3];
+            n = &replaced->normals[source * 3];
+            break;
+        }
+    }
+    const Matrix* m = &world[node];
+    result->position = (Vector3) {
+        m->m0 * p[0] + m->m4 * p[1] + m->m8 * p[2] + m->m12,
+        m->m1 * p[0] + m->m5 * p[1] + m->m9 * p[2] + m->m13,
+        m->m2 * p[0] + m->m6 * p[1] + m->m10 * p[2] + m->m14
+    };
+    m = &normalMatrix[node];
+    float x = n[0] * m->m0 + n[1] * m->m4 + n[2] * m->m8;
+    float y = n[0] * m->m1 + n[1] * m->m5 + n[2] * m->m9;
+    float z = n[0] * m->m2 + n[1] * m->m6 + n[2] * m->m10;
+    float length = sqrtf(x * x + y * y + z * z);
+    float scale = length != 0.0f ? 1.0f / length : 1.0f;
+    result->normal = (Vector3) { x * scale, y * scale, z * scale };
+}
+
 void MT5Mesh_PoseWith(MT5Mesh* meshes, const Matrix* world, const MT5Mesh_PoseOptions* options) {
-    meshes->posed = world != NULL || options != NULL;
     if (world == NULL)
         world = meshes->pose;
     uint32_t matrixCount = meshes->nodeCount + (meshes->external ? 1 : 0);
     Matrix* normalMatrix = malloc((matrixCount + 1) * sizeof(Matrix));
-    if (normalMatrix == NULL)
+    if (normalMatrix == NULL || !CreatePoseVertices(meshes)) {
+        free(normalMatrix);
         return;
+    }
+    meshes->posed = world != meshes->pose || options != NULL;
     for (uint32_t i = 0; i < matrixCount; i++)
         normalMatrix[i] = MatrixTranspose(MatrixInvert(world[i]));
+    uint32_t pose = ++meshes->poseCount;
+    const bool* hiddenNodes = options != NULL ? options->hiddenNodes : NULL;
     for (uint32_t g = 0; g < meshes->groupCount; g++) {
         MT5Mesh_Group* group = &meshes->groups[g];
         Mesh* mesh = &group->mesh;
+        Vector3* positions = (Vector3*)mesh->vertices;
+        Vector3* normals = (Vector3*)mesh->normals;
         for (int v = 0; v < mesh->vertexCount; v++) {
-            uint16_t node = group->nodes[v];
-            const float* p = &group->positions[v * 3];
-            Vector3 local = { p[0], p[1], p[2] };
-            const float* n = &group->normals[v * 3];
-            if (options != NULL && options->offsets != NULL && node == options->node && group->sources[v] < options->offsetCount) {
-                const float* offset = &options->offsets[group->sources[v] * 3];
-                local = (Vector3) { local.x + offset[0], local.y + offset[1], local.z + offset[2] };
-            }
-            for (uint32_t r = 0; options != NULL && options->replaced != NULL && r < options->replacedCount; r++) {
-                const MT5Mesh_Replaced* replaced = &options->replaced[r];
-                if (replaced->node == node && group->sources[v] < replaced->count) {
-                    const float* q = &replaced->positions[group->sources[v] * 3];
-                    local = (Vector3) { q[0], q[1], q[2] };
-                    n = &replaced->normals[group->sources[v] * 3];
-                    break;
-                }
-            }
             // The triangles of a hidden node collapse to a point
-            if (options != NULL && options->hiddenNodes != NULL && group->owners[v] < meshes->nodeCount &&
-                options->hiddenNodes[group->owners[v]]) {
-                node = group->owners[v];
-                local = Vector3Zero();
+            uint32_t owner = group->owners[v];
+            if (hiddenNodes != NULL && owner < meshes->nodeCount && hiddenNodes[owner]) {
+                positions[v] = (Vector3) { world[owner].m12, world[owner].m13, world[owner].m14 };
+                continue;
             }
-            Vector3 position = Vector3Transform(local, world[node]);
-            Vector3 normal = TransformNormal(n, normalMatrix[node]);
-            memcpy(&mesh->vertices[v * 3], &position, sizeof(Vector3));
-            memcpy(&mesh->normals[v * 3], &normal, sizeof(Vector3));
+            MT5Mesh_PoseVertex* vertex = &meshes->poseVertices[meshes->firstVertices[group->nodes[v]] + group->sources[v]];
+            if (vertex->pose != pose) {
+                PoseVertex(group, v, world, normalMatrix, options, vertex);
+                vertex->pose = pose;
+            }
+            positions[v] = vertex->position;
+            normals[v] = vertex->normal;
         }
         UpdateMeshBuffer(*mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION, mesh->vertices, mesh->vertexCount * 3 * sizeof(float), 0);
         UpdateMeshBuffer(*mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, mesh->normals, mesh->vertexCount * 3 * sizeof(float), 0);

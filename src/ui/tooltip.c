@@ -22,6 +22,14 @@ void Tooltip_Set(Rectangle bounds, const char* text) {
     snprintf(g_tooltip.text, sizeof(g_tooltip.text), "%s", text);
 }
 
+// The text without its first (start) or last characters, with "..." in their place
+static void Cut(char* fitted, size_t size, const char* text, size_t length, size_t cut, bool start) {
+    if (start)
+        snprintf(fitted, size, "...%s", text + cut);
+    else
+        snprintf(fitted, size, "%.*s...", (int)(length - cut), text);
+}
+
 const char* Tooltip_Fit(Rectangle bounds, const char* text, float width, bool start) {
     static char fitted[1024];
     Font font = GuiGetFont();
@@ -31,14 +39,17 @@ const char* Tooltip_Fit(Rectangle bounds, const char* text, float width, bool st
     size_t length = strlen(fitted);
     if (MeasureTextEx(font, fitted, fontSize, spacing).x <= width)
         return fitted;
-    for (size_t cut = 1; cut <= length; cut++) {
-        if (start)
-            snprintf(fitted, sizeof(fitted), "...%s", text + cut);
-        else
-            snprintf(fitted, sizeof(fitted), "%.*s...", (int)(length - cut), text);
+    // The fewest characters cut that fit, searched by halves: the measure of a text is slow
+    size_t low = 1, high = length;
+    while (low < high) {
+        size_t cut = (low + high) / 2;
+        Cut(fitted, sizeof(fitted), text, length, cut, start);
         if (MeasureTextEx(font, fitted, fontSize, spacing).x <= width)
-            break;
+            high = cut;
+        else
+            low = cut + 1;
     }
+    Cut(fitted, sizeof(fitted), text, length, low, start);
     if (CheckCollisionPointRec(GetMousePosition(), bounds))
         Tooltip_Set(bounds, text);
     return fitted;

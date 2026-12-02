@@ -415,15 +415,27 @@ static int16_t Clip16(float value) {
 }
 
 void SND_SynthRender(SND_Synth* synth, int16_t* output, uint32_t frames) {
-    const SND_DSP* program = &synth->bank->dsp;
+    bool effects = synth->bank->dsp.present && synth->dsp.stepCount > 0;
+    // The active voices, in order: listed again when a voice starts
+    int active[SND_SYNTH_VOICES];
+    int activeCount = 0;
+    uint32_t age = synth->age;
     for (uint32_t f = 0; f < frames; f++) {
         Sequencer_Update(synth);
         bool control = synth->controlCounter == 0;
         synth->controlCounter = (synth->controlCounter + 1) % CONTROL_PERIOD;
 
         float left = 0.0f, right = 0.0f;
-        for (int i = 0; i < SND_SYNTH_VOICES; i++) {
-            Voice* voice = &synth->voices[i];
+        if (f == 0 || control || synth->age != age) {
+            activeCount = 0;
+            for (int i = 0; i < SND_SYNTH_VOICES; i++) {
+                if (synth->voices[i].active)
+                    active[activeCount++] = i;
+            }
+            age = synth->age;
+        }
+        for (int i = 0; i < activeCount; i++) {
+            Voice* voice = &synth->voices[active[i]];
             if (!voice->active)
                 continue;
             if (control)
@@ -456,8 +468,8 @@ void SND_SynthRender(SND_Synth* synth, int16_t* output, uint32_t frames) {
             voice->meter = envelope * (voice->gainLeft + voice->gainRight) * 0.5f;
         }
 
-        if (program->present && synth->dsp.stepCount > 0) {
-            DSP_Step(&synth->dsp, program);
+        if (effects) {
+            DSP_Run(&synth->dsp);
             for (int i = 0; i < 16; i++) {
                 left += synth->dsp.efreg[i] * synth->outputLeft[i];
                 right += synth->dsp.efreg[i] * synth->outputRight[i];

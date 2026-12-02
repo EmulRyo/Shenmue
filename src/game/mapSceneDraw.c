@@ -7,6 +7,8 @@
 #include "render/weatherRender.h"
 #include "scenario/scnDisplay.h"
 
+#define MAPSCENEDRAW_PATH_SIZE  1200
+
 static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (its shader is created at the first draw)
 static SkyRender g_fadeRender;  // The sky that appears in a crossfade
 static bool g_skyRenderInit;
@@ -247,9 +249,7 @@ const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setu
     return display != NULL && display->mapFollowed ? display : NULL;
 }
 
-// The file of a sky: in the folder of the map (e.g. scroll69.spr of scene/03/mend), else in the sprite folder of the
-// content folder. Returns false if it isn't found
-static bool SkyPath(MapScene* scene, const char* name, char* path, size_t size) {
+static bool FindSky(MapScene* scene, const char* name, char* path, size_t size) {
     char lower[SCNSKY_FILE_SIZE];
     snprintf(lower, sizeof(lower), "%s", TextToLower(name));
     snprintf(path, size, "%s/%s", GetDirectoryPath(scene->filename), lower);
@@ -260,6 +260,32 @@ static bool SkyPath(MapScene* scene, const char* name, char* path, size_t size) 
         return false;
     snprintf(path, size, "%s/sprite/%s", content, lower);
     return FileExists(path);
+}
+
+// The file of a sky: in the folder of the map (e.g. scroll69.spr of scene/03/mend), else in the sprite folder of the
+// content folder. Returns false if it isn't found. The last ones found are kept: it is asked at each frame drawn
+static bool SkyPath(MapScene* scene, const char* name, char* path, size_t size) {
+    static struct {
+        char    map[MAPSCENEDRAW_PATH_SIZE];
+        char    name[SCNSKY_FILE_SIZE];
+        char    path[MAPSCENEDRAW_PATH_SIZE];
+    } found[4];
+    static uint32_t next;
+    for (int i = 0; i < 4; i++) {
+        if (strcmp(found[i].name, name) == 0 && strcmp(found[i].map, scene->filename) == 0) {
+            snprintf(path, size, "%s", found[i].path);
+            return true;
+        }
+    }
+    if (!FindSky(scene, name, path, size))
+        return false;
+    if (strlen(name) < sizeof(found[0].name) && strlen(scene->filename) < sizeof(found[0].map)) {
+        snprintf(found[next].map, sizeof(found[next].map), "%s", scene->filename);
+        snprintf(found[next].name, sizeof(found[next].name), "%s", name);
+        snprintf(found[next].path, sizeof(found[next].path), "%s", path);
+        next = (next + 1) % 4;
+    }
+    return true;
 }
 
 // The file of a scroll of a state of the map (scnMap.h): SCROLLnn.SPR, or the one of the weather at the date. NULL for
@@ -307,7 +333,7 @@ static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNM
         DrawRectangleRec(view, (Color) { (uint8_t)(color >> 16), (uint8_t)(color >> 8), (uint8_t)color, 255 });
         return;
     }
-    char path[1200];
+    char path[MAPSCENEDRAW_PATH_SIZE];
     if (name == NULL || !SkyPath(scene, name, path, sizeof(path)))
         return;
     if (!g_skyRenderInit) {
@@ -345,7 +371,7 @@ static void DrawWeather(MapScene* scene, Camera3D camera, float aspect, const SC
         WeatherRender_Init(&g_weatherRender);
         g_weatherRenderInit = true;
     }
-    char path[1200];
+    char path[MAPSCENEDRAW_PATH_SIZE];
     if (SkyPath(scene, "W_SNOW.PVR", path, sizeof(path)))
         WeatherRender_LoadSnow(&g_weatherRender, path);
     // The volumes without particles, in the coordinates of the game (those of the scene)
