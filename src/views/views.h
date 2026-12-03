@@ -59,6 +59,13 @@ void Views_CloseOthers(const View* view);
 void Views_CloseAll(void);
 // Draws the open view inside area
 void Views_Draw(Rectangle area);
+// The views of the maps and of the cutscenes draw only their scene, in the whole area, without their lists, labels and
+// timeline: the panels of the new interface (src/shell) are over it
+void Views_SetSceneOnly(bool sceneOnly);
+bool Views_IsSceneOnly(void);
+// Height at the bottom of the scene covered by a panel: the subtitles are drawn over it (logical pixels, 0 at first)
+void Views_SetBottomInset(float height);
+float Views_BottomInset(void);
 // Adds the actions of the open view to the toolbar, after a separator. Before Views_Draw, which uses their changes
 void Views_Toolbar(void);
 // Fills the status of the open view. Returns false if no view is open

@@ -215,6 +215,17 @@ set(SRC
     src/app/tadBatch.c
     src/app/tadBatch.h
 
+    src/shell/glass.c
+    src/shell/glass.h
+    src/shell/shell.cpp
+    src/shell/shell.h
+    src/shell/shellModel.c
+    src/shell/shellModel.h
+    src/shell/widgets.cpp
+    src/shell/widgets.h
+    src/shell/windowFrame.c
+    src/shell/windowFrame.h
+
     src/ui/freeCamera.c
     src/ui/freeCamera.h
     src/ui/input.c

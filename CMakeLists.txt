@@ -8,6 +8,14 @@ add_subdirectory(vendor/raylib)
 add_subdirectory(vendor/nativefiledialog-extended)
 set(RAYGUI
     vendor/raygui/raygui.h)
+# The prototype of the new interface (src/shell), in C++
+set(IMGUI
+    vendor/imgui/imgui.cpp
+    vendor/imgui/imgui_draw.cpp
+    vendor/imgui/imgui_tables.cpp
+    vendor/imgui/imgui_widgets.cpp
+    vendor/imgui/backends/imgui_impl_glfw.cpp
+    vendor/imgui/backends/imgui_impl_opengl3.cpp)
 set(CJSON
     vendor/cJSON/cJSON.h
     vendor/cJSON/cJSON.c)
@@ -46,21 +54,25 @@ endif()
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC})
 source_group(cJSON   FILES ${CJSON})
 source_group(raygui   FILES ${RAYGUI})
+source_group(imgui   FILES ${IMGUI})
 add_executable(Shenmue)
 
 set_target_properties(Shenmue PROPERTIES
     C_STANDARD 11
+    CXX_STANDARD 17
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Shenmue)
 
-target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI})
+target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI} ${IMGUI})
 # GLFW of raylib: the headless mode gives the input to the callbacks of the window
-target_include_directories(${PROJECT_NAME} PRIVATE src vendor/raygui vendor/cJSON vendor/raylib/src/external/glfw/include)
+target_include_directories(${PROJECT_NAME} PRIVATE src vendor/raygui vendor/cJSON vendor/raylib/src/external/glfw/include
+    vendor/imgui vendor/imgui/backends)
 target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueEngine raylib nfd)
 
 # Icon of the executable and of the window, and the manifest with the code page of its paths
 if (WIN32)
     target_sources(${PROJECT_NAME} PRIVATE icon/Shenmue.rc icon/Shenmue.manifest)
+    target_link_libraries(${PROJECT_NAME} PRIVATE dwmapi)
 endif()
 
 # Checks if OSX and links appropriate frameworks (only required on MacOS)

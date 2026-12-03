@@ -46,6 +46,26 @@ void Views_CloseAll(void) {
     Views_CloseOthers(NULL);
 }
 
+static bool g_sceneOnly;
+
+void Views_SetSceneOnly(bool sceneOnly) {
+    g_sceneOnly = sceneOnly;
+}
+
+bool Views_IsSceneOnly(void) {
+    return g_sceneOnly;
+}
+
+static float g_bottomInset;
+
+void Views_SetBottomInset(float height) {
+    g_bottomInset = height;
+}
+
+float Views_BottomInset(void) {
+    return g_bottomInset;
+}
+
 void Views_Draw(Rectangle area) {
     for (int i = 0; i < VIEW_COUNT; i++) {
         if (g_views[i]->isOpen()) {

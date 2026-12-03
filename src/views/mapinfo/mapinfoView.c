@@ -417,6 +417,15 @@ bool MAPINFOView_PlayCutscene(const char* name, const char* folder) {
     return false;
 }
 
+bool MAPINFOView_PlayCutsceneAt(uint32_t index) {
+    if (index >= MAPINFOView_CutsceneCount())
+        return false;
+    if (index < g_map.scene.file.cutsceneCount)
+        return g_map.scene.cutscenes[index].valid && PlayCutscene((int)index, NULL);
+    index -= g_map.scene.file.cutsceneCount;
+    return g_map.scene.sequenceFound[index] && PlayCutscene(-1, MAPINFOItems_Sequence(index));
+}
+
 void MAPINFOView_Toolbar(void) {
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
         ResetCamera();
@@ -664,6 +673,8 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     MapScene_DrawWeather(&g_map.scene, camera, view, NULL, (uint32_t)INT32_MIN, Scene3D_FrameTime() * 30.0f);
     DrawOverlays();
     FreeCamera_End3D();
+    if (Views_IsSceneOnly())
+        return;
     if (g_mapOptions.labels)
         DrawLabels(camera, view, font, fontSize);
     DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
@@ -756,6 +767,11 @@ void MAPINFOView_Draw(Rectangle area) {
 
     Font font = GuiGetFont();
     float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
+    if (Views_IsSceneOnly()) {
+        UpdateInput(area);
+        DrawScene(area, font, fontSize);
+        return;
+    }
     float margin = 10.0f;
     float top = area.y + margin;
     Rectangle column = { area.x + margin, top, MAPINFOVIEW_LIST_WIDTH, area.height - margin * 2.0f };

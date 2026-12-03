@@ -704,6 +704,14 @@ bool AUTHView_SetPlaying(bool playing) {
     return true;
 }
 
+void AUTHView_SetCutsceneCamera(bool cutscene) {
+    g_options.cutsceneCamera = cutscene;
+}
+
+bool AUTHView_HasCutsceneCamera(void) {
+    return g_options.cutsceneCamera;
+}
+
 bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing) {
     if (!g_auth.open)
         return false;
@@ -1085,15 +1093,21 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     uint8_t color[4];
     if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
         DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
-    if (g_options.labels) {
+    if (g_options.labels && !Views_IsSceneOnly()) {
         // Clipped to the rendered view, inside the letterbox of the cutscene camera
         BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);
         DrawCharacterLabels(camera, view, font, fontSize);
         EndScissorMode();
     }
-    if (g_options.subtitles)
-        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, view);
-    DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
+    if (g_options.subtitles) {
+        // Over the panel at the bottom of the window, if it reaches them
+        float covered = view.y + view.height - (area.y + area.height - Views_BottomInset());
+        Rectangle shown = view;
+        shown.y -= fmaxf(covered, 0.0f);
+        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, shown);
+    }
+    if (!Views_IsSceneOnly())
+        DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
 }
 
 // Lanes of the timeline: motions, voices, sounds, other commands; the cuts of the camera over them
@@ -1360,6 +1374,11 @@ void AUTHView_Draw(Rectangle area) {
 
     Font font = GuiGetFont();
     float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
+    if (Views_IsSceneOnly()) {
+        UpdateInput(area);
+        DrawScene(area, font, fontSize);
+        return;
+    }
     const AUTH_Sequence* sequence = &g_auth.player.sequence;
     float margin = 10.0f;
     float controlsHeight = 30.0f;

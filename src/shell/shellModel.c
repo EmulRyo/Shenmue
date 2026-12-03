@@ -1,0 +1,190 @@
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <raylib.h>
+#include "app/gameDB.h"
+#include "views/auth/authView.h"
+#include "views/mapinfo/mapinfoView.h"
+#include "views/views.h"
+#include "shell/shellModel.h"
+
+typedef struct {
+    uint32_t            count;
+    uint32_t            capacity;
+    ShellModel_Item*    items;
+} List;
+
+static struct {
+    char        path[1024]; // Of the map read
+    uint32_t    version;
+    char        name[128];
+    char        area[64];
+    List        cutscenes;
+    List        characters;
+} g_model;
+
+static ShellModel_Item* Add(List* list, uint32_t index) {
+    if (list->count == list->capacity) {
+        uint32_t capacity = list->capacity > 0 ? list->capacity * 2 : 32;
+        ShellModel_Item* items = realloc(list->items, capacity * sizeof(ShellModel_Item));
+        if (items == NULL)
+            return NULL;
+        list->items = items;
+        list->capacity = capacity;
+    }
+    ShellModel_Item* item = &list->items[list->count++];
+    *item = (ShellModel_Item) { .index = index };
+    return item;
+}
+
+// The names of the characters of a cutscene, each one once
+static void CutsceneCharacters(const char* ids, char* out, size_t size) {
+    size_t length = 0;
+    out[0] = '\0';
+    char copy[MAPSCENE_LABEL_SIZE];
+    snprintf(copy, sizeof(copy), "%s", ids);
+    for (char* id = strtok(copy, " "); id != NULL; id = strtok(NULL, " ")) {
+        const char* name = GameDB_CharacterName(id);
+        if (name == NULL || strstr(out, name) != NULL || length >= size)
+            continue;
+        length += snprintf(out + length, size - length, "%s%s", length > 0 ? ", " : "", name);
+    }
+}
+
+static void ReadCutscenes(const MapScene* scene) {
+    uint32_t count = MAPINFOView_CutsceneCount();
+    for (uint32_t i = 0; i < count; i++) {
+        bool chunk = i < scene->file.cutsceneCount;
+        if (chunk ? !scene->cutscenes[i].valid : !scene->sequenceFound[i - scene->file.cutsceneCount])
+            continue;
+        ShellModel_Item* item = Add(&g_model.cutscenes, i);
+        if (item == NULL)
+            return;
+        if (chunk) {
+            const MapCutscene* cutscene = &scene->cutscenes[i];
+            uint32_t seconds = cutscene->duration / 30;
+            snprintf(item->title, sizeof(item->title), "Cutscene %u", i);
+            CutsceneCharacters(cutscene->ids, item->detail, sizeof(item->detail));
+            snprintf(item->note, sizeof(item->note), "%u:%02u", seconds / 60, seconds % 60);
+        }
+        else {
+            // "loaded <slot>  <name> of <folder>..."
+            const char* text = MAPINFOView_CutsceneText(i);
+            char* name;
+            long slot = strtol(text + strlen("loaded"), &name, 10);
+            while (*name == ' ')
+                name++;
+            snprintf(item->title, sizeof(item->title), "Cutscene %ld", slot);
+            snprintf(item->detail, sizeof(item->detail), "%s", name);
+        }
+        if (item->detail[0] == '\0')
+            snprintf(item->detail, sizeof(item->detail), "No characters");
+    }
+}
+
+static void ReadCharacters(const MapScene* scene) {
+    for (uint32_t i = 0; i < scene->characterCount; i++) {
+        const MapCharacter* character = &scene->characters[i];
+        // The persons: the camera to look at them would be inside the biggest objects
+        if (!character->shown || character->model < 0 || !character->info.human)
+            continue;
+        ShellModel_Item* item = Add(&g_model.characters, i);
+        if (item == NULL)
+            return;
+        const char* name = GameDB_CharacterName(character->info.id);
+        const char* place = GameDB_CharacterPlace(character->info.id);
+        snprintf(item->title, sizeof(item->title), "%s", name != NULL ? name : character->info.id);
+        snprintf(item->detail, sizeof(item->detail), "%s", place != NULL ? place : "Unknown place");
+        snprintf(item->note, sizeof(item->note), "%s", character->info.id);
+    }
+}
+
+bool ShellModel_Update(void) {
+    MapScene* scene = MAPINFOView_Scene();
+    const char* path = MapScene_Path(scene);
+    if (path == NULL) {
+        g_model.path[0] = '\0';
+        return false;
+    }
+    if (strcmp(path, g_model.path) == 0)
+        return true;
+    snprintf(g_model.path, sizeof(g_model.path), "%s", path);
+    g_model.version++;
+    g_model.cutscenes.count = g_model.characters.count = 0;
+    const GameDB_Map* map = GameDB_MapOfFile(path);
+    const char* folder = GetFileName(GetDirectoryPath(path));
+    snprintf(g_model.name, sizeof(g_model.name), "%s", map != NULL && map->name[0] != '\0' ? map->name : folder);
+    snprintf(g_model.area, sizeof(g_model.area), "%s", map != NULL && strcmp(map->area, g_model.name) != 0 ? map->area : "");
+    ReadCutscenes(scene);
+    ReadCharacters(scene);
+    return true;
+}
+
+uint32_t ShellModel_Version(void) {
+    return g_model.version;
+}
+
+const char* ShellModel_MapName(void) {
+    return g_model.name;
+}
+
+const char* ShellModel_MapArea(void) {
+    return g_model.area;
+}
+
+const ShellModel_Item* ShellModel_Cutscenes(uint32_t* count) {
+    *count = g_model.cutscenes.count;
+    return g_model.cutscenes.items;
+}
+
+const ShellModel_Item* ShellModel_Characters(uint32_t* count) {
+    *count = g_model.characters.count;
+    return g_model.characters.items;
+}
+
+bool ShellModel_MapOptions(ShellModel_Options* options) {
+    MapScene* scene = MAPINFOView_Scene();
+    if (scene == NULL || scene->options == NULL)
+        return false;
+    *options = (ShellModel_Options) { &scene->options->sky, &scene->options->weather, &scene->options->date,
+        &scene->options->lights };
+    return true;
+}
+
+bool ShellModel_PlayCutscene(uint32_t index) {
+    if (!MAPINFOView_PlayCutsceneAt(index))
+        return false;
+    AUTHView_SetCutsceneCamera(true);
+    AUTHView_SetPlaying(true);
+    return true;
+}
+
+bool ShellModel_DrawView(float titleHeight, float bottomInset) {
+    uint32_t count;
+    const View* const* views = Views_List(&count);
+    const View* open = NULL;
+    for (uint32_t i = 0; i < count && open == NULL; i++) {
+        if (views[i]->isOpen())
+            open = views[i];
+    }
+    bool scene = open == &MAPINFOView_View || open == &AUTHView_View;
+    float top = scene ? 0.0f : titleHeight;
+    Views_SetSceneOnly(scene);
+    Views_SetBottomInset(scene ? bottomInset : 0.0f);
+    Views_Draw((Rectangle) { 0.0f, top, (float)GetScreenWidth(), (float)GetScreenHeight() - top });
+    return open != NULL;
+}
+
+void ShellModel_LookAtCharacter(uint32_t index) {
+    MapScene* scene = MAPINFOView_Scene();
+    if (scene == NULL || index >= scene->characterCount)
+        return;
+    // From its front (the angle 0 looks at -z), at the height of its eyes
+    const CHRT_Character* character = &scene->characters[index].info;
+    Vector3 target = { character->position[0], character->position[1] + 1.2f, character->position[2] };
+    float angle = character->angle[1] * DEG2RAD;
+    Vector3 position = { target.x - sinf(angle) * 3.0f, target.y + 0.5f, target.z - cosf(angle) * 3.0f };
+    AUTHView_Close();
+    MAPINFOView_Look(position, target);
+}

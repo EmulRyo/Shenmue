@@ -20,6 +20,7 @@
 #include "app/settings.h"
 #include "app/style.h"
 #include "app/tadBatch.h"
+#include "shell/shell.h"
 #include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tooltip.h"
@@ -190,12 +191,14 @@ static void Draw() {
     Input_EndFrame();
 }
 
-// Shenmue [--headless <script>] [--control <pipe>] [--game <folder>] [file]
+// Shenmue [--headless <script>] [--control <pipe>] [--game <folder>] [--ui] [file]
+// --ui shows the prototype of the new interface (shell/shell.h)
 int main(int argc, char** argv) {
     const char* file = NULL;
     const char* script = NULL;
     const char* pipe = NULL;
     const char* game = NULL;
+    bool shell = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--headless") == 0 && i + 1 < argc)
             script = argv[++i];
@@ -203,6 +206,8 @@ int main(int argc, char** argv) {
             pipe = argv[++i];
         else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc)
             game = argv[++i];
+        else if (strcmp(argv[i], "--ui") == 0)
+            shell = true;
         else
             file = argv[i];
     }
@@ -211,9 +216,14 @@ int main(int argc, char** argv) {
     // Headless, the window is hidden and the frames are drawn as fast as possible
     unsigned int flags = FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI;
     SetConfigFlags(headless ? flags | FLAG_WINDOW_HIDDEN : flags | FLAG_VSYNC_HINT);
-    InitWindow(1280, 720, "Shenmue");
+    InitWindow(1280, shell ? 800 : 720, "Shenmue");
     // Escape doesn't close the application, as raylib does by default (e.g. while a text box is edited)
     SetExitKey(KEY_NULL);
+    // Its input comes from the callbacks of the window, which the headless mode takes
+    if (shell && !Shell_Init()) {
+        CloseWindow();
+        return 1;
+    }
     if (headless && !Headless_Start(script, pipe)) {
         CloseWindow();
         return 1;
@@ -231,7 +241,10 @@ int main(int argc, char** argv) {
         BeginDrawing();
 
         ClearBackground((Color) {28, 28, 28, 255});
-        Draw();
+        if (shell)
+            Shell_Draw();
+        else
+            Draw();
         if (headless)
             Headless_Capture();
 
@@ -249,6 +262,8 @@ int main(int argc, char** argv) {
     Views_CloseAll();
     if (IsAudioDeviceReady())
         CloseAudioDevice();
+    if (shell)
+        Shell_Shutdown();
     CloseWindow();
     NFD_Quit();
     return headless && Headless_Errors() > 0 ? 1 : 0;

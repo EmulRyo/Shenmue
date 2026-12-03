@@ -10,6 +10,9 @@
 void Input_SetTyping(void);
 // A text box is edited in this frame or was in the previous one: the controls drawn before it don't know it yet
 bool Input_IsTyping(void);
+// Set every frame by the new interface (src/shell): the mouse is over one of its panels, so the cameras ignore it
+void Input_SetMouseTaken(bool taken);
+bool Input_IsMouseTaken(void);
 // The last thing of the frame
 void Input_EndFrame(void);
 

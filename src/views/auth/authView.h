@@ -52,6 +52,9 @@ bool AUTHView_Seek(uint32_t frame);
 // Plays or pauses the open cutscene, as the play button (playing it again from the start if it ended). Returns false if
 // no cutscene is open
 bool AUTHView_SetPlaying(bool playing);
+// Seen from the camera of the cutscene, or from the free camera
+void AUTHView_SetCutsceneCamera(bool cutscene);
+bool AUTHView_HasCutsceneCamera(void);
 // The current frame of the program of the open cutscene (past its duration while the screen fades after its end), its
 // duration in frames, and whether it is playing. Returns false if no cutscene is open
 bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing);

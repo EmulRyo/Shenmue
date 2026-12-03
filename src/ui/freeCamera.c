@@ -104,9 +104,13 @@ void FreeCamera_SetFly(FreeCamera* camera, bool fly) {
     camera->fly = fly;
 }
 
+static bool IsMouseInside(Rectangle area) {
+    return !Input_IsMouseTaken() && CheckCollisionPointRec(GetMousePosition(), area);
+}
+
 // Starts or ends a drag with any button pressed inside area. Returns the movement of the mouse while dragging
 static bool Drag(FreeCamera* camera, Rectangle area, Vector2* delta) {
-    if (camera->dragButton < 0 && CheckCollisionPointRec(GetMousePosition(), area)) {
+    if (camera->dragButton < 0 && IsMouseInside(area)) {
         const int buttons[3] = { MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE };
         for (int i = 0; i < 3; i++) {
             if (IsMouseButtonPressed(buttons[i]))
@@ -139,7 +143,7 @@ static void UpdateFly(FreeCamera* camera, Rectangle area) {
         camera->pitch = Clamp(camera->pitch + delta.y * 0.005f, -1.55f, 1.55f);
         camera->target = Vector3Subtract(position, Vector3Scale(Direction(camera), camera->distance));
     }
-    if (CheckCollisionPointRec(GetMousePosition(), area)) {
+    if (IsMouseInside(area)) {
         float wheel = GetMouseWheelMove();
         if (wheel != 0.0f)
             camera->speed = Clamp(camera->speed * powf(1.25f, wheel), 0.001f, 10000.0f);
@@ -163,7 +167,7 @@ void FreeCamera_Update(FreeCamera* camera, Rectangle area, float minDistance) {
         UpdateFly(camera, area);
         return;
     }
-    bool inside = CheckCollisionPointRec(GetMousePosition(), area);
+    bool inside = IsMouseInside(area);
     Vector2 delta;
     if (Drag(camera, area, &delta)) {
         if (camera->dragButton == MOUSE_BUTTON_LEFT) {
