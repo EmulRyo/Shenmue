@@ -3,6 +3,7 @@
 #include <string.h>
 #include <raylib.h>
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/text.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/pkf.h"
@@ -24,14 +25,14 @@ static bool NamePackage(IPAC_FileList* packed, char (**packages)[IPAC_FILENAME_S
 // scene/01/op00/op99.afs) that aren't extracted. A pair of a PKF and the PKS after it (its textures and its models) is
 // a package named <afs>#<index of the PKF>, e.g. op99#000 for the entries 0 and 1. Returns false on memory error
 static bool LoadArchivePacks(const char* folder, IPAC_FileList* packed, char (**packages)[IPAC_FILENAME_SIZE]) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".afs", false);
+    FilePathList files = FS_ListFilesEx(folder, ".afs", false);
     bool ok = true;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char extracted[1024];
         File_GetOutputFolder(files.paths[i], "", extracted, sizeof(extracted));
         char idx[1024];
         snprintf(idx, sizeof(idx), "%s/%s.idx", GetDirectoryPath(files.paths[i]), GetFileNameWithoutExt(files.paths[i]));
-        if (DirectoryExists(extracted) || FileExists(idx))
+        if (FS_DirectoryExists(extracted) || FS_FileExists(idx))
             continue;
         uint32_t count = 1, pair = 0;
         for (uint32_t e = 0; e < count && ok; e++) {
@@ -62,7 +63,7 @@ static bool LoadArchivePacks(const char* folder, IPAC_FileList* packed, char (**
             ok = NamePackage(packed, packages, first, name);
         }
     }
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return ok;
 }
 
@@ -70,12 +71,12 @@ static bool LoadArchivePacks(const char* folder, IPAC_FileList* packed, char (**
 // (packages, packed->count of them); then those of the AFS files of the folder (LoadArchivePacks). Returns false on
 // memory error
 static bool LoadPacks(const char* folder, IPAC_FileList* packed, char (**packages)[IPAC_FILENAME_SIZE]) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".pkf;.pks", false);
+    FilePathList files = FS_ListFilesEx(folder, ".pkf;.pks", false);
     bool ok = true;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char extracted[1024];
         File_GetOutputFolder(files.paths[i], "", extracted, sizeof(extracted));
-        if (DirectoryExists(extracted))
+        if (FS_DirectoryExists(extracted))
             continue;
         uint32_t first = packed->count;
         if (IsFileExtension(files.paths[i], ".pkf"))
@@ -90,13 +91,13 @@ static bool LoadPacks(const char* folder, IPAC_FileList* packed, char (**package
                 snprintf(grown[f], sizeof(grown[f]), "%s", GetFileNameWithoutExt(files.paths[i]));
         }
     }
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return ok && LoadArchivePacks(folder, packed, packages);
 }
 
 bool MapFiles_Load(const char* folder, const char* extensions, MapFiles* files) {
     memset(files, 0, sizeof(*files));
-    files->paths = LoadDirectoryFilesEx(folder, extensions, true);
+    files->paths = FS_ListFilesEx(folder, extensions, true);
     if (!LoadPacks(folder, &files->packed, &files->packages)) {
         MapFiles_Free(files);
         return false;
@@ -140,6 +141,6 @@ void MapFiles_Free(MapFiles* files) {
     free(files->files);
     free(files->packages);
     IPAC_FreeFiles(&files->packed);
-    UnloadDirectoryFiles(files->paths);
+    FS_FreeList(files->paths);
     memset(files, 0, sizeof(*files));
 }

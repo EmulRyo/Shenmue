@@ -1,5 +1,6 @@
 // The motions of a cutscene: the MOTN banks of its folder, of its family, of its map and of the game, and the
 // motions that its commands play, decoded from them
+#include "core/fileSystem.h"
 #include "cutscene/cutscenePlayer.h"
 
 #define CUTSCENEMOTIONS_COMMON "/motion/motion.bin" // Motions shared by the whole game, from the parent of the scene folder
@@ -17,10 +18,10 @@ static bool AddMotionBank(CutscenePlayer* player, const char* path) {
 
 // Loads the MOTN files (.motn) of a folder
 static void AddFolderMotionBanks(CutscenePlayer* player, const char* folder) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".motn", false);
+    FilePathList files = FS_ListFilesEx(folder, ".motn", false);
     for (unsigned int i = 0; i < files.count; i++)
         AddMotionBank(player, files.paths[i]);
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
 }
 
 static int CompareFolders(const void* a, const void* b) {
@@ -38,12 +39,12 @@ static void AddFamilyMotionBanks(CutscenePlayer* player, const char* folder) {
     int familyLength = (int)(underscore - name + 1); // With the underscore
     char parent[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(parent, sizeof(parent), "%s", GetPrevDirectoryPath(folder));
-    FilePathList folders = LoadDirectoryFilesEx(parent, "DIRS*", false); // Only the folders
+    FilePathList folders = FS_ListFilesEx(parent, "DIRS*", false); // Only the folders
     const char** family = calloc(folders.count + 1, sizeof(const char*));
     unsigned int count = 0;
     for (unsigned int i = 0; family != NULL && i < folders.count; i++) {
         const char* other = GetFileName(folders.paths[i]);
-        if (DirectoryExists(folders.paths[i]) && strncmp(other, name, familyLength) == 0 && strcmp(other, name) != 0)
+        if (FS_DirectoryExists(folders.paths[i]) && strncmp(other, name, familyLength) == 0 && strcmp(other, name) != 0)
             family[count++] = folders.paths[i];
     }
     if (family != NULL) {
@@ -56,7 +57,7 @@ static void AddFamilyMotionBanks(CutscenePlayer* player, const char* folder) {
         }
     }
     free(family);
-    UnloadDirectoryFiles(folders);
+    FS_FreeList(folders);
 }
 
 // The MOTN files of the PKF/PKS files of the map of a cutscene of a mapinfo.bin, extracted or not (e.g. M_01JA of
@@ -121,19 +122,19 @@ static void AddMapFolderMotionBanks(CutscenePlayer* player, const char* name) {
     if (player->sceneFolder[0] == '\0' || name == NULL || name[0] == '\0')
         return;
     const char* map = TextFormat("%s/%s", player->sceneFolder, name);
-    if (!DirectoryExists(map))
+    if (!FS_DirectoryExists(map))
         return;
     // The motion file that the program loads for the cutscene is already loaded
     char bankFolder[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(bankFolder, sizeof(bankFolder), "%s", player->motionBank[0] != '\0' ? GetFileName(GetDirectoryPath(player->motionBank)) : "");
-    FilePathList mapFiles = LoadDirectoryFilesEx(map, ".bin", false);
+    FilePathList mapFiles = FS_ListFilesEx(map, ".bin", false);
     for (unsigned int i = 0; i < mapFiles.count; i++) {
         const char* file = GetFileName(mapFiles.paths[i]);
         bool loaded = Text_EqualsIgnoreCase(bankFolder, name) && Text_EqualsIgnoreCase(file, GetFileName(player->motionBank));
         if ((file[0] == 'm' || file[0] == 'M') && file[1] == '_' && !loaded)
             AddMotionBank(player, mapFiles.paths[i]);
     }
-    UnloadDirectoryFiles(mapFiles);
+    FS_FreeList(mapFiles);
 }
 
 // The MOTN files of the folder of an AUTH file; if it has none, those of the other PKS of its family (see
@@ -179,7 +180,7 @@ void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, con
     snprintf(common, sizeof(common), "%s", player->sceneFolder);
     if (common[0] != '\0' && Path_ToParent(common) && Path_ToParent(common)) {
         strncat(common, CUTSCENEMOTIONS_COMMON, sizeof(common) - strlen(common) - 1);
-        if (FileExists(common))
+        if (FS_FileExists(common))
             AddMotionBank(player, common);
     }
 }

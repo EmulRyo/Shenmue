@@ -6,6 +6,7 @@
 #include <raylib.h>
 #include "app/dialog.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/idx.h"
@@ -15,23 +16,38 @@
 #include "views/views.h"
 #include "app/fileOpen.h"
 
+// Where the files of a container are extracted: next to it (an empty folder), or in a folder asked to the user for the
+// containers inside the archives of the installed game. Returns false if it is cancelled
+static bool OutputFolder(const char* filepath, char folder[DIALOG_PATH_SIZE]) {
+    folder[0] = '\0';
+    return !FS_IsMounted(filepath) || Dialog_PickFolder(folder, NULL) == DIALOG_OK;
+}
+
 static bool ExtractAFS(const char* filepath) {
-    AFS_ExtractAllFiles(filepath, "");
+    char folder[DIALOG_PATH_SIZE];
+    if (OutputFolder(filepath, folder))
+        AFS_ExtractAllFiles(filepath, folder);
     return true;
 }
 
 static bool ExtractIDX(const char* filepath) {
-    IDX_ExtractAllFiles(filepath, "");
+    char folder[DIALOG_PATH_SIZE];
+    if (OutputFolder(filepath, folder))
+        IDX_ExtractAllFiles(filepath, folder);
     return true;
 }
 
 static bool ExtractPKF(const char* filepath) {
-    PKF_ExtractAllFiles(filepath, "");
+    char folder[DIALOG_PATH_SIZE];
+    if (OutputFolder(filepath, folder))
+        PKF_ExtractAllFiles(filepath, folder);
     return true;
 }
 
 static bool ExtractPKS(const char* filepath) {
-    PKS_ExtractAllFiles(filepath, "");
+    char folder[DIALOG_PATH_SIZE];
+    if (OutputFolder(filepath, folder))
+        PKS_ExtractAllFiles(filepath, folder);
     return true;
 }
 

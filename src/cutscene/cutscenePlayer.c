@@ -1,3 +1,4 @@
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
 #include "cutscene/cutscenePlayer.h"
@@ -52,7 +53,7 @@ bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequenc
         snprintf(player->mapinfoPath, sizeof(player->mapinfoPath), "%s/mapinfo.bin", mapFolder);
     } else
         snprintf(player->mapinfoPath, sizeof(player->mapinfoPath), "%s", player->path);
-    player->hasMapinfo = FileExists(player->mapinfoPath);
+    player->hasMapinfo = FS_FileExists(player->mapinfoPath);
     Path_FindSceneFolder(player->path, player->sceneFolder, sizeof(player->sceneFolder));
     if (!CutsceneProgram_Run(player, cutscene, file, map, &player->ran)) {
         CutscenePlayer_Close(player);

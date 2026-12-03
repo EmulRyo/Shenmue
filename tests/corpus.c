@@ -1,53 +1,18 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
+#include "core/file.h"
+#include "core/fileSystem.h"
 #include "corpus.h"
-
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#else
-#include <dirent.h>
-#endif
 
 typedef void (*ListCallback)(const char* name, void* user);
 
-// Calls callback with the name of every entry of a folder, but . and ..
+// Calls callback with the name of every entry of a folder
 static void ListDir(const char* path, ListCallback callback, void* user) {
-#ifdef _WIN32
-    char pattern[CORPUS_PATH_SIZE];
-    snprintf(pattern, sizeof(pattern), "%s/*", path);
-    WIN32_FIND_DATAA data;
-    HANDLE handle = FindFirstFileA(pattern, &data);
-    if (handle == INVALID_HANDLE_VALUE)
-        return;
-    do {
-        if (strcmp(data.cFileName, ".") != 0 && strcmp(data.cFileName, "..") != 0)
-            callback(data.cFileName, user);
-    } while (FindNextFileA(handle, &data));
-    FindClose(handle);
-#else
-    DIR* dir = opendir(path);
-    if (dir == NULL)
-        return;
-    struct dirent* entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0)
-            callback(entry->d_name, user);
-    }
-    closedir(dir);
-#endif
-}
-
-static bool IsFile(const char* path) {
-    struct stat info;
-    return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG;
-}
-
-static bool IsDir(const char* path) {
-    struct stat info;
-    return stat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR;
+    FilePathList files = FS_ListFiles(path);
+    for (unsigned int i = 0; i < files.count; i++)
+        callback(File_GetFilename(files.paths[i]), user);
+    FS_FreeList(files);
 }
 
 static void Add(CorpusList* list, const char* content, const char* name, int disc, const char* map) {
@@ -85,7 +50,7 @@ static void AddMapFolder(const char* map, void* user) {
     char name[CORPUS_PATH_SIZE], path[CORPUS_PATH_SIZE];
     snprintf(name, sizeof(name), "scene/%02d/%s/mapinfo.bin", state->disc, map);
     snprintf(path, sizeof(path), "%s/%s", state->content, name);
-    if (strlen(map) < 8 && IsFile(path))
+    if (strlen(map) < 8 && FS_FileExists(path))
         Add(state->list, state->content, name, state->disc, map);
 }
 
@@ -96,7 +61,7 @@ static void AddSceneFolder(const char* folder, void* user) {
     char path[CORPUS_PATH_SIZE];
     snprintf(path, sizeof(path), "%s/scene/%s", state->content, folder);
     state->disc = atoi(folder);
-    if (IsDir(path))
+    if (FS_DirectoryExists(path))
         ListDir(path, AddMapFolder, state);
 }
 
@@ -118,7 +83,7 @@ static void AddScn(const char* filename, void* user) {
 bool Corpus_Exists(const char* content) {
     char path[CORPUS_PATH_SIZE];
     snprintf(path, sizeof(path), "%s/scene", content);
-    return IsDir(path);
+    return FS_DirectoryExists(path);
 }
 
 CorpusList Corpus_MapinfoFiles(const char* content) {
@@ -150,18 +115,8 @@ void Corpus_Free(CorpusList* list) {
 }
 
 uint8_t* Corpus_Load(const CorpusFile* file, uint32_t* size) {
-    FILE* f = fopen(file->path, "rb");
-    if (f == NULL)
-        return NULL;
-    fseek(f, 0, SEEK_END);
-    long length = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    uint8_t* data = length >= 0 ? malloc((size_t)length + 1) : NULL;
-    if (data != NULL && fread(data, 1, (size_t)length, f) != (size_t)length) {
-        free(data);
-        data = NULL;
-    }
-    fclose(f);
+    size_t length = 0;
+    uint8_t* data = File_LoadToMemoryEx(file->path, &length);
     if (data != NULL && size != NULL)
         *size = (uint32_t)length;
     return data;

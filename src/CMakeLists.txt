@@ -7,6 +7,8 @@ set(SRC_CORE
     src/core/dynamicArray.h
     src/core/file.c
     src/core/file.h
+    src/core/fileSystem.c
+    src/core/fileSystem.h
     src/core/frameTime.c
     src/core/frameTime.h
     src/core/growArray.c
@@ -47,6 +49,8 @@ set(SRC_CORE
     src/formats/archive/tac.h
     src/formats/archive/tad.c
     src/formats/archive/tad.h
+    src/formats/archive/tadMount.c
+    src/formats/archive/tadMount.h
 
     src/formats/font/fon.c
     src/formats/font/fon.h
@@ -128,8 +132,15 @@ set(SRC_CORE
 # The engine: the files of the game, the rendering, the audio and the playing of the cutscenes, without the interface
 # (linked by the application and the tests)
 set(SRC_ENGINE
+    src/app/filenameDB.c
+    src/app/filenameDB.h
     src/app/gameDB.c
     src/app/gameDB.h
+    src/app/gameInstall.c
+    src/app/gameInstall.h
+    src/app/settings.c
+    src/app/settings.h
+    src/app/steamFolder.c
     src/audio/sndDsp.c
     src/audio/sndDsp.h
     src/audio/sndSequencer.c
@@ -195,8 +206,6 @@ set(SRC
     src/app/controlPipe.h
     src/app/dialog.c
     src/app/dialog.h
-    src/app/filenameDB.c
-    src/app/filenameDB.h
     src/app/fileOpen.c
     src/app/fileOpen.h
     src/app/headless.c

@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include "core/dir.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/text.h"
 #include "formats/archive/idx.h"
@@ -24,19 +25,21 @@ typedef struct {
     AFS_Entry   entries[];
 } AFS_Header;
 
+// Path of the IDX file with the same name as the AFS file
+static void IdxPath(const char* filepath, char* idxPath, size_t size) {
+    const char* lastDot = strrchr(filepath, '.');
+    int baseLength = (int)(lastDot != NULL && lastDot > File_GetFilename(filepath) ? lastDot - filepath : strlen(filepath));
+    snprintf(idxPath, size, "%.*s.idx", baseLength, filepath);
+}
+
 // Loads the entry names from the IDX file with the same name as the AFS file, if it exists
 static void LoadEntryNames(const char* filepath, char (*names)[IDX_NAME_SIZE], uint32_t count) {
     char idxPath[AFS_PATH_SIZE];
-    const char* lastDot = strrchr(filepath, '.');
-    int baseLength = (int)(lastDot != NULL && lastDot > File_GetFilename(filepath) ? lastDot - filepath : strlen(filepath));
-    snprintf(idxPath, sizeof(idxPath), "%.*s.idx", baseLength, filepath);
-
-    FILE* idxFile = fopen(idxPath, "rb");
-    if (idxFile == NULL) {
+    IdxPath(filepath, idxPath, sizeof(idxPath));
+    if (!FS_FileExists(idxPath)) {
         Log_Debug("  No IDX file found, the files will be named by index\n");
         return;
     }
-    fclose(idxFile);
 
     if (IDX_LoadEntryNames(idxPath, names, count))
         Log_Debug("  Filenames loaded from: %s\n", idxPath);
@@ -70,14 +73,14 @@ static void GetEntryFilename(char (*filenames)[AFS_FILENAME_SIZE], char (*names)
     }
 }
 
-static bool SaveEntry(FILE* afsFile, AFS_Entry* entry, const char* outputFilename) {
+static bool SaveEntry(FS_File* afsFile, AFS_Entry* entry, const char* outputFilename) {
     uint8_t* buffer = (uint8_t*)malloc(entry->size);
     if (buffer == NULL) {
         Log_Error("[AFS_SaveEntry]: Memory error\n");
         return false;
     }
-    fseek(afsFile, entry->offset, SEEK_SET);
-    fread(buffer, 1, entry->size, afsFile);
+    FS_Seek(afsFile, entry->offset);
+    FS_Read(afsFile, buffer, entry->size);
 
     FILE* file = fopen(outputFilename, "wb");
     if (file == NULL) {
@@ -91,29 +94,26 @@ static bool SaveEntry(FILE* afsFile, AFS_Entry* entry, const char* outputFilenam
     return true;
 }
 
-static const char* GetEntryExtension(FILE* afsFile, AFS_Entry* entry) {
+static const char* GetEntryExtension(FS_File* afsFile, const AFS_Entry* entry) {
     uint8_t magic[12] = { 0 };
-    fseek(afsFile, entry->offset, SEEK_SET);
-    size_t read = fread(magic, 1, entry->size < sizeof(magic) ? entry->size : sizeof(magic), afsFile);
+    FS_Seek(afsFile, entry->offset);
+    size_t read = FS_Read(afsFile, magic, entry->size < sizeof(magic) ? entry->size : sizeof(magic));
     const char* ext = File_ExtensionFromMagic(magic, read);
     return ext != NULL ? ext : "bin";
 }
 
 void AFS_ExtractAllFiles(const char* filepath, const char* outputPath) {
     Log_Info("[AFS_ExtractAllFiles]: Extracting file: %s\n", filepath);
-    FILE* afsFile = fopen(filepath, "rb");
+    FS_File* afsFile = FS_Open(filepath);
     if (afsFile == NULL) {
         Log_Error("[AFS_ExtractAllFiles]: Error opening file %s\n", filepath);
         return;
     }
-    fseek(afsFile, 0, SEEK_END);
-    long fileSize = ftell(afsFile);
-    rewind(afsFile);
 
     AFS_Header header;
-    if (fread(&header, sizeof(AFS_Header), 1, afsFile) != 1 || memcmp(header.id, "AFS\0", 4) != 0) {
+    if (FS_Read(afsFile, &header, sizeof(AFS_Header)) != sizeof(AFS_Header) || memcmp(header.id, "AFS\0", 4) != 0) {
         Log_Error("[AFS_ExtractAllFiles]: Invalid AFS file %s\n", filepath);
-        fclose(afsFile);
+        FS_Close(afsFile);
         return;
     }
     Log_Debug("AFS Header:\n");
@@ -128,10 +128,10 @@ void AFS_ExtractAllFiles(const char* filepath, const char* outputPath) {
         free(entries);
         free(names);
         free(filenames);
-        fclose(afsFile);
+        FS_Close(afsFile);
         return;
     }
-    fread(entries, sizeof(AFS_Entry), header.count, afsFile);
+    FS_Read(afsFile, entries, sizeof(AFS_Entry) * header.count);
 
     LoadEntryNames(filepath, names, header.count);
 
@@ -148,7 +148,7 @@ void AFS_ExtractAllFiles(const char* filepath, const char* outputPath) {
             Log_Debug(" (empty)\n");
             continue;
         }
-        if ((uint64_t)entry->offset + entry->size > (uint64_t)fileSize) {
+        if ((uint64_t)entry->offset + entry->size > FS_Size(afsFile)) {
             Log_Debug(" (out of bounds)\n");
             continue;
         }
@@ -166,87 +166,98 @@ void AFS_ExtractAllFiles(const char* filepath, const char* outputPath) {
     free(entries);
     free(names);
     free(filenames);
-    fclose(afsFile);
+    FS_Close(afsFile);
+}
+
+// The header of the AFS file and its entries, with room for count of them (to be freed with free). NULL if it isn't a valid
+// AFS file
+static AFS_Entry* LoadEntries(FS_File* afsFile, uint32_t* count) {
+    AFS_Header header;
+    *count = 0;
+    if (!FS_Seek(afsFile, 0) || FS_Read(afsFile, &header, sizeof(AFS_Header)) != sizeof(AFS_Header) || memcmp(header.id, "AFS\0", 4) != 0 ||
+        (uint64_t)header.count * sizeof(AFS_Entry) > FS_Size(afsFile))
+        return NULL;
+    size_t size = sizeof(AFS_Entry) * header.count;
+    AFS_Entry* entries = malloc(size > 0 ? size : 1);
+    if (entries == NULL || FS_Read(afsFile, entries, size) != size) {
+        free(entries);
+        return NULL;
+    }
+    *count = header.count;
+    return entries;
+}
+
+static bool IsValidEntry(const FS_File* afsFile, const AFS_Entry* entry) {
+    return entry->size > 0 && (uint64_t)entry->offset + entry->size <= FS_Size(afsFile);
+}
+
+// The data of an entry (to be freed with free), NULL if it can't be read
+static uint8_t* ReadEntry(FS_File* afsFile, const AFS_Entry* entry) {
+    uint8_t* data = IsValidEntry(afsFile, entry) ? malloc(entry->size) : NULL;
+    if (data != NULL && (!FS_Seek(afsFile, entry->offset) || FS_Read(afsFile, data, entry->size) != entry->size)) {
+        free(data);
+        data = NULL;
+    }
+    return data;
 }
 
 uint8_t* AFS_LoadEntry(const char* filepath, uint32_t index, size_t* size, uint32_t* count) {
     *count = 0;
-    FILE* afsFile = fopen(filepath, "rb");
+    FS_File* afsFile = FS_Open(filepath);
     if (afsFile == NULL)
         return NULL;
-    fseek(afsFile, 0, SEEK_END);
-    long fileSize = ftell(afsFile);
-    rewind(afsFile);
-
     uint8_t* data = NULL;
-    AFS_Header header;
-    AFS_Entry entry;
-    if (fread(&header, sizeof(AFS_Header), 1, afsFile) == 1 && memcmp(header.id, "AFS\0", 4) == 0 &&
-        (uint64_t)header.count * sizeof(AFS_Entry) <= (uint64_t)fileSize) {
-        *count = header.count;
-        if (index < header.count && fseek(afsFile, (long)(sizeof(AFS_Header) + index * sizeof(AFS_Entry)), SEEK_SET) == 0 &&
-            fread(&entry, sizeof(AFS_Entry), 1, afsFile) == 1 && entry.size > 0 &&
-            (uint64_t)entry.offset + entry.size <= (uint64_t)fileSize && (data = malloc(entry.size)) != NULL) {
-            fseek(afsFile, entry.offset, SEEK_SET);
-            if (fread(data, 1, entry.size, afsFile) == entry.size)
-                *size = entry.size;
-            else {
-                free(data);
-                data = NULL;
-            }
-        }
-    }
-    fclose(afsFile);
+    AFS_Entry* entries = LoadEntries(afsFile, count);
+    if (entries != NULL && index < *count && (data = ReadEntry(afsFile, &entries[index])) != NULL)
+        *size = entries[index].size;
+    free(entries);
+    FS_Close(afsFile);
     return data;
 }
 
-uint8_t* AFS_LoadNamedEntry(const char* filepath, const char* name, size_t* size) {
-    FILE* afsFile = fopen(filepath, "rb");
-    if (afsFile == NULL)
-        return NULL;
-    fseek(afsFile, 0, SEEK_END);
-    long fileSize = ftell(afsFile);
-    rewind(afsFile);
-
-    uint8_t* data = NULL;
-    AFS_Header header;
-    AFS_Entry* entries = NULL;
-    char (*names)[IDX_NAME_SIZE] = NULL;
-    if (fread(&header, sizeof(AFS_Header), 1, afsFile) != 1 || memcmp(header.id, "AFS\0", 4) != 0 || header.count == 0 ||
-        (uint64_t)header.count * sizeof(AFS_Entry) > (uint64_t)fileSize)
-        goto done;
-    entries = malloc(sizeof(AFS_Entry) * header.count);
-    names = calloc(header.count, IDX_NAME_SIZE);
-    if (entries == NULL || names == NULL || fread(entries, sizeof(AFS_Entry), header.count, afsFile) != header.count)
-        goto done;
-
+// Finds the entry with this name in the IDX file, and with the extension ext of its magic if it isn't NULL
+static bool FindEntry(FS_File* afsFile, const char* filepath, const char* name, const char* ext, AFS_Entry* found) {
+    uint32_t count;
+    AFS_Entry* entries = LoadEntries(afsFile, &count);
+    char (*names)[IDX_NAME_SIZE] = count > 0 ? calloc(count, IDX_NAME_SIZE) : NULL;
     char idxPath[AFS_PATH_SIZE];
-    const char* lastDot = strrchr(filepath, '.');
-    int baseLength = (int)(lastDot != NULL && lastDot > File_GetFilename(filepath) ? lastDot - filepath : strlen(filepath));
-    snprintf(idxPath, sizeof(idxPath), "%.*s.idx", baseLength, filepath);
-    if (!IDX_LoadEntryNames(idxPath, names, header.count))
-        goto done;
-
-    for (uint32_t i = 0; i < header.count; i++) {
-        const AFS_Entry* entry = &entries[i];
-        if (!Text_EqualsIgnoreCase(names[i], name) || entry->size == 0 || (uint64_t)entry->offset + entry->size > (uint64_t)fileSize)
-            continue;
-        data = malloc(entry->size);
-        if (data == NULL)
-            break;
-        fseek(afsFile, entry->offset, SEEK_SET);
-        if (fread(data, 1, entry->size, afsFile) != entry->size) {
-            free(data);
-            data = NULL;
-            break;
+    IdxPath(filepath, idxPath, sizeof(idxPath));
+    bool ok = false;
+    if (names != NULL && FS_FileExists(idxPath) && IDX_LoadEntryNames(idxPath, names, count)) {
+        for (uint32_t i = 0; i < count && !ok; i++) {
+            ok = Text_EqualsIgnoreCase(names[i], name) && IsValidEntry(afsFile, &entries[i]) &&
+                (ext == NULL || Text_EqualsIgnoreCase(GetEntryExtension(afsFile, &entries[i]), ext));
+            if (ok)
+                *found = entries[i];
         }
-        *size = entry->size;
-        break;
     }
-
-done:
     free(entries);
     free(names);
-    fclose(afsFile);
+    return ok;
+}
+
+bool AFS_FindFile(FS_File* afsFile, const char* filepath, const char* filename, uint32_t* offset, uint32_t* size) {
+    const char* dot = strrchr(filename, '.');
+    char name[AFS_FILENAME_SIZE];
+    AFS_Entry entry;
+    if (dot == NULL || dot == filename || dot - filename >= AFS_FILENAME_SIZE)
+        return false;
+    snprintf(name, sizeof(name), "%.*s", (int)(dot - filename), filename);
+    if (!FindEntry(afsFile, filepath, name, dot + 1, &entry))
+        return false;
+    *offset = entry.offset;
+    *size = entry.size;
+    return true;
+}
+
+uint8_t* AFS_LoadNamedEntry(const char* filepath, const char* name, size_t* size) {
+    FS_File* afsFile = FS_Open(filepath);
+    if (afsFile == NULL)
+        return NULL;
+    AFS_Entry entry;
+    uint8_t* data = FindEntry(afsFile, filepath, name, NULL, &entry) ? ReadEntry(afsFile, &entry) : NULL;
+    if (data != NULL)
+        *size = entry.size;
+    FS_Close(afsFile);
     return data;
 }

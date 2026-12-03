@@ -6,6 +6,7 @@
 #include <raylib.h>
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/path.h"
 #include "core/text.h"
 #include "formats/archive/afs.h"
@@ -197,7 +198,7 @@ static void AddPackageContents(const uint8_t* data, size_t size, PackageContents
 // The contents of a PKF or PKS file of the folder
 static void AddFileContents(const char* path, PackageContents* contents) {
     size_t size = 0;
-    uint8_t* data = FileExists(path) ? File_LoadToMemoryDecompressed(path, &size) : NULL;
+    uint8_t* data = FS_FileExists(path) ? File_LoadToMemoryDecompressed(path, &size) : NULL;
     if (data != NULL)
         AddPackageContents(data, size, contents);
     free(data);
@@ -205,7 +206,7 @@ static void AddFileContents(const char* path, PackageContents* contents) {
 
 // The packages of the PKF/PKS files of the folder: each name once, its PKF then its PKS
 static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".pkf;.pks", false);
+    FilePathList files = FS_ListFilesEx(folder, ".pkf;.pks", false);
     PackageContents* contents = malloc(sizeof(PackageContents));
     bool ok = contents != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
@@ -230,21 +231,21 @@ static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
             ok = AddContents(setup, name, contents);
     }
     free(contents);
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return ok;
 }
 
 // The packages of the AFS files of the folder without IDX file (e.g. scene/01/op00/op99.afs): a PKF entry and the PKS
 // entry after it, named <AFS>#<entry of the PKF>
 static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".afs", false);
+    FilePathList files = FS_ListFilesEx(folder, ".afs", false);
     PackageContents* contents = malloc(sizeof(PackageContents));
     bool ok = contents != NULL;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char idx[1200], base[SCNMAP_NAME_SIZE];
         Path_BaseName(files.paths[i], base, sizeof(base));
         snprintf(idx, sizeof(idx), "%s/%s.idx", folder, base);
-        if (FileExists(idx))
+        if (FS_FileExists(idx))
             continue;
         uint32_t entries = 1, pair = 0;
         bool hasPair = false;
@@ -282,7 +283,7 @@ static bool AddArchivePackages(const char* folder, SCNMap_Setup* setup) {
         }
     }
     free(contents);
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return ok;
 }
 

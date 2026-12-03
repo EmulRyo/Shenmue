@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <raylib.h>
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/thread.h"
 #include "game/mapDate.h"
@@ -8,8 +9,9 @@
 
 #define MAPDATE_PATH_SIZE 1200
 
-// The WEATHER.BIN files of the game, from the content folder, in this order
-static const char* const g_weatherFiles[] = { "misc/coldinit/WEATHER.bin", "misc/cold_s/WEATHER.bin", "sprite/weather.bin" };
+// The WEATHER.BIN files of the game, from the content folder, in this order: the one of coldinit, extracted or in its
+// package, has more days than the others, which are equal
+static const char* const g_weatherFiles[] = { "misc/coldinit/WEATHER.bin", "misc/coldinit.pks", "misc/cold_s/WEATHER.bin", "sprite/weather.bin" };
 
 typedef struct {
     MapBytecode     bytecode;
@@ -43,7 +45,7 @@ static void LoadWeather(const char* content) {
     for (size_t i = 0; i < sizeof(g_weatherFiles) / sizeof(g_weatherFiles[0]) && !g_date.hasWeather; i++) {
         char path[MAPDATE_PATH_SIZE];
         snprintf(path, sizeof(path), "%s/%s", content, g_weatherFiles[i]);
-        if (FileExists(path) && WEATHER_Load(path, &g_date.weather)) {
+        if (FS_FileExists(path) && WEATHER_Load(path, &g_date.weather)) {
             g_date.hasWeather = true;
             Log_Info("[MapDate]: weather of %s\n", path);
         }

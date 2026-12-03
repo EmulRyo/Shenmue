@@ -9,7 +9,7 @@ The build folder is `build/`, already configured with the Visual Studio 17 2022 
 - If the link fails because the executable is in use, stop the running instance: `Get-Process Shenmue -ErrorAction SilentlyContinue | Stop-Process -Force`.
 - Build the tests: `cmake --build build --config Release --target ShenmueTests`.
 - While iterating, run only the affected test: `ctest --test-dir build -C Release -R cutscene --output-on-failure`. The whole set (`ctest --test-dir build -C Release -j 16 --output-on-failure`) takes about 70 s: run it once, at the end.
-- Tests (`tests/CMakeLists.txt`): `mapinfo_chunks scn3_chunks scn_files scn_pairs sh4_encodings sh4_code sh4_program sh4_listing game_functions bc_encodings bc_files scn_pair decompile scn_data vm display cutscene faces lip_sync hands map_state map_scene cutscene_player`. The longest are `display`, `cutscene`, `map_state`, `scn_data` and `vm`. A test can also be run directly, to see all its output: `build/tests/Release/ShenmueTests.exe content/Shenmue1 <test>`.
+- Tests (`tests/CMakeLists.txt`): `mapinfo_chunks scn3_chunks scn_files scn_pairs sh4_encodings sh4_code sh4_program sh4_listing game_functions bc_encodings bc_files scn_pair decompile scn_data vm display cutscene faces lip_sync hands map_state map_scene cutscene_player tad_mount game_install`. The longest are `display`, `cutscene`, `map_state`, `scn_data` and `vm`. A test can also be run directly, to see all its output: `build/tests/Release/ShenmueTests.exe content/Shenmue1 <test>`.
 - The tests link `ShenmueCore` and `ShenmueEngine` (game, render, audio, cutscene, without the interface). `map_scene` and `cutscene_player` (`tests/testPlayer.c`) load the models of a map and of cutscenes in a hidden window, and check what the views show without them: prefer such a test to screenshots to check a change of the playing of the cutscenes or of the maps.
 - A test that only checks that the output doesn't change: run it before and after the change and compare the outputs.
 
@@ -53,6 +53,7 @@ Every step resends the whole conversation, so what enters the context is paid ag
 - The IDs of the functions of the game called by the programs are in `scenario/scnGame.h` (`SCNGAME_*`), once each; the helpers of their arguments in `scnVm.h` (`VM_Known`, `VM_DataString`).
 - A cutscene is played by `cutscene/cutscenePlayer.h` (`CutscenePlayer`, passed as `player`); a map at a date by `game/mapScene.h` (`MapScene`, passed as `scene`). The views own one each (`g_auth.player`, `g_map.scene`) and add the tree, the properties and the camera.
 - A format or a view is added in one place: the `View` of the view (its functions and its formats, `views/views.h`) and its line in the list of `views/views.c`; the formats only extracted or printed are in `app/fileOpen.c`.
+- The files of the game are read with `core/fileSystem.h` (`FS_FileExists`, `FS_ListFilesEx`, `FS_Open`, and `File_LoadToMemory*` over them), never with `fopen` or the file functions of raylib: they can be inside the TAC archives of the installed game (`formats/archive/tadMount.h`, `app/gameInstall.h`). The tests also run over them: `build/tests/Release/ShenmueTests.exe "<Steam>/steamapps/common/SMLaunch/sm1/archives/dx11/data" <test>`. Nothing is written there (`FS_IsMounted`).
 - Arrays that grow: `GROWARRAY_PUSH` (`core/growArray.h`).
 
 ## Commits

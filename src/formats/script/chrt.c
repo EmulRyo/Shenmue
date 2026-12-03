@@ -6,6 +6,7 @@
 #include <math.h>
 #include <raylib.h>
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/text.h"
 #include "formats/script/chrt.h"
@@ -70,7 +71,7 @@ bool CHRT_ModelPath(const char* folder, const char* file, char* path, size_t siz
     const char* extensions[2] = { "chrm", "mt5" };
     for (int i = 0; i < 2; i++) {
         snprintf(path, size, "%s/%.*s.%s", folder, length, file, extensions[i]);
-        if (FileExists(path))
+        if (FS_FileExists(path))
             return true;
     }
     return false;

@@ -1,3 +1,4 @@
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "game/lineWalk.h"
 #include "game/mapDate.h"
@@ -253,13 +254,13 @@ static bool FindSky(MapScene* scene, const char* name, char* path, size_t size) 
     char lower[SCNSKY_FILE_SIZE];
     snprintf(lower, sizeof(lower), "%s", TextToLower(name));
     snprintf(path, size, "%s/%s", GetDirectoryPath(scene->filename), lower);
-    if (FileExists(path))
+    if (FS_FileExists(path))
         return true;
     char content[1024];
     if (!MapProgram_ContentFolder(scene->filename, content, sizeof(content)))
         return false;
     snprintf(path, size, "%s/sprite/%s", content, lower);
-    return FileExists(path);
+    return FS_FileExists(path);
 }
 
 // The file of a sky: in the folder of the map (e.g. scroll69.spr of scene/03/mend), else in the sprite folder of the

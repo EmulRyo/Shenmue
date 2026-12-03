@@ -1,5 +1,6 @@
 // The models of the view of the maps: of the map, of its doors and of the characters of its CHRT scripts, and the
 // packages of the characters
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
 #include "game/mapScene.h"
@@ -42,7 +43,7 @@ static void AddCharacters(MapScene* scene, uint32_t script, int package) {
 static void PlaceShops(MapScene* scene, const char* folder) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/cycleman.bin", folder);
-    if (!FileExists(path) || !CYCLEMAN_Load(path, &scene->cycleman))
+    if (!FS_FileExists(path) || !CYCLEMAN_Load(path, &scene->cycleman))
         return;
     for (uint32_t i = 0; i < scene->characterCount; i++) {
         MapCharacter* character = &scene->characters[i];
@@ -203,7 +204,7 @@ static int FolderSceneModel(MapScene* scene, const char* folder, const char* nam
     snprintf(path, sizeof(path), "%s/%s/%s.mt5", GetPrevDirectoryPath(folder), MAPFILES_SCENE_MODELS, TextToLower(base));
     SceneModel* added = &sceneModels[(*sceneModelCount)++];
     snprintf(added->name, sizeof(added->name), "%s", base);
-    added->model = FileExists(path) && MT5Render_LoadModel(path, &scene->models[scene->modelCount]) ? (int)scene->modelCount++ : -1;
+    added->model = FS_FileExists(path) && MT5Render_LoadModel(path, &scene->models[scene->modelCount]) ? (int)scene->modelCount++ : -1;
     return added->model;
 }
 
@@ -363,12 +364,12 @@ static bool FindDoorMap(MapScene* scene, const char* folder, char* doorFolder, s
     const GameDB_Map* map = GameDB_MapOfFile(scene->filename);
     if (map == NULL || map->name[0] == '\0' || map->area[0] == '\0')
         return false;
-    FilePathList paths = LoadDirectoryFiles(GetPrevDirectoryPath(folder));
+    FilePathList paths = FS_ListFiles(GetPrevDirectoryPath(folder));
     uint32_t found = 0;
     for (uint32_t i = 0; i < paths.count; i++) {
         char path[1024];
         snprintf(path, sizeof(path), "%s/mapinfo.bin", paths.paths[i]);
-        const GameDB_Map* other = DirectoryExists(paths.paths[i]) && !Path_Equals(paths.paths[i], folder) && FileExists(path) ?
+        const GameDB_Map* other = FS_DirectoryExists(paths.paths[i]) && !Path_Equals(paths.paths[i], folder) && FS_FileExists(path) ?
             GameDB_MapOfFile(path) : NULL;
         if (other == NULL || other == map || strcmp(other->name, map->name) != 0 || strcmp(other->area, map->area) != 0)
             continue;
@@ -381,7 +382,7 @@ static bool FindDoorMap(MapScene* scene, const char* folder, char* doorFolder, s
         } else
             MAPINFO_Free(&candidate);
     }
-    UnloadDirectoryFiles(paths);
+    FS_FreeList(paths);
     if (found != 1 && found > 0)
         MAPINFO_Free(&scene->doorMap);
     return found == 1;

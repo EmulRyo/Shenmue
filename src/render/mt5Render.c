@@ -8,6 +8,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "formats/archive/ipac.h"
 #include "formats/texture/pvr.h"
@@ -256,7 +257,7 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
     for (uint32_t i = 0; i < source->textureCount; i++)
         external |= source->textures[i].data == NULL;
     if (external && packedFiles == NULL)
-        files = LoadDirectoryFiles(GetDirectoryPath(filepath));
+        files = FS_ListFiles(GetDirectoryPath(filepath));
 
     for (uint32_t i = 0; i < source->textureCount; i++) {
         const MT5_Texture* texture = &source->textures[i];
@@ -271,7 +272,7 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
     }
 
     if (external && packedFiles == NULL)
-        UnloadDirectoryFiles(files);
+        FS_FreeList(files);
     if (model->loadedTextures < model->textureCount)
         Log_Warning("[MT5Render_LoadModel]: Loaded %u of %u textures of %s\n", model->loadedTextures, model->textureCount, GetFileName(filepath));
     return true;

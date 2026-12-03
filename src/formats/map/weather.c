@@ -1,7 +1,10 @@
 #include <stdlib.h>
 #include <string.h>
+#include <raylib.h>
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/text.h"
+#include "formats/archive/pks.h"
 #include "formats/map/weather.h"
 
 #define WEATHER_HEADER_SIZE 8
@@ -43,9 +46,27 @@ bool WEATHER_Read(const uint8_t* data, size_t size, WEATHER_File* file) {
     return true;
 }
 
+// The WEATHER.bin of a PKS package (to be freed with free), NULL if it has none
+static uint8_t* LoadPacked(const char* package, size_t* size) {
+    IPAC_FileList files = { 0 };
+    uint8_t* data = NULL;
+    if (PKS_LoadFiles(package, &files)) {
+        for (uint32_t i = 0; i < files.count && data == NULL; i++) {
+            if (!Text_EqualsIgnoreCase(files.files[i].filename, "WEATHER.bin"))
+                continue;
+            // Taken from the list, which then doesn't free it
+            data = files.files[i].data;
+            *size = files.files[i].size;
+            files.files[i].data = NULL;
+        }
+    }
+    IPAC_FreeFiles(&files);
+    return data;
+}
+
 bool WEATHER_Load(const char* filepath, WEATHER_File* file) {
     size_t size = 0;
-    uint8_t* data = File_LoadToMemoryDecompressed(filepath, &size);
+    uint8_t* data = IsFileExtension(filepath, ".pks") ? LoadPacked(filepath, &size) : File_LoadToMemoryDecompressed(filepath, &size);
     if (data == NULL || !WEATHER_Read(data, size, file)) {
         free(data);
         memset(file, 0, sizeof(*file));

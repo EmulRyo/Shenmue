@@ -50,10 +50,10 @@ static void CheckWeather(const char* content, const char* name, uint32_t days, i
 // 2 December, rain on 8 December and snowfall on 11 December at 10:00, and by the hour only without weather
 static void CheckSkies(const char* content) {
     char path[CORPUS_PATH_SIZE];
-    snprintf(path, sizeof(path), "%s/misc/coldinit/WEATHER.bin", content);
+    snprintf(path, sizeof(path), "%s/misc/coldinit.pks", content);
     WEATHER_File file;
     if (!WEATHER_Load(path, &file)) {
-        CHECK(false, "misc/coldinit/WEATHER.bin: not read");
+        CHECK(false, "misc/coldinit.pks: not read");
         return;
     }
     static const struct { WEATHER_Date date; SCNSky_Weather sky; } checks[] = {
@@ -115,10 +115,10 @@ static void CheckAir(const char* content) {
     // replaced by the rain), and clouds and rain at 21:00 on 12 December (0.82 and 0.51), when the rain doesn't replace
     // the clouds
     char path[CORPUS_PATH_SIZE];
-    snprintf(path, sizeof(path), "%s/misc/coldinit/WEATHER.bin", content);
+    snprintf(path, sizeof(path), "%s/misc/coldinit.pks", content);
     WEATHER_File file;
     if (!WEATHER_Load(path, &file)) {
-        CHECK(false, "misc/coldinit/WEATHER.bin: not read");
+        CHECK(false, "misc/coldinit.pks: not read");
         return;
     }
     SCNSky_AirAt(&file, &(WEATHER_Date) { 1986, 12, 2, 10, 0 }, &air);
@@ -200,8 +200,8 @@ static void CheckDisplays(const char* name, const SCNDisplay displays[TIME_COUNT
 }
 
 void Test_Display(const TestContext* context) {
-    CheckWeather(context->content, "misc/coldinit/WEATHER.bin", 153, 4, 30);
-    CheckWeather(context->content, "misc/cold_s/WEATHER.bin", 143, 4, 20);
+    CheckWeather(context->content, "misc/coldinit.pks", 153, 4, 30);
+    CheckWeather(context->content, "sprite/weather.bin", 143, 4, 20);
     CheckSkies(context->content);
     CheckAir(context->content);
     CHECK(SCNDisplay_SlotOfFile("MAP.MT5") == 0 && SCNDisplay_SlotOfFile("scene/01/betd/map04.mt5") == 4 &&

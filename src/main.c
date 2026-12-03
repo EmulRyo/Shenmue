@@ -12,9 +12,12 @@
 #include "views/mt5View.h"
 #include "views/program/programView.h"
 #include "views/views.h"
+#include "app/dialog.h"
 #include "app/fileOpen.h"
-#include "app/headless.h"
 #include "app/filenameDB.h"
+#include "app/gameInstall.h"
+#include "app/headless.h"
+#include "app/settings.h"
 #include "app/style.h"
 #include "app/tadBatch.h"
 #include "ui/input.h"
@@ -22,11 +25,49 @@
 #include "ui/tooltip.h"
 
 static HashTable g_filenameDB;
+static bool g_gameNotFound; // The last folder chosen by the user has no game
 
 static void Init() {
     Style_Init();
     NFD_Init();
     g_filenameDB = FilenameDB_Load();
+}
+
+// The game of a folder given by the user. Returns false if it has none
+static bool OpenGame(const char* folder) {
+    char content[GAMEINSTALL_PATH_SIZE];
+    return GameInstall_Resolve(folder, content, sizeof(content)) && GameInstall_Open(content, g_filenameDB);
+}
+
+// Finds the files of the game at the start: in folder if it is given, else in the folder that the user chose, or in the one
+// where Steam installed it. Headless, only the given folder is used, so the same commands always do the same
+static void FindGame(const char* folder, bool headless) {
+    if (folder != NULL) {
+        if (!OpenGame(folder))
+            Log_Error("No files of Shenmue I in %s\n", folder);
+        return;
+    }
+    if (headless)
+        return;
+    char path[SETTINGS_PATH_SIZE], content[GAMEINSTALL_PATH_SIZE];
+    Settings_Load(Settings_DefaultPath(path, sizeof(path)) ? path : NULL);
+    const char* saved = Settings_Get(SETTINGS_GAME);
+    if (saved != NULL && OpenGame(saved))
+        return;
+    if (GameInstall_FindSteam(content, sizeof(content)))
+        GameInstall_Open(content, g_filenameDB);
+}
+
+// Asks for the folder of the game, and remembers it
+static void ChooseGame(void) {
+    char folder[DIALOG_PATH_SIZE];
+    if (Dialog_PickFolder(folder, NULL) != DIALOG_OK)
+        return;
+    // The views can be using the files of the previous one
+    Views_CloseAll();
+    g_gameNotFound = !OpenGame(folder);
+    if (!g_gameNotFound)
+        Settings_Set(SETTINGS_GAME, GameInstall_Folder());
 }
 
 static void ProcessDroppedFiles() {
@@ -54,8 +95,16 @@ static void DrawField(Rectangle bounds, const char* text, bool path) {
 // rate. The file and the refresh rate have a fixed width, and the contents and the mouse share the rest
 static void DrawStatusBar(Rectangle area) {
     ViewStatus status;
-    if (!Views_Status(&status))
-        snprintf(status.file, sizeof(status.file), "Open a file, or drop it on the window");
+    if (!Views_Status(&status)) {
+        status = (ViewStatus) { "Open a file, or drop it on the window", "", "" };
+        const char* game = GameInstall_Folder();
+        if (g_gameNotFound)
+            snprintf(status.info, sizeof(status.info), "The folder has no files of Shenmue I");
+        else if (game != NULL)
+            snprintf(status.info, sizeof(status.info), "Shenmue I: %s", game);
+        else
+            snprintf(status.info, sizeof(status.info), "Shenmue I not found: select its folder with Game");
+    }
     TADBatch_Progress progress = TADBatch_GetProgress();
     float fileWidth = 280.0f;
     float fpsWidth = 64.0f;
@@ -109,6 +158,8 @@ static void DrawToolbar(Rectangle area) {
         TADBatch_Dialog(g_filenameDB);
     if (Toolbar_Button(ICON_FOLDER_FILE_OPEN, "Open", "Open files", TOOLBAR_CTRL | KEY_O))
         FileOpen_Dialog();
+    if (Toolbar_Button(ICON_FOLDER, "Game", "Select the folder of Shenmue I: the one of Steam, or the one of the extracted files", 0))
+        ChooseGame();
     // The image, the model or the model with its motions of the open view
     bool model = MT5View_IsOpen(), motions = MOTNView_CanExport(), program = ProgramView_CanExport();
     if (!model && !motions && !program && !ImageView_IsOpen())
@@ -139,16 +190,19 @@ static void Draw() {
     Input_EndFrame();
 }
 
-// Shenmue [--headless <script>] [--control <pipe>] [file]
+// Shenmue [--headless <script>] [--control <pipe>] [--game <folder>] [file]
 int main(int argc, char** argv) {
     const char* file = NULL;
     const char* script = NULL;
     const char* pipe = NULL;
+    const char* game = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--headless") == 0 && i + 1 < argc)
             script = argv[++i];
         else if (strcmp(argv[i], "--control") == 0 && i + 1 < argc)
             pipe = argv[++i];
+        else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc)
+            game = argv[++i];
         else
             file = argv[i];
     }
@@ -166,6 +220,7 @@ int main(int argc, char** argv) {
     }
 
     Init();
+    FindGame(game, headless);
     if (file != NULL)
         FileOpen_Open(file);
 

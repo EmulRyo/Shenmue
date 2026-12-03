@@ -5,6 +5,7 @@
 #include <raylib.h>
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "formats/animation/hmot.h"
 #include "formats/animation/talk.h"
 #include "formats/archive/afs.h"
@@ -44,7 +45,7 @@ static void CheckFace(const char* folder, const char* skinPath, const TALK_File*
     char modelPath[1024];
     snprintf(modelPath, sizeof(modelPath), "%s/%.3s_f.mt5", folder, GetFileName(skinPath));
     MT5_Model model;
-    if (FileExists(modelPath) && MT5_Load(modelPath, &model)) {
+    if (FS_FileExists(modelPath) && MT5_Load(modelPath, &model)) {
         bool known = strncmp(GetFileName(skinPath), "mgr", 3) == 0 || strncmp(GetFileName(skinPath), "fro", 3) == 0;
         uint32_t meshVertices = model.nodeCount > 0 ? model.nodes[0].vertexCount : 0;
         CHECK(known || (skin.vertexCount >= meshVertices && skin.vertexCount <= meshVertices + 2), "%s: %u counts for %u vertices",
@@ -62,20 +63,20 @@ void Test_Faces(const TestContext* context) {
         snprintf(folder, sizeof(folder), "%s/scene/%02d/model/face", context->content, scene);
         snprintf(talkPath, sizeof(talkPath), "%s/talk_n00.bin", folder);
         TALK_File talk;
-        if (!DirectoryExists(folder) || !FileExists(talkPath))
+        if (!FS_DirectoryExists(folder) || !FS_FileExists(talkPath))
             continue;
         folders++;
         CHECK(TALK_Load(talkPath, &talk), "%s: invalid TALK file", talkPath);
         CHECK_EQ(talk.setCount, 4, "sets of talk_n00.bin");
         sets += talk.setCount;
-        FilePathList files = LoadDirectoryFilesEx(folder, ".bin", false);
+        FilePathList files = FS_ListFilesEx(folder, ".bin", false);
         for (unsigned int i = 0; i < files.count; i++) {
             const char* name = GetFileName(files.paths[i]);
             size_t length = strlen(name);
             if (length > 9 && TextIsEqual(TextToLower(name + length - 9), "_ftbl.bin"))
                 CheckFace(folder, files.paths[i], &talk, &faces, &vertices);
         }
-        UnloadDirectoryFiles(files);
+        FS_FreeList(files);
         TALK_Free(&talk);
     }
     if (folders == 0) {
@@ -138,18 +139,18 @@ void Test_LipSync(const TestContext* context) {
         for (int l = 0; l < 2; l++) {
             char folder[1024];
             snprintf(folder, sizeof(folder), "%s/scene/%02d/stream/pc/%s", context->content, scene, languages[l]);
-            if (!DirectoryExists(folder))
+            if (!FS_DirectoryExists(folder))
                 continue;
-            FilePathList list = LoadDirectoryFilesEx(folder, ".afs", false);
+            FilePathList list = FS_ListFilesEx(folder, ".afs", false);
             for (unsigned int i = 0; i < list.count; i++) {
                 char idxPath[1024];
                 snprintf(idxPath, sizeof(idxPath), "%.*s.idx", (int)strlen(list.paths[i]) - 4, list.paths[i]);
-                if (!FileExists(idxPath))
+                if (!FS_FileExists(idxPath))
                     continue;
                 files++;
                 CheckVoices(list.paths[i], idxPath, &counts);
             }
-            UnloadDirectoryFiles(list);
+            FS_FreeList(list);
         }
     }
     if (files == 0) {
@@ -190,7 +191,7 @@ static void CheckHand(const char* folder, const char* skinPath, uint32_t* skins,
         char modelPath[1024];
         snprintf(modelPath, sizeof(modelPath), "%s/%.3s_%s.mt5", folder, GetFileName(skinPath), suffixes[side]);
         MT5_Model model;
-        if (!FileExists(modelPath) || !MT5_Load(modelPath, &model))
+        if (!FS_FileExists(modelPath) || !MT5_Load(modelPath, &model))
             continue;
         (*models)++;
         uint32_t count = model.nodeCount > 0 ? model.nodes[0].vertexCount : 0;
@@ -237,25 +238,25 @@ void Test_Hands(const TestContext* context) {
     for (int scene = 1; scene <= FACES_SCENES; scene++) {
         char folder[1024];
         snprintf(folder, sizeof(folder), "%s/scene/%02d/model/hand", context->content, scene);
-        if (DirectoryExists(folder)) {
-            FilePathList list = LoadDirectoryFilesEx(folder, ".bin", false);
+        if (FS_DirectoryExists(folder)) {
+            FilePathList list = FS_ListFilesEx(folder, ".bin", false);
             for (unsigned int i = 0; i < list.count; i++) {
                 const char* name = GetFileName(list.paths[i]);
                 size_t length = strlen(name);
                 if (length > 7 && TextIsEqual(TextToLower(name + length - 7), "_hm.bin"))
                     CheckHand(folder, list.paths[i], &skins, &models);
             }
-            UnloadDirectoryFiles(list);
+            FS_FreeList(list);
         }
         snprintf(folder, sizeof(folder), "%s/scene/%02d", context->content, scene);
-        if (!DirectoryExists(folder))
+        if (!FS_DirectoryExists(folder))
             continue;
-        FilePathList list = LoadDirectoryFilesEx(folder, ".bin", true);
+        FilePathList list = FS_ListFilesEx(folder, ".bin", true);
         for (unsigned int i = 0; i < list.count; i++) {
             if (TextIsEqual(TextToLower(TextSubtext(GetFileName(list.paths[i]), 0, 4)), "hmot"))
                 CheckHandMotions(list.paths[i], &files, &motions, &keys, &outside);
         }
-        UnloadDirectoryFiles(list);
+        FS_FreeList(list);
     }
     if (skins == 0) {
         Test_Info("No model/hand folder");

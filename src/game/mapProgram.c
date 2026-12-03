@@ -5,6 +5,7 @@
 #include <raylib.h>
 #include "app/gameDB.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/path.h"
 #include "core/text.h"
 #include "core/log.h"
@@ -84,7 +85,7 @@ bool MapProgram_Read(const char* mapinfoPath, const MAPINFO_File* file, SD_Data*
     // With the arguments of the bytecode of its SCN file if it is found
     char name[64], path[MAPPROGRAM_PATH_SIZE];
     size_t size = 0;
-    uint8_t* scnData = MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) && FileExists(path) ?
+    uint8_t* scnData = MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) && FS_FileExists(path) ?
         File_LoadToMemoryDecompressed(path, &size) : NULL;
     SCN_Program pairScn;
     BC_Program bytecode;
@@ -112,7 +113,7 @@ bool MapProgram_LoadBytecode(const char* mapinfoPath, const MAPINFO_File* file, 
     if (SCN_IsSH4(&bytecode->scn)) {
         char name[64], path[MAPPROGRAM_PATH_SIZE];
         size_t size = 0;
-        if (!MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) || !FileExists(path) ||
+        if (!MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) || !FS_FileExists(path) ||
             (bytecode->data = File_LoadToMemoryDecompressed(path, &size)) == NULL ||
             !SCN_Read(bytecode->data, size, &bytecode->scn) || SCN_IsSH4(&bytecode->scn)) {
             MapProgram_FreeBytecode(bytecode);
@@ -157,7 +158,7 @@ static bool SameBase(const char* filename, const char* base) {
 static uint8_t* LoadPacked(const char* pks, const char* base, size_t* size) {
     IPAC_FileList list = { 0 };
     uint8_t* data = NULL;
-    if (FileExists(pks) && PKS_LoadFiles(pks, &list)) {
+    if (FS_FileExists(pks) && PKS_LoadFiles(pks, &list)) {
         for (uint32_t i = 0; i < list.count && data == NULL; i++) {
             const IPAC_File* file = &list.files[i];
             if (strcmp(file->type, "AUTH") == 0 && SameBase(file->filename, base) && (data = malloc(file->size)) != NULL) {
@@ -172,15 +173,15 @@ static uint8_t* LoadPacked(const char* pks, const char* base, size_t* size) {
 
 // The AUTH file of the base name in the extracted folder of a package
 static uint8_t* LoadExtracted(const char* folder, const char* base, size_t* size) {
-    if (!DirectoryExists(folder))
+    if (!FS_DirectoryExists(folder))
         return NULL;
-    FilePathList files = LoadDirectoryFiles(folder);
+    FilePathList files = FS_ListFiles(folder);
     uint8_t* data = NULL;
     for (uint32_t i = 0; i < files.count && data == NULL; i++) {
         if (IsFileExtension(files.paths[i], ".auth") && SameBase(GetFileName(files.paths[i]), base))
             data = File_LoadToMemoryDecompressed(files.paths[i], size);
     }
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return data;
 }
 
@@ -198,7 +199,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
         snprintf(lower, sizeof(lower), "%s/%s", folder, sequence->name);
         ToLower(lower);
         snprintf(path, sizeof(path), "%s/%s", root, lower);
-        return FileExists(path) ? File_LoadToMemoryDecompressed(path, size) : NULL;
+        return FS_FileExists(path) ? File_LoadToMemoryDecompressed(path, size) : NULL;
     }
     // A package of the folder of the map
     snprintf(lower, sizeof(lower), "%s", sequence->folder);
@@ -239,7 +240,7 @@ bool MapProgram_SequenceMotionBank(const char* mapinfoPath, const SD_Data* data,
         ToLower(lower);
         char candidate[MAPPROGRAM_PATH_SIZE];
         snprintf(candidate, sizeof(candidate), "%s/%s", root, lower);
-        if (!FileExists(candidate))
+        if (!FS_FileExists(candidate))
             continue;
         best = distance;
         snprintf(path, size, "%s", candidate);

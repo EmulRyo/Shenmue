@@ -1,11 +1,14 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "app/filenameDB.h"
 #include "core/log.h"
+#include "formats/archive/tadMount.h"
 #include "corpus.h"
 #include "test.h"
 
-// ShenmueTests <content folder> [test...]: runs the given tests, or all of them. Returns 0 if they pass, 1 if one
+// ShenmueTests <content folder> [test...]: runs the given tests, or all of them. The folder can also be the one of the TAD
+// files of the installed game, whose files are then read without extracting them. Returns 0 if they pass, 1 if one
 // failed, and TEST_SKIPPED (the SKIP_RETURN_CODE of CTest) if the tests need the files of the game and the content
 // folder isn't there
 
@@ -34,6 +37,8 @@ void Test_Hands(const TestContext* context);
 void Test_MapState(const TestContext* context);
 void Test_MapScene(const TestContext* context);
 void Test_CutscenePlayer(const TestContext* context);
+void Test_TADMount(const TestContext* context);
+void Test_GameInstall(const TestContext* context);
 
 static const Test s_tests[] = {
     { "mapinfo_chunks", Test_MapinfoChunks, true },
@@ -59,6 +64,8 @@ static const Test s_tests[] = {
     { "map_state",      Test_MapState,      true },
     { "map_scene",      Test_MapScene,      true },
     { "cutscene_player", Test_CutscenePlayer, true },
+    { "tad_mount",      Test_TADMount,      true },
+    { "game_install",   Test_GameInstall,   false },
 };
 
 static int s_checks;
@@ -108,6 +115,11 @@ int main(int argc, char** argv) {
         return 1;
     }
     TestContext context = { argv[1] };
+    if (TADMount_HasArchives(context.content)) {
+        HashTable filenameDB = FilenameDB_Load();
+        TADMount_Mount(context.content, filenameDB);
+        HT_Destroy(filenameDB);
+    }
     bool content = Corpus_Exists(context.content);
     const size_t testCount = sizeof(s_tests) / sizeof(s_tests[0]);
     bool selected[sizeof(s_tests) / sizeof(s_tests[0])] = { false };

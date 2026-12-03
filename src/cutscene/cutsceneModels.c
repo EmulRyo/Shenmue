@@ -1,5 +1,6 @@
 // The models of the characters of a cutscene, found in the CHRT scripts of its package, of its scene, of its map and of
 // the packages that the program of the map loads
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "cutscene/cutscenePlayer.h"
 
@@ -88,7 +89,7 @@ static bool ScriptModel(CutscenePlayer* player, const CHRT_Script* script, const
 static bool ScriptFileModel(CutscenePlayer* player, const char* scriptPath, const char* id, char* path, size_t size, const IPAC_File** packed,
     const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     CHRT_Script script;
-    if (!FileExists(scriptPath) || !CHRT_Load(scriptPath, &script))
+    if (!FS_FileExists(scriptPath) || !CHRT_Load(scriptPath, &script))
         return false;
     char folder[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(scriptPath));
@@ -98,8 +99,8 @@ static bool ScriptFileModel(CutscenePlayer* player, const char* scriptPath, cons
 }
 
 // Model of a character in the CHRT script of its PKF/PKS pair in the scene when it isn't extracted (e.g.
-// scene/01/stream/humans/FUKU.pkf, with CHARA.chrt and FUK_M.MT5), whose files are loaded into files. Returns the
-// script where it was found, NULL if none
+// scene/01/stream/humans/FUKU.pkf, with CHARA.chrt and FUK_M.MT5, or the same files of humans.afs), whose files are loaded
+// into files. Returns the script where it was found, NULL if none
 static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed,
     const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     const char* extensions[2] = { "pkf", "pks" };
@@ -107,9 +108,11 @@ static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPA
     for (int i = 0; i < 2; i++) {
         char package[CUTSCENEPLAYER_PATH_SIZE];
         snprintf(package, sizeof(package), "%s/%s/%s.%s", player->sceneFolder, CUTSCENEMODELS_HUMANS, id, extensions[i]);
-        if (FileExists(package) && i == 0)
+        if (!FS_FileExists(package))
+            snprintf(package, sizeof(package), "%s/%s.afs/%s.%s", player->sceneFolder, CUTSCENEMODELS_HUMANS, id, extensions[i]);
+        if (FS_FileExists(package) && i == 0)
             PKF_LoadFiles(package, files);
-        else if (FileExists(package))
+        else if (FS_FileExists(package))
             PKS_LoadFiles(package, files);
         if (i == 0)
             pksFirst = files->count;
@@ -131,13 +134,13 @@ static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPA
 // files are then loaded into files. Returns the script where it was found (a file name of the package), NULL if none
 static const char* PackageScriptsModel(CutscenePlayer* player, const char* pkf, const char* id, IPAC_FileList* files, char* path, size_t size,
     const IPAC_File** packed, const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
-    if (!FileExists(pkf))
+    if (!FS_FileExists(pkf))
         return NULL;
     IPAC_FileList loaded = { 0 };
     char pks[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(pks, sizeof(pks), "%.*ss", (int)strlen(pkf) - 1, pkf);
     PKF_LoadFiles(pkf, &loaded);
-    if (FileExists(pks))
+    if (FS_FileExists(pks))
         PKS_LoadFiles(pks, &loaded);
     const char* source = NULL;
     for (uint32_t i = 0; i < loaded.count && source == NULL; i++) {
@@ -167,16 +170,16 @@ static const char* StreamPackageModel(CutscenePlayer* player, const char* id, IP
     const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     char folder[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(folder, sizeof(folder), "%s/%s", player->sceneFolder, CUTSCENEMODELS_STREAM);
-    if (!DirectoryExists(folder))
+    if (!FS_DirectoryExists(folder))
         return NULL;
     const char* source = NULL;
-    FilePathList packages = LoadDirectoryFilesEx(folder, ".pkf", false);
+    FilePathList packages = FS_ListFilesEx(folder, ".pkf", false);
     for (unsigned int p = 0; p < packages.count && source == NULL; p++) {
         const char* script = PackageScriptsModel(player, packages.paths[p], id, files, path, size, packed, textures, human, info);
         if (script != NULL)
             source = TextFormat("%s/%s/%s", CUTSCENEMODELS_STREAM, GetFileName(packages.paths[p]), script);
     }
-    UnloadDirectoryFiles(packages);
+    FS_FreeList(packages);
     return source;
 }
 
@@ -242,12 +245,12 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
     else {
         char folder[CUTSCENEPLAYER_PATH_SIZE];
         snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(player->path));
-        FilePathList scripts = LoadDirectoryFilesEx(folder, ".chrt", false);
+        FilePathList scripts = FS_ListFilesEx(folder, ".chrt", false);
         for (unsigned int i = 0; i < scripts.count && source == NULL; i++) {
             if (ScriptFileModel(player, scripts.paths[i], id, path, size, packed, textures, human, info))
                 source = TextFormat("%s", GetFileName(scripts.paths[i]));
         }
-        UnloadDirectoryFiles(scripts);
+        FS_FreeList(scripts);
     }
     if (source != NULL)
         return source;
@@ -300,7 +303,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
     snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(player->mapinfoPath));
     MAPINFO_File mapinfo;
     CHRT_Script mapScript;
-    bool hasMapinfo = FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);
+    bool hasMapinfo = FS_FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);
     bool hasMapScript = hasMapinfo && mapinfo.characters != NULL &&
         CHRT_LoadFromMemory(mapinfo.characters, mapinfo.charactersSize, player->mapinfoPath, &mapScript);
 
@@ -393,7 +396,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
     snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(player->mapinfoPath));
     MAPINFO_File mapinfo;
     CHRT_Script mapScript;
-    bool hasMapinfo = FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);
+    bool hasMapinfo = FS_FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);
     bool hasMapScript = hasMapinfo && mapinfo.characters != NULL &&
         CHRT_LoadFromMemory(mapinfo.characters, mapinfo.charactersSize, player->mapinfoPath, &mapScript);
     for (uint32_t i = 0; i < player->placedCount; i++) {

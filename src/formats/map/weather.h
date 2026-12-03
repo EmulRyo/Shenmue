@@ -44,7 +44,7 @@ typedef struct {
 
 // Reads the file from memory (it keeps the pointer: data must outlive the file, and isn't freed by WEATHER_Free)
 bool WEATHER_Read(const uint8_t* data, size_t size, WEATHER_File* file);
-// Loads a file (gzipped or not)
+// Loads a file (gzipped or not), or the WEATHER.bin of a PKS package (e.g. misc/coldinit.pks)
 bool WEATHER_Load(const char* filepath, WEATHER_File* file);
 void WEATHER_Free(WEATHER_File* file);
 // The FCAS entry of a day: its events (WEATHER_EVENT_*) and its unknown byte. Returns false if the day has none

@@ -42,16 +42,17 @@ cmake --build build --target ShenmueTests
 ctest --test-dir build -C Debug
 ```
 
-The test executable can also be run alone, with the folder and the names of some tests: `ShenmueTests content/Shenmue1 scn_files`.
+The test executable can also be run alone, with the folder and the names of some tests: `ShenmueTests content/Shenmue1 scn_files`. The folder can also be the one of the `.tad` files of the installed game.
 
 ## Usage
 
 The databases of `resources/` are embedded in the executable when it is built, so it can be run from any folder.
 
+- **Shenmue I**: the game installed by Steam is found when the application starts, and its files are read from its `.tac` archives, without extracting them. If it isn't found, **Game** selects its folder: the one of Steam, any of those of the game (`SMLaunch`, `sm1`...) or one with the extracted files. It is remembered in `%APPDATA%/Shenmue/settings.ini`. The status bar shows the folder in use, and `--game <folder>` uses another one for a single run. The files have the paths that they have when they are extracted, from the folder of the `.tad` files: e.g. `Shenmue.exe "<...>/SMLaunch/sm1/archives/dx11/data/scene/01/d000/mapinfo.bin"`. Nothing is written in the folder of the game.
 - **Extract TAD files**: select one or several `.tad` files of the game (each next to its `.tac`), then the output folder. The files of all of them are extracted to the same tree in that folder, at their path in the game (`scene/01/...`). When it ends, the status bar shows how many files were extracted and where: click it to open the folder, right click to close it.
 - **Open files**: open one of the supported files. Files can also be dragged and dropped onto the window.
   - Textures (`.pvr`, `.spr`, `.dds`, `.png`, `.tga`) are shown in the window, fitted to it or at their real size (`Z` switches between both). The wheel zooms on the pixel under the mouse and dragging with the left or middle button moves the image; the status bar shows the zoom and the pixel under the mouse. The fit or 1:1 mode is kept when another image is opened. `V` flips the image vertically (on when opening a texture of `textureoverride`). For a DDS texture without header that fits several formats or sizes, the toolbar shows all of them, the most likely selected (`L` selects the next one).
-  - Containers (`.afs`, `.idx`, `.pkf`, `.pks`) are extracted to a folder with the name of the file, next to it.
+  - Containers (`.afs`, `.idx`, `.pkf`, `.pks`) are extracted to a folder with the name of the file, next to it. For those inside the archives of the installed game, the output folder is asked.
   - Scripts (`.chrt`) are decoded to the console.
   - Dialogues (`.scnf`, or `.bin` files that start with `SCNF`, e.g. `scene/01/stream/humans/AKMI/AKMI.bin`) are printed to the console.
   - Models (`.mt5`, `.chrm`) are shown in a 3D viewer and described in the console. Drag with the left button to rotate, with the right or middle button to pan, and use the wheel to zoom; `R` resets the camera, `W` toggles the wireframe and `C` toggles drawing the back faces. Models made of animation frames (e.g. the birds of `model/object`) are played; `Space` pauses them and the left and right arrows show the previous and next frame. The textures of a `.chrm` file are read from its folder, so extract the `.pkf` of the scene first (e.g. `atrk.pkf` for `atrk/ATRS500G.chrm`). **Export** (`Ctrl+S`) saves the model as it is shown (the current frame of the animated ones) to a binary glTF file (`.glb`, with the textures inside, and the transparency and texture wrapping of each material) or to an OBJ file (with an `.mtl` file and the textures as `.png` files next to it). The glTF file has the skeleton of the model: a joint per node, in the pose of the file, that moves its vertices.

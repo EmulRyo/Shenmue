@@ -1,6 +1,7 @@
 // The detailed faces of the characters of a cutscene: the face model (_F) of a character replaces the head of its body,
 // and its skin (FTBL) is posed with the poses of the TALK files: the expressions of the face commands, the shapes of the
 // mouth of the lip-sync records of the voices, and blinking
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "formats/sound/lipsync.h"
 #include "cutscene/cutscenePlayer.h"
@@ -51,7 +52,7 @@ static bool FacePath(CutscenePlayer* player, const char* face, const char* body,
     if (name[0] == '\0' || player->sceneFolder[0] == '\0')
         return false;
     snprintf(path, size, "%s/%s/%s_f.mt5", player->sceneFolder, CUTSCENEFACES_FOLDER, TextToLower(name));
-    return FileExists(path);
+    return FS_FileExists(path);
 }
 
 static const TALK_Set* TalkSet(CutscenePlayer* player, const char* facePath, int32_t set) {
@@ -60,7 +61,7 @@ static const TALK_Set* TalkSet(CutscenePlayer* player, const char* facePath, int
     if (file->setCount == 0) {
         char path[CUTSCENEPLAYER_PATH_SIZE];
         snprintf(path, sizeof(path), "%s/%s/%s", player->sceneFolder, CUTSCENEFACES_FOLDER, kc ? CUTSCENEFACES_KC : CUTSCENEFACES_CHAIN);
-        if (!FileExists(path) || !TALK_Load(path, file))
+        if (!FS_FileExists(path) || !TALK_Load(path, file))
             return NULL;
     }
     if (kc)
@@ -90,7 +91,7 @@ bool CutsceneFaces_Load(CutscenePlayer* player, uint32_t character, const char* 
     result->head = head;
     result->neck = neck;
     snprintf(result->name, sizeof(result->name), "%s", GetFileName(path));
-    if (FileExists(skinPath) && FTBL_Load(skinPath, &result->skin))
+    if (FS_FileExists(skinPath) && FTBL_Load(skinPath, &result->skin))
         result->set = TalkSet(player, path, result->skin.talkSet);
     uint32_t nodeCount = result->model.mesh.nodeCount;
     result->pose = malloc((nodeCount + 2) * sizeof(Matrix));

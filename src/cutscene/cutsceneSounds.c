@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <raylib.h>
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
 #include "core/thread.h"
@@ -120,10 +121,10 @@ static int16_t* DecodeVoice(const FilePathList* scenes, const char* afs, const c
         for (unsigned int r = 0; r < scenes->count; r++) {
             char path[CUTSCENESOUNDS_PATH_SIZE];
             snprintf(path, sizeof(path), "%s/stream/pc/%s/%s/%s.xwm", scenes->paths[r], languages[l], afs, clip);
-            if (FileExists(path))
+            if (FS_FileExists(path))
                 return XWM_Decode(path, info);
             snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
-            if (!FileExists(path))
+            if (!FS_FileExists(path))
                 continue;
             size_t size = 0;
             uint8_t* data = AFS_LoadNamedEntry(path, clip, &size);
@@ -147,12 +148,12 @@ static FilePathList AudioRoots(const char* sceneFolder) {
     snprintf(outer, sizeof(outer), "%s", root);
     FilePathList roots = { 0 };
     if (Path_ToParent(outer))
-        roots = LoadDirectoryFilesEx(outer, "DIRS*", false);
+        roots = FS_ListFilesEx(outer, "DIRS*", false);
     // The folder of the scene folders first
     FilePathList all = { 0 };
     all.paths = calloc(roots.count + 1, sizeof(char*));
     if (all.paths == NULL) {
-        UnloadDirectoryFiles(roots);
+        FS_FreeList(roots);
         return all;
     }
     all.paths[all.count] = malloc(strlen(root) + 1);
@@ -169,7 +170,7 @@ static FilePathList AudioRoots(const char* sceneFolder) {
         else
             free(all.paths[all.count]);
     }
-    UnloadDirectoryFiles(roots);
+    FS_FreeList(roots);
     return all;
 }
 
@@ -198,8 +199,8 @@ static FilePathList AudioScenes(const char* sceneFolder) {
     for (unsigned int r = 0; others != NULL && r < roots.count; r++) {
         char folder[CUTSCENESOUNDS_PATH_SIZE];
         snprintf(folder, sizeof(folder), "%s/scene", roots.paths[r]);
-        if (DirectoryExists(folder))
-            others[r] = LoadDirectoryFilesEx(folder, "DIRS*", false);
+        if (FS_DirectoryExists(folder))
+            others[r] = FS_ListFilesEx(folder, "DIRS*", false);
         total += others[r].count;
     }
     FilePathList all = { 0 };
@@ -215,10 +216,10 @@ static FilePathList AudioScenes(const char* sceneFolder) {
             snprintf(path, sizeof(path), "%s", others[r].paths[i]);
             Path_ToSlashes(path);
             snprintf(stream, sizeof(stream), "%s/stream", path);
-            if (strcmp(Path_LastComponent(path), scene) != 0 && DirectoryExists(stream))
+            if (strcmp(Path_LastComponent(path), scene) != 0 && FS_DirectoryExists(stream))
                 AddPath(&all, path);
         }
-        UnloadDirectoryFiles(others[r]);
+        FS_FreeList(others[r]);
     }
     free(others);
     FreeRoots(&roots);
@@ -235,7 +236,7 @@ static bool LoadLipSync(const FilePathList* scenes, const char* afs, const char*
             snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
             snprintf(idx, sizeof(idx), "%s/stream/pc/%s/%s.idx", scenes->paths[r], languages[l], afs);
             uint32_t table, offset, count;
-            if (!FileExists(path) || !FileExists(idx) || !IDX_FindLipSync(idx, clip, &table, &offset))
+            if (!FS_FileExists(path) || !FS_FileExists(idx) || !IDX_FindLipSync(idx, clip, &table, &offset))
                 continue;
             size_t size = 0;
             uint8_t* data = AFS_LoadEntry(path, table, &size, &count);
@@ -280,12 +281,12 @@ static uint32_t ArchiveClips(const FilePathList* scenes, const char* afs, char (
             char path[CUTSCENESOUNDS_PATH_SIZE], idx[CUTSCENESOUNDS_PATH_SIZE];
             snprintf(path, sizeof(path), "%s/stream/pc/%s/%s.afs", scenes->paths[r], languages[l], afs);
             snprintf(idx, sizeof(idx), "%s/stream/pc/%s/%s.idx", scenes->paths[r], languages[l], afs);
-            FILE* file = fopen(path, "rb");
+            FS_File* file = FS_Open(path);
             if (file == NULL)
                 continue;
             uint32_t header[2] = { 0 };
-            bool read = fread(header, sizeof(header), 1, file) == 1 && memcmp(header, "AFS\0", 4) == 0;
-            fclose(file);
+            bool read = FS_Read(file, header, sizeof(header)) == sizeof(header) && memcmp(header, "AFS\0", 4) == 0;
+            FS_Close(file);
             if (!read || header[1] == 0 || header[1] > 4096)
                 continue;
             char (*names)[IDX_NAME_SIZE] = calloc(header[1], IDX_NAME_SIZE);
@@ -460,12 +461,12 @@ static const SND_Split* EffectSplit(const SND_Bank* bank, int effect) {
 // Path of a bank in the sound folder of a scene folder, as named or in lower case. Returns false if there is none
 static bool SceneBankPath(const char* sceneFolder, const char* name, char* path, size_t size) {
     snprintf(path, size, "%s/sound/%s", sceneFolder, name);
-    if (FileExists(path))
+    if (FS_FileExists(path))
         return true;
     char lower[CUTSCENESOUNDS_NAME_SIZE];
     Text_Lower(name, lower, sizeof(lower));
     snprintf(path, size, "%s/sound/%s", sceneFolder, lower);
-    return FileExists(path);
+    return FS_FileExists(path);
 }
 
 bool CutsceneSounds_BankPath(const char* sceneFolder, const char* name, char* path, size_t size) {
@@ -473,13 +474,13 @@ bool CutsceneSounds_BankPath(const char* sceneFolder, const char* name, char* pa
         return true;
     char parent[CUTSCENESOUNDS_PATH_SIZE];
     snprintf(parent, sizeof(parent), "%s", sceneFolder);
-    if (!Path_ToParent(parent) || !DirectoryExists(parent))
+    if (!Path_ToParent(parent) || !FS_DirectoryExists(parent))
         return false;
-    FilePathList others = LoadDirectoryFilesEx(parent, "DIRS*", false);
+    FilePathList others = FS_ListFilesEx(parent, "DIRS*", false);
     bool found = false;
     for (unsigned int i = 0; i < others.count && !found; i++)
         found = !Path_Equals(others.paths[i], sceneFolder) && SceneBankPath(others.paths[i], name, path, size);
-    UnloadDirectoryFiles(others);
+    FS_FreeList(others);
     return found;
 }
 
@@ -556,7 +557,7 @@ static bool LoadProgramBank(const AUTH_Sequence* sequence, const char* sceneFold
     for (uint32_t k = 0; k < keyCount; k++)
         keyPointers[k] = keys[k];
     MAPINFO_File map;
-    if (!FileExists(mapinfo) || !MAPINFO_Load(mapinfo, &map)) {
+    if (!FS_FileExists(mapinfo) || !MAPINFO_Load(mapinfo, &map)) {
         Log_Warning("[CutsceneSounds_Load]: The bank of the sounds isn't known: no mapinfo.bin of the map\n");
         return false;
     }
@@ -676,7 +677,7 @@ static void LoadMusic(const AUTH_Sequence* sequence, const char* sceneFolder, co
     for (uint32_t k = 0; k < keyCount; k++)
         keyPointers[k] = keys[k];
     MAPINFO_File map;
-    bool hasMap = mapinfo != NULL && FileExists(mapinfo) && MAPINFO_Load(mapinfo, &map);
+    bool hasMap = mapinfo != NULL && FS_FileExists(mapinfo) && MAPINFO_Load(mapinfo, &map);
     CutsceneMusic_Load(sceneFolder, hasMap ? &map : NULL, keyPointers, keyCount, program);
     if (hasMap)
         MAPINFO_Free(&map);

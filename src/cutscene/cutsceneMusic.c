@@ -5,6 +5,7 @@
 #include <ctype.h>
 #include <raylib.h>
 #include "audio/sndSynth.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/thread.h"
 #include "core/text.h"
@@ -129,7 +130,7 @@ static int LoadBank(const char* sceneFolder, const char* name) {
     bank->valid = CutsceneSounds_BankPath(sceneFolder, name, path, sizeof(path)) && SND_Load(path, &bank->bank);
     if (!bank->valid) {
         snprintf(path, sizeof(path), "%s/../../misc/%s", sceneFolder, lower);
-        bank->valid = FileExists(path) && SND_Load(path, &bank->bank);
+        bank->valid = FS_FileExists(path) && SND_Load(path, &bank->bank);
     }
     return bank->valid ? (int)(g_music.bankCount - 1) : -1;
 }

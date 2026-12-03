@@ -11,6 +11,7 @@
 #include "app/dialog.h"
 #include "raygui.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
 #include "core/text.h"
@@ -133,7 +134,7 @@ static void FindRyo(char* ryo, size_t size) {
     Path_FindSceneFolder(g_view.path, scene, sizeof(scene));
     if (scene[0] != '\0') {
         snprintf(ryo, size, "%s/%s", scene, MOTNVIEW_RYO);
-        if (!FileExists(ryo))
+        if (!FS_FileExists(ryo))
             ryo[0] = '\0';
         return;
     }
@@ -146,7 +147,7 @@ static void FindRyo(char* ryo, size_t size) {
         char** scenes = TextSplit(MOTNVIEW_SCENES, ';', &count);
         for (int i = 0; i < count; i++) {
             snprintf(ryo, size, "%s/%s/%s", folder, scenes[i], MOTNVIEW_RYO);
-            if (FileExists(ryo))
+            if (FS_FileExists(ryo))
                 return;
         }
     }
@@ -155,11 +156,11 @@ static void FindRyo(char* ryo, size_t size) {
 
 // The models of the folder of the file, then Ryo
 static bool FindModels(void) {
-    FilePathList files = LoadDirectoryFilesEx(GetDirectoryPath(g_view.path), ".mt5;.chrm", false);
+    FilePathList files = FS_ListFilesEx(GetDirectoryPath(g_view.path), ".mt5;.chrm", false);
     bool added = true;
     for (unsigned int i = 0; i < files.count && added; i++)
         added = AddModel(files.paths[i]) >= 0;
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     char ryo[MOTNVIEW_PATH_SIZE];
     FindRyo(ryo, sizeof(ryo));
     if (added && ryo[0] != '\0')

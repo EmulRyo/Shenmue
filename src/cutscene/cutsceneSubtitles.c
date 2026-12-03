@@ -1,6 +1,7 @@
 // The subtitles of the cutscenes, as 1ST_READ.BIN (PAL v1.001) draws them: the text in its lines (0x0C1538B0), the image of
 // the text (0x0C1C7988, 0x0C1C869C and 0x0C1C883C), its place on the screen (0x0C1C7822), and when it is shown
 // (0x0C0B48EC and 0x0C0B49E4)
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "cutscene/cutscenePlayer.h"
 
@@ -160,10 +161,10 @@ static void LoadFonts(CutscenePlayer* player) {
     if (root[0] == '\0' || !Path_ToParent(root) || !Path_ToParent(root))
         return;
     snprintf(path, sizeof(path), "%s/misc/dc_kana.fon", root);
-    if (!FileExists(path) || !FON_Load(path, &subtitles->kana))
+    if (!FS_FileExists(path) || !FON_Load(path, &subtitles->kana))
         Log_Warning("[CutsceneSubtitles_Draw]: Font not found: %s\n", path);
     snprintf(path, sizeof(path), "%s/misc/dc_kanji.fon", root);
-    if (FileExists(path))
+    if (FS_FileExists(path))
         FON_Load(path, &subtitles->kanji);
 }
 

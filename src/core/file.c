@@ -5,35 +5,36 @@
 #include <raylib.h>
 #include "core/bytes.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 
 uint8_t* File_LoadToMemoryEx(const char* filepath, size_t* outSize) {
-    FILE* file = fopen(filepath, "rb");
+    FS_File* file = FS_Open(filepath);
     if (file == NULL) {
         Log_Error("[File_LoadToMemory] Error: Open file %s\n", filepath);
         return NULL;
     }
 
-    // obtain file size:
-    fseek(file, 0, SEEK_END);
-    long size = ftell(file);
-    rewind(file);
-
     // allocate memory to contain the whole file:
-    uint8_t* buffer = (uint8_t*)malloc(sizeof(uint8_t) * size);
+    size_t size = (size_t)FS_Size(file);
+    uint8_t* buffer = (uint8_t*)malloc(size > 0 ? size : 1);
     if (buffer == NULL) {
         Log_Error("[File_LoadToMemory] Error: Memory allocation\n");
-        fclose(file);
+        FS_Close(file);
         return NULL;
     }
 
     // copy the file into the buffer:
-    size_t result = fread(buffer, size, 1, file);
-
-    fclose(file);
+    size_t read = FS_Read(file, buffer, size);
+    FS_Close(file);
+    if (read != size) {
+        Log_Error("[File_LoadToMemory] Error: Read file %s\n", filepath);
+        free(buffer);
+        return NULL;
+    }
 
     if (outSize != NULL)
-        *outSize = (size_t)size;
+        *outSize = size;
 
     return buffer;
 }

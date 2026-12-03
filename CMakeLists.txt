@@ -38,6 +38,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC_ENGINE}
 set_target_properties(ShenmueEngine PROPERTIES C_STANDARD 11 FOLDER libraries)
 target_include_directories(ShenmueEngine PRIVATE vendor/cJSON)
 target_link_libraries(ShenmueEngine PUBLIC ShenmueCore)
+# The folder of Steam is in the registry
+if (WIN32)
+    target_link_libraries(ShenmueEngine PUBLIC advapi32)
+endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC})
 source_group(cJSON   FILES ${CJSON})
@@ -54,9 +58,9 @@ target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI})
 target_include_directories(${PROJECT_NAME} PRIVATE src vendor/raygui vendor/cJSON vendor/raylib/src/external/glfw/include)
 target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueEngine raylib nfd)
 
-# Icon of the executable and of the window
+# Icon of the executable and of the window, and the manifest with the code page of its paths
 if (WIN32)
-    target_sources(${PROJECT_NAME} PRIVATE icon/Shenmue.rc)
+    target_sources(${PROJECT_NAME} PRIVATE icon/Shenmue.rc icon/Shenmue.manifest)
 endif()
 
 # Checks if OSX and links appropriate frameworks (only required on MacOS)
@@ -83,7 +87,7 @@ function(embed_resource target file symbol)
     source_group(generated FILES ${output})
 endfunction()
 
-embed_resource(${PROJECT_NAME} FilenameDatabase.txt g_filenameDatabase)
+embed_resource(ShenmueEngine FilenameDatabase.txt g_filenameDatabase)
 embed_resource(ShenmueEngine Shenmue1Characters.tsv g_shenmue1Characters)
 embed_resource(ShenmueEngine Shenmue1Maps.tsv g_shenmue1Maps)
 embed_resource(ShenmueEngine Shenmue1GameFunctions.tsv g_shenmue1GameFunctions)

@@ -11,6 +11,7 @@
 #include "core/bytes.h"
 #include "app/gameDB.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
 #include "formats/map/mapinfo.h"
@@ -413,7 +414,7 @@ static void LoadPair(const char* filepath) {
     if (!MapProgram_ScnPath(filepath, g_view.pairName, sizeof(g_view.pairName), path, sizeof(path)))
         return;
     size_t size = 0;
-    if (!FileExists(path) || (g_view.pairData = File_LoadToMemoryDecompressed(path, &size)) == NULL)
+    if (!FS_FileExists(path) || (g_view.pairData = File_LoadToMemoryDecompressed(path, &size)) == NULL)
         return;
     if (!SCN_Read(g_view.pairData, size, &g_view.pairScn) || !BC_AnalyzeProgram(&g_view.pairBc, &g_view.pairScn))
         return;

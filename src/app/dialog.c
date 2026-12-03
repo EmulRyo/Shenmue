@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <nfd.h>
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "app/dialog.h"
 
@@ -62,6 +63,11 @@ static DialogResult HeadlessPath(char path[DIALOG_PATH_SIZE], const char* dialog
     return DIALOG_OK;
 }
 
+// The folder where a dialog starts: the default one for those inside the archives of the installed game, not on disk
+static const char* StartFolder(const char* folder) {
+    return folder != NULL && !FS_IsMounted(folder) ? folder : NULL;
+}
+
 static unsigned int ToNFD(nfdu8filteritem_t nfd[FILTER_MAX], const DialogFilter* filters, unsigned int count) {
     if (count > FILTER_MAX)
         count = FILTER_MAX;
@@ -92,7 +98,7 @@ DialogResult Dialog_Open(char path[DIALOG_PATH_SIZE], const DialogFilter* filter
     nfdopendialogu8args_t args = { 0 };
     args.filterList = nfd;
     args.filterCount = ToNFD(nfd, filters, filterCount);
-    args.defaultPath = folder;
+    args.defaultPath = StartFolder(folder);
     return FromNFD(NFD_OpenDialogU8_With(&nfdPath, &args), nfdPath, path);
 }
 
@@ -103,14 +109,14 @@ DialogResult Dialog_Save(char path[DIALOG_PATH_SIZE], const DialogFilter* filter
     nfdu8filteritem_t nfd[FILTER_MAX];
     nfdu8char_t* nfdPath = NULL;
     unsigned int count = ToNFD(nfd, filters, filterCount);
-    return FromNFD(NFD_SaveDialogU8(&nfdPath, nfd, count, folder, name), nfdPath, path);
+    return FromNFD(NFD_SaveDialogU8(&nfdPath, nfd, count, StartFolder(folder), name), nfdPath, path);
 }
 
 DialogResult Dialog_PickFolder(char path[DIALOG_PATH_SIZE], const char* folder) {
     if (g_dialog.headless)
         return HeadlessPath(path, "Folder");
     nfdu8char_t* nfdPath = NULL;
-    return FromNFD(NFD_PickFolderU8(&nfdPath, folder), nfdPath, path);
+    return FromNFD(NFD_PickFolderU8(&nfdPath, StartFolder(folder)), nfdPath, path);
 }
 
 // Copy of the n characters of text, ended by a null
@@ -152,7 +158,7 @@ DialogResult Dialog_OpenMultiple(char*** paths, unsigned int* count, const Dialo
     nfdu8filteritem_t nfd[FILTER_MAX];
     unsigned int nfdCount = ToNFD(nfd, filters, filterCount);
     const nfdpathset_t* pathSet;
-    nfdresult_t result = NFD_OpenDialogMultipleU8(&pathSet, nfd, nfdCount, folder);
+    nfdresult_t result = NFD_OpenDialogMultipleU8(&pathSet, nfd, nfdCount, StartFolder(folder));
     if (result == NFD_ERROR) {
         Log_Error("Error: %s\n", NFD_GetError());
         return DIALOG_ERROR;

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <raylib.h>
 #include <raymath.h>
+#include "core/fileSystem.h"
 #include "core/path.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/pks.h"
@@ -75,7 +76,7 @@ void Test_MapScene(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
     MAPINFO_File file;
-    if (!FileExists(path) || !MAPINFO_Load(path, &file)) {
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
         Test_Info("No scene/01/d000/mapinfo.bin");
         return;
     }
@@ -1242,7 +1243,7 @@ static void CheckSubtitles(const TestContext* context) {
 void Test_CutscenePlayer(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
-    if (!FileExists(path)) {
+    if (!FS_FileExists(path)) {
         Test_Info("No scene/01/op00/mapinfo.bin");
         return;
     }
@@ -1255,8 +1256,8 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckKitten(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
-    CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans/DOGA.pks", "", 18);
-    CheckAnimalMotions(context, "scene/01/djaz/m_mobj.bin", "stream/humans/DOGA.pks", "", 18);
+    CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);
+    CheckAnimalMotions(context, "scene/01/djaz/m_mobj.bin", "stream/humans.afs/DOGA.pks", "", 18);
     CheckChain(context);
     CheckCloth(context, 19);
     CheckCloth(context, 8);

@@ -1,6 +1,7 @@
 // The detailed hands of the characters of a cutscene: the hand models (_TL, _TR) of a character replace the hands of its
 // body (nodes 0xFFBE and 0xFFBF) while the program of the map shows them (HandMotion, 0x0DF), and their skin (HM file)
 // is posed with the motions of the HMOT files of the map, or at rest
+#include "core/fileSystem.h"
 #include "core/log.h"
 #include "cutscene/cutscenePlayer.h"
 
@@ -18,7 +19,7 @@ static void LoadMotions(CutscenePlayer* player) {
     if (player->handMotionsLoaded)
         return;
     player->handMotionsLoaded = true;
-    FilePathList files = LoadDirectoryFilesEx(GetDirectoryPath(player->mapinfoPath), ".bin", false);
+    FilePathList files = FS_ListFilesEx(GetDirectoryPath(player->mapinfoPath), ".bin", false);
     for (unsigned int i = 0; i < files.count; i++) {
         const char* name = GetFileName(files.paths[i]);
         if (!Text_EqualsIgnoreCase(TextSubtext(name, 0, 4), "hmot"))
@@ -30,7 +31,7 @@ static void LoadMotions(CutscenePlayer* player) {
         if (HMOT_Load(files.paths[i], &player->handMotions[player->handMotionCount]))
             Log_Debug("    hand motions %s: %u\n", name, player->handMotions[player->handMotionCount++].motionCount);
     }
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
 }
 
 void CutsceneHands_FreeMotions(CutscenePlayer* player) {
@@ -56,7 +57,7 @@ static const HMOT_Motion* FindMotion(CutscenePlayer* player, uint32_t id) {
 static bool LoadHand(CutscenePlayer_Hand* hand, const char* path, const MT5_Model* body, int32_t node) {
     int32_t arm = (uint32_t)node < body->nodeCount ? MT5_ParentMeshNode(body, body->nodes[node].parent) : -1;
     MT5_Model source;
-    if (arm < 0 || !FileExists(path) || !MT5_Load(path, &source))
+    if (arm < 0 || !FS_FileExists(path) || !MT5_Load(path, &source))
         return false;
     bool loaded = source.nodeCount > 0 && source.nodes[0].vertexCount > 0;
     if (loaded) {
@@ -96,7 +97,7 @@ bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* 
     char name[4], path[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(name, sizeof(name), "%.3s", TextToLower(GetFileName(body)));
     snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
-    if (!FileExists(path) || !HM_Load(path, &result->skin))
+    if (!FS_FileExists(path) || !HM_Load(path, &result->skin))
         return false;
     MT5_Model source;
     if (!(packed != NULL ? MT5_LoadFromMemory(packed->data, packed->size, packed->filename, &source) : MT5_Load(body, &source))) {

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <raylib.h>
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "corpus.h"
 #include "formats/map/mapinfo.h"
 #include "formats/script/scn.h"
@@ -95,9 +96,9 @@ static void CheckSky(const TestContext* context, const CorpusFile* map, const MA
     for (size_t c = 0; c < sizeof(lower); c++)
         lower[c] = (char)tolower((unsigned char)sky.file[c]);
     snprintf(path, sizeof(path), "%s/scene/%02d/%s/%s", context->content, map->disc, map->map, lower);
-    bool found = FileExists(path);
+    bool found = FS_FileExists(path);
     snprintf(path, sizeof(path), "%s/sprite/%s", context->content, lower);
-    found = found || FileExists(path);
+    found = found || FS_FileExists(path);
     CHECK(found, "%s: the sky %s isn't found", map->name, sky.file);
     stats->skyFilesFound += found;
 }
@@ -125,12 +126,12 @@ static bool PackageExists(const char* folder, const char* name) {
     for (; name[i] != '\0' && i + 1 < sizeof(lower); i++)
         lower[i] = (char)tolower((unsigned char)name[i]);
     lower[i] = '\0';
-    return FileExists(TextFormat("%s/%s.pkf", folder, lower)) || FileExists(TextFormat("%s/%s.pks", folder, lower));
+    return FS_FileExists(TextFormat("%s/%s.pkf", folder, lower)) || FS_FileExists(TextFormat("%s/%s.pks", folder, lower));
 }
 
 // The bytes of the mapinfo.bin and of the PKF files of the folder of the map, where the IDs of the characters are
 static uint8_t* LoadMapBytes(const char* folder, const uint8_t* mapinfo, size_t mapinfoSize, size_t* size) {
-    FilePathList files = LoadDirectoryFilesEx(folder, ".pkf", false);
+    FilePathList files = FS_ListFilesEx(folder, ".pkf", false);
     uint8_t* bytes = malloc(mapinfoSize);
     if (bytes != NULL)
         memcpy(bytes, mapinfo, mapinfoSize);
@@ -146,7 +147,7 @@ static uint8_t* LoadMapBytes(const char* folder, const uint8_t* mapinfo, size_t 
         bytes = grown;
         free(data);
     }
-    UnloadDirectoryFiles(files);
+    FS_FreeList(files);
     return bytes;
 }
 
@@ -202,7 +203,7 @@ static void CheckData(const TestContext* context, const CorpusFile* map, const M
             if (strchr(reference->folder, '/') == NULL)
                 stats->sequencesFound += PackageExists(folder, reference->folder);
             else
-                stats->sequencesFound += FileExists(TextFormat("%s/%s", path, TextToLower(reference->name)));
+                stats->sequencesFound += FS_FileExists(TextFormat("%s/%s", path, TextToLower(reference->name)));
             break;
         case SD_CAMERA: {
             const MAPINFO_Camera* camera = NULL;
