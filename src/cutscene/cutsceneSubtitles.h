@@ -47,8 +47,9 @@ void CutsceneSubtitles_Render(const CutsceneSubtitles_Layout* layout, const FON_
 // The text shown at a time of the cutscene (seconds) and whether Ryo says it, NULL if none: the text of the last voice with
 // one, from its start until the end of the last voice
 const char* CutsceneSubtitles_At(const struct CutscenePlayer* player, float time, bool* ryo);
-// Draws the subtitle of a time over a view, on the 4:3 screen of the game centred in it
-void CutsceneSubtitles_Draw(struct CutscenePlayer* player, float time, Rectangle view);
+// Draws the subtitle of a time over a view, on the 4:3 screen of the game centred in it. If
+// the text goes out of left and right (x, what isn't covered), it is moved between them, and made smaller if it doesn't fit
+void CutsceneSubtitles_Draw(struct CutscenePlayer* player, float time, Rectangle view, float left, float right);
 void CutsceneSubtitles_Free(CutsceneSubtitles* subtitles);
 
 #endif

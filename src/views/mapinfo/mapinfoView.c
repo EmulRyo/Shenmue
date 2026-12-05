@@ -8,7 +8,8 @@
 #include <raylib.h>
 #include <raymath.h>
 #include <rlgl.h>
-#include "raygui.h"
+#include "app/style.h"
+#include "app/settings.h"
 #include "core/log.h"
 #include "app/gameDB.h"
 #include "core/text.h"
@@ -35,7 +36,6 @@
 #include "views/mapinfo/mapinfoViewInternal.h"
 #include "views/program/programView.h"
 
-#define MAPINFOVIEW_LIST_WIDTH   420.0f
 #define MAPINFOVIEW_CAMERA_FOVY  60.0f   // Horizontal, of the cameras without a field of view curve
 #define MAPINFOVIEW_CIRCLE_SIDES 24
 
@@ -58,7 +58,7 @@ MAPINFOView_State g_map;
 MAPINFOView_Options g_mapOptions = {
     .layers = { [LAYER_MAP] = true, [LAYER_DOORS] = true, [LAYER_SHAPES] = true, [LAYER_CHARACTERS] = true },
     .expanded = { [LAYER_INFO] = true, [LAYER_CAMERAS] = true, [LAYER_CHARACTERS] = true, [LAYER_CUTSCENES] = true },
-    .labels = true,
+    .fly = true,
     .scene = { .lights = true, .date = true, .sky = true, .weather = true },
 };
 
@@ -231,8 +231,6 @@ static void FitCamera(Rectangle area) {
 }
 
 void MAPINFOView_Close(void) {
-    if (g_map.open)
-        g_mapOptions.fly = g_map.camera.fly;
     MapScene_Free(&g_map.scene);
     free(g_map.items);
     free(g_map.labels);
@@ -426,23 +424,45 @@ bool MAPINFOView_PlayCutsceneAt(uint32_t index) {
     return g_map.scene.sequenceFound[index] && PlayCutscene(-1, MAPINFOItems_Sequence(index));
 }
 
+int MAPINFOView_PlayingCutscene(void) {
+    if (!g_map.open || !AUTHView_UsesMap() || !AUTHView_IsMapCutscene())
+        return -1;
+    const SD_Reference* sequence = AUTHView_MapSequence();
+    if (sequence == NULL)
+        return AUTHView_MapCutscene();
+    for (uint32_t i = 0; i < g_map.scene.sequenceCount; i++) {
+        if (MAPINFOItems_Sequence(i) == sequence)
+            return (int)(g_map.scene.file.cutsceneCount + i);
+    }
+    return -1;
+}
+
+static void Settings(void) {
+    Settings_BindBool("map.fly", &g_mapOptions.fly);
+    Settings_BindBool("map.labels", &g_mapOptions.labels);
+    Settings_BindBool("map.lights", &g_mapOptions.scene.lights);
+    Settings_BindBool("map.sky", &g_mapOptions.scene.sky);
+    Settings_BindBool("map.weather", &g_mapOptions.scene.weather);
+    Settings_BindBool("map.date", &g_mapOptions.scene.date);
+}
+
 void MAPINFOView_Toolbar(void) {
+    Toolbar_Section("Camera");
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
         ResetCamera();
         g_map.mapCamera = false;
     }
-    bool fly = !g_map.mapCamera && g_map.camera.fly;
-    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with the free camera, from the camera of the map if it is shown", KEY_F, &fly)) {
+    bool fly = !g_map.mapCamera && g_mapOptions.fly;
+    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with W/A/S/D and Q/E", KEY_F, &fly)) {
         // Flies from the position of the camera of the map, or of the free camera, looking around it
         if (fly && g_map.mapCamera && SelectedCamera() != NULL)
             FreeCamera_LookFrom(&g_map.camera, MapCamera(SelectedCamera()));
-        FreeCamera_SetFly(&g_map.camera, fly);
+        g_mapOptions.fly = fly;
         g_map.mapCamera = false;
     }
-    if (SelectedCamera() == NULL)
-        GuiDisable();
+    Toolbar_Disable(SelectedCamera() == NULL);
     int mode = g_map.mapCamera ? 1 : 0;
-    if (Toolbar_Choice("Free camera;Map camera", "Show the map from the free camera or from the selected camera", KEY_C, &mode)) {
+    if (Toolbar_Choice("Free camera;Map camera", "Free camera, or the selected camera of the map", KEY_C, &mode)) {
         // A transition from the current camera starts again from the free camera
         if (mode == 1 && (SelectedCamera()->flags & MAPINFO_CAMERA_FROM_CURRENT)) {
             SetStart();
@@ -450,66 +470,61 @@ void MAPINFOView_Toolbar(void) {
         }
         g_map.mapCamera = mode == 1;
     }
-    GuiEnable();
-    Toolbar_Separator();
-    Toolbar_Toggle(ICON_TEXT_A, "Labels", "Show the names of the characters and the IDs of the cameras", KEY_L, &g_mapOptions.labels);
-    Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map (the group 0 of the LGHT chunk: its "
-        "ambient color and its point lights), else from the camera. The exteriors are always lit from the camera: the game "
-        "also lights them by the hour and the weather", KEY_I, &g_mapOptions.scene.lights);
-    Toolbar_Toggle(ICON_FILETYPE_IMAGE, "Sky", "Draw the sky of the map behind it (SCROLLnn.SPR of the sprite folder): the one of its "
-        "SCRL chunk or of its program, or the one that the game chooses by the hour and the weather of the date; without one, "
-        "the color the game clears the screen with (black unless the program sets it). With it, the "
-        "fog and the light that the game sets by the hour and the weather in the maps whose program lets it, or the fog of the "
-        "set of the FOG chunk that the program applies", KEY_Y,
-        &g_mapOptions.scene.sky);
+    Toolbar_Disable(false);
+    Toolbar_Section("Show");
+    Toolbar_Toggle(ICON_TEXT_A, "Labels", "Names of the characters and cameras", KEY_L, &g_mapOptions.labels);
+    // The group 0 of the LGHT chunk: its ambient color and its point lights, else a light from the camera. The exteriors are
+    // always lit from the camera: the game also lights them by the hour and the weather
+    Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map", KEY_I, &g_mapOptions.scene.lights);
+    // SCROLLnn.SPR of the sprite folder: the one of its SCRL chunk or of its program, or the one that the game chooses by the
+    // hour and the weather of the date; without one, the color the game clears the screen with (black unless the program sets
+    // it). With it, the fog and the light that the game sets by the hour and the weather in the maps whose program lets it,
+    // or the fog of the set of the FOG chunk that the program applies
+    Toolbar_Toggle(ICON_FILETYPE_IMAGE, "Sky", "Draw the sky and the fog of the map", KEY_Y, &g_mapOptions.scene.sky);
+    // In the maps whose program enables the weather module of the game: as much as the weather of the date (WEATHER.BIN) or
+    // the program gives, out of the volumes that the program keeps dry (the rooms, the places under roofs)
     SCNWeather weather;
-    if (!MapSceneDate_Weather(&g_map.scene, NULL, INT32_MIN, &weather))
-        GuiDisable();
-    Toolbar_Toggle(ICON_WATER_DROP, "Weather", "Draw the rain and the snowfall of the weather module of the game around the camera, "
-        "in the maps whose program enables it: as much as the weather of the date (WEATHER.BIN) or the program gives, out "
-        "of the volumes that the program keeps dry (the rooms, the places under roofs)", KEY_U, &g_mapOptions.scene.weather);
-    GuiEnable();
-    Toolbar_Separator();
-    // The date: the program of the map shows its models then
-    if (!g_map.scene.hasDate)
-        GuiDisable();
-    Toolbar_Toggle(ICON_CLOCK, "Date", "Show the models of the map that its program shows at the date and the hour of the game "
-        "(the events of the day of WEATHER.BIN: snow on the ground, Christmas, New Year)", KEY_T, &g_mapOptions.scene.date);
-    if (!g_mapOptions.scene.date)
-        GuiDisable();
-    if (Toolbar_Button(ICON_ARROW_LEFT, NULL, "Previous day", KEY_COMMA | TOOLBAR_REPEAT))
+    Toolbar_Disable(!MapSceneDate_Weather(&g_map.scene, NULL, INT32_MIN, &weather));
+    Toolbar_Toggle(ICON_WATER_DROP, "Weather", "Draw the rain and the snow", KEY_U, &g_mapOptions.scene.weather);
+    Toolbar_Section("Date");
+    // The models that the program of the map shows at the date and the hour (the events of the day of WEATHER.BIN: snow on
+    // the ground, Christmas, New Year)
+    Toolbar_Disable(!g_map.scene.hasDate);
+    Toolbar_Toggle(ICON_CLOCK, "Date", "Show the map as it is at a date and an hour", KEY_T, &g_mapOptions.scene.date);
+    Toolbar_Disable(!g_map.scene.hasDate || !g_mapOptions.scene.date);
+    if (Toolbar_Button(ICON_ARROW_LEFT_FILL, NULL, "Previous day", KEY_COMMA | TOOLBAR_REPEAT))
         MapSceneDate_Move(&g_map.scene, -1);
-    if (Toolbar_Button(ICON_PLAYER_NEXT, MapSceneDate_Text(&g_mapOptions.scene.gameDate), "Next day with other events (snow on the ground, Christmas, "
-        "New Year)", KEY_N))
-        MapSceneDate_NextEvents(&g_map.scene);
-    if (Toolbar_Button(ICON_ARROW_RIGHT, NULL, "Next day", KEY_PERIOD | TOOLBAR_REPEAT))
+    Toolbar_Label(MapSceneDate_Text(&g_mapOptions.scene.gameDate), true);
+    if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Next day", KEY_PERIOD | TOOLBAR_REPEAT))
         MapSceneDate_Move(&g_map.scene, 1);
     if (Toolbar_Button(ICON_ALARM, TextFormat("%d:%02d", g_mapOptions.scene.gameDate.hour, g_mapOptions.scene.gameDate.minute),
-        TextFormat("Next hour of the date: %s", MapSceneDate_Hours()), KEY_H))
+        TextFormat("Next hour: %s", MapSceneDate_Hours()), KEY_H))
         MapSceneDate_NextHour(&g_map.scene);
-    GuiEnable();
-    Toolbar_Separator();
-    if (!IsAnyEdited())
-        GuiDisable();
-    if (Toolbar_Button(ICON_UNDO, "Restore", "Restore the values of the file of the edited items", 0))
+    if (Toolbar_Button(ICON_PLAYER_NEXT, NULL, "Next day that changes the map", KEY_N))
+        MapSceneDate_NextEvents(&g_map.scene);
+    Toolbar_Label(MapSceneDate_DayEvents(&g_mapOptions.scene.gameDate), false);
+    Toolbar_Disable(false);
+    Toolbar_Section("Edits");
+    Toolbar_Disable(!IsAnyEdited());
+    if (Toolbar_Button(ICON_UNDO, "Restore", "Undo all the edits", 0))
         RestoreAll();
-    GuiEnable();
+    Toolbar_Disable(false);
     // The view of the cutscenes is shown over this one, which stays open to go back to it
-    Toolbar_Separator();
+    Toolbar_Section("Open");
     int cutscene = SelectedCutscene();
     const SD_Reference* sequence = SelectedSequence();
-    if (cutscene < 0 && sequence == NULL)
-        GuiDisable();
+    Toolbar_Disable(cutscene < 0 && sequence == NULL);
     if (Toolbar_Button(ICON_PLAYER_PLAY, "Play", "Play the selected cutscene", KEY_ENTER))
         PlayCutscene(cutscene, sequence);
-    GuiEnable();
+    Toolbar_Disable(false);
     // The view of the program of the map too
-    if (Toolbar_Button(ICON_CPU, "Program", "Show the program of the map (SCN3 chunk)", KEY_P) &&
+    if (Toolbar_Button(ICON_CPU, "Program", "Show the program of the map", KEY_P) &&
         !ProgramView_OpenMap(g_map.scene.filename))
         Log_Error("[MAPINFOView]: Failed to load the program of the map\n");
 }
 
 static void UpdateInput(Rectangle scene) {
+    FreeCamera_KeepFly(&g_map.camera, g_mapOptions.fly);
     if (g_map.fit)
         FitCamera(scene);
     if (!g_map.mapCamera)
@@ -673,11 +688,8 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     MapScene_DrawWeather(&g_map.scene, camera, view, NULL, (uint32_t)INT32_MIN, Scene3D_FrameTime() * 30.0f);
     DrawOverlays();
     FreeCamera_End3D();
-    if (Views_IsSceneOnly())
-        return;
     if (g_mapOptions.labels)
         DrawLabels(camera, view, font, fontSize);
-    DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
 }
 
 // An item of the tree, with its eye or not. A click sets *clicked. Returns true when its eye is clicked
@@ -761,31 +773,21 @@ static void DrawTree(Rectangle bounds) {
         Select(clicked == g_map.selected ? -1 : clicked);
 }
 
+static void DrawList(Rectangle area) {
+    Rectangle tree, properties;
+    Properties_Split(area, &tree, &properties);
+    if (!g_map.open || tree.height <= 0.0f || tree.width <= 0.0f)
+        return;
+    DrawTree(tree);
+    MAPINFOProperties_Draw(properties);
+}
+
 void MAPINFOView_Draw(Rectangle area) {
     if (!g_map.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    if (Views_IsSceneOnly()) {
-        UpdateInput(area);
-        DrawScene(area, font, fontSize);
-        return;
-    }
-    float margin = 10.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, MAPINFOVIEW_LIST_WIDTH, area.height - margin * 2.0f };
-    Rectangle scene = { column.x + column.width + margin, top, area.width - column.width - margin * 3.0f, column.height };
-    Rectangle tree, properties;
-    Properties_Split(column, &tree, &properties);
-    if (tree.height <= 0.0f || scene.width <= 0.0f)
-        return;
-    UpdateInput(scene);
-
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    DrawTree(tree);
-    MAPINFOProperties_Draw(properties);
-    DrawScene(scene, font, fontSize);
+    UpdateInput(area);
+    DrawScene(area, Style_Font(), STYLE_FONT_SIZE);
 }
 
 void MAPINFOView_Look(Vector3 position, Vector3 target) {
@@ -818,10 +820,13 @@ const View MAPINFOView_View = {
     .name = "Map",
     .formatCount = 1,
     .formats = g_formats,
+    .scene = true,
     .close = MAPINFOView_Close,
     .isOpen = MAPINFOView_IsOpen,
     .draw = MAPINFOView_Draw,
+    .list = DrawList,
     .toolbar = MAPINFOView_Toolbar,
+    .settings = Settings,
     .status = MAPINFOView_Status,
     .look = MAPINFOView_Look,
 };

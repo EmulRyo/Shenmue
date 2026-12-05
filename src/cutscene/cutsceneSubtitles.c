@@ -202,7 +202,10 @@ static bool UpdateImage(CutsceneSubtitles* subtitles, const char* text, bool ryo
     return true;
 }
 
-void CutsceneSubtitles_Draw(CutscenePlayer* player, float time, Rectangle view) {
+#define SIDE_MARGIN 12.0f   // To what covers the sides
+#define SMALLEST    0.6f    // Of the size of the game
+
+void CutsceneSubtitles_Draw(CutscenePlayer* player, float time, Rectangle view, float left, float right) {
     bool ryo = false;
     const char* text = CutsceneSubtitles_At(player, time, &ryo);
     if (text == NULL || view.width <= 0.0f || view.height <= 0.0f)
@@ -214,10 +217,21 @@ void CutsceneSubtitles_Draw(CutscenePlayer* player, float time, Rectangle view) 
         return;
     const CutsceneSubtitles_Layout* layout = &subtitles->layout;
     uint32_t longest = layout->lengths[0] > layout->lengths[1] ? layout->lengths[0] : layout->lengths[1];
-    float left = SCREEN_WIDTH * 0.5f - (float)(longest * 27 / 4);
+    float start = SCREEN_WIDTH * 0.5f - (float)(longest * 27 / 4);
+    // Between left and right, smaller if there is no room
+    float width = (SCREEN_WIDTH - 2.0f * start) * scale, center = view.x + view.width * 0.5f;
+    if (center - width * 0.5f < left || center + width * 0.5f > right) {
+        float room = fmaxf(right - left - 2.0f * SIDE_MARGIN, 0.0f);
+        if (width > room) {
+            float smaller = fmaxf(room / width, SMALLEST);
+            scale *= smaller;
+            width *= smaller;
+        }
+        center = width > room ? (left + right) * 0.5f : fminf(fmaxf(center, left + SIDE_MARGIN + width * 0.5f), right - SIDE_MARGIN - width * 0.5f);
+    }
     float top = layout->lengths[1] > 0 ? TOP_TWO_LINES : TOP_ONE_LINE;
     Rectangle source = { 0.0f, 0.0f, (float)subtitles->texture.width, (float)subtitles->texture.height };
-    Rectangle target = { view.x + (view.width - SCREEN_WIDTH * scale) * 0.5f + left * scale,
+    Rectangle target = { center + (start - SCREEN_WIDTH * 0.5f) * scale,
         view.y + view.height - (SCREEN_HEIGHT - top) * scale, CUTSCENESUBTITLES_WIDTH * scale, CUTSCENESUBTITLES_HEIGHT * 2.0f * scale };
     // The game draws the whole image once per line, which makes the border of two lines more opaque
     for (uint32_t l = 0; l < layout->lineCount; l++)

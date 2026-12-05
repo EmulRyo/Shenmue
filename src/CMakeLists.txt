@@ -138,6 +138,8 @@ set(SRC_ENGINE
     src/app/gameDB.h
     src/app/gameInstall.c
     src/app/gameInstall.h
+    src/app/recentFiles.c
+    src/app/recentFiles.h
     src/app/settings.c
     src/app/settings.h
     src/app/steamFolder.c
@@ -202,6 +204,8 @@ set(SRC
     src/CMakeLists.txt
     src/main.c
 
+    src/app/appActions.c
+    src/app/appActions.h
     src/app/controlPipe.c
     src/app/controlPipe.h
     src/app/dialog.c
@@ -215,12 +219,16 @@ set(SRC
     src/app/tadBatch.c
     src/app/tadBatch.h
 
+    src/shell/actions.cpp
+    src/shell/actions.h
     src/shell/glass.c
     src/shell/glass.h
     src/shell/shell.cpp
     src/shell/shell.h
     src/shell/shellModel.c
     src/shell/shellModel.h
+    src/shell/shellUi.cpp
+    src/shell/shellUi.h
     src/shell/widgets.cpp
     src/shell/widgets.h
     src/shell/windowFrame.c
@@ -228,6 +236,7 @@ set(SRC
 
     src/ui/freeCamera.c
     src/ui/freeCamera.h
+    src/ui/icons.h
     src/ui/input.c
     src/ui/input.h
     src/ui/properties.c

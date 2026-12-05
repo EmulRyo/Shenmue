@@ -4,13 +4,15 @@
 #include <string.h>
 #include <math.h>
 #include <raylib.h>
-#include "raygui.h"
+#include "shell/shellUi.h"
+#include "ui/icons.h"
 #include "ui/input.h"
-#include "ui/tooltip.h"
 #include "ui/properties.h"
 
 #define PROPERTIES_ROW      22.0f   // Height of a row
 #define PROPERTIES_TITLE    26.0f
+#define PROPERTIES_MARGIN   8.0f    // Above the title and below the rows
+#define PROPERTIES_TEXT     12.0f   // Between the edges of the panel and the texts
 #define PROPERTIES_NAME     0.4f    // Width of the names, of the width of the panel
 #define PROPERTIES_MIN      160.0f  // Height of the panel, at least
 #define PROPERTIES_SHARE    0.4f    // Of the height of the column
@@ -20,15 +22,7 @@
 
 static const Color g_textColor = { 220, 220, 220, 255 };
 static const Color g_nameColor = { 150, 150, 150, 255 };
-static const Color g_titleColor = { 52, 52, 56, 255 };
-static const Color g_sectionColor = { 120, 170, 230, 255 };
-static const Color g_lineColor = { 62, 62, 66, 255 };
-static const Color g_fieldColor = { 36, 36, 38, 255 };
-static const Color g_readOnlyColor = { 54, 54, 58, 255 };
 static const Color g_readOnlyTextColor = { 185, 185, 185, 255 };
-static const Color g_switchOnColor = { 47, 95, 143, 255 };
-static const Color g_switchOffColor = { 70, 70, 75, 255 };
-static const Color g_activeColor = { 47, 95, 143, 255 };
 static const Color g_editedColor = { 235, 170, 80, 255 };
 
 void Properties_Split(Rectangle column, Rectangle* tree, Rectangle* panel) {
@@ -38,11 +32,9 @@ void Properties_Split(Rectangle column, Rectangle* tree, Rectangle* panel) {
     *panel = (Rectangle) { column.x, column.y + column.height - height, column.width, height };
 }
 
-static void DrawRowText(Rectangle bounds, float x, float width, const char* text, Color color) {
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    const char* fitted = Tooltip_Fit(bounds, text, width, false);
-    DrawTextEx(GuiGetFont(), fitted, (Vector2) { x, bounds.y + (bounds.height - fontSize) * 0.5f }, fontSize,
-        (float)GuiGetStyle(DEFAULT, TEXT_SPACING), color);
+// The boxes of the values: darker if they can be edited, in the accent while one is
+static void DrawBox(Rectangle box, bool editable, bool active, bool hovered) {
+    ShellUi_Box(box, active ? Fade(ShellUi_Accent(), 0.35f) : Fade(editable ? BLACK : WHITE, editable ? (hovered ? 0.42f : 0.28f) : 0.04f), 4.0f);
 }
 
 // Places the next row. Returns false if it is out of the view
@@ -65,19 +57,12 @@ void Properties_Begin(Properties* properties, Rectangle bounds, const char* titl
         properties->active = -1;
         properties->typing = false;
     }
-    Rectangle header = { bounds.x, bounds.y, bounds.width, PROPERTIES_TITLE };
-    DrawRectangleRec(header, g_titleColor);
-    DrawRectangleLinesEx(header, 1.0f, g_lineColor);
-    DrawRowText(header, header.x + 8.0f, header.width - 16.0f, title, g_textColor);
-
-    // The rows, with a vertical scroll bar if they don't fit
-    Rectangle panel = { bounds.x, bounds.y + PROPERTIES_TITLE - 1.0f, bounds.width, bounds.height - PROPERTIES_TITLE + 1.0f };
-    float border = (float)GuiGetStyle(DEFAULT, BORDER_WIDTH);
-    bool scrollBar = properties->contentHeight > panel.height - 2.0f * border;
-    Rectangle content = { 0.0f, 0.0f, panel.width - 2.0f * border - (scrollBar ? (float)GuiGetStyle(LISTVIEW, SCROLLBAR_WIDTH) : 0.0f),
-        properties->contentHeight };
-    GuiScrollPanel(panel, NULL, content, &properties->scroll, &properties->view);
-    BeginScissorMode((int)properties->view.x, (int)properties->view.y, (int)properties->view.width, (int)properties->view.height);
+    ShellUi_BeginPanel(properties, bounds);
+    Rectangle name = { bounds.x, bounds.y + PROPERTIES_MARGIN, bounds.width, PROPERTIES_TITLE };
+    ShellUi_Text(name, name.x + PROPERTIES_TEXT, name.width - 2.0f * PROPERTIES_TEXT, title, g_textColor, true, false);
+    float top = PROPERTIES_MARGIN + PROPERTIES_TITLE + 2.0f;
+    ShellUi_BeginRows((Rectangle) { bounds.x, bounds.y + top, bounds.width - 2.0f, bounds.height - top - PROPERTIES_MARGIN }, properties->contentHeight,
+        &properties->scroll, &properties->view);
 }
 
 void Properties_Section(Properties* properties, const char* name) {
@@ -85,17 +70,15 @@ void Properties_Section(Properties* properties, const char* name) {
     if (properties->y > 0.0f)
         properties->y += 6.0f;
     Rectangle row;
-    if (NextRow(properties, &row)) {
-        DrawRowText(row, row.x + 8.0f, row.width - 16.0f, name, g_sectionColor);
-        DrawLineEx((Vector2) { row.x + 8.0f, row.y + row.height - 1.0f }, (Vector2) { row.x + row.width - 8.0f, row.y + row.height - 1.0f },
-            1.0f, g_lineColor);
-    }
+    if (NextRow(properties, &row))
+        ShellUi_Text(row, row.x + PROPERTIES_TEXT, row.width - 2.0f * PROPERTIES_TEXT, name, ShellUi_Accent(), true, false);
 }
 
 // The name of a row at its left, highlighted if its value is edited
 static void DrawName(Rectangle row, const char* name, bool edited) {
     float width = floorf(row.width * PROPERTIES_NAME);
-    DrawRowText((Rectangle) { row.x, row.y, width, row.height }, row.x + 8.0f, width - 12.0f, name, edited ? g_editedColor : g_nameColor);
+    ShellUi_Text((Rectangle) { row.x, row.y, width, row.height }, row.x + PROPERTIES_TEXT, width - PROPERTIES_TEXT - 4.0f, name,
+        edited ? g_editedColor : g_nameColor, false, false);
 }
 
 // The values of a row: between the name and the button that restores an edited value, in every row, so that the values
@@ -116,12 +99,7 @@ static Rectangle ValueBox(Rectangle row, int i, int count, bool number) {
 }
 
 static void DrawBoxText(Rectangle box, const char* text, bool right, Color color) {
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    float spacing = (float)GuiGetStyle(DEFAULT, TEXT_SPACING);
-    const char* fitted = Tooltip_Fit(box, text, box.width - 8.0f, false);
-    float width = MeasureTextEx(GuiGetFont(), fitted, fontSize, spacing).x;
-    DrawTextEx(GuiGetFont(), fitted, (Vector2) { right ? box.x + box.width - 4.0f - width : box.x + 4.0f, box.y + (box.height - fontSize) * 0.5f },
-        fontSize, spacing, color);
+    ShellUi_Text(box, box.x + 5.0f, box.width - 10.0f, text, color, false, right);
 }
 
 // Values that can't be edited, in boxes without a border: the texts at the left, the numbers at the right
@@ -132,7 +110,7 @@ static void ReadOnlyRow(Properties* properties, const char* name, const char* co
     DrawName(row, name, false);
     for (int i = 0; i < count; i++) {
         Rectangle box = ValueBox(row, i, count, numbers);
-        DrawRectangleRec(box, g_readOnlyColor);
+        DrawBox(box, false, false, false);
         DrawBoxText(box, values[i], numbers, g_readOnlyTextColor);
     }
 }
@@ -177,9 +155,7 @@ void Properties_Bool(Properties* properties, const char* name, bool value) {
     DrawName(row, name, false);
     Rectangle area = ValueArea(row);
     Rectangle track = { area.x, area.y + (area.height - 14.0f) * 0.5f, 28.0f, 14.0f };
-    DrawRectangleRounded(track, 1.0f, 8, Fade(value ? g_switchOnColor : g_switchOffColor, 0.8f));
-    float knobX = value ? track.x + track.width - 7.0f : track.x + 7.0f;
-    DrawCircleV((Vector2) { knobX, track.y + 7.0f }, 5.0f, g_readOnlyTextColor);
+    ShellUi_Switch(track, value);
     DrawBoxText((Rectangle) { track.x + track.width + 4.0f, area.y, area.width - track.width - 4.0f, area.height }, value ? "yes" : "no",
         false, g_nameColor);
 }
@@ -190,10 +166,13 @@ static bool NumberField(Properties* properties, Rectangle box, bool visible, flo
     bool active = properties->active == id;
     if (active && properties->typing) {
         Input_SetTyping();
-        if (visible && GuiTextBox(box, properties->text, sizeof(properties->text), true)) {
+        bool applied = true;
+        if (visible && ShellUi_ValueField(box, properties->text, sizeof(properties->text), &applied)) {
             // Enter or a click outside: a valid number is applied
             properties->active = -1;
             properties->typing = false;
+            if (!applied)
+                return false;
             char* end;
             float typed = strtof(properties->text, &end);
             if (end != properties->text && isfinite(typed) && typed != *value) {
@@ -206,7 +185,7 @@ static bool NumberField(Properties* properties, Rectangle box, bool visible, flo
 
     bool changed = false;
     Vector2 mouse = GetMousePosition();
-    bool hovered = visible && CheckCollisionPointRec(mouse, box) && CheckCollisionPointRec(mouse, properties->view);
+    bool hovered = visible && ShellUi_IsHovered(box);
     if (hovered && properties->active < 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         properties->active = id;
         properties->dragged = false;
@@ -237,8 +216,7 @@ static bool NumberField(Properties* properties, Rectangle box, bool visible, flo
     if (!visible)
         return changed;
 
-    DrawRectangleRec(box, active ? g_activeColor : g_fieldColor);
-    DrawRectangleLinesEx(box, 1.0f, hovered ? g_nameColor : g_lineColor);
+    DrawBox(box, true, active, hovered);
     DrawBoxText(box, TextFormat("%.3f", *value), true, g_textColor);
     return changed;
 }
@@ -254,15 +232,11 @@ bool Properties_EditVector(Properties* properties, const char* name, float* valu
         changed |= NumberField(properties, ValueBox(row, i, count, true), visible, &values[i], step);
 
     Rectangle restore = { row.x + row.width - PROPERTIES_RESTORE - 2.0f, row.y + 2.0f, PROPERTIES_RESTORE, row.height - 4.0f };
-    if (visible && edited) {
-        if (CheckCollisionPointRec(GetMousePosition(), restore))
-            Tooltip_Set(restore, "Restore the value of the file");
-        if (GuiButton(restore, GuiIconText(ICON_UNDO, NULL))) {
-            memcpy(values, original, count * sizeof(float));
-            properties->active = -1;
-            properties->typing = false;
-            changed = true;
-        }
+    if (visible && edited && ShellUi_IconButton(name, ICON_UNDO, restore, "Restore the value of the file")) {
+        memcpy(values, original, count * sizeof(float));
+        properties->active = -1;
+        properties->typing = false;
+        changed = true;
     }
     return changed;
 }
@@ -274,11 +248,12 @@ bool Properties_EditFloat(Properties* properties, const char* name, float* value
 void Properties_Note(Properties* properties, const char* text) {
     Rectangle row;
     if (NextRow(properties, &row))
-        DrawRowText(row, row.x + 8.0f, row.width - 16.0f, text, g_nameColor);
+        ShellUi_Text(row, row.x + PROPERTIES_TEXT, row.width - 2.0f * PROPERTIES_TEXT, text, g_nameColor, false, false);
 }
 
 void Properties_End(Properties* properties) {
-    EndScissorMode();
+    ShellUi_EndRows();
+    ShellUi_EndPanel();
     // The fields of the previous frame that aren't added anymore
     if (properties->active >= properties->field) {
         properties->active = -1;

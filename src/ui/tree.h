@@ -7,7 +7,7 @@
 // Tree of the contents of a view: groups that can be collapsed, with the count of their items, and items that can be
 // selected. The groups and the items that can be hidden have a visibility toggle (an eye) at the right. A filter at the
 // top shows only the items whose text contains it (or whose group's name does), in every group, collapsed or not.
-// Immediate mode, as raygui: the view adds its groups and items every frame, between Tree_Begin and Tree_End, also the
+// Immediate mode: the view adds its groups and items every frame, between Tree_Begin and Tree_End, also the
 // items of the collapsed groups, which are counted. The text that doesn't fit is cut, and shown whole in a tooltip
 
 #define TREE_MAX_DEPTH      4
@@ -36,7 +36,6 @@ typedef struct {
 // State of a tree, kept by the view
 typedef struct {
     char        filter[TREE_FILTER_SIZE];
-    bool        editing;        // The filter has the keyboard
     Vector2     scroll;
     float       contentHeight;  // Of the previous frame
     bool        reveal;         // Scroll to the selected item

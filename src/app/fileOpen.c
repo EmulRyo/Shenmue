@@ -5,6 +5,7 @@
 #include <string.h>
 #include <raylib.h>
 #include "app/dialog.h"
+#include "app/recentFiles.h"
 #include "core/file.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
@@ -132,8 +133,10 @@ void FileOpen_Open(const char* filepath) {
     bool opened = format->open(filepath);
     if (view == NULL)
         return;
-    if (opened)
+    if (opened) {
         Views_CloseOthers(view);
+        RecentFiles_Add(filepath);
+    }
     else
         Log_Error("Failed to load %s file: %s\n", format->name, filepath);
 }

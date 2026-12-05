@@ -5,7 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include <raylib.h>
-#include "raygui.h"
+#include "app/settings.h"
 #include "core/log.h"
 #include "formats/font/fon.h"
 #include "ui/toolbar.h"
@@ -124,16 +124,23 @@ static bool AspectCorrected(void) {
     return g_options.aspect && g_view.font.width == 24;
 }
 
+static void Settings(void) {
+    Settings_BindInt("font.zoom", &g_options.zoom, 0, sizeof(g_zooms) / sizeof(g_zooms[0]) - 1);
+    Settings_BindInt("font.aspectZoom", &g_options.aspectZoom, 0, 3);
+    Settings_BindBool("font.aspect", &g_options.aspect);
+    Settings_BindBool("font.empty", &g_options.showEmpty);
+}
+
 void FONView_Toolbar(void) {
+    Toolbar_Section("Glyphs");
     if (AspectCorrected())
-        Toolbar_Choice(FONVIEW_ASPECT_ZOOMS, "Zoom of the glyphs: pixels of 2x3 screen pixels at 3x", KEY_Z, &g_options.aspectZoom);
+        Toolbar_Choice(FONVIEW_ASPECT_ZOOMS, "Zoom of the glyphs", KEY_Z, &g_options.aspectZoom);
     else
         Toolbar_Choice("1x;2x;3x;4x;6x;8x", "Zoom of the glyphs", KEY_Z, &g_options.zoom);
-    if (g_view.font.width != 24)
-        GuiDisable();
-    Toolbar_Toggle(ICON_ZOOM_CENTER, "2:3", "Correct the aspect: draw the 24-pixel glyphs 2/3 as wide, as the 16-pixel design they seem "
-        "to be stretched from", KEY_X, &g_options.aspect);
-    GuiEnable();
+    // The 24-pixel glyphs seem to be stretched from a 16-pixel design
+    Toolbar_Disable(g_view.font.width != 24);
+    Toolbar_Toggle(ICON_ZOOM_CENTER, "2:3", "Draw the wide glyphs in their original proportion", KEY_X, &g_options.aspect);
+    Toolbar_Disable(false);
     Toolbar_Toggle(ICON_GRID, "Empty", "Show the empty glyphs", KEY_H, &g_options.showEmpty);
 }
 
@@ -178,23 +185,20 @@ void FONView_Draw(Rectangle area) {
     float glyphWidth = font->width * scaleX, glyphHeight = font->height * scaleY;
     float cellWidth = glyphWidth + gap, cellHeight = glyphHeight + gap;
     // The columns that fit with the scroll bar, so that they don't change when it appears
-    float scrollBarWidth = (float)GuiGetStyle(LISTVIEW, SCROLLBAR_WIDTH);
-    float border = (float)GuiGetStyle(DEFAULT, BORDER_WIDTH);
-    float usable = area.width - 2.0f * border - scrollBarWidth - 2.0f * FONVIEW_MARGIN + gap;
+    float usable = area.width - VIEWS_SCROLL_BAR - 2.0f * FONVIEW_MARGIN + gap;
     uint32_t columns = usable > cellWidth ? (uint32_t)(usable / cellWidth) : 1;
     // The single-byte codes in rows of 16, as the code tables
     if (font->encoding == FON_ENCODING_BYTE && g_options.showEmpty && columns >= 16)
         columns = 16;
     uint32_t rows = (g_view.shownCount + columns - 1) / columns;
-    Rectangle content = { 0.0f, 0.0f, area.width - 2.0f * border - scrollBarWidth,
+    Rectangle content = { 0.0f, 0.0f, area.width - VIEWS_SCROLL_BAR,
         rows * cellHeight - gap + 2.0f * FONVIEW_MARGIN };
 
     Vector2 scroll = g_view.scroll;
-    GuiScrollPanel(area, NULL, content, &g_view.scroll, &g_view.panelView);
+    Views_ScrollPanel(area, content, &g_view.scroll, &g_view.panelView);
     if (ctrl)
         g_view.scroll = scroll; // The wheel zoomed
     Rectangle view = g_view.panelView;
-    DrawRectangleRec(view, (Color) { 45, 45, 48, 255 });
 
     BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);
     // On a pixel of the screen
@@ -260,5 +264,6 @@ const View FONView_View = {
     .isOpen = FONView_IsOpen,
     .draw = FONView_Draw,
     .toolbar = FONView_Toolbar,
+    .settings = Settings,
     .status = FONView_Status,
 };

@@ -1,6 +1,8 @@
 #include <stdint.h>
 #include <math.h>
 #include <raylib.h>
+#include "shell/shellUi.h"
+#include "ui/input.h"
 #include "ui/waveform.h"
 
 void Waveform_Compute(Waveform* waveform, const int16_t* pcm, uint32_t frameCount, uint32_t channels) {
@@ -22,7 +24,7 @@ void Waveform_Compute(Waveform* waveform, const int16_t* pcm, uint32_t frameCoun
 
 bool Waveform_UpdateSeek(Waveform* waveform, Rectangle area, int64_t* frame) {
     Vector2 mouse = GetMousePosition();
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mouse, area))
+    if (!Input_IsMouseTaken() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mouse, area))
         waveform->seeking = true;
     if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
         waveform->seeking = false;
@@ -34,14 +36,13 @@ bool Waveform_UpdateSeek(Waveform* waveform, Rectangle area, int64_t* frame) {
 }
 
 void Waveform_Draw(const Waveform* waveform, Rectangle area, uint32_t position, const WaveformLoop* loop) {
-    DrawRectangleRec(area, (Color) { 30, 30, 32, 255 });
+    Color played = ShellUi_Accent();
+    DrawRectangleRounded(area, 20.0f / fmaxf(fminf(area.width, area.height), 1.0f), 8, (Color) { 255, 255, 255, 12 });
     float center = area.y + area.height * 0.5f;
     float scale = area.height * 0.5f / 32768.0f;
     DrawLineV((Vector2) { area.x, center }, (Vector2) { area.x + area.width, center }, (Color) { 70, 70, 75, 255 });
-    if (waveform->frameCount == 0) {
-        DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
+    if (waveform->frameCount == 0)
         return;
-    }
 
     if (loop != NULL) {
         float loopStartX = area.x + area.width * loop->start / (float)waveform->frameCount;
@@ -65,10 +66,9 @@ void Waveform_Draw(const Waveform* waveform, Rectangle area, uint32_t position, 
             if (waveform->peakMax[i] > max) max = waveform->peakMax[i];
         }
         float px = area.x + x;
-        Color color = px < playedX ? (Color) { 90, 170, 255, 255 } : (Color) { 140, 140, 150, 255 };
+        Color color = px < playedX ? played : (Color) { 140, 140, 150, 255 };
         float top = floorf(center - max * scale);
         DrawRectangleRec((Rectangle) { px, top, 1.0f, fmaxf(ceilf(center - min * scale) - top, 1.0f) }, color);
     }
     DrawLineV((Vector2) { playedX, area.y }, (Vector2) { playedX, area.y + area.height }, WHITE);
-    DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
 }

@@ -6,9 +6,7 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 add_subdirectory(src)
 add_subdirectory(vendor/raylib)
 add_subdirectory(vendor/nativefiledialog-extended)
-set(RAYGUI
-    vendor/raygui/raygui.h)
-# The prototype of the new interface (src/shell), in C++
+# The interface (src/shell), in C++
 set(IMGUI
     vendor/imgui/imgui.cpp
     vendor/imgui/imgui_draw.cpp
@@ -53,7 +51,6 @@ endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC})
 source_group(cJSON   FILES ${CJSON})
-source_group(raygui   FILES ${RAYGUI})
 source_group(imgui   FILES ${IMGUI})
 add_executable(Shenmue)
 
@@ -63,9 +60,9 @@ set_target_properties(Shenmue PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Shenmue)
 
-target_sources(Shenmue PRIVATE ${SRC} ${RAYGUI} ${IMGUI})
+target_sources(Shenmue PRIVATE ${SRC} ${IMGUI})
 # GLFW of raylib: the headless mode gives the input to the callbacks of the window
-target_include_directories(${PROJECT_NAME} PRIVATE src vendor/raygui vendor/cJSON vendor/raylib/src/external/glfw/include
+target_include_directories(${PROJECT_NAME} PRIVATE src vendor/cJSON vendor/raylib/src/external/glfw/include
     vendor/imgui vendor/imgui/backends)
 target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueEngine raylib nfd)
 
@@ -103,6 +100,10 @@ embed_resource(ShenmueEngine FilenameDatabase.txt g_filenameDatabase)
 embed_resource(ShenmueEngine Shenmue1Characters.tsv g_shenmue1Characters)
 embed_resource(ShenmueEngine Shenmue1Maps.tsv g_shenmue1Maps)
 embed_resource(ShenmueEngine Shenmue1GameFunctions.tsv g_shenmue1GameFunctions)
+# The fonts of the new interface
+embed_resource(Shenmue fonts/Inter-Regular.ttf g_interRegular)
+embed_resource(Shenmue fonts/Inter-SemiBold.ttf g_interSemiBold)
+embed_resource(Shenmue fonts/Lucide.ttf g_lucide)
 
 # Tests over the files of the game: cmake --build build --config Release --target ShenmueTests, then
 # ctest --test-dir build -C Release -j 8 (they run in parallel; the emulation is several times slower in Debug)

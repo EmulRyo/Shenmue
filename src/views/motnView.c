@@ -9,7 +9,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "app/dialog.h"
-#include "raygui.h"
+#include "app/settings.h"
 #include "core/file.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
@@ -21,15 +21,15 @@
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "render/scene3D.h"
+#include "shell/shellUi.h"
 #include "ui/properties.h"
+#include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
 #include "views/motnView.h"
 
 #define MOTNVIEW_PATH_SIZE      1024
 #define MOTNVIEW_LABEL_SIZE     128
-#define MOTNVIEW_LIST_WIDTH     460.0f
-#define MOTNVIEW_TIMELINE_HEIGHT 24.0f
 #define MOTNVIEW_RYO            "model/chara/ykb_m.mt5" // In the folder of the scene
 #define MOTNVIEW_SCENES         "scene/01;scene/02;scene/03" // Searched for Ryo from the root of the game files
 #define MOTNVIEW_RYO_PREFIX     "AKI_"
@@ -277,10 +277,8 @@ static void ResetCamera(void) {
 }
 
 void MOTNView_Close(void) {
-    if (g_view.open) {
-        g_options.fly = g_view.camera.fly;
+    if (g_view.open)
         MT5Render_Free(&g_view.render);
-    }
     FreeModel();
     if (g_view.decoded)
         MOTN_FreeMotion(&g_view.motion);
@@ -341,7 +339,14 @@ static void StepMotion(int direction) {
     Tree_Reveal(&g_view.tree, true);
 }
 
+static void Settings(void) {
+    Settings_BindBool("motion.fly", &g_options.fly);
+    Settings_BindBool("motion.follow", &g_options.follow);
+    Settings_BindBool("motion.targets", &g_options.targets);
+}
+
 void MOTNView_Toolbar(void) {
+    Toolbar_Section(TOOLBAR_PLAYBACK);
     if (Toolbar_Button(g_view.playing ? ICON_PLAYER_PAUSE : ICON_PLAYER_PLAY, NULL, "Play or pause", KEY_SPACE))
         g_view.playing = !g_view.playing;
     if (Toolbar_Button(ICON_PLAYER_PREVIOUS, NULL, "Go to the start", KEY_HOME))
@@ -358,16 +363,16 @@ void MOTNView_Toolbar(void) {
         StepMotion(-1);
     if (Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, "Next motion", TOOLBAR_REPEAT | KEY_DOWN))
         StepMotion(1);
-    Toolbar_Separator();
+    Toolbar_Section("Model");
     if (Toolbar_Button(ICON_FILE_OPEN, "Load model", "Load a model (MT5 or CHRM) to show the motions", KEY_M))
         LoadModelDialog();
+    Toolbar_Section("Camera");
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the camera", KEY_R))
         ResetCamera();
-    bool fly = g_view.camera.fly;
-    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with the camera", KEY_F, &fly))
-        FreeCamera_SetFly(&g_view.camera, fly);
+    Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with W/A/S/D and Q/E", KEY_F, &g_options.fly);
     Toolbar_Toggle(ICON_TARGET, "Follow", "The camera follows the character", KEY_G, &g_options.follow);
-    Toolbar_Toggle(ICON_TARGET_POINT, "Targets", "Show the positions of the motion: hips, head, hands and feet", KEY_T, &g_options.targets);
+    Toolbar_Section("Show");
+    Toolbar_Toggle(ICON_TARGET_POINT, "Targets", "Show the targets of the hips, head, hands and feet", KEY_T, &g_options.targets);
 }
 
 // Position of the hips at the current frame
@@ -383,6 +388,7 @@ static Vector3 Hips(void) {
 }
 
 static void UpdateInput(Rectangle scene) {
+    FreeCamera_KeepFly(&g_view.camera, g_options.fly);
     if (!g_view.centered && !g_view.camera.fly) {
         Vector3 hips = Hips();
         g_view.camera.target.x = hips.x;
@@ -466,35 +472,49 @@ static void DrawScene(Rectangle area) {
         rlEnableDepthTest();
     }
     FreeCamera_End3D();
-    DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
 }
 
-static void UpdateTimeline(Rectangle area) {
-    Vector2 mouse = GetMousePosition();
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mouse, area))
-        g_view.seeking = true;
-    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
-        g_view.seeking = false;
-    if (g_view.seeking && area.width > 0.0f)
-        Seek((mouse.x - area.x) / area.width * LastFrame());
+// A line of the timeline, in the playback bar
+static void DrawMark(float x, float top, float bottom, float width, Color color) {
+    ShellUi_Box((Rectangle) { x - width * 0.5f, top, width, bottom - top }, color, 0.0f);
 }
 
 // The frames of the keys of the motion, and the current frame
 static void DrawTimeline(Rectangle area) {
-    DrawRectangleRec(area, (Color) { 30, 30, 32, 255 });
     float last = LastFrame();
     if (last > 0.0f) {
         for (uint32_t i = 0; i < g_view.motion.channelCount; i++) {
             const MOTN_Channel* channel = &g_view.motion.channels[i];
             for (uint32_t k = 1; k + 1 < channel->keyCount; k++) {
                 float x = area.x + channel->keys[k].frame / last * area.width;
-                DrawLineEx((Vector2) { x, area.y + 4.0f }, (Vector2) { x, area.y + area.height - 4.0f }, 1.0f, Fade(LIGHTGRAY, 0.05f));
+                DrawMark(x, area.y + 4.0f, area.y + area.height - 4.0f, 1.0f, Fade(LIGHTGRAY, 0.08f));
             }
         }
-        float x = area.x + g_view.frame / last * area.width;
-        DrawLineEx((Vector2) { x, area.y }, (Vector2) { x, area.y + area.height }, 2.0f, RED);
+        DrawMark(area.x + g_view.frame / last * area.width, area.y, area.y + area.height, 2.0f, RED);
     }
-    DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
+}
+
+static Rectangle Timeline(Rectangle area) {
+    if (g_view.open)
+        DrawTimeline(area);
+    return area;
+}
+
+static bool Playback(ViewPlayback* playback) {
+    if (!g_view.open || !g_view.decoded)
+        return false;
+    playback->frame = (uint32_t)g_view.frame;
+    playback->duration = (uint32_t)LastFrame();
+    playback->rate = MOTN_FRAME_RATE;
+    playback->playing = g_view.playing;
+    playback->seekable = true;
+    return true;
+}
+
+static void SeekBar(uint32_t frame, bool seeking) {
+    g_view.seeking = seeking;
+    if (seeking)
+        Seek((float)frame);
 }
 
 static void DrawTree(Rectangle bounds) {
@@ -586,35 +606,20 @@ static void DrawProperties(Rectangle bounds) {
     Properties_End(properties);
 }
 
+static void DrawList(Rectangle area) {
+    Rectangle list, properties;
+    Properties_Split(area, &list, &properties);
+    if (!g_view.open || list.height <= 0.0f || list.width <= 0.0f)
+        return;
+    DrawTree(list);
+    DrawProperties(properties);
+}
+
 void MOTNView_Draw(Rectangle area) {
     if (!g_view.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    float margin = 10.0f;
-    float controlsHeight = 30.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, MOTNVIEW_LIST_WIDTH, area.height - margin * 2.0f };
-    Rectangle list, properties;
-    Properties_Split(column, &list, &properties);
-    float panelX = column.x + column.width + margin;
-    float panelWidth = area.width - column.width - margin * 3.0f;
-    Rectangle controls = { panelX, area.y + area.height - margin - controlsHeight, panelWidth, controlsHeight };
-    Rectangle timeline = { panelX, controls.y - margin - MOTNVIEW_TIMELINE_HEIGHT, panelWidth, MOTNVIEW_TIMELINE_HEIGHT };
-    Rectangle scene = { panelX, top, panelWidth, timeline.y - margin - top };
-    if (list.height <= 0.0f || panelWidth <= 0.0f || scene.height <= 0.0f)
-        return;
-    UpdateTimeline(timeline);
-    UpdateInput(scene);
-
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    DrawTree(list);
-    DrawProperties(properties);
-    DrawScene(scene);
-    DrawTimeline(timeline);
-    const char* status = TextFormat("Frame %.0f/%.0f   %.2f / %.2f s", floorf(g_view.frame), LastFrame(), g_view.frame / MOTN_FRAME_RATE,
-        LastFrame() / MOTN_FRAME_RATE);
-    DrawTextEx(font, status, (Vector2) { controls.x, controls.y + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
+    UpdateInput(area);
+    DrawScene(area);
 }
 
 bool MOTNView_CanExport(void) {
@@ -670,9 +675,15 @@ const View MOTNView_View = {
     .name = "MOTN",
     .formatCount = 2,
     .formats = g_formats,
+    .scene = true,
     .close = MOTNView_Close,
     .isOpen = MOTNView_IsOpen,
     .draw = MOTNView_Draw,
+    .list = DrawList,
+    .playback = Playback,
+    .seek = SeekBar,
+    .timeline = Timeline,
     .toolbar = MOTNView_Toolbar,
+    .settings = Settings,
     .status = MOTNView_Status,
 };

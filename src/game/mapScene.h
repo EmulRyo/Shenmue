@@ -191,6 +191,7 @@ void MapSceneDate_NextHour(MapScene* scene);
 const char* MapSceneDate_Hours(void);
 void MapSceneDate_NextEvents(MapScene* scene);
 const char* MapSceneDate_Text(const WEATHER_Date* date);
+const char* MapSceneDate_DayEvents(const WEATHER_Date* date);
 bool MapSceneDate_IsHidden(MapScene* scene, uint32_t model);
 bool MapSceneDate_IsSlotHidden(MapScene* scene, int slot);
 const SCNMap_State* MapSceneDate_MapState(MapScene* scene, bool atDate);

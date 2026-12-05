@@ -127,11 +127,15 @@ const char* MapSceneDate_EventsText(uint8_t events, bool shortNames) {
     return length > 0 ? text : shortNames ? "" : "none";
 }
 
-// e.g. "Thu 11 Dec 1986, snow"
+// e.g. "Christmas", empty if the day has none
+const char* MapSceneDate_DayEvents(const WEATHER_Date* date) {
+    return MapSceneDate_EventsText(MapDate_Events(date), true);
+}
+
+// e.g. "Thu 11 Dec 1986"
 const char* MapSceneDate_Text(const WEATHER_Date* date) {
-    const char* events = MapSceneDate_EventsText(MapDate_Events(date), true);
-    return TextFormat("%s %d %s %d%s%s", g_weekdays[WEATHER_Weekday(date)], date->day,
-        g_months[date->month >= 1 && date->month <= 12 ? date->month - 1 : 0], date->year, events[0] != '\0' ? ", " : "", events);
+    return TextFormat("%s %d %s %d", g_weekdays[WEATHER_Weekday(date)], date->day,
+        g_months[date->month >= 1 && date->month <= 12 ? date->month - 1 : 0], date->year);
 }
 
 // The first scroll that the program shows (scnMap.h), for a map whose sky the program doesn't load nor choose by the

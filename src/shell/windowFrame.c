@@ -21,7 +21,14 @@ static struct {
     WindowFrame_Rect    maximize;
     bool                maximizeHovered;
     bool                maximizePressed;
+    WindowFrame_Redraw  redraw;
+    bool                moving;     // The user moves or resizes the window
+    bool                drawing;    // Inside redraw
+    LARGE_INTEGER       lastDraw;
 } g_frame;
+
+#define REDRAW_TIMER        1
+#define REDRAW_MILLISECONDS 15
 
 static bool Contains(const WindowFrame_Rect* rect, POINT point) {
     return point.x >= rect->left && point.x < rect->right && point.y >= rect->top && point.y < rect->bottom;
@@ -53,8 +60,44 @@ static LRESULT HitTest(HWND window, WPARAM wParam, LPARAM lParam) {
     return HTCAPTION;
 }
 
+static void Redraw(void) {
+    if (!g_frame.moving || g_frame.drawing || g_frame.redraw == NULL || IsIconic(g_frame.window))
+        return;
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    float seconds = (float)((double)(now.QuadPart - g_frame.lastDraw.QuadPart) / (double)frequency.QuadPart);
+    g_frame.lastDraw = now;
+    g_frame.drawing = true;
+    // Not 0, which would be the time of the main loop
+    g_frame.redraw(seconds < 0.0001f ? 0.0001f : seconds > 0.1f ? 0.1f : seconds);
+    g_frame.drawing = false;
+}
+
 static LRESULT CALLBACK FrameProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_ENTERSIZEMOVE:
+        g_frame.moving = true;
+        QueryPerformanceCounter(&g_frame.lastDraw);
+        // While the mouse doesn't move there are no other messages
+        SetTimer(window, REDRAW_TIMER, REDRAW_MILLISECONDS, NULL);
+        break;
+    case WM_EXITSIZEMOVE:
+        g_frame.moving = false;
+        KillTimer(window, REDRAW_TIMER);
+        break;
+    case WM_TIMER:
+        if (wParam == REDRAW_TIMER) {
+            Redraw();
+            return 0;
+        }
+        break;
+    case WM_SIZE: {
+        // With the new size, which GLFW gives to raylib
+        LRESULT result = CallWindowProcW(g_frame.previous, window, message, wParam, lParam);
+        Redraw();
+        return result;
+    }
     case WM_NCCALCSIZE:
         if (wParam) {
             // The frame of the system but its top: the contents start at the top of the window, or of the screen
@@ -134,6 +177,48 @@ void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int c
     g_frame.maximize = maximize;
 }
 
+void WindowFrame_SetRedraw(WindowFrame_Redraw redraw) {
+    g_frame.redraw = redraw;
+}
+
+bool WindowFrame_SimulateResize(int width, int height, int frames) {
+    if (g_frame.window == NULL)
+        return false;
+    RECT frame, inside;
+    GetWindowRect(g_frame.window, &frame);
+    GetClientRect(g_frame.window, &inside);
+    SendMessageW(g_frame.window, WM_ENTERSIZEMOVE, 0, 0);
+    SetWindowPos(g_frame.window, NULL, 0, 0, frame.right - frame.left + width - inside.right, frame.bottom - frame.top + height - inside.bottom,
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    for (int i = 0; i < frames; i++)
+        SendMessageW(g_frame.window, WM_TIMER, REDRAW_TIMER, 0);
+    SendMessageW(g_frame.window, WM_EXITSIZEMOVE, 0, 0);
+    return true;
+}
+
+bool WindowFrame_GetPlacement(WindowFrame_Rect* normal, bool* maximized) {
+    WINDOWPLACEMENT placement = { sizeof(placement) };
+    if (g_frame.window == NULL || IsIconic(g_frame.window) || !GetWindowPlacement(g_frame.window, &placement))
+        return false;
+    RECT rect = placement.rcNormalPosition;
+    *normal = (WindowFrame_Rect) { rect.left, rect.top, rect.right, rect.bottom };
+    *maximized = IsZoomed(g_frame.window);
+    return true;
+}
+
+bool WindowFrame_SetPlacement(WindowFrame_Rect normal) {
+    WINDOWPLACEMENT placement = { sizeof(placement) };
+    if (g_frame.window == NULL || !GetWindowPlacement(g_frame.window, &placement))
+        return false;
+    // The title bar must be in a monitor, to be able to move it
+    RECT title = { normal.left, normal.top, normal.right, normal.top + 32 };
+    if (MonitorFromRect(&title, MONITOR_DEFAULTTONULL) == NULL)
+        return false;
+    placement.rcNormalPosition = (RECT) { normal.left, normal.top, normal.right, normal.bottom };
+    placement.showCmd = SW_HIDE;
+    return SetWindowPlacement(g_frame.window, &placement) != 0;
+}
+
 bool WindowFrame_IsMaximizeHovered(void) {
     return g_frame.maximizeHovered;
 }
@@ -175,6 +260,10 @@ void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int c
     (void)height; (void)controls; (void)count; (void)maximize;
 }
 
+void WindowFrame_SetRedraw(WindowFrame_Redraw redraw) { (void)redraw; }
+bool WindowFrame_SimulateResize(int width, int height, int frames) { (void)width; (void)height; (void)frames; return false; }
+bool WindowFrame_GetPlacement(WindowFrame_Rect* normal, bool* maximized) { (void)normal; (void)maximized; return false; }
+bool WindowFrame_SetPlacement(WindowFrame_Rect normal) { (void)normal; return false; }
 bool WindowFrame_IsMaximizeHovered(void) { return false; }
 bool WindowFrame_IsMaximizePressed(void) { return false; }
 bool WindowFrame_IsMaximized(void) { return false; }

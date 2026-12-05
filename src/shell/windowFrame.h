@@ -27,6 +27,20 @@ void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int c
 bool WindowFrame_IsMaximizeHovered(void);
 bool WindowFrame_IsMaximizePressed(void);
 
+// Draws a frame, the given seconds after the previous one
+typedef void (*WindowFrame_Redraw)(float seconds);
+// Called while the user moves or resizes the window: the system keeps the messages meanwhile, and the main loop waits. NULL:
+// the window isn't drawn then
+void WindowFrame_SetRedraw(WindowFrame_Redraw redraw);
+// The same messages as when the user resizes its contents to the given size and then waits for some frames. For the headless
+// mode. Returns false if the title bar isn't ours
+bool WindowFrame_SimulateResize(int width, int height, int frames);
+
+// Where the window is when it isn't maximized, with its frame, and whether it is. Returns false if it is minimized
+bool WindowFrame_GetPlacement(WindowFrame_Rect* normal, bool* maximized);
+// Puts the window there, without showing it. Returns false if it would be out of the monitors
+bool WindowFrame_SetPlacement(WindowFrame_Rect normal);
+
 bool WindowFrame_IsMaximized(void);
 void WindowFrame_ToggleMaximize(void);
 void WindowFrame_Minimize(void);

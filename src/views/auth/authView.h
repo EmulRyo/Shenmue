@@ -30,6 +30,10 @@ bool AUTHView_OpenMapCutscene(const char* filepath, uint32_t cutscene);
 bool AUTHView_OpenMapSequence(const char* filepath, const SD_Reference* sequence, const char* motionBank);
 // The open cutscene is one of a mapinfo.bin
 bool AUTHView_IsMapCutscene(void);
+// Its TRCK chunk, or the slot of one loaded by the program. -1 if none
+int AUTHView_MapCutscene(void);
+// What was given to AUTHView_OpenMapSequence for the open cutscene, only to compare it. NULL if it is another one
+const SD_Reference* AUTHView_MapSequence(void);
 // The view of the map of the open cutscene is open behind it: the view of the map that played it, or the one opened for
 // an AUTH file (the mapinfo.bin of its parent folder) to show its models. Back (backspace) closes the cutscene and shows
 // the map
@@ -49,6 +53,10 @@ void AUTHView_Look(Vector3 position, Vector3 target);
 // Goes to a frame of the open cutscene (clamped to its duration), playing or paused as it was, as a click on the
 // timeline. Returns false if no cutscene is open
 bool AUTHView_Seek(uint32_t frame);
+// While its position is dragged: it doesn't play nor sound
+void AUTHView_SetSeeking(bool seeking);
+// Draws the timeline in the playback bar, and returns where the time of the cutscene is inside it
+Rectangle AUTHView_DrawTimeline(Rectangle area);
 // Plays or pauses the open cutscene, as the play button (playing it again from the start if it ended). Returns false if
 // no cutscene is open
 bool AUTHView_SetPlaying(bool playing);

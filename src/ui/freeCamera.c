@@ -78,6 +78,32 @@ void FreeCamera_Fit(FreeCamera* camera, const Vector3* points, uint32_t count, f
         FreeCamera_SetFly(camera, true);
 }
 
+void FreeCamera_FitIn(FreeCamera* camera, const Vector3* points, uint32_t count, Rectangle view, Rectangle room) {
+    if (count == 0 || view.height <= 0.0f || room.width <= 0.0f || room.height <= 0.0f)
+        return;
+    // Fitted in a view of the size of the room, with the field of view of its part of the view, then flying again
+    bool fly = camera->fly;
+    if (fly) {
+        camera->target = camera->center;
+        camera->fly = false;
+    }
+    float fovy = camera->fovy;
+    camera->fovy = 2.0f * atanf(tanf(fovy * 0.5f * DEG2RAD) * room.height / view.height) * RAD2DEG;
+    FreeCamera_Fit(camera, points, count, room.width / room.height);
+    camera->fovy = fovy;
+    // Then moved to the center of the room
+    float units = tanf(fovy * 0.5f * DEG2RAD) * camera->distance / (view.height * 0.5f);
+    float dx = (room.x + room.width * 0.5f - (view.x + view.width * 0.5f)) * units;
+    float dy = (room.y + room.height * 0.5f - (view.y + view.height * 0.5f)) * units;
+    Vector3 forward = Vector3Negate(Direction(camera));
+    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
+    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 shift = Vector3Add(Vector3Scale(right, -dx), Vector3Scale(up, dy));
+    camera->target = Vector3Add(camera->target, shift);
+    if (fly)
+        FreeCamera_SetFly(camera, true);
+}
+
 Camera3D FreeCamera_Camera3D(const FreeCamera* camera) {
     return (Camera3D) { FreeCamera_Position(camera), camera->target, { 0.0f, 1.0f, 0.0f }, camera->fovy, CAMERA_PERSPECTIVE };
 }
@@ -102,6 +128,11 @@ void FreeCamera_SetFly(FreeCamera* camera, bool fly) {
     if (fly)
         SetDistance(camera, camera->radius * 0.1f);
     camera->fly = fly;
+}
+
+void FreeCamera_KeepFly(FreeCamera* camera, bool fly) {
+    if (camera->fly != fly)
+        FreeCamera_SetFly(camera, fly);
 }
 
 static bool IsMouseInside(Rectangle area) {

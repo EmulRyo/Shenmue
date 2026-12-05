@@ -4,10 +4,11 @@
 #include <string.h>
 #include <math.h>
 #include <raylib.h>
-#include "raygui.h"
+#include "app/style.h"
 #include "core/log.h"
 #include "formats/sound/snd.h"
 #include "audio/sndSynth.h"
+#include "shell/shellUi.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
@@ -15,7 +16,6 @@
 #include "views/sndView.h"
 
 #define SNDVIEW_LABEL_SIZE 64
-#define SNDVIEW_LIST_WIDTH 300.0f
 #define SNDVIEW_DEFAULT_RATE 22050 // For the samples that no split plays
 
 typedef enum {
@@ -278,6 +278,7 @@ static void SelectNext(int direction) {
 // The same controls in both modes, as in the view of xWMA files: those of the samples are disabled with the sequences
 void SNDView_Toolbar(void) {
     bool sequences = g_player.mode == MODE_SEQUENCES;
+    Toolbar_Section(TOOLBAR_PLAYBACK);
     if (Toolbar_Button(g_player.playing && !g_player.paused ? ICON_PLAYER_PAUSE : ICON_PLAYER_PLAY, NULL, "Play or pause", KEY_SPACE))
         TogglePlay();
     if (Toolbar_Button(ICON_PLAYER_STOP, NULL, "Stop", 0)) {
@@ -286,33 +287,31 @@ void SNDView_Toolbar(void) {
     }
     if (Toolbar_Button(ICON_PLAYER_PREVIOUS, NULL, "Play from the start", KEY_HOME))
         Select(g_player.selected[g_player.mode]);
-    if (sequences)
-        GuiDisable();
+    Toolbar_Disable(sequences);
     int64_t second = SampleRate(g_player.selected[MODE_SAMPLES]);
     if (Toolbar_Button(ICON_ARROW_LEFT_FILL, NULL, "Back 1 second", TOOLBAR_REPEAT | KEY_LEFT))
         Seek((int64_t)g_player.samplePosition - second);
     if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Forward 1 second", TOOLBAR_REPEAT | KEY_RIGHT))
         Seek((int64_t)g_player.samplePosition + second);
-    GuiEnable();
-    Toolbar_Separator();
+    Toolbar_Disable(false);
+    Toolbar_Section("Sound");
     if (Toolbar_Button(ICON_ARROW_UP_FILL, NULL, sequences ? "Previous sequence" : "Previous sample", TOOLBAR_REPEAT | TOOLBAR_SHIFT | KEY_TAB))
         SelectNext(-1);
     if (Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, sequences ? "Next sequence" : "Next sample", TOOLBAR_REPEAT | KEY_TAB))
         SelectNext(1);
-    Toolbar_Separator();
-    if (sequences)
-        GuiDisable();
+    Toolbar_Section("Sample");
+    Toolbar_Disable(sequences);
     bool loop = g_player.loopEnabled;
     if (Toolbar_Toggle(ICON_REPEAT, "Loop", "Play the loop of the sample", KEY_L, &loop)) {
         g_player.loopEnabled = loop;
         SendCommand(COMMAND_LOOP, 0);
     }
     int rateIndex = g_player.rateIndex;
-    if (Toolbar_Choice("Auto;11025 Hz;22050 Hz;44100 Hz", "Sample rate: the one of the split that plays the sample, or a fixed one", 0, &rateIndex)) {
+    if (Toolbar_Choice("Auto;11025 Hz;22050 Hz;44100 Hz", "Sample rate of the sample", 0, &rateIndex)) {
         g_player.rateIndex = rateIndex;
         PlaySample(g_player.samplePosition);
     }
-    GuiEnable();
+    Toolbar_Disable(false);
 }
 
 static void UpdateInput(Rectangle waveform) {
@@ -327,24 +326,28 @@ static void DrawWaveform(Rectangle area) {
     Waveform_Draw(&g_player.waveform, area, g_player.samplePosition, sample->loop ? &loop : NULL);
 }
 
-// Level of the voices of each MIDI channel
+// Level of the voices of each MIDI channel, in rounded bars of the accent
 static void DrawChannelMeters(Rectangle area, Font font, float fontSize) {
-    DrawRectangleRec(area, (Color) { 30, 30, 32, 255 });
     float labelHeight = fontSize * 1.2f;
     float slot = area.width / SND_MAX_CHANNELS;
     float barHeight = area.height - labelHeight - 10.0f;
+    Color empty = { 255, 255, 255, 12 };
+    Color full = ShellUi_Accent();
+    Color text = ShellUi_Muted();
     for (int c = 0; c < SND_MAX_CHANNELS; c++) {
         float level = g_player.levels[c];
         // Show the level in dB, from -48 dB to 0 dB
         float height = level > 0.0f ? fmaxf(0.0f, 1.0f + 20.0f * log10f(level) / 48.0f) * barHeight : 0.0f;
         Rectangle bar = { area.x + c * slot + slot * 0.2f, area.y + 5.0f, slot * 0.6f, barHeight };
-        DrawRectangleRec(bar, (Color) { 42, 42, 46, 255 });
-        DrawRectangleRec((Rectangle) { bar.x, bar.y + bar.height - height, bar.width, height }, (Color) { 90, 170, 255, 255 });
+        Rectangle filled = { bar.x, bar.y + bar.height - height, bar.width, height };
+        float radius = fminf(6.0f, bar.width * 0.5f);
+        DrawRectangleRounded(bar, 2.0f * radius / fmaxf(fminf(bar.width, bar.height), 1.0f), 6, empty);
+        if (height >= 1.0f)
+            DrawRectangleRounded(filled, 2.0f * fminf(radius, height * 0.5f) / fmaxf(fminf(filled.width, filled.height), 1.0f), 6, full);
         const char* label = TextFormat("%d", c);
         Vector2 size = MeasureTextEx(font, label, fontSize, 1.0f);
-        DrawTextEx(font, label, (Vector2) { bar.x + (bar.width - size.x) * 0.5f, bar.y + barHeight + 3.0f }, fontSize, 1.0f, LIGHTGRAY);
+        DrawTextEx(font, label, (Vector2) { bar.x + (bar.width - size.x) * 0.5f, bar.y + barHeight + 3.0f }, fontSize, 1.0f, text);
     }
-    DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
 }
 
 // The sequences and the samples. A click on one plays it from the start, in its mode
@@ -413,50 +416,58 @@ static void DrawProperties(Rectangle bounds) {
     Properties_End(properties);
 }
 
+static void DrawLists(Rectangle area) {
+    Rectangle list, properties;
+    Properties_Split(area, &list, &properties);
+    if (!g_player.open || list.height <= 0.0f || list.width <= 0.0f)
+        return;
+    DrawTree(list);
+    DrawProperties(properties);
+}
+
+// The position of the sample, or the time of the music (in milliseconds), which can't be changed
+static bool Playback(ViewPlayback* playback) {
+    if (!g_player.open)
+        return false;
+    playback->playing = g_player.playing && !g_player.paused;
+    if (g_player.mode == MODE_SAMPLES) {
+        playback->frame = g_player.samplePosition;
+        playback->duration = SelectedSample()->frameCount;
+        playback->rate = (float)SampleRate(g_player.selected[MODE_SAMPLES]);
+        playback->seekable = true;
+        return true;
+    }
+    const SND_Sequence* sequence = &g_player.bank.sequences[g_player.sequenceIndices[g_player.selected[MODE_SEQUENCES]]];
+    if (sequence->type != SND_SEQUENCE_MUSIC || sequence->duration == 0)
+        return false;
+    playback->frame = g_player.time < sequence->duration ? g_player.time : sequence->duration;
+    playback->duration = sequence->duration;
+    playback->rate = 1000.0f;
+    playback->seekable = false;
+    return true;
+}
+
+static void SeekBar(uint32_t frame, bool seeking) {
+    if (seeking && g_player.mode == MODE_SAMPLES)
+        Seek(frame);
+}
+
 void SNDView_Draw(Rectangle area) {
     if (!g_player.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    float margin = 10.0f;
-    float controlsHeight = 30.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, SNDVIEW_LIST_WIDTH, area.height - margin * 2.0f };
-    Rectangle list, properties;
-    Properties_Split(column, &list, &properties);
-    Rectangle panel = {
-        column.x + column.width + margin,
-        top,
-        area.width - column.width - margin * 3.0f,
-        area.height - margin * 3.0f - controlsHeight,
-    };
-    if (list.height <= 0.0f || panel.width <= 0.0f || panel.height <= 0.0f)
-        return;
-    UpdateInput(panel);
-
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    DrawTree(list);
-    DrawProperties(properties);
-
-    float controlsY = panel.y + panel.height + margin;
-    float x = panel.x;
-
-    if (g_player.mode == MODE_SEQUENCES) {
-        DrawChannelMeters(panel, font, fontSize);
-        const char* status = TextFormat("%s   %u/%u voices", FormatMilliseconds(g_player.time), g_player.voices, SND_SYNTH_VOICES);
-        DrawTextEx(font, status, (Vector2) { x, controlsY + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
+    // The waveform, or the meters with the number of voices of the sequences under them, with the texts of the panels
+    if (g_player.mode == MODE_SAMPLES) {
+        UpdateInput(area);
+        DrawWaveform(area);
         return;
     }
-
-    const SND_Sample* sample = SelectedSample();
-    uint32_t rate = SampleRate(g_player.selected[MODE_SAMPLES]);
-    DrawWaveform(panel);
-
-    // TextFormat uses a rotating buffer, so the two times can be formatted in the same call
-    const char* time = TextFormat("%s / %s", FormatMilliseconds((uint32_t)((uint64_t)g_player.samplePosition * 1000 / rate)),
-        FormatMilliseconds((uint32_t)((uint64_t)sample->frameCount * 1000 / rate)));
-    DrawTextEx(font, time, (Vector2) { x, controlsY + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
+    Font font = Style_Font();
+    float fontSize = SHELLUI_TEXT_SIZE;
+    float line = fontSize * 1.8f;
+    DrawChannelMeters((Rectangle) { area.x, area.y, area.width, area.height - line }, font, fontSize);
+    DrawTextEx(font, TextFormat("%u/%u voices", g_player.voices, SND_SYNTH_VOICES),
+        (Vector2) { area.x, area.y + area.height - (line + fontSize) * 0.5f }, fontSize, 1.0f, ShellUi_Muted());
 }
 
 void SNDView_Status(ViewStatus* status) {
@@ -485,6 +496,9 @@ const View SNDView_View = {
     .close = SNDView_Close,
     .isOpen = SNDView_IsOpen,
     .draw = SNDView_Draw,
+    .list = DrawLists,
+    .playback = Playback,
+    .seek = SeekBar,
     .toolbar = SNDView_Toolbar,
     .status = SNDView_Status,
 };

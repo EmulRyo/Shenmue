@@ -68,6 +68,7 @@ typedef struct {
     AUTHView_ProgramItem* programItems;
     char            (*programLabels)[AUTHVIEW_LABEL_SIZE];
     int             selectedProgram; // Item of the program selected, -1 if none
+    const SD_Reference* sequence; // See AUTHView_MapSequence
     CutscenePlayer  player;     // The cutscene played
 } AUTHView_State;
 

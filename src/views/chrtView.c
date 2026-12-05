@@ -7,7 +7,8 @@
 #include <raylib.h>
 #include <raymath.h>
 #include <rlgl.h>
-#include "raygui.h"
+#include "app/style.h"
+#include "app/settings.h"
 #include "core/log.h"
 #include "app/gameDB.h"
 #include "core/text.h"
@@ -17,6 +18,7 @@
 #include "ui/freeCamera.h"
 #include "render/scene3D.h"
 #include "ui/properties.h"
+#include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
 #include "views/chrtView.h"
@@ -24,7 +26,6 @@
 #define CHRTVIEW_FRAME_RATE 15.0f
 #define CHRTVIEW_PATH_SIZE 1024
 #define CHRTVIEW_LABEL_SIZE 128
-#define CHRTVIEW_LIST_WIDTH 360.0f
 
 typedef struct {
     char            path[CHRTVIEW_PATH_SIZE];
@@ -92,7 +93,6 @@ typedef struct {
 
 static CHRTView_State g_view;
 static CHRTView_Options g_options = {
-    .showLabels = true,
     .groupShown = { true, true, true },
     .expanded = { true, true, true },
 };
@@ -248,8 +248,6 @@ static void Select(int32_t index) {
 }
 
 void CHRTView_Close(void) {
-    if (g_view.open)
-        g_options.fly = g_view.camera.fly;
     for (uint32_t i = 0; i < g_view.modelCount; i++) {
         if (g_view.models[i].loaded)
             MT5Render_FreeModel(&g_view.models[i].model);
@@ -352,7 +350,7 @@ static void FitCamera(Rectangle area) {
     Vector3* points = MT5Render_InstanceVertices(g_view.visible, VisibleInstances(), 0, &count);
     if (points == NULL)
         return;
-    FreeCamera_Fit(&g_view.camera, points, count, area.width / area.height);
+    FreeCamera_FitIn(&g_view.camera, points, count, area, Views_FreeArea(area));
     free(points);
 }
 
@@ -391,33 +389,40 @@ static void RestoreAll(void) {
     }
 }
 
+static void Settings(void) {
+    Settings_BindBool("characters.fly", &g_options.fly);
+    Settings_BindBool("characters.labels", &g_options.showLabels);
+    Settings_BindBool("characters.hideSleeping", &g_options.hideSleeping);
+    Settings_BindBool("characters.wireframe", &g_options.wireframe);
+    Settings_BindBool("characters.backFaces", &g_options.noCulling);
+}
+
 void CHRTView_Toolbar(void) {
+    Toolbar_Section("Camera");
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the camera", KEY_R))
         ResetCamera();
-    bool fly = g_view.camera.fly;
-    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with the camera", KEY_F, &fly))
-        FreeCamera_SetFly(&g_view.camera, fly);
-    Toolbar_Separator();
+    Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with W/A/S/D and Q/E", KEY_F, &g_options.fly);
+    Toolbar_Section("Character");
     if (Toolbar_Button(ICON_ARROW_UP_FILL, NULL, "Previous character", TOOLBAR_REPEAT | TOOLBAR_SHIFT | KEY_TAB))
         SelectNext(-1);
     if (Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, "Next character", TOOLBAR_REPEAT | KEY_TAB))
         SelectNext(1);
-    Toolbar_Separator();
+    Toolbar_Section("Show");
     Toolbar_Toggle(ICON_TEXT_A, "Labels", "Show the names of the characters", KEY_L, &g_options.showLabels);
     bool sleeping = !g_options.hideSleeping;
     if (Toolbar_Toggle(ICON_EYE_ON, "Sleeping", "Show the sleeping characters", KEY_H, &sleeping))
         g_options.hideSleeping = !sleeping;
     Toolbar_Toggle(ICON_GRID, "Wireframe", "Draw the edges of the triangles", KEY_Z, &g_options.wireframe);
     Toolbar_Toggle(ICON_CUBE_FACE_BACK, "Back faces", "Draw the back faces", KEY_B, &g_options.noCulling);
-    Toolbar_Separator();
-    if (!IsAnyEdited())
-        GuiDisable();
-    if (Toolbar_Button(ICON_UNDO, "Restore", "Restore the values of the file of the edited characters", 0))
+    Toolbar_Section("Edits");
+    Toolbar_Disable(!IsAnyEdited());
+    if (Toolbar_Button(ICON_UNDO, "Restore", "Undo all the edits", 0))
         RestoreAll();
-    GuiEnable();
+    Toolbar_Disable(false);
 }
 
 static void UpdateInput(Rectangle area) {
+    FreeCamera_KeepFly(&g_view.camera, g_options.fly);
     FreeCamera_Update(&g_view.camera, area, g_view.radius * 0.001f);
     g_view.frameTime += Scene3D_FrameTime();
     for (; g_view.frameTime >= 1.0f / CHRTVIEW_FRAME_RATE; g_view.frameTime -= 1.0f / CHRTVIEW_FRAME_RATE)
@@ -438,7 +443,7 @@ static void DrawLabels(Camera3D camera, Rectangle area, Font font, float fontSiz
         const char* text = character->info.sleep ? TextFormat("%s (sleep)", name) : name;
         Color color = (int32_t)i == g_view.selected ? YELLOW : character->info.sleep ? GRAY : LIGHTGRAY;
         Rectangle box = Scene3D_DrawLabel(point, text, font, fontSize, color);
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), box))
+        if (!Input_IsMouseTaken() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), box))
             clicked = (int32_t)i; // The last one drawn, on top of the others
     }
     if (clicked >= 0) {
@@ -517,28 +522,25 @@ static void DrawTree(Rectangle bounds) {
         Select(clicked);
 }
 
+static void DrawLists(Rectangle area) {
+    Rectangle list, properties;
+    Properties_Split(area, &list, &properties);
+    if (!g_view.open || list.height <= 0.0f || list.width <= 0.0f)
+        return;
+    DrawTree(list);
+    DrawProperties(properties);
+}
+
 void CHRTView_Draw(Rectangle area) {
     if (!g_view.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    float margin = 10.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, CHRTVIEW_LIST_WIDTH, area.y + area.height - margin - top };
-    Rectangle scene = { column.x + column.width + margin, top, area.width - column.width - margin * 3.0f, column.height };
-    Rectangle list, properties;
-    Properties_Split(column, &list, &properties);
-    if (list.height <= 0.0f || scene.width <= 0.0f)
-        return;
+    Rectangle scene = area;
     UpdateInput(scene);
     if (g_view.fit)
         FitCamera(scene);
 
     DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    DrawTree(list);
-    DrawProperties(properties);
-
     Camera3D camera = FreeCamera_Begin3D(&g_view.camera, scene);
     // The models have explicit back faces where both sides are seen (see MT5View_Draw)
     if (g_options.noCulling)
@@ -550,8 +552,7 @@ void CHRTView_Draw(Rectangle area) {
     rlEnableBackfaceCulling();
     FreeCamera_End3D();
     if (g_options.showLabels)
-        DrawLabels(camera, scene, font, fontSize);
-    DrawRectangleLinesEx(scene, 1.0f, (Color) { 112, 112, 112, 255 });
+        DrawLabels(camera, scene, Style_Font(), STYLE_FONT_SIZE);
 }
 
 void CHRTView_Status(ViewStatus* status) {
@@ -576,9 +577,12 @@ const View CHRTView_View = {
     .name = "CHRT",
     .formatCount = 1,
     .formats = g_formats,
+    .scene = true,
     .close = CHRTView_Close,
     .isOpen = CHRTView_IsOpen,
     .draw = CHRTView_Draw,
+    .list = DrawLists,
     .toolbar = CHRTView_Toolbar,
+    .settings = Settings,
     .status = CHRTView_Status,
 };

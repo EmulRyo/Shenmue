@@ -79,10 +79,10 @@ bool Scene3D_ScreenPoint(Camera3D camera, Rectangle area, Vector3 position, Vect
 }
 
 Rectangle Scene3D_DrawLabel(Vector2 point, const char* text, Font font, float fontSize, Color color) {
-    Vector2 size = MeasureTextEx(font, text, fontSize, 1.0f);
-    Rectangle box = { point.x - size.x * 0.5f - 3.0f, point.y - fontSize - 1.0f, size.x + 6.0f, fontSize + 2.0f };
-    DrawRectangleRec(box, Fade(BLACK, 0.6f));
-    DrawTextEx(font, text, (Vector2) { box.x + 3.0f, box.y + 1.0f }, fontSize, 1.0f, color);
+    Vector2 size = MeasureTextEx(font, text, fontSize, 0.0f);
+    Rectangle box = { floorf(point.x - size.x * 0.5f - 6.0f), floorf(point.y - fontSize - 2.0f), size.x + 12.0f, fontSize + 4.0f };
+    DrawRectangleRounded(box, 0.5f, 6, Fade(BLACK, 0.6f));
+    DrawTextEx(font, text, (Vector2) { box.x + 6.0f, box.y + 2.0f }, fontSize, 0.0f, color);
     return box;
 }
 

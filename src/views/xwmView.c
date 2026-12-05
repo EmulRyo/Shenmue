@@ -4,9 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include <raylib.h>
-#include "raygui.h"
 #include "core/log.h"
-#include "core/text.h"
 #include "formats/sound/xwm.h"
 #include "ui/toolbar.h"
 #include "ui/waveform.h"
@@ -105,6 +103,7 @@ static void Seek(int64_t frame) {
 // The same controls as the view of sound banks, with those of its lists and samples disabled
 void XWMView_Toolbar(void) {
     int64_t second = g_player.info.sampleRate;
+    Toolbar_Section(TOOLBAR_PLAYBACK);
     if (Toolbar_Button(g_player.playing ? ICON_PLAYER_PAUSE : ICON_PLAYER_PLAY, NULL, "Play or pause", KEY_SPACE))
         TogglePlay();
     if (Toolbar_Button(ICON_PLAYER_STOP, NULL, "Stop", 0)) {
@@ -117,16 +116,16 @@ void XWMView_Toolbar(void) {
         Seek((int64_t)g_player.position - second);
     if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Forward 1 second", TOOLBAR_REPEAT | KEY_RIGHT))
         Seek((int64_t)g_player.position + second);
-    GuiDisable();
-    Toolbar_Separator();
+    Toolbar_Disable(true);
+    Toolbar_Section("Sound");
     Toolbar_Button(ICON_ARROW_UP_FILL, NULL, "Previous sample", 0);
     Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, "Next sample", 0);
-    Toolbar_Separator();
+    Toolbar_Section("Sample");
     bool loop = false;
     Toolbar_Toggle(ICON_REPEAT, "Loop", "Play the loop of the sample", 0, &loop);
     int rate = 0;
-    Toolbar_Choice("Auto;11025 Hz;22050 Hz;44100 Hz", "Sample rate", 0, &rate);
-    GuiEnable();
+    Toolbar_Choice("Auto;11025 Hz;22050 Hz;44100 Hz", "Sample rate of the sample", 0, &rate);
+    Toolbar_Disable(false);
 }
 
 static void UpdateInput(Rectangle waveform) {
@@ -135,36 +134,29 @@ static void UpdateInput(Rectangle waveform) {
         Seek(frame);
 }
 
-static const char* FormatTime(uint32_t frame) {
-    return Text_FormatCentiseconds((uint32_t)((uint64_t)frame * 100 / g_player.info.sampleRate));
-}
-
 void XWMView_Draw(Rectangle area) {
     if (!g_player.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    const XWM_Info* info = &g_player.info;
-    float margin = 10.0f;
-    float controlsHeight = 30.0f;
-    Rectangle waveform = {
-        area.x + margin,
-        area.y + margin,
-        area.width - margin * 2.0f,
-        area.height - margin * 3.0f - controlsHeight,
-    };
-    if (waveform.width <= 0.0f || waveform.height <= 0.0f)
-        return;
-    UpdateInput(waveform);
+    // Only the waveform: the time is in the playback bar
+    UpdateInput(area);
+    Waveform_Draw(&g_player.waveform, area, g_player.position, NULL);
+}
 
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    Waveform_Draw(&g_player.waveform, waveform, g_player.position, NULL);
+static bool Playback(ViewPlayback* playback) {
+    if (!g_player.open)
+        return false;
+    playback->frame = g_player.position;
+    playback->duration = g_player.info.frameCount;
+    playback->rate = (float)g_player.info.sampleRate;
+    playback->playing = g_player.playing;
+    playback->seekable = true;
+    return true;
+}
 
-    float controlsY = waveform.y + waveform.height + margin;
-    // TextFormat uses a rotating buffer, so the two times can be formatted in the same call
-    const char* time = TextFormat("%s / %s", FormatTime(g_player.position), FormatTime(info->frameCount));
-    DrawTextEx(font, time, (Vector2) { waveform.x, controlsY + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
+static void SeekBar(uint32_t frame, bool seeking) {
+    if (seeking)
+        Seek(frame);
 }
 
 void XWMView_Status(ViewStatus* status) {
@@ -186,6 +178,8 @@ const View XWMView_View = {
     .close = XWMView_Close,
     .isOpen = XWMView_IsOpen,
     .draw = XWMView_Draw,
+    .playback = Playback,
+    .seek = SeekBar,
     .toolbar = XWMView_Toolbar,
     .status = XWMView_Status,
 };

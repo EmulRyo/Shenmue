@@ -25,6 +25,9 @@
 //   camera <x> <y> <z> <tx> <ty> <tz>
 //                                  Orbits the free camera of the open view (the map) around the target from the
 //                                  position
+//   resize <width> <height> <n> [png]
+//                                  Resizes the window contents as when the user drags a border of the window, and draws n
+//                                  frames before its end (only with --ui). The image is of the first one
 //   dialog <answer>               Queues the answer of the next file dialog: a path, several separated by | to open
 //                                  several files, or "cancel". A dialog without answer is cancelled
 //   quit                           Ends the application (also after the last command of a script without pipe)

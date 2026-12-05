@@ -39,6 +39,8 @@ const char* MAPINFOView_CutsceneText(uint32_t index);
 bool MAPINFOView_PlayCutscene(const char* name, const char* folder);
 // The same with its index in the list
 bool MAPINFOView_PlayCutsceneAt(uint32_t index);
+// The index of the cutscene shown by the view of the cutscenes, -1 if none is of this map
+int MAPINFOView_PlayingCutscene(void);
 // Adds its actions to the toolbar (Enter: play the selected cutscene, P: show the scene program, see programView.h)
 void MAPINFOView_Toolbar(void);
 // Path of the open mapinfo.bin, NULL if the view isn't open

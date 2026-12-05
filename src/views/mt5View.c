@@ -7,7 +7,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "app/dialog.h"
-#include "raygui.h"
+#include "app/settings.h"
 #include "core/file.h"
 #include "core/log.h"
 #include "render/mt5Export.h"
@@ -53,13 +53,11 @@ static void FitCamera(Rectangle area) {
     Vector3* points = MT5Render_InstanceVertices(&instance, 1, 0, &count);
     if (points == NULL)
         return;
-    FreeCamera_Fit(&g_view.camera, points, count, area.width / area.height);
+    FreeCamera_FitIn(&g_view.camera, points, count, area, Views_FreeArea(area));
     free(points);
 }
 
 void MT5View_Close(void) {
-    if (g_view.open)
-        g_options.fly = g_view.camera.fly;
     MT5Render_FreeModel(&g_view.model);
     MT5Render_Free(&g_view.render);
     memset(&g_view, 0, sizeof(g_view));
@@ -95,18 +93,23 @@ static void StepFrame(int direction) {
     g_view.frame = (g_view.frame + frameCount + direction) % frameCount;
 }
 
+static void Settings(void) {
+    Settings_BindBool("model.fly", &g_options.fly);
+    Settings_BindBool("model.wireframe", &g_options.wireframe);
+    Settings_BindBool("model.backFaces", &g_options.noCulling);
+}
+
 void MT5View_Toolbar(void) {
+    Toolbar_Section("Camera");
     if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the camera", KEY_R))
         ResetCamera();
-    bool fly = g_view.camera.fly;
-    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with the camera", KEY_F, &fly))
-        FreeCamera_SetFly(&g_view.camera, fly);
-    Toolbar_Separator();
+    Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with W/A/S/D and Q/E", KEY_F, &g_options.fly);
+    Toolbar_Section("Show");
     Toolbar_Toggle(ICON_GRID, "Wireframe", "Draw the edges of the triangles", KEY_Z, &g_options.wireframe);
     Toolbar_Toggle(ICON_CUBE_FACE_BACK, "Back faces", "Draw the back faces", KEY_B, &g_options.noCulling);
     if (g_view.model.mesh.frameCount == 0)
         return;
-    Toolbar_Separator();
+    Toolbar_Section(TOOLBAR_PLAYBACK);
     if (Toolbar_Button(g_view.paused ? ICON_PLAYER_PLAY : ICON_PLAYER_PAUSE, NULL, "Play or pause the animation", KEY_SPACE))
         g_view.paused = !g_view.paused;
     if (Toolbar_Button(ICON_PLAYER_PREVIOUS, NULL, "First frame", KEY_HOME)) {
@@ -120,6 +123,7 @@ void MT5View_Toolbar(void) {
 }
 
 static void UpdateInput(Rectangle area) {
+    FreeCamera_KeepFly(&g_view.camera, g_options.fly);
     FreeCamera_Update(&g_view.camera, area, g_view.model.mesh.radius * 0.01f);
     uint32_t frameCount = g_view.model.mesh.frameCount;
     if (frameCount > 0 && !g_view.paused) {
@@ -151,6 +155,28 @@ void MT5View_Draw(Rectangle area) {
     rlEnableBackfaceCulling();
 
     FreeCamera_End3D();
+}
+
+// The animated models (e.g. the water), at the rate of their frames
+static bool Playback(ViewPlayback* playback) {
+    uint32_t frameCount = g_view.model.mesh.frameCount;
+    if (!g_view.open || frameCount == 0)
+        return false;
+    playback->frame = g_view.frame;
+    playback->duration = frameCount - 1;
+    playback->rate = MT5VIEW_FRAME_RATE;
+    playback->playing = !g_view.paused;
+    playback->seekable = true;
+    return true;
+}
+
+static void SeekBar(uint32_t frame, bool seeking) {
+    uint32_t frameCount = g_view.model.mesh.frameCount;
+    if (!seeking || frameCount == 0)
+        return;
+    // It doesn't advance while it is dragged
+    g_view.frame = frame < frameCount ? frame : frameCount - 1;
+    g_view.frameTime = 0.0f;
 }
 
 void MT5View_ExportDialog(void) {
@@ -217,9 +243,13 @@ const View MT5View_View = {
     .name = "MT5",
     .formatCount = 1,
     .formats = g_formats,
+    .scene = true,
     .close = MT5View_Close,
     .isOpen = MT5View_IsOpen,
     .draw = MT5View_Draw,
+    .playback = Playback,
+    .seek = SeekBar,
     .toolbar = MT5View_Toolbar,
+    .settings = Settings,
     .status = MT5View_Status,
 };

@@ -13,6 +13,9 @@ bool Input_IsTyping(void);
 // Set every frame by the new interface (src/shell): the mouse is over one of its panels, so the cameras ignore it
 void Input_SetMouseTaken(bool taken);
 bool Input_IsMouseTaken(void);
+// The keyboard and the mouse are ignored, as if they were taken: the frames drawn while the system moves the window
+void Input_SetBlocked(bool blocked);
+bool Input_IsBlocked(void);
 // The last thing of the frame
 void Input_EndFrame(void);
 

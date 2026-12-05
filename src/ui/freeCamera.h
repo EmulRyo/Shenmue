@@ -27,12 +27,16 @@ void        FreeCamera_Reset(FreeCamera* camera, Vector3 center, Vector3 front, 
 // a view with the given aspect ratio (width / height), seen from the current direction. While flying, it then keeps
 // flying from the fitted position
 void        FreeCamera_Fit(FreeCamera* camera, const Vector3* points, uint32_t count, float aspect);
+// The same in the part room of the view (e.g. between the panels over it), from the center of the view
+void        FreeCamera_FitIn(FreeCamera* camera, const Vector3* points, uint32_t count, Rectangle view, Rectangle room);
 Vector3     FreeCamera_Position(const FreeCamera* camera);
 Camera3D    FreeCamera_Camera3D(const FreeCamera* camera);
 // Orbits around the target of view from its position, e.g. to fly from a camera of the scene
 void        FreeCamera_LookFrom(FreeCamera* camera, Camera3D view);
 // Starts flying from the current position, or orbits again around a point in front of it
 void        FreeCamera_SetFly(FreeCamera* camera, bool fly);
+// Starts or ends the flight if the camera isn't already so: a reset ends it, and the option of the view stays
+void        FreeCamera_KeepFly(FreeCamera* camera, bool fly);
 // Handles the mouse inside area, and the keys while it flies. The zoom doesn't get nearer than minDistance
 void        FreeCamera_Update(FreeCamera* camera, Rectangle area, float minDistance);
 // Controls of the current mode, with the speed of the flight, for the help of the views. Valid until the next call

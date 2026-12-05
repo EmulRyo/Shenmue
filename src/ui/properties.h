@@ -5,7 +5,7 @@
 #include <raylib.h>
 
 // Panel of the properties of the selected item of a view, below its tree: a title, then rows of a name and a value,
-// grouped in sections. Immediate mode, as raygui: the view adds its rows every frame, between Properties_Begin and
+// grouped in sections. Immediate mode: the view adds its rows every frame, between Properties_Begin and
 // Properties_End. The values are shown as controls: the texts and the numbers in boxes, the yes or no values with a
 // switch. Those that can't be edited are drawn without a border. The values that don't fit are cut, and shown whole in
 // a tooltip.

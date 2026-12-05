@@ -8,13 +8,20 @@
 
 namespace Ui {
 
-// Glyphs of the icon font of Windows (Segoe Fluent Icons, or Segoe MDL2 Assets in Windows 10)
-#define ICON_OPEN       u8"\uE8E5"
-#define ICON_SEARCH     u8"\uE721"
-#define ICON_PANEL      u8"\uE90C"
-#define ICON_PANEL_END  u8"\uE90D"
-#define ICON_CAMERA     u8"\uE714"
-#define ICON_MAP        u8"\uE707"
+// Glyphs of the icon font (Lucide, resources/fonts)
+#define GLYPH_MENU      u8"\uE115"
+#define GLYPH_SEARCH    u8"\uE151"
+#define GLYPH_PANEL     u8"\uE12A"
+#define GLYPH_PANEL_END u8"\uE435"
+#define GLYPH_CLOSE     u8"\uE1B2"
+#define GLYPH_OPEN      u8"\uE247"
+#define GLYPH_RECENT    u8"\uE1F5"
+#define GLYPH_EXPORT    u8"\uE19E"
+#define GLYPH_GAME      u8"\uE0DF"
+#define GLYPH_SETTINGS  u8"\uE154"
+#define GLYPH_RESTORE   u8"\uE148"
+#define GLYPH_TIMELINE  u8"\uE4C8"
+#define GLYPH_EXTRACT   u8"\uE2CC"
 
 struct Theme {
     ImVec4  accent;
@@ -34,6 +41,9 @@ void Init();
 // The scale of the screen of the window, which can change when it is moved
 void SetScale(float scale);
 float S(float size);
+float Scale();
+// The glyph of an icon of the views (ui/icons.h), NULL if it has none
+const char* IconGlyph(int icon);
 // Crossfades the accent
 void UpdateAccent(const ImVec4& target);
 
@@ -58,12 +68,20 @@ void EndPanel();
 
 bool IconButton(const char* id, const char* icon, ImVec2 size, const char* tooltip, bool active = false);
 // A round button filled with the accent
-bool PlayButton(const char* id, bool playing, float radius);
+bool PlayButton(const char* id, bool playing, float radius, const char* tooltip = nullptr);
+// A button with an icon and a text (either can be empty), of the given width
+bool Button(const char* id, const char* icon, const char* text, float width, const char* tooltip = nullptr);
 // A row with its label and a switch, over the width available
-bool Toggle(const char* label, bool* value);
+bool Toggle(const char* label, bool* value, const char* tooltip = nullptr);
 bool Slider(const char* label, float* value, float min, float max, const char* format);
-// Options side by side, with a pill that slides to the selected one
-bool Segmented(const char* id, const char* const* labels, int count, int* selected);
+// Options side by side, with a pill that slides to the selected one. columns: in each row, 0 for a single row
+bool Segmented(const char* id, const char* const* labels, int count, int* selected, int columns = 0, const char* tooltip = nullptr);
+// The box of the text that filters a list, with a button that clears it. focus: gives it the keyboard
+void Filter(const char* id, char* text, int size, const char* hint, float width, float height, bool focus = false);
+// The tooltip of the last control, after the mouse rests on it
+void Tooltip(const char* text);
+// A tooltip now, below the control at min and max, or above it if there is no room
+void TooltipAt(ImVec2 min, ImVec2 max, const char* text);
 // A bar of a fraction (0 to 1) over the given width, in pixels. Returns true while it is dragged, with the new one in value
 bool SeekBar(const char* id, float* value, float width);
 // A row of a list. The highlight of the selected one is drawn by the list

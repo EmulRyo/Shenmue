@@ -1,6 +1,15 @@
 # Resources
 
-Databases used by the application. They are plain text so they can be edited and reviewed in a diff.
+Databases used by the application, in plain text so they can be edited and reviewed in a diff, and the fonts of its interface.
+
+## fonts
+
+Fonts of the interface, built into the application, with their licenses.
+
+| File | Description |
+|------|-------------|
+| `Inter-Regular.ttf`, `Inter-SemiBold.ttf` | [Inter](https://github.com/rsms/inter) 4.1, the text. SIL Open Font License 1.1 (`Inter-LICENSE.txt`) |
+| `Lucide.ttf` | [Lucide](https://lucide.dev) 0.544.0 (package `lucide-static`), the icons. ISC License (`Lucide-LICENSE.txt`) |
 
 ## FilenameDatabase.txt
 

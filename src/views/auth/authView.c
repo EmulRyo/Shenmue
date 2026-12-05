@@ -7,7 +7,8 @@
 #include <ctype.h>
 #include <raylib.h>
 #include <raymath.h>
-#include "raygui.h"
+#include "app/style.h"
+#include "app/settings.h"
 #include "core/log.h"
 #include "core/growArray.h"
 #include "app/gameDB.h"
@@ -27,6 +28,8 @@
 #include "render/mt5Render.h"
 #include "render/scene3D.h"
 #include "ui/properties.h"
+#include "shell/shellUi.h"
+#include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
 #include "cutscene/cutsceneSounds.h"
@@ -37,8 +40,6 @@
 #include "game/mapFiles.h"
 #include "views/mapinfo/mapinfoView.h"
 
-#define AUTHVIEW_LIST_WIDTH     460.0f
-#define AUTHVIEW_TIMELINE_HEIGHT 64.0f
 #define AUTHVIEW_SOUND_TIME     0.5f    // Seconds a sound with no length is shown
 #define AUTHVIEW_NEAR           0.05    // Planes of the camera of the cutscene, and of the free camera with the map
 #define AUTHVIEW_FAR            2000.0
@@ -91,10 +92,11 @@ static struct {
 AUTHView_State g_auth;
 static AUTHView_Options g_options = {
     .cutsceneCamera = true,
-    .labels = true,
+    .fly = true,
     .subtitles = true,
     .map = true,
     .lights = true,
+    .chain = true,
     .expanded = { true, true, true, true, true, true },
     .charactersShown = true,
 };
@@ -310,8 +312,6 @@ static void CancelNext(void) {
 // Closes the cutscene, but the sounds when they go on into the next one
 static void CloseView(bool sounds) {
     g_openNext = false;
-    if (g_auth.open)
-        g_options.fly = g_auth.camera.fly;
     if (sounds)
         CutsceneSounds_Free();
     CutscenePlayer_Close(&g_auth.player);
@@ -397,8 +397,19 @@ bool AUTHView_OpenMapCutscene(const char* filepath, uint32_t cutscene) {
 bool AUTHView_OpenMapSequence(const char* filepath, const SD_Reference* sequence, const char* motionBank) {
     AUTH_Sequence loaded;
     char package[SD_NAME_SIZE];
-    return CutscenePlayer_LoadMapSequence(filepath, sequence, &loaded, package) &&
-        Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank);
+    if (!CutscenePlayer_LoadMapSequence(filepath, sequence, &loaded, package) ||
+        !Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank))
+        return false;
+    g_auth.sequence = sequence;
+    return true;
+}
+
+int AUTHView_MapCutscene(void) {
+    return g_auth.open ? g_auth.player.cutscene : -1;
+}
+
+const SD_Reference* AUTHView_MapSequence(void) {
+    return g_auth.open ? g_auth.sequence : NULL;
 }
 
 bool AUTHView_IsMapCutscene(void) {
@@ -685,7 +696,6 @@ void AUTHView_Look(Vector3 position, Vector3 target) {
     if (!g_auth.open)
         return;
     FreeCamera_LookFrom(&g_auth.camera, (Camera3D) { position, target, { 0.0f, 1.0f, 0.0f }, SCENE3D_FOVY, CAMERA_PERSPECTIVE });
-    FreeCamera_SetFly(&g_auth.camera, false);
     g_options.cutsceneCamera = false;
 }
 
@@ -694,6 +704,10 @@ bool AUTHView_Seek(uint32_t frame) {
         return false;
     SeekFrame(frame);
     return true;
+}
+
+void AUTHView_SetSeeking(bool seeking) {
+    g_auth.seeking = seeking;
 }
 
 bool AUTHView_SetPlaying(bool playing) {
@@ -721,15 +735,38 @@ bool AUTHView_Playback(uint32_t* frame, uint32_t* duration, bool* playing) {
     return true;
 }
 
+static bool Playback(ViewPlayback* playback) {
+    playback->rate = AUTH_FRAME_RATE;
+    playback->seekable = true;
+    return AUTHView_Playback(&playback->frame, &playback->duration, &playback->playing);
+}
+
+static void SeekBar(uint32_t frame, bool seeking) {
+    g_auth.seeking = seeking;
+    if (seeking)
+        AUTHView_Seek(frame);
+}
+
+static void Settings(void) {
+    Settings_BindBool("cutscene.fly", &g_options.fly);
+    Settings_BindBool("cutscene.labels", &g_options.labels);
+    Settings_BindBool("cutscene.subtitles", &g_options.subtitles);
+    Settings_BindBool("cutscene.map", &g_options.map);
+    Settings_BindBool("cutscene.lights", &g_options.lights);
+    Settings_BindBool("cutscene.chain", &g_options.chain);
+    Settings_BindInt("cutscene.screen", &g_options.screen, AUTHVIEW_SCREEN_GAME, AUTHVIEW_SCREEN_FILL);
+}
+
 void AUTHView_Toolbar(void) {
     // The view of the map is open behind the cutscene
     if (AUTHView_UsesMap()) {
-        if (Toolbar_Button(ICON_ARROW_LEFT, "Back", "Close the cutscene and go to its map", KEY_BACKSPACE)) {
+        Toolbar_Section(TOOLBAR_NAVIGATION);
+        if (Toolbar_Button(ICON_ARROW_LEFT, "Back", "Back to the map", KEY_BACKSPACE)) {
             AUTHView_Close();
             return;
         }
-        Toolbar_Separator();
     }
+    Toolbar_Section(TOOLBAR_PLAYBACK);
     if (Toolbar_Button(g_auth.playing ? ICON_PLAYER_PAUSE : ICON_PLAYER_PLAY, NULL, "Play or pause", KEY_SPACE))
         TogglePlay();
     if (Toolbar_Button(ICON_PLAYER_PREVIOUS, NULL, "Go to the start", KEY_HOME))
@@ -738,52 +775,47 @@ void AUTHView_Toolbar(void) {
         SeekCommand(-1);
     if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Next command", TOOLBAR_REPEAT | KEY_RIGHT))
         SeekCommand(1);
-    if (NextCutscene() < 0)
-        GuiDisable();
-    if (Toolbar_Button(ICON_PLAYER_NEXT, NULL, "Next cutscene: the one that the program of the map plays after this one",
-        KEY_PAGE_DOWN)) {
+    Toolbar_Disable(NextCutscene() < 0);
+    if (Toolbar_Button(ICON_PLAYER_NEXT, NULL, "Next cutscene", KEY_PAGE_DOWN)) {
         OpenNext(false);
-        GuiEnable();
+        Toolbar_Disable(false);
         return;
     }
-    GuiEnable();
-    if (g_auth.player.cutscene < 0)
-        GuiDisable();
-    Toolbar_Toggle(ICON_REPEAT_FILL, "Chain", "At the end of the cutscene, play the one that the program of the map plays "
-        "after it, as the game does", KEY_N, &g_options.chain);
-    GuiEnable();
-    Toolbar_Separator();
+    // The next one is the one that the program of the map plays after this one
+    Toolbar_Disable(g_auth.player.cutscene < 0);
+    Toolbar_Toggle(ICON_REPEAT_FILL, "Chain", "Play the next cutscene at the end, as the game does", KEY_N, &g_options.chain);
+    Toolbar_Disable(false);
+    Toolbar_Section("Camera");
     int mode = g_options.cutsceneCamera ? 1 : 0;
-    if (Toolbar_Choice("Free camera;Cutscene", "Show the scene from the free camera or from the camera of the cutscene", KEY_C, &mode))
+    if (Toolbar_Choice("Free camera;Cutscene", "Free camera, or the camera of the cutscene", KEY_C, &mode))
         g_options.cutsceneCamera = mode == 1;
-    Toolbar_Choice("4:3;16:9;Fill", "Screen of the camera of the cutscene: 4:3 as the game, 16:9 or the whole view, with "
-        "the vertical field of view of the game", KEY_V, &g_options.screen);
+    Toolbar_Choice("4:3;16:9;Fill", "Screen of the cutscene: 4:3 is the one of the game", KEY_V, &g_options.screen);
     if (Toolbar_Button(ICON_RESTART, NULL, "Reset the free camera", KEY_R)) {
         ResetCamera();
         g_options.cutsceneCamera = false;
     }
-    bool fly = !g_options.cutsceneCamera && g_auth.camera.fly;
-    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with the free camera, from the camera of the cutscene if it is shown", KEY_F, &fly)) {
+    bool fly = !g_options.cutsceneCamera && g_options.fly;
+    if (Toolbar_Toggle(ICON_TARGET_MOVE, "Fly", "Fly with W/A/S/D and Q/E", KEY_F, &fly)) {
         // Flies from the position of the camera of the cutscene, or of the free camera, looking around it
         if (fly && g_options.cutsceneCamera)
             FreeCamera_LookFrom(&g_auth.camera, CutsceneCamera());
-        FreeCamera_SetFly(&g_auth.camera, fly);
+        g_options.fly = fly;
         g_options.cutsceneCamera = false;
     }
-    Toolbar_Toggle(ICON_TEXT_A, "Labels", "Show the name, sound and motion over the characters", KEY_L, &g_options.labels);
-    Toolbar_Toggle(ICON_TEXT_POPUP, "Subtitles", "Show the subtitles of the voices, as the game does", KEY_T, &g_options.subtitles);
-    Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map, as the program of the map changes "
-        "them (LightGroup, AmbientColor, LightControl), else from the camera. The exteriors are always lit from the camera: "
-        "the game also lights them by the hour and the weather", KEY_I, &g_options.lights);
-    if (!g_auth.player.hasMapinfo)
-        GuiDisable();
-    if (Toolbar_Toggle(ICON_MAPS, "Map", "Show the models of the map of the cutscene, as its view shows them", KEY_M, &g_options.map) &&
-        g_options.map)
+    Toolbar_Section("Show");
+    Toolbar_Toggle(ICON_TEXT_A, "Labels", "Name, sound and motion of each character", KEY_L, &g_options.labels);
+    Toolbar_Toggle(ICON_TEXT_POPUP, "Subtitles", "Show the subtitles of the voices", KEY_T, &g_options.subtitles);
+    // As the program of the map changes them (LightGroup, AmbientColor, LightControl), else a light from the camera. The
+    // exteriors are always lit from the camera: the game also lights them by the hour and the weather
+    Toolbar_Toggle(ICON_STAR, "Lights", "Light the characters with the lights of the map", KEY_I, &g_options.lights);
+    Toolbar_Disable(!g_auth.player.hasMapinfo);
+    if (Toolbar_Toggle(ICON_MAPS, "Map", "Show the map around the cutscene", KEY_M, &g_options.map) && g_options.map)
         OpenMap();
-    GuiEnable();
+    Toolbar_Disable(false);
 }
 
 static void UpdateInput(Rectangle scene) {
+    FreeCamera_KeepFly(&g_auth.camera, g_options.fly);
     if (!g_options.cutsceneCamera)
         FreeCamera_Update(&g_auth.camera, scene, 0.1f);
 
@@ -1093,7 +1125,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     uint8_t color[4];
     if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
         DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
-    if (g_options.labels && !Views_IsSceneOnly()) {
+    if (g_options.labels) {
         // Clipped to the rendered view, inside the letterbox of the cutscene camera
         BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);
         DrawCharacterLabels(camera, view, font, fontSize);
@@ -1104,17 +1136,22 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         float covered = view.y + view.height - (area.y + area.height - Views_BottomInset());
         Rectangle shown = view;
         shown.y -= fmaxf(covered, 0.0f);
-        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, shown);
+        float left = area.x + Views_LeftInset(), right = area.x + area.width - Views_RightInset();
+        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, shown, left, right);
     }
-    if (!Views_IsSceneOnly())
-        DrawRectangleLinesEx(view, 1.0f, (Color) { 112, 112, 112, 255 });
+}
+
+static const char* const g_laneNames[4] = { "Motions", "Voices", "Sounds", "Other" };
+
+static void DrawBlock(Rectangle block, Color color) {
+    ShellUi_Box(block, color, 1.0f);
 }
 
 // Lanes of the timeline: motions, voices, sounds, other commands; the cuts of the camera over them
-static void DrawTimeline(Rectangle area, Font font, float fontSize) {
+static void DrawTimeline(Rectangle area) {
     const AUTH_Sequence* sequence = &g_auth.player.sequence;
     float duration = Duration();
-    DrawRectangleRec(area, (Color) { 30, 30, 32, 255 });
+    ShellUi_Box(area, Fade(BLACK, 0.3f), 4.0f);
     if (duration <= 0.0f)
         return;
     float scale = area.width / duration;
@@ -1128,21 +1165,21 @@ static void DrawTimeline(Rectangle area, Font font, float fontSize) {
         case AUTH_COMMAND_MOTION: {
             float length = (Arg(command, 3) - Arg(command, 2)) / AUTH_FRAME_RATE;
             float width = fmaxf(fminf(length, duration - start) * scale, 2.0f);
-            DrawRectangleRec((Rectangle) { x, area.y + 2.0f, width, laneHeight - 4.0f }, Fade(color, 0.35f));
-            DrawRectangleRec((Rectangle) { x, area.y + 2.0f, 2.0f, laneHeight - 4.0f }, color);
+            DrawBlock((Rectangle) { x, area.y + 2.0f, width, laneHeight - 4.0f }, Fade(color, 0.35f));
+            DrawBlock((Rectangle) { x, area.y + 2.0f, 2.0f, laneHeight - 4.0f }, color);
             break;
         }
         case AUTH_COMMAND_VOICE: {
             float width = fmaxf(CommandLength(command) * scale, 2.0f);
-            DrawRectangleRec((Rectangle) { x, area.y + laneHeight + 2.0f, width, laneHeight - 4.0f }, Fade(g_voiceColor, 0.6f));
-            DrawRectangleRec((Rectangle) { x, area.y + laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, color);
+            DrawBlock((Rectangle) { x, area.y + laneHeight + 2.0f, width, laneHeight - 4.0f }, Fade(g_voiceColor, 0.6f));
+            DrawBlock((Rectangle) { x, area.y + laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, color);
             break;
         }
         case AUTH_COMMAND_SOUND:
-            DrawRectangleRec((Rectangle) { x, area.y + 2.0f * laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, g_soundColor);
+            DrawBlock((Rectangle) { x, area.y + 2.0f * laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, g_soundColor);
             break;
         default:
-            DrawRectangleRec((Rectangle) { x, area.y + 3.0f * laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, g_otherColor);
+            DrawBlock((Rectangle) { x, area.y + 3.0f * laneHeight + 2.0f, 2.0f, laneHeight - 4.0f }, g_otherColor);
             break;
         }
     }
@@ -1155,32 +1192,28 @@ static void DrawTimeline(Rectangle area, Font font, float fontSize) {
         float y = area.y + 3.0f * laneHeight + (sound ? 2.0f : laneHeight * 0.5f);
         if (item->kind == PROGRAM_DISPLAY || item->kind == PROGRAM_ATTACH)
             width = 2.0f;
-        DrawRectangleRec((Rectangle) { x, y, width, laneHeight * 0.5f - 2.0f }, Fade(g_programColor, sound ? 1.0f : 0.6f));
+        DrawBlock((Rectangle) { x, y, width, laneHeight * 0.5f - 2.0f }, Fade(g_programColor, sound ? 1.0f : 0.6f));
     }
     const AUTH_Curve* camera = &sequence->camera[AUTH_CAMERA_X];
     for (uint32_t k = 0; k + 1 < camera->count; k++) {
         if (camera->times[k] == camera->times[k + 1]) {
             float x = area.x + camera->times[k] * scale;
-            DrawLineEx((Vector2) { x, area.y }, (Vector2) { x, area.y + area.height }, 1.0f, Fade(g_cameraColor, 0.4f));
+            DrawBlock((Rectangle) { x, area.y, 1.0f, area.height }, Fade(g_cameraColor, 0.25f));
         }
     }
-    const char* lanes[4] = { "Motions", "Voices", "Sounds", "Other" };
-    for (int i = 0; i < 4; i++)
-        DrawTextEx(font, lanes[i], (Vector2) { area.x + 4.0f, area.y + i * laneHeight + (laneHeight - fontSize * 0.8f) * 0.5f },
-            fontSize * 0.8f, 1.0f, Fade(LIGHTGRAY, 0.5f));
     float x = area.x + g_auth.player.time * scale;
-    DrawLineEx((Vector2) { x, area.y }, (Vector2) { x, area.y + area.height }, 2.0f, RED);
-    DrawRectangleLinesEx(area, 1.0f, (Color) { 112, 112, 112, 255 });
+    DrawBlock((Rectangle) { x - 1.0f, area.y, 2.0f, area.height }, RED);
 }
 
-static void UpdateTimeline(Rectangle area) {
-    Vector2 mouse = GetMousePosition();
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(mouse, area))
-        g_auth.seeking = true;
-    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT))
-        g_auth.seeking = false;
-    if (g_auth.seeking && area.width > 0.0f)
-        Seek((mouse.x - area.x) / area.width * Duration());
+// With the names of the lanes at the left
+Rectangle AUTHView_DrawTimeline(Rectangle area) {
+    const float names = 62.0f;
+    Rectangle lanes = { area.x + names, area.y, area.width - names, area.height };
+    float height = area.height / 4.0f;
+    for (int i = 0; i < 4; i++)
+        ShellUi_Text((Rectangle) { area.x, area.y + i * height, names, height }, area.x, names, g_laneNames[i], GRAY, false, false);
+    DrawTimeline(lanes);
+    return lanes;
 }
 
 static Group CommandGroup(const AUTH_Command* command) {
@@ -1362,6 +1395,15 @@ static void DrawProperties(Rectangle bounds) {
     Properties_End(properties);
 }
 
+static void DrawList(Rectangle area) {
+    Rectangle list, properties;
+    Properties_Split(area, &list, &properties);
+    if (!g_auth.open || list.height <= 0.0f || list.width <= 0.0f)
+        return;
+    DrawTree(list);
+    DrawProperties(properties);
+}
+
 void AUTHView_Draw(Rectangle area) {
     if (g_openNext && g_auth.open && (g_next.thread == NULL || Atomic_Load(&g_next.done) != 0)) {
         g_openNext = false;
@@ -1372,46 +1414,8 @@ void AUTHView_Draw(Rectangle area) {
     if (!g_auth.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
 
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    if (Views_IsSceneOnly()) {
-        UpdateInput(area);
-        DrawScene(area, font, fontSize);
-        return;
-    }
-    const AUTH_Sequence* sequence = &g_auth.player.sequence;
-    float margin = 10.0f;
-    float controlsHeight = 30.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, AUTHVIEW_LIST_WIDTH, area.height - margin * 2.0f };
-    Rectangle list, properties;
-    Properties_Split(column, &list, &properties);
-    float panelX = column.x + column.width + margin;
-    float panelWidth = area.width - column.width - margin * 3.0f;
-    Rectangle controls = { panelX, area.y + area.height - margin - controlsHeight, panelWidth, controlsHeight };
-    Rectangle timeline = { panelX, controls.y - margin - AUTHVIEW_TIMELINE_HEIGHT, panelWidth, AUTHVIEW_TIMELINE_HEIGHT };
-    Rectangle scene = { panelX, top, panelWidth, timeline.y - margin - top };
-    if (list.height <= 0.0f || panelWidth <= 0.0f || scene.height <= 0.0f)
-        return;
-    UpdateTimeline(timeline);
-    UpdateInput(scene);
-
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-
-    DrawTree(list);
-    DrawProperties(properties);
-
-    DrawScene(scene, font, fontSize);
-    DrawTimeline(timeline, font, fontSize);
-
-    float x = controls.x;
-    // TextFormat uses a rotating buffer, so the two times can be formatted in the same call
-    const char* status = g_auth.after > 0.0f ?
-        TextFormat("Frame %u/%u + %u   %s / %s", CutscenePlayer_Frame(&g_auth.player), sequence->duration, ProgramFrame() - CutscenePlayer_Frame(&g_auth.player),
-            Text_FormatTime(g_auth.player.time), Text_FormatTime(Duration())) :
-        TextFormat("Frame %u/%u   %s / %s", CutscenePlayer_Frame(&g_auth.player), sequence->duration, Text_FormatTime(g_auth.player.time),
-            Text_FormatTime(Duration()));
-    DrawTextEx(font, status, (Vector2) { x, controls.y + (controlsHeight - fontSize) * 0.5f }, fontSize, 1.0f, LIGHTGRAY);
+    UpdateInput(area);
+    DrawScene(area, Style_Font(), STYLE_FONT_SIZE);
 }
 
 // The cutscene of the mapinfo.bin and its map, if they are known, before the rest of the status
@@ -1456,10 +1460,16 @@ const View AUTHView_View = {
     .name = "Cutscene",
     .formatCount = 1,
     .formats = g_formats,
+    .scene = true,
     .close = AUTHView_Close,
     .isOpen = AUTHView_IsOpen,
     .draw = AUTHView_Draw,
+    .list = DrawList,
+    .playback = Playback,
+    .seek = SeekBar,
+    .timeline = AUTHView_DrawTimeline,
     .toolbar = AUTHView_Toolbar,
+    .settings = Settings,
     .status = AUTHView_Status,
     .look = AUTHView_Look,
     .keepsOpen = KeepsOpen,

@@ -143,13 +143,8 @@ const ShellModel_Item* ShellModel_Characters(uint32_t* count) {
     return g_model.characters.items;
 }
 
-bool ShellModel_MapOptions(ShellModel_Options* options) {
-    MapScene* scene = MAPINFOView_Scene();
-    if (scene == NULL || scene->options == NULL)
-        return false;
-    *options = (ShellModel_Options) { &scene->options->sky, &scene->options->weather, &scene->options->date,
-        &scene->options->lights };
-    return true;
+int ShellModel_PlayingCutscene(void) {
+    return MAPINFOView_PlayingCutscene();
 }
 
 bool ShellModel_PlayCutscene(uint32_t index) {
@@ -160,20 +155,96 @@ bool ShellModel_PlayCutscene(uint32_t index) {
     return true;
 }
 
-bool ShellModel_DrawView(float titleHeight, float bottomInset) {
+static const View* OpenView(void) {
     uint32_t count;
     const View* const* views = Views_List(&count);
-    const View* open = NULL;
-    for (uint32_t i = 0; i < count && open == NULL; i++) {
+    for (uint32_t i = 0; i < count; i++) {
         if (views[i]->isOpen())
-            open = views[i];
+            return views[i];
     }
-    bool scene = open == &MAPINFOView_View || open == &AUTHView_View;
-    float top = scene ? 0.0f : titleHeight;
-    Views_SetSceneOnly(scene);
-    Views_SetBottomInset(scene ? bottomInset : 0.0f);
-    Views_Draw((Rectangle) { 0.0f, top, (float)GetScreenWidth(), (float)GetScreenHeight() - top });
-    return open != NULL;
+    return NULL;
+}
+
+const void* ShellModel_OpenView(void) {
+    return OpenView();
+}
+
+bool ShellModel_IsScene(void) {
+    return Views_IsScene();
+}
+
+bool ShellModel_HasList(void) {
+    return Views_HasList();
+}
+
+bool ShellModel_ShowsMap(void) {
+    const View* open = OpenView();
+    return open == &MAPINFOView_View || open == &AUTHView_View;
+}
+
+bool ShellModel_IsCutscene(void) {
+    return AUTHView_IsOpen();
+}
+
+bool ShellModel_Playback(ShellModel_Position* position) {
+    ViewPlayback playback;
+    if (!Views_Playback(&playback))
+        return false;
+    position->frame = playback.frame;
+    position->duration = playback.duration;
+    position->rate = playback.rate;
+    position->playing = playback.playing;
+    position->seekable = playback.seekable;
+    const View* open = OpenView();
+    position->timeline = open != NULL && open->timeline != NULL;
+    return true;
+}
+
+void ShellModel_Seek(uint32_t frame, bool seeking) {
+    Views_Seek(frame, seeking);
+}
+
+bool ShellModel_Status(char* file, size_t fileSize, char* info, size_t infoSize) {
+    ViewStatus status;
+    if (!Views_Status(&status))
+        return false;
+    snprintf(file, fileSize, "%s", GetFileName(status.file));
+    snprintf(info, infoSize, "%s", status.info);
+    return true;
+}
+
+void ShellModel_DrawList(float x, float y, float width, float height) {
+    Views_DrawList((Rectangle) { x, y, width, height });
+}
+
+float ShellModel_DrawTimeline(float x, float y, float width, float height, float* timeWidth) {
+    Rectangle time = Views_DrawTimeline((Rectangle) { x, y, width, height });
+    *timeWidth = time.width;
+    return time.x;
+}
+
+bool ShellModel_DrawView(const ShellModel_Insets* insets) {
+    bool scene = ShellModel_IsScene();
+    Rectangle area = { 0.0f, 0.0f, (float)GetScreenWidth(), (float)GetScreenHeight() };
+    if (!scene) {
+        const float margin = 12.0f;
+        area = (Rectangle) { floorf(margin + insets->left), insets->title + 4.0f, floorf(area.width - insets->left - insets->right - 2.0f * margin),
+            floorf(area.height - insets->title - 4.0f - insets->bottom - margin) };
+    }
+    Views_SetBottomInset(scene ? insets->bottom : 0.0f);
+    Views_SetSideInsets(scene ? insets->left : 0.0f, scene ? insets->sceneRight : 0.0f);
+    // Under the title, and between the panels shown, centered in the window: a panel doesn't move what is fitted
+    const float gap = 8.0f;
+    float top = fmaxf(insets->title, insets->bottom) + gap, side = fmaxf(insets->left, insets->right) + gap;
+    Views_SetFreeArea((Rectangle) { side, top, area.width - 2.0f * side, area.height - 2.0f * top });
+    // The others in a panel like those around it
+    if (!scene && OpenView() != NULL && area.width > 0.0f && area.height > 0.0f) {
+        const float padding = 12.0f;
+        Views_DrawPanel(area);
+        area = (Rectangle) { area.x + padding, area.y + padding, area.width - 2.0f * padding, area.height - 2.0f * padding };
+    }
+    Views_Draw(area);
+    return OpenView() != NULL;
 }
 
 void ShellModel_LookAtCharacter(uint32_t index) {

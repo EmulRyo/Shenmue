@@ -5,19 +5,17 @@
 #include <math.h>
 #include <raylib.h>
 #include "app/dialog.h"
-#include "raygui.h"
 #include "core/file.h"
 #include "core/log.h"
 #include "formats/texture/dds.h"
 #include "formats/texture/pvr.h"
 #include "formats/texture/spr.h"
+#include "ui/input.h"
 #include "ui/properties.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
 #include "views/imageView.h"
 
-#define IMAGEVIEW_LIST_WIDTH    300.0f
-#define IMAGEVIEW_MARGIN        10.0f
 
 static Image g_image;
 static Texture g_texture;
@@ -326,9 +324,11 @@ bool ImageView_HasToolbar(void) {
 }
 
 void ImageView_Toolbar(void) {
-    if (Toolbar_Choice("Fit;1:1", "Fit the image to the view or show it at its real size", KEY_Z, &g_zoom.mode))
+    Toolbar_Section("Image");
+    if (Toolbar_Choice("Fit;1:1", "Fit the image to the view, or its real size", KEY_Z, &g_zoom.mode))
         g_zoom.dragging = false;
-    if (Toolbar_Toggle(ICON_SYMMETRY_VERTICAL, "Flip", "Flip the image vertically (on when opening the textures of textureoverride, stored upside down)", KEY_V, &g_flip) && g_image.data != NULL) {
+    // On when opening the textures of textureoverride, stored upside down
+    if (Toolbar_Toggle(ICON_SYMMETRY_VERTICAL, "Flip", "Flip the image vertically", KEY_V, &g_flip) && g_image.data != NULL) {
         // The same part of the image stays in the view
         FlipImage();
         LoadImageTexture();
@@ -336,14 +336,14 @@ void ImageView_Toolbar(void) {
     }
     if (g_dds.count > 1) {
         // The formats and sizes that fit the data without header, the most likely first
-        Toolbar_Separator();
+        Toolbar_Section("Format");
         int selected = g_dds.selected;
-        if (Toolbar_Choice(g_dds.options, "Format and size of the texture without header, guessed from its size", KEY_L, &selected))
+        if (Toolbar_Choice(g_dds.options, "Format and size guessed for a texture without header", KEY_L, &selected))
             SelectCandidate(selected);
     }
     if (!HasList())
         return;
-    Toolbar_Separator();
+    Toolbar_Section("Texture");
     if (Toolbar_Button(ICON_ARROW_UP_FILL, NULL, "Previous texture", TOOLBAR_REPEAT | KEY_UP))
         SelectTexture(g_spr.selected - 1, true);
     if (Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, "Next texture", TOOLBAR_REPEAT | KEY_DOWN))
@@ -442,6 +442,7 @@ static void WheelZoom(Rectangle area, float dpi, float wheel) {
     g_zoom.mode = zoom == 1.0f ? ZOOM_ACTUAL : ZOOM_CUSTOM;
 }
 
+// The image is fitted and centered in the whole area, under the panels, as a viewer of images does
 static void DrawImage(Rectangle area) {
     g_zoom.hoveredX = g_zoom.hoveredY = -1;
     if (g_texture.id == 0 || area.width <= 0.0f || area.height <= 0.0f)
@@ -459,7 +460,8 @@ static void DrawImage(Rectangle area) {
 
     // The wheel zooms and a drag with the left or middle button moves the image
     Vector2 mouse = GetMousePosition();
-    bool mouseInArea = CheckCollisionPointRec(mouse, area);
+    // Not over a panel of the new interface
+    bool mouseInArea = CheckCollisionPointRec(mouse, area) && !Input_IsMouseTaken();
     float wheel = mouseInArea ? GetMouseWheelMove() : 0.0f;
     if (wheel != 0.0f)
         WheelZoom(area, dpi, wheel);
@@ -507,22 +509,18 @@ static void DrawImage(Rectangle area) {
     }
 }
 
-void ImageView_Draw(Rectangle area) {
-    if (!HasList()) {
-        DrawImage(area);
-        return;
-    }
-    // The list of the textures at the left, the selected one at the right
-    float margin = IMAGEVIEW_MARGIN;
-    Rectangle column = { area.x + margin, area.y + margin, IMAGEVIEW_LIST_WIDTH, area.height - margin * 2.0f };
-    Rectangle image = { column.x + column.width + margin, area.y + margin, area.width - column.width - margin * 3.0f, area.height - margin * 2.0f };
-    if (column.height <= 0.0f || image.width <= 0.0f)
-        return;
+static void DrawLists(Rectangle area) {
     Rectangle list, properties;
-    Properties_Split(column, &list, &properties);
+    Properties_Split(area, &list, &properties);
+    if (!HasList() || list.height <= 0.0f || list.width <= 0.0f)
+        return;
     DrawList(list);
     DrawProperties(properties);
-    DrawImage(image);
+}
+
+void ImageView_Draw(Rectangle area) {
+    DrawRectangleRec(area, (Color) { 22, 22, 24, 255 });
+    DrawImage(area);
 }
 
 bool ImageView_Export(const char* filepath) {
@@ -603,9 +601,12 @@ const View ImageView_View = {
     .name = "Image",
     .formatCount = 3,
     .formats = g_formats,
+    .scene = true,
     .close = ImageView_Close,
     .isOpen = ImageView_IsOpen,
     .draw = ImageView_Draw,
+    .list = DrawLists,
+    .hasList = HasList,
     .toolbar = ImageView_Toolbar,
     .status = ImageView_Status,
     .hasToolbar = ImageView_HasToolbar,

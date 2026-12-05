@@ -2,34 +2,25 @@
 #include <stdbool.h>
 #include <string.h>
 #include <raylib.h>
-#include "raygui.h"
 #include "core/log.h"
+#include "shell/shellUi.h"
 #include "ui/input.h"
 #include "ui/toolbar.h"
-#include "ui/tooltip.h"
 
-#define TOOLBAR_PADDING     5.0f
-#define TOOLBAR_SPACING     4.0f
-#define TOOLBAR_SEPARATOR   16.0f
 #define TOOLBAR_MAX_KEYS    64
 
 #define KEY_CODE(key)       ((key) & 0xFFFF)
 #define KEY_MODIFIERS(key)  ((key) & (TOOLBAR_SHIFT | TOOLBAR_CTRL))
 
 typedef struct {
-    Rectangle   area;
-    float       x;              // Of the next control
     int         keys[TOOLBAR_MAX_KEYS]; // Of the actions added in the frame, without TOOLBAR_REPEAT
     int         keyCount;
     int         warned[TOOLBAR_MAX_KEYS]; // Keys already reported as reserved or repeated
     int         warnedCount;
-    int         pressedColor;   // Of the style, restored at the end
+    bool        disabled;       // The actions added now
 } Toolbar_State;
 
 static Toolbar_State g_toolbar;
-
-static const Color g_backgroundColor = { 37, 37, 38, 255 };
-static const Color g_lineColor = { 62, 62, 66, 255 };
 
 static const char* KeyName(int key) {
     static char name[32];
@@ -46,6 +37,10 @@ static const char* KeyName(int key) {
     case KEY_RIGHT: snprintf(base, sizeof(base), "Right"); break;
     case KEY_UP: snprintf(base, sizeof(base), "Up"); break;
     case KEY_DOWN: snprintf(base, sizeof(base), "Down"); break;
+    case KEY_BACKSPACE: snprintf(base, sizeof(base), "Backspace"); break;
+    case KEY_PAGE_DOWN: snprintf(base, sizeof(base), "Page down"); break;
+    case KEY_COMMA: snprintf(base, sizeof(base), "comma"); break;
+    case KEY_PERIOD: snprintf(base, sizeof(base), "period"); break;
     default:
         if (code >= KEY_F1 && code <= KEY_F12)
             snprintf(base, sizeof(base), "F%d", code - KEY_F1 + 1);
@@ -89,7 +84,7 @@ static void AddKey(int key) {
 
 static bool KeyTriggered(int key) {
     int code = KEY_CODE(key);
-    if (code == 0 || GuiGetState() == STATE_DISABLED || Input_IsTyping())
+    if (code == 0 || g_toolbar.disabled || Input_IsTyping())
         return false;
     bool shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
@@ -98,61 +93,36 @@ static bool KeyTriggered(int key) {
     return IsKeyPressed(code) || ((key & TOOLBAR_REPEAT) && IsKeyPressedRepeat(code));
 }
 
-static float ControlWidth(int icon, const char* label) {
-    float height = g_toolbar.area.height - 2.0f * TOOLBAR_PADDING;
-    if (label == NULL || label[0] == '\0')
-        return height;
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
-    float width = MeasureTextEx(GuiGetFont(), label, fontSize, (float)GuiGetStyle(DEFAULT, TEXT_SPACING)).x;
-    return width + (icon != ICON_NONE ? 20.0f : 0.0f) + 16.0f;
-}
-
-// Places the next control, and registers its key and its tooltip. Returns false if it doesn't fit in the toolbar: its key
-// still works
-static bool Place(float width, const char* name, int key, Rectangle* bounds) {
-    AddKey(key);
-    *bounds = (Rectangle) { g_toolbar.x, g_toolbar.area.y + TOOLBAR_PADDING, width, g_toolbar.area.height - 2.0f * TOOLBAR_PADDING };
-    g_toolbar.x += width + TOOLBAR_SPACING;
-    if (bounds->x + bounds->width > g_toolbar.area.x + g_toolbar.area.width)
-        return false;
-    if (CheckCollisionPointRec(GetMousePosition(), *bounds))
-        Tooltip_Set(*bounds, KEY_CODE(key) != 0 ? TextFormat("%s (%s)", name, KeyName(key)) : name);
-    return true;
-}
-
-void Toolbar_Begin(Rectangle area) {
-    g_toolbar.area = area;
-    g_toolbar.x = area.x + TOOLBAR_PADDING;
+void Toolbar_Begin(void) {
     g_toolbar.keyCount = 0;
-    DrawRectangleRec(area, g_backgroundColor);
-    DrawLineEx((Vector2) { area.x, area.y + area.height - 0.5f }, (Vector2) { area.x + area.width, area.y + area.height - 0.5f }, 1.0f, g_lineColor);
-    // The style of the application draws the pressed controls like the normal ones: highlight the pressed toggles
-    g_toolbar.pressedColor = GuiGetStyle(TOGGLE, BASE_COLOR_PRESSED);
-    GuiSetStyle(TOGGLE, BASE_COLOR_PRESSED, 0x2F5F8FFF);
+    g_toolbar.disabled = false;
+    ShellUi_BeginActions();
 }
 
-void Toolbar_Separator(void) {
-    float x = g_toolbar.x - TOOLBAR_SPACING + TOOLBAR_SEPARATOR * 0.5f;
-    if (x < g_toolbar.area.x + g_toolbar.area.width)
-        DrawLineEx((Vector2) { x, g_toolbar.area.y + TOOLBAR_PADDING + 4.0f },
-            (Vector2) { x, g_toolbar.area.y + g_toolbar.area.height - TOOLBAR_PADDING - 4.0f }, 1.0f, g_lineColor);
-    g_toolbar.x += TOOLBAR_SEPARATOR - TOOLBAR_SPACING;
+void Toolbar_Disable(bool disabled) {
+    g_toolbar.disabled = disabled;
+}
+
+// Adds the action to the panels. Returns the value chosen with the mouse, -1 if none
+static int Add(ShellUi_ActionType type, int icon, const char* label, const char* name, int key, const char* options, int value) {
+    AddKey(key);
+    return ShellUi_Action(type, icon, label, name, KEY_CODE(key) != 0 ? KeyName(key) : NULL, g_toolbar.disabled, options, value);
+}
+
+void Toolbar_Section(const char* name) {
+    ShellUi_ActionSection(name);
 }
 
 bool Toolbar_Button(int icon, const char* label, const char* name, int key) {
-    Rectangle bounds;
-    bool clicked = false;
-    if (Place(ControlWidth(icon, label), name, key, &bounds))
-        clicked = GuiButton(bounds, GuiIconText(icon, label));
-    return clicked || KeyTriggered(key);
+    return Add(SHELLUI_BUTTON, icon, label, name, key, NULL, 0) == 1 || KeyTriggered(key);
 }
 
 bool Toolbar_Toggle(int icon, const char* label, const char* name, int key, bool* value) {
-    Rectangle bounds;
     bool previous = *value;
-    if (Place(ControlWidth(icon, label), name, key, &bounds))
-        GuiToggle(bounds, GuiIconText(icon, label), value);
-    if (KeyTriggered(key))
+    int chosen = Add(SHELLUI_TOGGLE, icon, label, name, key, NULL, previous ? 1 : 0);
+    if (chosen >= 0)
+        *value = chosen == 1;
+    else if (KeyTriggered(key))
         *value = !previous;
     return *value != previous;
 }
@@ -160,34 +130,20 @@ bool Toolbar_Toggle(int icon, const char* label, const char* name, int key, bool
 bool Toolbar_Choice(const char* options, const char* name, int key, int* active) {
     int previous = *active;
     int count = 0;
-    const char** texts = TextSplit(options, ';', &count);
-    // TextSplit uses a static buffer, which GuiToggle may use too
-    char labels[8][64];
-    if (count > 8)
-        count = 8;
-    for (int i = 0; i < count; i++)
-        snprintf(labels[i], sizeof(labels[i]), "%s", texts[i]);
-    // A single key for the whole group
-    AddKey(key);
-    for (int i = 0; i < count; i++) {
-        Rectangle bounds;
-        bool pressed = i == previous;
-        if (Place(ControlWidth(ICON_NONE, labels[i]), name, 0, &bounds)) {
-            if (KEY_CODE(key) != 0 && CheckCollisionPointRec(GetMousePosition(), bounds))
-                Tooltip_Set(bounds, TextFormat("%s (%s)", name, KeyName(key)));
-            GuiToggle(bounds, labels[i], &pressed);
-        }
-        // A click on the pressed option keeps it
-        if (pressed && i != previous)
-            *active = i;
-        if (i < count - 1)
-            g_toolbar.x -= TOOLBAR_SPACING - 1.0f;
-    }
-    if (count > 0 && KeyTriggered(key))
-        *active = (previous + 1) % count;
+    int chosen = Add(SHELLUI_CHOICE, ICON_NONE, NULL, name, key, options, previous);
+    for (const char* c = options; *c != '\0'; c++)
+        count += *c == ';';
+    if (chosen >= 0)
+        *active = chosen;
+    else if (KeyTriggered(key))
+        *active = (previous + 1) % (count + 1);
     return *active != previous;
 }
 
+void Toolbar_Label(const char* text, bool center) {
+    ShellUi_Action(SHELLUI_LABEL, ICON_NONE, text, "label", NULL, g_toolbar.disabled, NULL, center);
+}
+
 void Toolbar_End(void) {
-    GuiSetStyle(TOGGLE, BASE_COLOR_PRESSED, g_toolbar.pressedColor);
+    ShellUi_EndActions();
 }

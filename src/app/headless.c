@@ -12,6 +12,7 @@
 #include "app/dialog.h"
 #include "app/fileOpen.h"
 #include "app/headless.h"
+#include "shell/windowFrame.h"
 #include "views/views.h"
 #include "views/auth/authView.h"
 #include "views/mapinfo/mapinfoView.h"
@@ -19,7 +20,7 @@
 // The commands come from a script, then from the control pipe if there is one: each command of the pipe is answered
 // when it ends, after the frames it draws, with the errors and the output it gave, or "ok".
 //
-// The input is given to the callbacks that raylib registered in GLFW, as if it came from the system: raylib and raygui
+// The input is given to the callbacks that raylib registered in GLFW, as if it came from the system: raylib and ImGui
 // see the same key, character, button, cursor and wheel events, and the hidden window gets none of the real ones
 
 #define STEP_MAX    1024
@@ -350,6 +351,13 @@ static bool RunCommand(int line, char* command, char* argument) {
             PrintPlayback(line);
         else
             Fail(line, "No cutscene is open");
+    }
+    // The image is of the first frame drawn before the mouse is released
+    else if (strcmp(command, "resize") == 0 && count >= 3) {
+        g_script.shot = count > 3 ? words[3] : NULL;
+        if (!WindowFrame_SimulateResize(atoi(words[0]), atoi(words[1]), atoi(words[2])))
+            Fail(line, "Only with --ui");
+        g_script.shot = NULL;
     }
     else if (strcmp(command, "dialog") == 0 && *argument != '\0')
         Dialog_Answer(argument);

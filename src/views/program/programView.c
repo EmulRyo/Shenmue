@@ -7,7 +7,8 @@
 #include <math.h>
 #include <raylib.h>
 #include "app/dialog.h"
-#include "raygui.h"
+#include "app/style.h"
+#include "app/settings.h"
 #include "core/bytes.h"
 #include "app/gameDB.h"
 #include "core/file.h"
@@ -23,13 +24,13 @@
 #include "sh4/sh4Listing.h"
 #include "sh4/sh4Program.h"
 #include "ui/properties.h"
+#include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tree.h"
 #include "game/mapProgram.h"
 #include "views/mapinfo/mapinfoView.h"
 #include "views/program/programView.h"
 
-#define PROGRAMVIEW_LIST_WIDTH  360.0f
 #define PROGRAMVIEW_LABEL_SIZE  96
 #define PROGRAMVIEW_HISTORY     64
 #define PROGRAMVIEW_MARGIN      8.0f
@@ -694,44 +695,44 @@ static void Select(Group group, int32_t index) {
     }
 }
 
+static void Settings(void) {
+    Settings_BindBool("program.pseudoC", &g_pseudoC);
+}
+
 void ProgramView_Toolbar(void) {
     if (ProgramView_UsesMap()) {
-        if (Toolbar_Button(ICON_ARROW_LEFT, "Back", "Close the program and go to its map", KEY_BACKSPACE)) {
+        Toolbar_Section(TOOLBAR_NAVIGATION);
+        if (Toolbar_Button(ICON_ARROW_LEFT, "Back", "Back to the map", KEY_BACKSPACE)) {
             ProgramView_Close();
             return;
         }
-        Toolbar_Separator();
     }
     if (!HasListing())
         return;
-    if (g_view.backCount == 0)
-        GuiDisable();
+    Toolbar_Section("Place");
+    Toolbar_Disable(g_view.backCount == 0);
     if (Toolbar_Button(ICON_ARROW_LEFT_FILL, NULL, "Go back to the previous place", TOOLBAR_REPEAT | KEY_LEFT))
         GoBack();
-    GuiEnable();
-    if (g_view.forwardCount == 0)
-        GuiDisable();
+    Toolbar_Disable(g_view.forwardCount == 0);
     if (Toolbar_Button(ICON_ARROW_RIGHT_FILL, NULL, "Go forward", TOOLBAR_REPEAT | KEY_RIGHT))
         GoForward();
-    GuiEnable();
-    Toolbar_Separator();
-    if (g_view.referenceCount < 2)
-        GuiDisable();
+    Toolbar_Disable(false);
+    Toolbar_Section("References");
+    Toolbar_Disable(g_view.referenceCount < 2);
     if (Toolbar_Button(ICON_ARROW_UP_FILL, NULL, "Previous reference of the selected item",
         TOOLBAR_REPEAT | TOOLBAR_SHIFT | KEY_TAB))
         ShowReference(-1);
     if (Toolbar_Button(ICON_ARROW_DOWN_FILL, NULL, "Next reference of the selected item", TOOLBAR_REPEAT | KEY_TAB))
         ShowReference(1);
-    GuiEnable();
-    Toolbar_Separator();
-    if (!g_view.bytecode && !g_view.paired)
-        GuiDisable();
-    if (Toolbar_Toggle(ICON_FILETYPE_TEXT, "Pseudo-C", "Show the pseudo-C of the function (from the bytecode)", KEY_C,
+    Toolbar_Disable(false);
+    Toolbar_Section("Listing");
+    Toolbar_Disable(!g_view.bytecode && !g_view.paired);
+    if (Toolbar_Toggle(ICON_FILETYPE_TEXT, "Pseudo-C", "Show the function as C", KEY_C,
         &g_pseudoC)) {
         g_view.scroll = (Vector2) { 0.0f, 0.0f };
         UpdatePseudo();
     }
-    GuiEnable();
+    Toolbar_Disable(false);
 }
 
 static void DrawTree(Rectangle bounds) {
@@ -939,14 +940,11 @@ static const Color g_linkColor = { 120, 180, 250, 255 };
 
 // The pseudo-C of the function shown, with the address of the bytecode of each line
 static void DrawPseudo(Rectangle area, Font font, float fontSize, float charWidth, float lineHeight) {
-    float scrollBarWidth = (float)GuiGetStyle(LISTVIEW, SCROLLBAR_WIDTH);
-    float border = (float)GuiGetStyle(DEFAULT, BORDER_WIDTH);
     const DC_Function* pseudo = &g_view.pseudo;
-    Rectangle content = { 0.0f, 0.0f, fmaxf(area.width - 2.0f * border - scrollBarWidth, charWidth * 200.0f),
+    Rectangle content = { 0.0f, 0.0f, fmaxf(area.width - VIEWS_SCROLL_BAR, charWidth * 200.0f),
         pseudo->lineCount * lineHeight + 2.0f * PROGRAMVIEW_MARGIN };
-    GuiScrollPanel(area, NULL, content, &g_view.scroll, &g_view.panelView);
+    Views_ScrollPanel(area, content, &g_view.scroll, &g_view.panelView);
     Rectangle view = g_view.panelView;
-    DrawRectangleRec(view, (Color) { 30, 30, 32, 255 });
     if (pseudo->lineCount == 0) {
         DrawTextEx(font, g_view.function < 0 ? "Select a function, a game function or a string" :
             "No pseudo-C: the program of the map has no SCN file with the same functions",
@@ -969,20 +967,18 @@ static void DrawPseudo(Rectangle area, Font font, float fontSize, float charWidt
 
 // The lines of the function shown. A click on a line selects it; on a line that leads to another place, goes there
 static void DrawListing(Rectangle area) {
-    Font font = GuiGetFont();
-    float fontSize = (float)GuiGetStyle(DEFAULT, TEXT_SIZE);
+    Font font = Style_Font();
+    float fontSize = STYLE_FONT_SIZE;
     float charWidth = MeasureTextEx(font, "0", fontSize, 1.0f).x + 1.0f;
     float lineHeight = fontSize + 6.0f;
     if (g_pseudoC && (g_view.bytecode || g_view.paired)) {
         DrawPseudo(area, font, fontSize, charWidth, lineHeight);
         return;
     }
-    float scrollBarWidth = (float)GuiGetStyle(LISTVIEW, SCROLLBAR_WIDTH);
-    float border = (float)GuiGetStyle(DEFAULT, BORDER_WIDTH);
     // Columns, in characters: address, opcode (the bytes of the instructions of the bytecode), label, instruction, comment
     const float sh4Columns[5] = { 0.0f, 10.0f, 15.0f, 17.0f, 47.0f }, bytecodeColumns[5] = { 0.0f, 10.0f, 25.0f, 27.0f, 52.0f };
     const float* columns = g_view.sh4 ? sh4Columns : bytecodeColumns;
-    Rectangle content = { 0.0f, 0.0f, fmaxf(area.width - 2.0f * border - scrollBarWidth, charWidth * 160.0f),
+    Rectangle content = { 0.0f, 0.0f, fmaxf(area.width - VIEWS_SCROLL_BAR, charWidth * 160.0f),
         g_view.lineCount * lineHeight + 2.0f * PROGRAMVIEW_MARGIN };
     if (g_view.reveal && g_view.current >= 0 && g_view.panelView.height > 0.0f) {
         float y = g_view.current * lineHeight;
@@ -992,9 +988,8 @@ static void DrawListing(Rectangle area) {
         g_view.scroll.x = 0.0f;
         g_view.reveal = false;
     }
-    GuiScrollPanel(area, NULL, content, &g_view.scroll, &g_view.panelView);
+    Views_ScrollPanel(area, content, &g_view.scroll, &g_view.panelView);
     Rectangle view = g_view.panelView;
-    DrawRectangleRec(view, (Color) { 30, 30, 32, 255 });
     if (g_view.function < 0) {
         DrawTextEx(font, "Select a function, a game function or a string", (Vector2) { view.x + 2.0f * PROGRAMVIEW_MARGIN,
             view.y + 2.0f * PROGRAMVIEW_MARGIN }, fontSize, 1.0f, GRAY);
@@ -1016,7 +1011,7 @@ static void DrawListing(Rectangle area) {
             DrawRectangleRec(row, (Color) { 62, 62, 90, 255 });
         else if (hover)
             DrawRectangleRec(row, (Color) { 45, 45, 50, 255 });
-        if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
+        if (hover && !Input_IsMouseTaken() && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             clicked = i;
         float textY = y + 3.0f;
         if (line->kind == SH4_LINE_FUNCTION) {
@@ -1059,21 +1054,19 @@ static void DrawListing(Rectangle area) {
     }
 }
 
+static void DrawLists(Rectangle area) {
+    Rectangle tree, properties;
+    Properties_Split(area, &tree, &properties);
+    if (!g_view.open || tree.height <= 0.0f || tree.width <= 0.0f)
+        return;
+    DrawTree(tree);
+    DrawProperties(properties);
+}
+
 void ProgramView_Draw(Rectangle area) {
     if (!g_view.open || area.width <= 0.0f || area.height <= 0.0f)
         return;
-    float margin = 10.0f;
-    float top = area.y + margin;
-    Rectangle column = { area.x + margin, top, PROGRAMVIEW_LIST_WIDTH, area.y + area.height - margin - top };
-    Rectangle listing = { column.x + column.width + margin, top, area.width - column.width - margin * 3.0f, column.height };
-    Rectangle tree, properties;
-    Properties_Split(column, &tree, &properties);
-    if (tree.height <= 0.0f || listing.width <= 0.0f)
-        return;
-    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
-    DrawTree(tree);
-    DrawProperties(properties);
-    DrawListing(listing);
+    DrawListing(area);
 }
 
 void ProgramView_Status(ViewStatus* status) {
@@ -1148,7 +1141,9 @@ const View ProgramView_View = {
     .close = ProgramView_Close,
     .isOpen = ProgramView_IsOpen,
     .draw = ProgramView_Draw,
+    .list = DrawLists,
     .toolbar = ProgramView_Toolbar,
+    .settings = Settings,
     .status = ProgramView_Status,
     .keepsOpen = KeepsOpen,
 };
