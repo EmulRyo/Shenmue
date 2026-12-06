@@ -277,6 +277,11 @@ const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id); //
 // on memory error
 bool CutsceneModels_LoadCharacters(CutscenePlayer* player);
 bool CutsceneModels_LoadPlaced(CutscenePlayer* player);
+// The model of a character of the scene folder (e.g. .../scene/01) as the cutscenes find it: in the script of its PKF/PKS
+// pair (stream/humans/FUKU.pkf, or the same files of stream/humans.afs), whose files are loaded into files (to be freed
+// with IPAC_FreeFiles), or in the models of the scene. packed is the file if it is one of files, NULL if path is a file.
+// Returns false if it has no model
+bool CutsceneModels_Human(const char* sceneFolder, const char* id, IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed);
 
 // cutsceneFaces.c: the detailed faces of the characters, posed with the expression, the voice and blinking. Load is called
 // after the model of the body of the character is loaded (body: its file, packed: the file if it is packed) with the

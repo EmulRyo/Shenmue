@@ -61,6 +61,10 @@ switch ($Action) {
         $log = Join-Path $env:TEMP "Shenmue-ui.log"
         if ($Arg2) { $log = Get-FullPath $Arg2 }
         $arguments = "--control $pipeName"
+        # The headless mode doesn't search the game: the extracted files of the repository, or SHENMUE_GAME
+        $game = $env:SHENMUE_GAME
+        if (-not $game) { $game = Join-Path $PSScriptRoot "..\content\Shenmue1" }
+        if (Test-Path $game) { $arguments += " --game `"$((Resolve-Path $game).Path)`"" }
         if ($Arg1) { $arguments += " `"$(Get-FullPath $Arg1)`"" }
         $process = Start-Process -FilePath (Join-Path $exeFolder "Shenmue.exe") -ArgumentList $arguments -WorkingDirectory $exeFolder `
             -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru

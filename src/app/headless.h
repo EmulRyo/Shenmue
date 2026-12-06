@@ -11,8 +11,28 @@
 // advance 1/60 s per frame, whatever the time taken to draw it:
 //
 //   open <file>                    Opens the file, as if it was dropped on the window
-//   frames <n>                     Draws n frames before the next command
+//   home <kind>                    Closes the open file and shows a kind of items of the home screen: maps, characters,
+//                                  cutscenes, sounds or files
+//   select <text>                  Selects the first item of the home screen whose title or detail (e.g. the ID of a map)
+//                                  is the text, or else that contains it
+//   entry <text>                   Selects the first entry of the selected archive (voices) whose name contains the text
+//   open                           Opens the item (or the entry) selected in the home screen, after a frame that shows
+//                                  "Loading..."; a cutscene opens its map and plays
+//   cutscenes                      Lists the cutscenes of the open map
+//   cutscene <n | name [folder]>   Opens a cutscene of the open map paused at its first frame
+//   seek <frame>, play, pause      Moves, plays or pauses the open cutscene
+//   frames <n>                   Draws n frames before the next command
 //   shot <png>                     Draws a frame and saves it to the image
+//   thumb <width> <height> <png>   Draws a frame of the open view alone, in the whole window, and saves its middle at
+//                                  the proportions of the size, scaled down to it. Skipped if a command failed since the
+//                                  last thumbnail
+//   close                          Closes the open file
+//   thumbs <kind> <n>              Makes the pictures of the first n items of a kind of the home screen (maps, characters,
+//                                  cutscenes) that don't have one, and waits for them
+//   character <id> <scene>         Opens the model of a character as the cutscenes load it (scene: e.g. .../scene/01)
+//   portrait                       Frames the head and the shoulders of the open model
+//   mapcamera <n>                  Moves the free camera of the open map to its camera n (in the order of the file)
+//   layer <on|off> <name>          Shows or hides a layer of the map view, by its name in the tree (e.g. Characters)
 //   status                         Prints the fields of the status bar
 //   move <x> <y>                   Moves the mouse (draw some frames after it to see a tooltip)
 //   click <x> <y> [right|middle]   Clicks a button of the mouse (left by default)
@@ -27,7 +47,7 @@
 //                                  position
 //   resize <width> <height> <n> [png]
 //                                  Resizes the window contents as when the user drags a border of the window, and draws n
-//                                  frames before its end (only with --ui). The image is of the first one
+//                                  frames before its end. The image is of the first one
 //   dialog <answer>               Queues the answer of the next file dialog: a path, several separated by | to open
 //                                  several files, or "cancel". A dialog without answer is cancelled
 //   quit                           Ends the application (also after the last command of a script without pipe)
@@ -37,6 +57,8 @@
 bool Headless_Start(const char* scriptPath, const char* pipeName);
 // Saves the frame being drawn if a shot asked for it. Called after the frame is drawn, before EndDrawing
 void Headless_Capture(void);
+// The frame being drawn is a thumbnail: the open view alone, without the interface
+bool Headless_Bare(void);
 // Runs the commands due before the next frame. Called after EndDrawing, which read the input of the previous frame.
 // Returns false when the application must end: at the end of the script without pipe, or with quit
 bool Headless_Update(void);

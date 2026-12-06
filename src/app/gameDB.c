@@ -14,6 +14,8 @@ extern const unsigned char g_shenmue1Maps[];
 extern const size_t g_shenmue1MapsSize;
 extern const unsigned char g_shenmue1GameFunctions[];
 extern const size_t g_shenmue1GameFunctionsSize;
+extern const unsigned char g_shenmue1Cutscenes[];
+extern const size_t g_shenmue1CutscenesSize;
 
 #define GAMEDB_MAX_COLUMNS  16
 #define GAMEDB_BUFFERS      8   // Strings returned by GameDB_CharacterLabel at the same time
@@ -29,7 +31,8 @@ typedef struct {
 } Table;
 
 static bool g_loaded;
-static size_t g_characterCount, g_mapCount, g_gameFunctionCount;
+static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount;
+static GameDB_Cutscene* g_cutscenes;
 static GameDB_Character* g_characters;
 static GameDB_Map* g_maps;
 static GameDB_GameFunction* g_gameFunctions;
@@ -88,20 +91,26 @@ static void LoadCharacters(void) {
     }
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
-        g_characters[g_characterCount++] = (GameDB_Character) { cells[0], cells[1], cells[2], cells[4], cells[5] };
+        // Some places are "N/A": unknown
+        if (strcmp(cells[5], "N/A") == 0)
+            cells[5] = "";
+        g_characters[g_characterCount++] = (GameDB_Character) { cells[0], cells[1], cells[2], cells[4], cells[5], cells[3],
+            cells[6], cells[7], cells[8] };
     }
 }
 
-// id, ipac, scenes, name, area, notes
+// id, ipac, scenes, name, area, notes, loading, camera
 static void LoadMaps(void) {
     Table table;
-    if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 6, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
+    if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 8, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
         Log_Error("[GameDB]: Out of memory\n");
         return;
     }
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
-        g_maps[g_mapCount++] = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4] };
+        // "-" for the view of the whole map, and the first camera if empty
+        int camera = strcmp(cells[7], "-") == 0 ? -1 : atoi(cells[7]);
+        g_maps[g_mapCount++] = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6], camera };
     }
 }
 
@@ -120,6 +129,21 @@ static void LoadGameFunctions(void) {
     }
 }
 
+// map, scenes, cutscene, folder, duration, characters, subtitle
+static void LoadCutscenes(void) {
+    Table table;
+    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 7, &table) ||
+        (g_cutscenes = calloc(table.count + 1, sizeof(GameDB_Cutscene))) == NULL) {
+        Log_Error("[GameDB]: Out of memory\n");
+        return;
+    }
+    for (size_t i = 0; i < table.count; i++) {
+        const char** cells = &table.cells[i * table.columns];
+        g_cutscenes[g_cutsceneCount++] = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3],
+            (unsigned)strtoul(cells[4], NULL, 10), cells[5], cells[6] };
+    }
+}
+
 static void Load(void) {
     if (g_loaded)
         return;
@@ -127,6 +151,25 @@ static void Load(void) {
     LoadCharacters();
     LoadMaps();
     LoadGameFunctions();
+    LoadCutscenes();
+}
+
+const GameDB_Cutscene* GameDB_Cutscenes(size_t* count) {
+    Load();
+    *count = g_cutsceneCount;
+    return g_cutscenes;
+}
+
+const GameDB_Character* GameDB_Characters(size_t* count) {
+    Load();
+    *count = g_characterCount;
+    return g_characters;
+}
+
+const GameDB_Map* GameDB_Maps(size_t* count) {
+    Load();
+    *count = g_mapCount;
+    return g_maps;
 }
 
 const GameDB_GameFunction* GameDB_FindGameFunction(int id) {
@@ -196,6 +239,9 @@ const char* GameDB_CharacterPlace(const char* id) {
     const GameDB_Character* character = GameDB_FindCharacter(id);
     if (character == NULL || (character->area[0] == '\0' && character->place[0] == '\0'))
         return NULL;
+    // The place once when it is the area (e.g. Hazuki Residence)
+    if (Text_EqualsIgnoreCase(character->area, character->place))
+        return character->place;
     snprintf(buffer, sizeof(buffer), "%s%s%s", character->area, character->area[0] != '\0' && character->place[0] != '\0' ? ", " : "",
         character->place);
     return buffer;

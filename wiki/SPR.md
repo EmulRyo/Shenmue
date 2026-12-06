@@ -79,6 +79,27 @@ The game draws it behind the map as its screen of 640×480 pixels would show it 
 
 The second texture of the files with two (`air07b`, `air30b`, `air64b`, `air65b`, `air67b`, `air69b`) is a band of clouds or stars of the same width, which goes on above the first one: the game draws it in quads of 960×1255.5 pixels (117.7 degrees) whose bottom is the top of the first texture, upside down too, with texture coordinates from 0 to 9 vertically (`0x0C09A284`), so that the band is repeated 9 times up to the top of the sky, every 139.5 pixels (13.1 degrees). The colors of the background are not drawn over it.
 
+## Loading screens
+
+The loading screens of the maps are in `sprite/` twice, 66 of each, with the same names: a single texture of 256×256 or 512×512 pixels (`ld4dayaf`) with the name of the place in white on a transparent background.
+
+| Files | Picture |
+|-------|---------|
+| `ld*.gz` (gzipped, see [GZ](GZ)) | English: the name in Japanese and, under it, in English, on a line in the middle of the texture (e.g. ドブ板 and `Dobuita` in `lddobuit.gz`, `4 Days Later...` in `ld4dayaf.gz`, `MJQ` alone in `ldbarmjq.gz`) |
+| `ld*.spr` | Japanese: the name in calligraphy, written vertically in a column in the middle of the texture (e.g. ドブ板 in `lddobuit.spr`) |
+
+The table of the game names the `.GZ` files.
+
+The game picks the screen by the ID of the map from a table of `1ST_READ.BIN` (PAL v1.001, at `0x0C2AAA58`): 85 entries of 12 bytes, ended by the ID `9999`.
+
+| Offset | Size | Type   | Name      | Description |
+|--------|------|--------|-----------|-------------|
+| 0x00   | 4    | uint32 | `map`     | Pointer to the map ID, e.g. `D000` |
+| 0x04   | 4    | uint32 | `file`    | Pointer to the file name, e.g. `LDDOBUIT.GZ` |
+| 0x08   | 4    | uint32 | `unknown` | `0x200` (70 entries), `0x100` (14) or `0x80` (`DJAZ` only). Unknown |
+
+Before it, four pointers give the dated screens `ld_0101`, `ld_1224`, `ld_1225` and `ld_1231` (New Year's Day, Christmas Eve, Christmas Day and New Year's Eve). Some maps have several entries: `JOMO` (`ldomoya`, `ldkitaku`, `ldryroom`), `JD00` (`ldsakura`, `ldkoujig`) and `OP00` (`ld4dayaf`, "4 Days Later...", then `ldopning`); several maps share a screen (e.g. `ldhazuki` for `JHD0`, `BETD`, `MSBS` and `YDMA`). How the game chooses between the entries of a map is unknown.
+
 ## Notes
 
 - 41 of the 267 `.spr` files and 19 of the 85 [GZ](GZ) files have several `TEXN` blocks: the menus, title screens and credits (e.g. `title/title3.spr`, 8 textures; `option*.gz`, 119 textures).

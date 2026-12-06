@@ -123,6 +123,14 @@ static const ViewFormat* FindFormat(const char* filepath, const View** view) {
     return ext != NULL ? EachFormat(MatchesMagic, ext, view) : NULL;
 }
 
+const char* FileOpen_FormatOfName(const char* filepath) {
+    const View* view;
+    const ViewFormat* format = EachFormat(MatchesName, filepath, &view);
+    if (format != NULL)
+        return format->name;
+    return IsFileExtension(filepath, ".bin;.gz") ? "" : NULL;
+}
+
 void FileOpen_Open(const char* filepath) {
     const View* view;
     const ViewFormat* format = FindFormat(filepath, &view);

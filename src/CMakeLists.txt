@@ -164,6 +164,8 @@ set(SRC_ENGINE
     src/cutscene/cutsceneSounds.h
     src/cutscene/cutsceneSubtitles.c
     src/cutscene/cutsceneSubtitles.h
+    src/game/catalog.c
+    src/game/catalog.h
     src/game/lineWalk.c
     src/game/lineWalk.h
     src/game/mapDate.c
@@ -216,6 +218,8 @@ set(SRC
     src/app/headless.h
     src/app/style.c
     src/app/style.h
+    src/app/thumbnails.c
+    src/app/thumbnails.h
     src/app/tadBatch.c
     src/app/tadBatch.h
 
@@ -223,6 +227,8 @@ set(SRC
     src/shell/actions.h
     src/shell/glass.c
     src/shell/glass.h
+    src/shell/home.cpp
+    src/shell/home.h
     src/shell/shell.cpp
     src/shell/shell.h
     src/shell/shellModel.c

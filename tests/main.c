@@ -40,6 +40,8 @@ void Test_CutscenePlayer(const TestContext* context);
 void Test_TADMount(const TestContext* context);
 void Test_GameInstall(const TestContext* context);
 void Test_Settings(const TestContext* context);
+void Test_Catalog(const TestContext* context);
+void Test_CutsceneIndex(const TestContext* context);
 
 static const Test s_tests[] = {
     { "mapinfo_chunks", Test_MapinfoChunks, true },
@@ -68,6 +70,8 @@ static const Test s_tests[] = {
     { "tad_mount",      Test_TADMount,      true },
     { "game_install",   Test_GameInstall,   false },
     { "settings",       Test_Settings,      false },
+    { "catalog",        Test_Catalog,       true },
+    { "cutscene_index", Test_CutsceneIndex, true },
 };
 
 static int s_checks;

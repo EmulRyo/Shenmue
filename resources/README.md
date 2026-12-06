@@ -27,6 +27,8 @@ Maps of Shenmue I, from the [Shenmue-Mods Knowledgebase](https://github.com/Shen
 | `name`   | Name of the map |
 | `area`   | Area of the map (Dobuita, Harbor...) |
 | `notes`  | Entry points and other notes of the Knowledgebase |
+| `loading` | Loading screens of the map (`sprite/<name>.gz`, in English; `<name>.spr` is the Japanese one), separated by commas, the one of its picture first (only `OP00` isn't in the order of the table: `ldopning` before `ld4dayaf`, "4 Days Later..."), from the table of the game that gives them by map ID (`1ST_READ.BIN` of the PAL version v1.001 at `0x0C2AAA58`: 85 entries of 12 bytes, the pointer to the map ID, the pointer to the file name and a value `0x80`, `0x100` or `0x200`, ended by the ID `9999`; the four dated screens `ld_0101`, `ld_1224`, `ld_1225` and `ld_1231` are before it). A map with several has them in the order of the table. Empty for the maps that the table doesn't have and for the IPAC blocks |
+| `camera` | The camera of the map (index in its `mapinfo.bin`, of the first scene that has it) from which its picture in the home screen is drawn, without its characters: the one whose image had the most detail and contrast, chosen once over the first 30 cameras of each map. `-` for a view of the whole map from above (some interiors with few cameras) |
 
 ## Shenmue1Characters.tsv
 
@@ -47,6 +49,20 @@ The rows up to Yutaka Koizumi come from the [Shenmue-Mods Knowledgebase](https:/
 | `wiki`   | Page of the character in the Neoseeker wiki |
 
 The files are UTF-8 (`jpname` has Japanese text).
+
+## Shenmue1Cutscenes.tsv
+
+Cutscenes of the maps of Shenmue I, generated from the game files by the test `cutscene_index` (with `SHENMUE_WRITE_INDEX=1`; without it, the test checks that the file matches the game files, but the subtitles). Those of the `SCEX` chunk of each `mapinfo.bin` and those that its scene program loads from its packages, once each: a cutscene found in several scenes with the same duration and characters is one row. Tab-separated, with a header row, in the order of the maps.
+
+| Column       | Description |
+|--------------|-------------|
+| `map`        | Map ID, the name of its folder in uppercase |
+| `scenes`     | Scenes whose map has the cutscene, separated by commas |
+| `cutscene`   | Number of the cutscene in the `SCEX` chunk, or the file that the program loads (e.g. `seqdata1.bin`) |
+| `folder`     | Package of a cutscene loaded by the program (e.g. `D0W0`), empty for those of the `SCEX` chunk |
+| `duration`   | Frames, 30 per second |
+| `characters` | IDs of its characters, separated by spaces |
+| `subtitle`   | First line of its English subtitles, in ASCII (the full-width punctuation and the ellipsis of the game font replaced), empty if it has none |
 
 ## Shenmue1GameFunctions.tsv
 

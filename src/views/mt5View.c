@@ -9,8 +9,12 @@
 #include "app/dialog.h"
 #include "app/settings.h"
 #include "core/file.h"
+#include "core/fileSystem.h"
 #include "core/log.h"
+#include "cutscene/cutscenePlayer.h"
+#include <math.h>
 #include "render/mt5Export.h"
+#include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "ui/freeCamera.h"
 #include "render/scene3D.h"
@@ -26,9 +30,11 @@ typedef struct {
     MT5Render_Model model;
     FreeCamera     camera;
     bool            fit;        // The camera is fitted to the model in the next draw, when the size of the view is known
+    bool            portrait;   // To the head and the shoulders (MT5View_Portrait)
     uint32_t        frame;
     float           frameTime;  // Time since the current frame was shown
     bool            paused;
+    IPAC_FileList   files;      // Of the package of a character, which its model and textures point into
 } MT5View_State;
 
 // Kept when another model is opened
@@ -44,6 +50,25 @@ static MT5View_Options g_options;
 static void ResetCamera(void) {
     FreeCamera_Reset(&g_view.camera, g_view.model.mesh.center, g_view.model.mesh.front, g_view.model.mesh.radius, SCENE3D_FOVY);
     g_view.fit = true;
+    g_view.portrait = false;
+}
+
+// The height under which the vertices are left out of a portrait: under the shoulders, as far under the head node as the
+// top of the model is over it, and a half more. Without a head, the top quarter of the model
+static float PortraitBottom(const Vector3* points, uint32_t count) {
+    float top = -INFINITY, bottom = INFINITY;
+    for (uint32_t i = 0; i < count; i++) {
+        top = fmaxf(top, points[i].y);
+        bottom = fminf(bottom, points[i].y);
+    }
+    MT5Pose_Body body;
+    const MT5Mesh* mesh = &g_view.model.mesh;
+    if (MT5Pose_FindBody(mesh, &body) && body.head >= 0 && mesh->pose != NULL) {
+        float head = mesh->pose[body.head].m13;
+        if (head < top && head > bottom)
+            return head - (top - head) * 1.5f;
+    }
+    return top - (top - bottom) * 0.25f;
 }
 
 static void FitCamera(Rectangle area) {
@@ -53,24 +78,40 @@ static void FitCamera(Rectangle area) {
     Vector3* points = MT5Render_InstanceVertices(&instance, 1, 0, &count);
     if (points == NULL)
         return;
+    if (g_view.portrait) {
+        float bottom = PortraitBottom(points, count);
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < count; i++) {
+            if (points[i].y >= bottom)
+                points[kept++] = points[i];
+        }
+        count = kept > 0 ? kept : count;
+    }
     FreeCamera_FitIn(&g_view.camera, points, count, area, Views_FreeArea(area));
     free(points);
+}
+
+bool MT5View_Portrait(void) {
+    if (!g_view.open)
+        return false;
+    ResetCamera();
+    g_view.portrait = true;
+    return true;
 }
 
 void MT5View_Close(void) {
     MT5Render_FreeModel(&g_view.model);
     MT5Render_Free(&g_view.render);
+    IPAC_FreeFiles(&g_view.files);
     memset(&g_view, 0, sizeof(g_view));
 }
 
-bool MT5View_Open(const char* filepath) {
-    MT5Render_Model model;
-    if (!MT5Render_LoadModel(filepath, &model))
-        return false;
-
+// Shows a loaded model, of the given path. files: those of its package, kept with it
+static bool Show(const char* path, MT5Render_Model model, IPAC_FileList files) {
     MT5View_Close();
-    snprintf(g_view.path, sizeof(g_view.path), "%s", filepath);
+    snprintf(g_view.path, sizeof(g_view.path), "%s", path);
     g_view.model = model;
+    g_view.files = files;
     MT5Render_Init(&g_view.render);
     if (model.mesh.hiddenNodes > 0)
         Log_Info("[MT5View_Open]: %u alternative meshes and invisible meshes are not shown\n", model.mesh.hiddenNodes);
@@ -81,6 +122,34 @@ bool MT5View_Open(const char* filepath) {
     FreeCamera_SetFly(&g_view.camera, g_options.fly);
     g_view.open = true;
     return true;
+}
+
+bool MT5View_Open(const char* filepath) {
+    MT5Render_Model model;
+    if (!MT5Render_LoadModel(filepath, &model))
+        return false;
+    return Show(filepath, model, (IPAC_FileList) { 0 });
+}
+
+bool MT5View_OpenCharacter(const char* sceneFolder, const char* id) {
+    IPAC_FileList files = { 0 };
+    char path[1024];
+    const IPAC_File* packed;
+    MT5Render_Model model;
+    bool loaded = false;
+    if (CutsceneModels_Human(sceneFolder, id, &files, path, sizeof(path), &packed))
+        loaded = packed != NULL ? MT5Render_LoadPackedModel(packed, &files, &model) : MT5Render_LoadModel(path, &model);
+    if (!loaded) {
+        IPAC_FreeFiles(&files);
+        return false;
+    }
+    // The model in its package: e.g. scene/01/stream/humans/FUKU/FUK_M.MT5
+    char shown[1024];
+    if (packed != NULL)
+        snprintf(shown, sizeof(shown), "%s/stream/humans/%s", sceneFolder, path);
+    else
+        snprintf(shown, sizeof(shown), "%s", path);
+    return Show(shown, model, files);
 }
 
 bool MT5View_IsOpen(void) {
@@ -202,6 +271,9 @@ void MT5View_ExportDialog(void) {
     // It opens in the folder of the last export, or in that of the model
     char folder[1024];
     snprintf(folder, sizeof(folder), "%s", lastFolder[0] != '\0' ? lastFolder : GetDirectoryPath(g_view.path));
+    // Not a folder of the installed game, nor of a package (a model of a character)
+    if (lastFolder[0] == '\0' && (FS_IsMounted(folder) || !DirectoryExists(folder)))
+        folder[0] = '\0';
 
     char outPath[DIALOG_PATH_SIZE];
     if (Dialog_Save(outPath, filters, 2, folder[0] != '\0' ? folder : NULL, name) == DIALOG_OK) {

@@ -18,4 +18,9 @@ uint8_t* AFS_LoadEntry(const char* filepath, uint32_t index, size_t* size, uint3
 // extracted: the one of the IDX file and the extension of its magic (e.g. "AKMI.pks"), ignoring the case
 bool AFS_FindFile(FS_File* afsFile, const char* filepath, const char* filename, uint32_t* offset, uint32_t* size);
 
+// The names of the entries of an AFS file that has an IDX file, as AFS_FindFile finds them (e.g. "AKMI.pks"), without the
+// empty or invalid entries. Returns count names of AFS_NAME_SIZE characters (to be freed with free), NULL if none
+#define AFS_NAME_SIZE 32
+char* AFS_ListNames(const char* filepath, uint32_t* count);
+
 #endif

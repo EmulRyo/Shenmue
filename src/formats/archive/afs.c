@@ -250,6 +250,36 @@ bool AFS_FindFile(FS_File* afsFile, const char* filepath, const char* filename, 
     return true;
 }
 
+char* AFS_ListNames(const char* filepath, uint32_t* count) {
+    *count = 0;
+    FS_File* afsFile = FS_Open(filepath);
+    if (afsFile == NULL)
+        return NULL;
+    uint32_t entryCount;
+    AFS_Entry* entries = LoadEntries(afsFile, &entryCount);
+    char (*names)[IDX_NAME_SIZE] = entryCount > 0 ? calloc(entryCount, IDX_NAME_SIZE) : NULL;
+    char* list = entryCount > 0 ? calloc(entryCount, AFS_NAME_SIZE) : NULL;
+    char idxPath[AFS_PATH_SIZE];
+    IdxPath(filepath, idxPath, sizeof(idxPath));
+    if (names != NULL && list != NULL && FS_FileExists(idxPath) && IDX_LoadEntryNames(idxPath, names, entryCount)) {
+        for (uint32_t i = 0; i < entryCount; i++) {
+            if (names[i][0] == '\0' || !IsValidEntry(afsFile, &entries[i]))
+                continue;
+            snprintf(list + (size_t)*count * AFS_NAME_SIZE, AFS_NAME_SIZE, "%.*s.%s", IDX_NAME_SIZE, names[i],
+                GetEntryExtension(afsFile, &entries[i]));
+            (*count)++;
+        }
+    }
+    free(entries);
+    free(names);
+    FS_Close(afsFile);
+    if (*count == 0) {
+        free(list);
+        return NULL;
+    }
+    return list;
+}
+
 uint8_t* AFS_LoadNamedEntry(const char* filepath, const char* name, size_t* size) {
     FS_File* afsFile = FS_Open(filepath);
     if (afsFile == NULL)

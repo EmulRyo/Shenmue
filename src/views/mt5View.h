@@ -11,6 +11,11 @@
 // Loads a model to show it, replacing the current one, with the same options (wireframe, back faces, fly mode). Returns
 // false if the file is not a valid model
 bool MT5View_Open(const char* filepath);
+// The same with the model of a character of the folder of a scene (e.g. .../scene/01), found as the cutscenes find it
+// (cutscene/cutscenePlayer.h, CutsceneModels_Human). Returns false if it has none
+bool MT5View_OpenCharacter(const char* sceneFolder, const char* id);
+// Frames the head and the shoulders of the open model, from its front (a portrait). Returns false if none is open
+bool MT5View_Portrait(void);
 void MT5View_Close(void);
 bool MT5View_IsOpen(void);
 // Handles the camera input (left drag: rotate, right/middle drag: pan, wheel: zoom, R: reset, W: wireframe, C: draw the

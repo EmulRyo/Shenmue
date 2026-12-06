@@ -266,6 +266,25 @@ bool MAPINFOView_Open(const char* filepath) {
     return true;
 }
 
+bool MAPINFOView_ShowLayer(const char* name, bool shown) {
+    for (int i = 0; i < LAYER_COUNT; i++) {
+        if (TextIsEqual(g_mapLayerNames[i], name)) {
+            g_mapOptions.layers[i] = shown;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MAPINFOView_LookFromCamera(uint32_t index) {
+    if (!g_map.open || index >= g_map.scene.file.cameraCount)
+        return false;
+    g_map.fit = false;
+    g_map.mapCamera = false;
+    FreeCamera_LookFrom(&g_map.camera, MapCamera(&g_map.scene.file.cameras[index]));
+    return true;
+}
+
 bool MAPINFOView_IsOpen(void) {
     return g_map.open;
 }

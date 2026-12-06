@@ -130,6 +130,20 @@ static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPA
     return NULL;
 }
 
+bool CutsceneModels_Human(const char* sceneFolder, const char* id, IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed) {
+    // Only the folder of the scene of a player is used, without a map
+    CutscenePlayer* player = calloc(1, sizeof(CutscenePlayer));
+    if (player == NULL)
+        return false;
+    snprintf(player->sceneFolder, sizeof(player->sceneFolder), "%s", sceneFolder);
+    const IPAC_FileList* textures = NULL;
+    bool human = false;
+    *packed = NULL;
+    bool found = HumanPackageModel(player, id, files, path, size, packed, &textures, &human, NULL) != NULL;
+    free(player);
+    return found;
+}
+
 // Model of a character in the CHRT scripts of a PKF/PKS pair (the PKF file and the PKS file of the same name), whose
 // files are then loaded into files. Returns the script where it was found (a file name of the package), NULL if none
 static const char* PackageScriptsModel(CutscenePlayer* player, const char* pkf, const char* id, IPAC_FileList* files, char* path, size_t size,

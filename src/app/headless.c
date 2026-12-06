@@ -12,10 +12,13 @@
 #include "app/dialog.h"
 #include "app/fileOpen.h"
 #include "app/headless.h"
+#include "app/thumbnails.h"
+#include "shell/shell.h"
 #include "shell/windowFrame.h"
 #include "views/views.h"
 #include "views/auth/authView.h"
 #include "views/mapinfo/mapinfoView.h"
+#include "views/mt5View.h"
 
 // The commands come from a script, then from the control pipe if there is one: each command of the pipe is answered
 // when it ends, after the frames it draws, with the errors and the output it gave, or "ok".
@@ -53,6 +56,8 @@ static struct {
     int     stepCount;
     int     stepIndex;
     const char* shot;   // Image to save at the end of this frame
+    int     thumbWidth, thumbHeight; // Of the shot, for a thumbnail; 0 for the whole window
+    int     thumbErrors;        // Errors at the last thumbnail: the next one is skipped if a command failed since
     bool    active;
     bool    pipe;       // The commands come from the control pipe after the script
     bool    replying;   // A command of the pipe is running, and its client waits for the reply
@@ -273,13 +278,85 @@ static bool RunCommand(int line, char* command, char* argument) {
         words[count++] = word;
     int button;
 
-    if (strcmp(command, "open") == 0)
+    if (strcmp(command, "open") == 0 && *argument != '\0')
         FileOpen_Open(argument);
+    // Without a file: the item selected in the home screen, at the next frame
+    else if (strcmp(command, "open") == 0) {
+        if (!Shell_HomeOpen())
+            Fail(line, "No item of the home screen is selected (see select)");
+    }
+    // Shows the tab, which reads the catalog, then makes the pictures
+    else if (strcmp(command, "thumbs") == 0 && count == 2) {
+        static const char* const kinds[] = { "maps", "characters", "cutscenes" };
+        static const CatalogKind values[] = { CATALOG_MAPS, CATALOG_CHARACTERS, CATALOG_CUTSCENES };
+        int kind = 0;
+        while (kind < 3 && strcmp(kinds[kind], words[0]) != 0)
+            kind++;
+        int made = kind < 3 && Shell_Home(words[0]) >= 0 ? Thumbnails_Make(values[kind], (uint32_t)atoi(words[1])) : -1;
+        if (made < 0)
+            Fail(line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes)", words[0]));
+        else {
+            const char* text = TextFormat("%d pictures asked", made);
+            printf("[Headless] %s\n", text);
+            fflush(stdout);
+            AddReply(text);
+        }
+    }
+    else if (strcmp(command, "home") == 0 && count == 1) {
+        int items = Shell_Home(words[0]);
+        if (items < 0)
+            Fail(line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes, sounds, files)", words[0]));
+        else {
+            const char* text = TextFormat("%d items", items);
+            printf("[Headless] Home %s: %s\n", words[0], text);
+            fflush(stdout);
+            AddReply(text);
+        }
+    }
+    else if (strcmp(command, "entry") == 0 && *argument != '\0') {
+        const char* name = Shell_HomeEntry(argument);
+        if (name == NULL)
+            Fail(line, TextFormat("The selected item isn't an archive with an entry %s", argument));
+        else {
+            printf("[Headless] Selected the entry %s\n", name);
+            fflush(stdout);
+            AddReply(name);
+        }
+    }
+    else if (strcmp(command, "select") == 0 && *argument != '\0') {
+        const char* title = Shell_HomeSelect(argument);
+        if (title == NULL)
+            Fail(line, TextFormat("Nothing of the home screen matches %s", argument));
+        else {
+            printf("[Headless] Selected %s\n", title);
+            fflush(stdout);
+            AddReply(title);
+        }
+    }
     else if (strcmp(command, "frames") == 0)
         g_script.wait = atoi(argument) > 0 ? atoi(argument) : 0;
     else if (strcmp(command, "shot") == 0) {
         AddStep(STEP_SHOT, 0, 0, 0, 1);
         g_script.steps[g_script.stepCount - 1].path = argument;
+    }
+    else if (strcmp(command, "close") == 0)
+        Views_CloseAll();
+    // The path is the rest of the line, which lives until the step runs (it can have spaces)
+    else if (strcmp(command, "thumb") == 0 && count >= 3 && atoi(words[0]) > 0 && atoi(words[1]) > 0) {
+        AddStep(STEP_SHOT, atoi(words[0]), atoi(words[1]), 0, 1);
+        g_script.steps[g_script.stepCount - 1].path = argument + (words[2] - copy);
+    }
+    // The scene folder is the rest of the line after the ID
+    else if (strcmp(command, "character") == 0 && count >= 2) {
+        const char* folder = argument + (words[1] - copy);
+        if (!MT5View_OpenCharacter(folder, words[0]))
+            Fail(line, TextFormat("No model of %s in %s", words[0], folder));
+        else
+            Views_CloseOthers(&MT5View_View);
+    }
+    else if (strcmp(command, "portrait") == 0) {
+        if (!MT5View_Portrait())
+            Fail(line, "No model is open");
     }
     else if (strcmp(command, "status") == 0)
         PrintStatus();
@@ -320,6 +397,15 @@ static bool RunCommand(int line, char* command, char* argument) {
             c += size > 0 ? size : 1;
         }
     }
+    // The name is the rest of the line after on or off
+    else if (strcmp(command, "layer") == 0 && count >= 2 && (strcmp(words[0], "on") == 0 || strcmp(words[0], "off") == 0)) {
+        if (!MAPINFOView_ShowLayer(argument + (words[1] - copy), strcmp(words[0], "on") == 0))
+            Fail(line, TextFormat("No layer %s in the map view", argument + (words[1] - copy)));
+    }
+    else if (strcmp(command, "mapcamera") == 0 && count == 1) {
+        if (!MAPINFOView_LookFromCamera((uint32_t)strtoul(words[0], NULL, 10)))
+            Fail(line, "No map is open, or it has no such camera");
+    }
     else if (strcmp(command, "camera") == 0 && count == 6) {
         Vector3 position = { (float)atof(words[0]), (float)atof(words[1]), (float)atof(words[2]) };
         if (!Views_Look(position, (Vector3) { (float)atof(words[3]), (float)atof(words[4]), (float)atof(words[5]) }))
@@ -356,7 +442,7 @@ static bool RunCommand(int line, char* command, char* argument) {
     else if (strcmp(command, "resize") == 0 && count >= 3) {
         g_script.shot = count > 3 ? words[3] : NULL;
         if (!WindowFrame_SimulateResize(atoi(words[0]), atoi(words[1]), atoi(words[2])))
-            Fail(line, "Only with --ui");
+            Fail(line, "The window has no title bar of its own");
         g_script.shot = NULL;
     }
     else if (strcmp(command, "dialog") == 0 && *argument != '\0')
@@ -391,7 +477,15 @@ static void RunStep(const Step* step) {
             g_input.character(g_input.window, (unsigned int)step->a);
         break;
     case STEP_SHOT:
+        // A thumbnail after a command that failed would be of what was open before
+        if (step->a > 0 && g_script.errors != g_script.thumbErrors) {
+            g_script.thumbErrors = g_script.errors;
+            Log_Info("[Headless] Skipped %s: a command failed before it\n", step->path);
+            break;
+        }
         g_script.shot = step->path;
+        g_script.thumbWidth = step->a;
+        g_script.thumbHeight = step->b;
         break;
     }
 }
@@ -404,12 +498,28 @@ void Headless_Capture(void) {
     Image image = LoadImageFromScreen();
     // Opaque, as on the screen: the alpha of the pixels drawn with blending isn't 255
     ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8);
+    // A thumbnail: the middle at its proportions, scaled down
+    if (g_script.thumbWidth > 0 && g_script.thumbHeight > 0 && image.width > 0 && image.height > 0) {
+        float aspect = (float)g_script.thumbWidth / (float)g_script.thumbHeight;
+        int width = image.width, height = image.height;
+        if ((float)width / (float)height > aspect)
+            width = (int)((float)height * aspect + 0.5f);
+        else
+            height = (int)((float)width / aspect + 0.5f);
+        ImageCrop(&image, (Rectangle) { (float)((image.width - width) / 2), (float)((image.height - height) / 2), (float)width, (float)height });
+        ImageResize(&image, g_script.thumbWidth, g_script.thumbHeight);
+    }
     if (ExportImage(image, g_script.shot))
         Log_Info("[Headless] Saved %s (%dx%d)\n", g_script.shot, image.width, image.height);
     else
         Fail(0, TextFormat("Can't save %s", g_script.shot));
     UnloadImage(image);
     g_script.shot = NULL;
+    g_script.thumbWidth = g_script.thumbHeight = 0;
+}
+
+bool Headless_Bare(void) {
+    return g_script.shot != NULL && g_script.thumbWidth > 0;
 }
 
 bool Headless_Update(void) {

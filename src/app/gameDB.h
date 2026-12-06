@@ -2,6 +2,7 @@
 #define __GAMEDB_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // The databases of the characters, of the maps and of the functions of the game called by the scene programs of Shenmue I
 // (resources/Shenmue1Characters.tsv, resources/Shenmue1Maps.tsv and resources/Shenmue1GameFunctions.tsv, embedded in the
@@ -14,6 +15,10 @@ typedef struct {
     const char* name;   // Empty for the characters without a name
     const char* area;
     const char* place;
+    const char* jpname; // Japanese name, empty if unknown
+    const char* maps;   // IDs of the maps where it is found, separated by commas, empty if unknown
+    const char* scenes; // Scenes (discs) where it is found, e.g. "01,02,03", empty if unknown
+    const char* wiki;   // Address of its page in a wiki of the game, empty if none
 } GameDB_Character;
 
 typedef struct {
@@ -21,7 +26,30 @@ typedef struct {
     const char* ipac;   // For the maps stored in an IPAC block of another map, empty otherwise
     const char* name;
     const char* area;
+    const char* scenes; // Scenes (discs) where it is found, e.g. "01,02,03"
+    const char* notes;  // Empty if none
+    const char* loading; // Its loading screens (sprite/<name>.spr), the first the usual one, separated by commas, empty
+                         // if none
+    int         camera; // The camera of the map (an index of its cameras) that shows it best, for its picture; -1 for
+                        // the view of the whole map
 } GameDB_Map;
+
+// A cutscene of a map (resources/Shenmue1Cutscenes.tsv, written by the test cutscene_index): one of the SCEX chunk of its
+// mapinfo.bin, or one that its program loads
+typedef struct {
+    const char* map;        // ID, e.g. "D000"
+    const char* scenes;     // Scenes (discs) that have it, e.g. "01,02,03"
+    const char* cutscene;   // The number of the SCEX chunk, or the file that the program loads (e.g. "seqdata1.bin")
+    const char* folder;     // Package of one that the program loads (e.g. "D0W0"), empty for one of the SCEX chunk
+    unsigned    duration;   // Frames, 30 per second
+    const char* characters; // IDs, separated by spaces
+    const char* subtitle;   // Its first line, in ASCII, empty if it has none
+} GameDB_Cutscene;
+
+// All the characters, all the maps and all the cutscenes, in the order of the files
+const GameDB_Character* GameDB_Characters(size_t* count);
+const GameDB_Map* GameDB_Maps(size_t* count);
+const GameDB_Cutscene* GameDB_Cutscenes(size_t* count);
 
 // NULL if the ID isn't in the database
 const GameDB_Character* GameDB_FindCharacter(const char* id);

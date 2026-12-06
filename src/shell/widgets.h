@@ -22,6 +22,16 @@ namespace Ui {
 #define GLYPH_RESTORE   u8"\uE148"
 #define GLYPH_TIMELINE  u8"\uE4C8"
 #define GLYPH_EXTRACT   u8"\uE2CC"
+#define GLYPH_HOME      u8"\uE0F5"
+#define GLYPH_MAP       u8"\uE110"
+#define GLYPH_FILE      u8"\uE0C0"
+#define GLYPH_CHARACTERS u8"\uE1A4"
+#define GLYPH_CUTSCENE  u8"\uE29B"
+#define GLYPH_MUSIC     u8"\uE122"
+#define GLYPH_PLAY      u8"\uE13C"
+#define GLYPH_FOLDER    u8"\uE0D7"
+#define GLYPH_COLLAPSED u8"\uE06F"
+#define GLYPH_EXPANDED  u8"\uE06D"
 
 struct Theme {
     ImVec4  accent;

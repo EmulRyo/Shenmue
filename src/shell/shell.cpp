@@ -12,6 +12,7 @@
 #include "app/appActions.h"
 #include "shell/actions.h"
 #include "shell/glass.h"
+#include "shell/home.h"
 #include "shell/shell.h"
 #include "shell/shellModel.h"
 #include "shell/shellUi.h"
@@ -22,6 +23,7 @@
 extern "C" {
 #include "app/fileOpen.h"
 #include "app/gameInstall.h"
+#include "app/headless.h"
 #include "app/recentFiles.h"
 #include "app/settings.h"
 #include "app/tadBatch.h"
@@ -29,6 +31,7 @@ extern "C" {
 #include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tooltip.h"
+#include "views/views.h"
 void Views_Toolbar(void);
 }
 
@@ -49,7 +52,7 @@ static const ImVec4 g_accents[] = {
 
 // Chosen in the menu or with a key, done at the start of the next frame: the dialogs stop it, and what they open changes the
 // view being drawn
-typedef enum { COMMAND_NONE, COMMAND_OPEN, COMMAND_RECENT, COMMAND_EXPORT, COMMAND_GAME, COMMAND_EXTRACT } Command;
+typedef enum { COMMAND_NONE, COMMAND_OPEN, COMMAND_RECENT, COMMAND_EXPORT, COMMAND_GAME, COMMAND_EXTRACT, COMMAND_HOME, COMMAND_HOME_OPEN } Command;
 
 enum { TAB_CUTSCENES, TAB_CHARACTERS, TAB_DETAILS };
 
@@ -142,6 +145,8 @@ static void KeepPlacement(void) {
 }
 
 void Shell_Shutdown(void) {
+    Home_Wait();
+    Home_Unload();
     Glass_Unload();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
@@ -264,6 +269,8 @@ static void Menu(ImVec2 position) {
         Input_SetTyping();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             ImGui::CloseCurrentPopup();
+        if (MenuItem("home", GLYPH_HOME, "Home", "Ctrl+H", "Close the file and go back to the catalog of the game", ShellModel_OpenView() != nullptr))
+            g_shell.command = COMMAND_HOME;
         if (MenuItem("open", GLYPH_OPEN, "Open...", "Ctrl+O", nullptr))
             g_shell.command = COMMAND_OPEN;
         const char* exported = AppActions_ExportName();
@@ -361,6 +368,11 @@ static void TitleBar(ImVec2 display, bool map, bool scene) {
         ImGui::OpenPopup("menu");
     Menu(ImVec2(S(MARGIN), height));
     ImGui::SameLine(0.0f, S(2.0f));
+    if (ShellModel_OpenView() != nullptr) {
+        if (Ui::IconButton("home", GLYPH_HOME, button, "Home (Ctrl+H)"))
+            g_shell.command = COMMAND_HOME;
+        ImGui::SameLine(0.0f, S(2.0f));
+    }
     if (Actions::Back(button))
         ImGui::SameLine(0.0f, S(2.0f));
     if (ShellModel_HasList()) {
@@ -738,17 +750,6 @@ static void PlaybackBar(ImVec2 position, ImVec2 size, ImTextureID blurred, float
     Ui::EndPanel();
 }
 
-// Without an open file
-static void Welcome(ImVec2 display) {
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    ImU32 top = IM_COL32(30, 34, 40, 255), bottom = IM_COL32(16, 17, 20, 255);
-    draw->AddRectFilledMultiColor(ImVec2(0.0f, 0.0f), display, top, top, bottom, bottom);
-    ImVec2 center(display.x * 0.5f, display.y * 0.5f);
-    Ui::TextCentered(draw, Ui::fontBold, 34.0f, ImVec2(center.x, center.y - S(34.0f)), Ui::Color(Ui::theme.text), "Shenmue");
-    Ui::TextCentered(draw, Ui::fontText, 15.0f, ImVec2(center.x, center.y + S(4.0f)), Ui::Color(Ui::theme.muted),
-        "Open a file with the menu, or drop it here");
-}
-
 static void Shortcuts(void) {
     ImGuiIO& io = ImGui::GetIO();
     if (io.WantTextInput || g_shell.settings || !IsControlDown())
@@ -759,6 +760,8 @@ static void Shortcuts(void) {
         g_shell.command = COMMAND_EXPORT;
     if (ImGui::IsKeyPressed(ImGuiKey_B, false))
         g_kept.left = g_kept.right = !(g_kept.left || g_kept.right);
+    if (ImGui::IsKeyPressed(ImGuiKey_H, false) && ShellModel_OpenView() != nullptr)
+        g_shell.command = COMMAND_HOME;
 }
 
 static void RunCommand(void) {
@@ -770,10 +773,16 @@ static void RunCommand(void) {
         FileOpen_Open(g_shell.recent);
     else if (command == COMMAND_EXPORT)
         AppActions_Export();
-    else if (command == COMMAND_GAME)
+    else if (command == COMMAND_GAME) {
+        Home_Wait();
         AppActions_ChooseGame();
+    }
     else if (command == COMMAND_EXTRACT)
         AppActions_ExtractTAD();
+    else if (command == COMMAND_HOME)
+        Views_CloseAll();
+    else if (command == COMMAND_HOME_OPEN)
+        Home_Open();
 }
 
 // The actions of the open view, which are shown by the panels. They can change the open view
@@ -894,21 +903,30 @@ void Shell_Draw(void) {
     TitleBar(display, map, scene);
     ImGui::PopStyleVar();
     Panels(display, map, scene, scene ? TextureId(Glass_Texture(width, height)) : 0);
+    // Without an open file, the catalog of the game
+    if (ShellModel_OpenView() == nullptr) {
+        HomeRequest request = Home_Draw(display, S(TITLE_HEIGHT));
+        if (request != HOME_NONE && g_shell.command == COMMAND_NONE)
+            g_shell.command = request == HOME_OPEN ? COMMAND_HOME_OPEN : request == HOME_CHOOSE_GAME ? COMMAND_GAME : COMMAND_OPEN;
+    }
     SettingsPanel(display);
 
-    // The scene, under the interface
+    // The scene, under the interface; alone in the whole window for a thumbnail of the headless mode
+    bool bare = Headless_Bare();
     ShellModel_Insets insets = { TITLE_HEIGHT, g_shell.leftCover, g_shell.rightCover, (OPTIONS_WIDTH + MARGIN) * g_shell.right, g_shell.barHeight };
-    bool open = ShellModel_DrawView(&insets);
-    if (!open)
-        Welcome(display);
-    Tooltip_Draw();
+    if (bare)
+        insets = ShellModel_Insets {};
+    ShellModel_DrawView(&insets);
+    if (!bare)
+        Tooltip_Draw();
     rlDrawRenderBatchActive();
-    if (scene) {
+    if (scene && !bare) {
         Glass_Capture(width, height);
         if (g_shell.coverFrames > 0 && --g_shell.coverFrames == 0)
             g_shell.cover = Glass_SaveCover(COVER_WIDTH, COVER_HEIGHT);
     }
     ImGui::Render();
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    if (!bare)
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
     Input_EndFrame();
 }
