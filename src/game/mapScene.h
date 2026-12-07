@@ -185,6 +185,10 @@ const char* MapSceneDate_MonthName(int month);
 const char* MapSceneDate_EventsText(uint8_t events, bool shortNames);
 void MapSceneDate_FindVariants(MapScene* scene);
 void MapSceneDate_Set(MapScene* scene, WEATHER_Date date);
+// Sets the date and its hour (the last hour of the view at or before it, the first one if none)
+void MapSceneDate_SetWithHour(MapScene* scene, WEATHER_Date date);
+// Back to the date of the first map (MapSceneDate_Init), as at the start
+void MapSceneDate_Reset(MapScene* scene);
 void MapSceneDate_Init(MapScene* scene);
 void MapSceneDate_Move(MapScene* scene, int days);
 void MapSceneDate_NextHour(MapScene* scene);

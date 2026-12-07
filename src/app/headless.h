@@ -32,6 +32,8 @@
 //   character <id> <scene>         Opens the model of a character as the cutscenes load it (scene: e.g. .../scene/01)
 //   portrait                       Frames the head and the shoulders of the open model
 //   mapcamera <n>                  Moves the free camera of the open map to its camera n (in the order of the file)
+//   date <yyyy-mm-dd> <hh:mm>      Shows the open map at a date and an hour (of those of the view), and waits for its
+//                                  program; "date off" without date, "date default" at the date of the start
 //   layer <on|off> <name>          Shows or hides a layer of the map view, by its name in the tree (e.g. Characters)
 //   status                         Prints the fields of the status bar
 //   move <x> <y>                   Moves the mouse (draw some frames after it to see a tooltip)

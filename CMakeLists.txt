@@ -59,6 +59,8 @@ set_target_properties(Shenmue PROPERTIES
     CXX_STANDARD 17
     VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}")
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Shenmue)
+# The Debug builds edit some tables of the sources (e.g. the view of the picture of each map)
+target_compile_definitions(Shenmue PRIVATE $<$<CONFIG:Debug>:SHENMUE_RESOURCES="${CMAKE_SOURCE_DIR}/resources">)
 
 target_sources(Shenmue PRIVATE ${SRC} ${IMGUI})
 # GLFW of raylib: the headless mode gives the input to the callbacks of the window

@@ -12,6 +12,7 @@
 #include "app/settings.h"
 #include "core/log.h"
 #include "app/gameDB.h"
+#include "app/thumbnails.h"
 #include "core/text.h"
 #include "formats/map/mapinfo.h"
 #include "formats/map/weather.h"
@@ -285,6 +286,22 @@ bool MAPINFOView_LookFromCamera(uint32_t index) {
     return true;
 }
 
+bool MAPINFOView_SetDate(const WEATHER_Date* date, bool atDate) {
+    if (!g_map.open)
+        return false;
+    g_mapOptions.scene.date = atDate;
+    if (!atDate || !g_map.scene.hasDate)
+        return true;
+    if (date != NULL)
+        MapSceneDate_SetWithHour(&g_map.scene, *date);
+    else
+        MapSceneDate_Reset(&g_map.scene);
+    // The emulation of the program at the date, which the next frames show
+    while (MapDate_HasProgram() && (MapDate_Display(), MapDate_Busy() || !MapDate_Current()))
+        WaitTime(0.002);
+    return true;
+}
+
 bool MAPINFOView_IsOpen(void) {
     return g_map.open;
 }
@@ -490,6 +507,26 @@ void MAPINFOView_Toolbar(void) {
         g_map.mapCamera = mode == 1;
     }
     Toolbar_Disable(false);
+#ifdef SHENMUE_RESOURCES
+    // Debug builds: the view of the free camera and the date become those of the picture of the map, in the table of the
+    // sources
+    const GameDB_Map* map = GameDB_MapOfFile(g_map.scene.filename);
+    Toolbar_Disable(map == NULL || g_map.mapCamera);
+    if (Toolbar_Button(ICON_FILETYPE_IMAGE, "Thumbnail", "Use this view and this date for the picture of the map (Shenmue1Maps.tsv)",
+        0)) {
+        Camera3D view = FreeCamera_Camera3D(&g_map.camera);
+        float values[6] = { view.position.x, view.position.y, view.position.z, view.target.x, view.target.y, view.target.z };
+        GameDB_MapDate viewDate = !g_map.scene.hasDate ? GAMEDB_DATE_DEFAULT : g_mapOptions.scene.date ? GAMEDB_DATE_AT :
+            GAMEDB_DATE_OFF;
+        bool saved = GameDB_SaveMapView(map, values, viewDate, &g_mapOptions.scene.gameDate, SHENMUE_RESOURCES "/Shenmue1Maps.tsv");
+        if (saved) {
+            Log_Info("[Map]: View of the picture of %s%s%s saved\n", map->id, map->ipac[0] != '\0' ? " " : "", map->ipac);
+            // Made again when the home screen is shown
+            Thumbnails_Changed();
+        }
+    }
+    Toolbar_Disable(false);
+#endif
     Toolbar_Section("Show");
     Toolbar_Toggle(ICON_TEXT_A, "Labels", "Names of the characters and cameras", KEY_L, &g_mapOptions.labels);
     // The group 0 of the LGHT chunk: its ambient color and its point lights, else a light from the camera. The exteriors are

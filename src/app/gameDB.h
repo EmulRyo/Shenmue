@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "formats/map/weather.h"
 
 // The databases of the characters, of the maps and of the functions of the game called by the scene programs of Shenmue I
 // (resources/Shenmue1Characters.tsv, resources/Shenmue1Maps.tsv and resources/Shenmue1GameFunctions.tsv, embedded in the
@@ -21,6 +22,13 @@ typedef struct {
     const char* wiki;   // Address of its page in a wiki of the game, empty if none
 } GameDB_Character;
 
+// The date at which the picture of a map shows it
+typedef enum {
+    GAMEDB_DATE_DEFAULT,    // That of the start (the first ordinary day of the weather, at 10:00)
+    GAMEDB_DATE_AT,         // GameDB_Map.date
+    GAMEDB_DATE_OFF,        // Without date: the models that the program doesn't change
+} GameDB_MapDate;
+
 typedef struct {
     const char* id;
     const char* ipac;   // For the maps stored in an IPAC block of another map, empty otherwise
@@ -30,8 +38,10 @@ typedef struct {
     const char* notes;  // Empty if none
     const char* loading; // Its loading screens (sprite/<name>.spr), the first the usual one, separated by commas, empty
                          // if none
-    int         camera; // The camera of the map (an index of its cameras) that shows it best, for its picture; -1 for
-                        // the view of the whole map
+    bool        hasView; // The view of its picture is chosen, else it is the view of the whole map
+    float       view[6]; // Position and target of the camera of its picture
+    GameDB_MapDate viewDate; // The date at which its picture shows it
+    WEATHER_Date date;  // For GAMEDB_DATE_AT
 } GameDB_Map;
 
 // A cutscene of a map (resources/Shenmue1Cutscenes.tsv, written by the test cutscene_index): one of the SCEX chunk of its
@@ -87,5 +97,10 @@ const GameDB_Map* GameDB_FindMap(const char* id, const char* ipac);
 // The map of a file of its folder (e.g. scene/01/d000/mapinfo.bin is D000), or of the folder of an IPAC block of its
 // folder (scene/02/mfsy/alpha/mapinfo.bin is the block ALPHA of MFSY). NULL if it isn't in the database
 const GameDB_Map* GameDB_MapOfFile(const char* path);
+// Sets the view of the picture of a map (position and target) and its date (date used for GAMEDB_DATE_AT), and writes
+// them in the table of the maps at tsvPath (resources/Shenmue1Maps.tsv of the sources), which the build embeds. Returns
+// false if the file can't be written
+bool GameDB_SaveMapView(const GameDB_Map* map, const float view[6], GameDB_MapDate viewDate, const WEATHER_Date* date,
+    const char* tsvPath);
 
 #endif

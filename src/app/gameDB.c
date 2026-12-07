@@ -99,7 +99,37 @@ static void LoadCharacters(void) {
     }
 }
 
-// id, ipac, scenes, name, area, notes, loading, camera
+#define GAMEDB_MAP_VIEW_COLUMN  7
+
+// The view of the picture of a map: "x,y,z,tx,ty,tz", position and target, then its date: ",1986-12-02 10:00",
+// ",nodate" without date, nothing for that of the start
+static void ReadView(const char* text, GameDB_Map* map) {
+    float* view = map->view;
+    int end = 0;
+    map->hasView = sscanf(text, "%f,%f,%f,%f,%f,%f%n", &view[0], &view[1], &view[2], &view[3], &view[4], &view[5], &end) == 6;
+    map->viewDate = GAMEDB_DATE_DEFAULT;
+    if (!map->hasView || text[end] != ',')
+        return;
+    WEATHER_Date* date = &map->date;
+    if (strcmp(text + end + 1, "nodate") == 0)
+        map->viewDate = GAMEDB_DATE_OFF;
+    else if (sscanf(text + end + 1, "%d-%d-%d %d:%d", &date->year, &date->month, &date->day, &date->hour, &date->minute) == 5)
+        map->viewDate = GAMEDB_DATE_AT;
+}
+
+// The cell of the view of a map (see ReadView)
+static void WriteView(const GameDB_Map* map, char* cell, size_t size) {
+    const float* view = map->view;
+    int length = snprintf(cell, size, "%.3f,%.3f,%.3f,%.3f,%.3f,%.3f", view[0], view[1], view[2], view[3], view[4], view[5]);
+    const WEATHER_Date* date = &map->date;
+    if (map->viewDate == GAMEDB_DATE_OFF)
+        snprintf(cell + length, size - length, ",nodate");
+    else if (map->viewDate == GAMEDB_DATE_AT)
+        snprintf(cell + length, size - length, ",%04d-%02d-%02d %02d:%02d", date->year, date->month, date->day, date->hour,
+            date->minute);
+}
+
+// id, ipac, scenes, name, area, notes, loading, view
 static void LoadMaps(void) {
     Table table;
     if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 8, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
@@ -108,9 +138,9 @@ static void LoadMaps(void) {
     }
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
-        // "-" for the view of the whole map, and the first camera if empty
-        int camera = strcmp(cells[7], "-") == 0 ? -1 : atoi(cells[7]);
-        g_maps[g_mapCount++] = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6], camera };
+        GameDB_Map* map = &g_maps[g_mapCount++];
+        *map = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6] };
+        ReadView(cells[GAMEDB_MAP_VIEW_COLUMN], map);
     }
 }
 
@@ -274,4 +304,96 @@ const GameDB_Map* GameDB_MapOfFile(const char* path) {
     }
     const GameDB_Map* map = GameDB_FindMap(folders[1], folders[0]);
     return map != NULL ? map : GameDB_FindMap(folders[0], NULL);
+}
+
+// Whether a line of the table of the maps is the row of a map: its cells id and ipac
+static bool IsMapRow(const char* line, const char* end, const GameDB_Map* map) {
+    char cells[2][64] = { "", "" };
+    const char* cell = line;
+    for (int c = 0; c < 2 && cell < end; c++) {
+        const char* tab = memchr(cell, '\t', end - cell);
+        const char* cellEnd = tab != NULL ? tab : end;
+        snprintf(cells[c], sizeof(cells[c]), "%.*s", (int)(cellEnd - cell), cell);
+        cell = cellEnd + 1;
+    }
+    return Text_EqualsIgnoreCase(cells[0], map->id) && Text_EqualsIgnoreCase(cells[1], map->ipac);
+}
+
+bool GameDB_SaveMapView(const GameDB_Map* map, const float view[6], GameDB_MapDate viewDate, const WEATHER_Date* date,
+    const char* tsvPath) {
+    if (map < g_maps || map >= g_maps + g_mapCount || (viewDate == GAMEDB_DATE_AT && date == NULL))
+        return false;
+    GameDB_Map* edited = &g_maps[map - g_maps];
+    memcpy(edited->view, view, sizeof(edited->view));
+    edited->hasView = true;
+    edited->viewDate = viewDate;
+    if (viewDate == GAMEDB_DATE_AT)
+        edited->date = *date;
+    // The file of the sources, not a file of the game
+    FILE* file = fopen(tsvPath, "rb");
+    if (file == NULL) {
+        Log_Error("[GameDB]: Can't read %s\n", tsvPath);
+        return false;
+    }
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    char* text = size > 0 ? malloc((size_t)size) : NULL;
+    char* output = size > 0 ? malloc((size_t)size + 256) : NULL;
+    bool read = text != NULL && output != NULL && fread(text, 1, (size_t)size, file) == (size_t)size;
+    fclose(file);
+    if (!read) {
+        Log_Error("[GameDB]: Can't read %s\n", tsvPath);
+        free(text);
+        free(output);
+        return false;
+    }
+    char cell[160];
+    WriteView(edited, cell, sizeof(cell));
+    size_t length = 0;
+    bool found = false;
+    const char* textEnd = text + size;
+    for (const char* line = text; line < textEnd;) {
+        const char* newline = memchr(line, '\n', textEnd - line);
+        const char* next = newline != NULL ? newline + 1 : textEnd;
+        // The contents, without the line end, kept as it is (CRLF or LF)
+        const char* end = newline != NULL ? newline : textEnd;
+        if (end > line && end[-1] == '\r')
+            end--;
+        if (!found && line != text && IsMapRow(line, end, map)) {
+            found = true;
+            // The cells before the view, the missing ones added, the view, then those after it
+            const char* start = line;
+            int tabs = 0;
+            while (start < end && tabs < GAMEDB_MAP_VIEW_COLUMN) {
+                if (*start++ == '\t')
+                    tabs++;
+            }
+            memcpy(output + length, line, start - line);
+            length += start - line;
+            for (; tabs < GAMEDB_MAP_VIEW_COLUMN; tabs++)
+                output[length++] = '\t';
+            memcpy(output + length, cell, strlen(cell));
+            length += strlen(cell);
+            const char* after = memchr(start, '\t', end - start);
+            line = after != NULL ? after : end;
+        }
+        memcpy(output + length, line, next - line);
+        length += next - line;
+        line = next;
+    }
+    free(text);
+    if (!found) {
+        Log_Error("[GameDB]: No row of %s %s in %s\n", map->id, map->ipac, tsvPath);
+        free(output);
+        return false;
+    }
+    file = fopen(tsvPath, "wb");
+    bool written = file != NULL && fwrite(output, 1, length, file) == length;
+    if (file != NULL)
+        fclose(file);
+    free(output);
+    if (!written)
+        Log_Error("[GameDB]: Can't write %s\n", tsvPath);
+    return written;
 }

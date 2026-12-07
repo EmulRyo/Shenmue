@@ -337,7 +337,7 @@ static ImVector<Screen> g_screenList;           // Loaded, to unload them
 static ImGuiStorage g_screens;                  // By name: index in g_screenList + 1, or -1 if it can't be loaded
 static int g_loads;                             // Pictures loaded in this frame
 
-static void UnloadThumbs(void) {
+static void UnloadPictures(void) {
     for (int k = 0; k < CATALOG_KINDS; k++) {
         for (const Thumb& thumb : g_thumbs[k]) {
             if (thumb.texture != 0)
@@ -345,6 +345,10 @@ static void UnloadThumbs(void) {
         }
         g_thumbs[k].clear();
     }
+}
+
+static void UnloadThumbs(void) {
+    UnloadPictures();
     for (const Screen& screen : g_screenList) {
         for (const ScreenSize& sized : screen.sized) {
             if (sized.texture != 0)
@@ -1014,6 +1018,12 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
     if (!UpdateCatalog(&ready))
         return Welcome(display, top);
     g_loads = 0;
+    // A picture changed (the view of a map was saved): those shown are loaded again
+    static unsigned version;
+    if (version != Thumbnails_Version()) {
+        version = Thumbnails_Version();
+        UnloadPictures();
+    }
     // The pictures of the catalog, those of the tab shown first
     if (ready)
         Thumbnails_Start(g_tabs[g_home.tab].kind);

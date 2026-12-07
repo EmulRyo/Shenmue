@@ -406,6 +406,17 @@ static bool RunCommand(int line, char* command, char* argument) {
         if (!MAPINFOView_LookFromCamera((uint32_t)strtoul(words[0], NULL, 10)))
             Fail(line, "No map is open, or it has no such camera");
     }
+    // The date of the open map: "date 1986-12-02 10:00", "date off" (without date) or "date default" (as at the start)
+    else if (strcmp(command, "date") == 0 && count >= 1) {
+        WEATHER_Date date = { 0 };
+        bool off = strcmp(words[0], "off") == 0, byDefault = strcmp(words[0], "default") == 0;
+        bool valid = off || byDefault || (count == 2 && sscanf(words[0], "%d-%d-%d", &date.year, &date.month, &date.day) == 3 &&
+            sscanf(words[1], "%d:%d", &date.hour, &date.minute) == 2);
+        if (!valid)
+            Fail(line, "Use date <yyyy-mm-dd> <hh:mm>, date off or date default");
+        else if (!MAPINFOView_SetDate(off || byDefault ? NULL : &date, !off))
+            Fail(line, "No map is open");
+    }
     else if (strcmp(command, "camera") == 0 && count == 6) {
         Vector3 position = { (float)atof(words[0]), (float)atof(words[1]), (float)atof(words[2]) };
         if (!Views_Look(position, (Vector3) { (float)atof(words[3]), (float)atof(words[4]), (float)atof(words[5]) }))

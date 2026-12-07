@@ -23,6 +23,9 @@ void MAPINFOView_Close(void);
 bool MAPINFOView_IsOpen(void);
 // Moves the free camera to a camera of the map (an index of its cameras). Returns false if there is none
 bool MAPINFOView_LookFromCamera(uint32_t index);
+// Shows the open map at a date and its hour (NULL for the date of the first map, as at the start), or without date if
+// not atDate, and waits for the emulation of its program. Returns false if no map is open
+bool MAPINFOView_SetDate(const WEATHER_Date* date, bool atDate);
 // Shows or hides a layer of the tree by its name (e.g. "Characters"). Returns false if there is none
 bool MAPINFOView_ShowLayer(const char* name, bool shown);
 // Handles the input (click on the list: select a camera, light, character or door, V: free/map camera, mouse on the scene:

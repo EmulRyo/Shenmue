@@ -25,6 +25,7 @@ static struct {
     char    root[1024];     // The catalog of the folder
     char    folder[1024];   // Of its pictures, empty if there is none
     bool    started;        // For the catalog
+    unsigned version;       // Changes with a picture (Thumbnails_Changed)
 #ifdef _WIN32
     HANDLE  process;
 #else
@@ -105,6 +106,24 @@ bool Thumbnails_Path(CatalogKind kind, const CatalogItem* item, char* path, size
         // Its folder in the game, e.g. scene_01_d000_mapinfo.bin
         Append(name, sizeof(name), "map_");
         Append(name, sizeof(name), strncmp(item->path, root, rootLength) == 0 ? item->path + rootLength + 1 : item->path);
+        // Made again when its view or its date changes
+        if (item->map != NULL && item->map->hasView) {
+            const GameDB_Map* map = item->map;
+            const WEATHER_Date* date = &map->date;
+            int dateValues[6] = { map->viewDate, 0, 0, 0, 0, 0 };
+            if (map->viewDate == GAMEDB_DATE_AT) {
+                int values[5] = { date->year, date->month, date->day, date->hour, date->minute };
+                memcpy(dateValues + 1, values, sizeof(values));
+            }
+            uint32_t hash = 2166136261u;
+            const uint8_t* bytes = (const uint8_t*)map->view;
+            for (size_t b = 0; b < sizeof(map->view); b++)
+                hash = (hash ^ bytes[b]) * 16777619u;
+            bytes = (const uint8_t*)dateValues;
+            for (size_t b = 0; b < sizeof(dateValues); b++)
+                hash = (hash ^ bytes[b]) * 16777619u;
+            snprintf(name + strlen(name), sizeof(name) - strlen(name), "_%08x", hash);
+        }
         break;
     case CATALOG_CHARACTERS:
         Append(name, sizeof(name), "chr_");
@@ -141,11 +160,20 @@ static bool AddItem(FILE* script, CatalogKind kind, const CatalogItem* item, con
         return false;
     int scene = FirstScene(item);
     if (kind == CATALOG_MAPS) {
-        // The best camera, else the first one, else the view of the whole map
-        int camera = item->map != NULL ? item->map->camera : 0;
+        // Its chosen view and date, else the view of the whole map at the date of the start
         fprintf(script, "close\nopen %s\nframes 4\n", item->path);
-        if (camera >= 0)
-            fprintf(script, "mapcamera %d\nframes 2\n", camera);
+        const GameDB_Map* map = item->map;
+        GameDB_MapDate viewDate = map != NULL && map->hasView ? map->viewDate : GAMEDB_DATE_DEFAULT;
+        if (viewDate == GAMEDB_DATE_AT)
+            fprintf(script, "date %04d-%02d-%02d %02d:%02d\n", map->date.year, map->date.month, map->date.day, map->date.hour,
+                map->date.minute);
+        else
+            fprintf(script, "date %s\n", viewDate == GAMEDB_DATE_OFF ? "off" : "default");
+        if (map != NULL && map->hasView) {
+            const float* view = map->view;
+            fprintf(script, "camera %.3f %.3f %.3f %.3f %.3f %.3f\n", view[0], view[1], view[2], view[3], view[4], view[5]);
+        }
+        fprintf(script, "frames 2\n");
         fprintf(script, "thumb %d %d %s\n", THUMBNAILS_WIDTH, THUMBNAILS_HEIGHT, png);
         *lastMap = NULL;
     }
@@ -270,6 +298,15 @@ void Thumbnails_Start(CatalogKind first) {
         Log_Info("[Thumbnails]: Making %u pictures in %s\n", asked, g_thumbs.folder);
     else
         Log_Error("[Thumbnails]: Can't start the application that makes the pictures\n");
+}
+
+void Thumbnails_Changed(void) {
+    g_thumbs.started = false;
+    g_thumbs.version++;
+}
+
+unsigned Thumbnails_Version(void) {
+    return g_thumbs.version;
 }
 
 int Thumbnails_Make(CatalogKind kind, uint32_t count) {

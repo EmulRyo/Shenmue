@@ -79,6 +79,21 @@ void MapSceneDate_Init(MapScene* scene) {
 
 #define MAPINFODATE_HOURS (int)(sizeof(g_hours) / sizeof(g_hours[0]))
 
+void MapSceneDate_SetWithHour(MapScene* scene, WEATHER_Date date) {
+    int hour = 0;
+    for (int h = 0; h < MAPINFODATE_HOURS; h++) {
+        if (g_hours[h][0] * 60 + g_hours[h][1] <= date.hour * 60 + date.minute)
+            hour = h;
+    }
+    scene->options->hour = hour;
+    MapSceneDate_Set(scene, date);
+}
+
+void MapSceneDate_Reset(MapScene* scene) {
+    scene->options->dateSet = false;
+    MapSceneDate_Init(scene);
+}
+
 void MapSceneDate_NextHour(MapScene* scene) {
     scene->options->hour = (scene->options->hour + 1) % MAPINFODATE_HOURS;
     MapSceneDate_Set(scene, scene->options->gameDate);
