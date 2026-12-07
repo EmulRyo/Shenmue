@@ -560,10 +560,10 @@ static void Cover(const Thumb& thumb, ImVec2 min, ImVec2 max, ImVec2* uvMin, ImV
     }
 }
 
-// The picture of an item over its placeholder, fading in when it is loaded; for a map, its loading screen over it, which
-// fades out with reveal (the mouse over the card)
+// The picture of an item over its placeholder, fading in when it is loaded; for a map with a reveal (the picture of the
+// panel of details), its loading screen over it, which fades out as reveal goes to 1 (the mouse over it)
 static void Picture(ImDrawList* draw, int tab, uint32_t index, const CatalogItem& item, ImVec2 min, ImVec2 max, float rounding,
-    float lift, float reveal) {
+    float lift, const float* reveal) {
     Placeholder(draw, min, max, item.group, g_tabs[tab].glyph, rounding, lift);
     const Thumb* thumb = GetThumb(tab, index);
     ImGuiID key = ImGui::GetID((void*)(intptr_t)(index * 8 + 3));
@@ -574,26 +574,18 @@ static void Picture(ImDrawList* draw, int tab, uint32_t index, const CatalogItem
         draw->AddImageRounded((ImTextureID)(intptr_t)thumb->texture, min, max, uvMin, uvMax,
             Ui::Color(ImVec4(1.0f, 1.0f, 1.0f, shown)), rounding);
     }
-    // The name of the place of its loading screen (in Japanese over English), at the bottom, on a dark gradient
+    // The name of the place of its loading screen (in Japanese over English), in the middle
     const char* screens = g_tabs[tab].kind == CATALOG_MAPS && item.map != nullptr ? item.map->loading : nullptr;
-    if (screens == nullptr || screens[0] == '\0')
+    if (reveal == nullptr || screens == nullptr || screens[0] == '\0')
         return;
     char name[32];
     std::snprintf(name, sizeof(name), "%.*s", (int)std::strcspn(screens, ","), screens);
     Screen* screen = GetScreen(name);
-    float alpha = 1.0f - reveal;
+    float alpha = 1.0f - *reveal;
     if (screen == nullptr || alpha <= 0.0f)
         return;
     float width = max.x - min.x, height = max.y - min.y;
-    int first = draw->VtxBuffer.Size;
-    float start = max.y - height * 0.62f;
-    draw->AddRectFilled(ImVec2(min.x, start), max, IM_COL32(0, 0, 0, 255), rounding, ImDrawFlags_RoundCornersBottom);
-    for (int i = first; i < draw->VtxBuffer.Size; i++) {
-        ImDrawVert& vertex = draw->VtxBuffer[i];
-        float t = ImClamp((vertex.pos.y - start) / (max.y - start), 0.0f, 1.0f);
-        vertex.col = IM_COL32(0, 0, 0, (int)(210.0f * t * alpha));
-    }
-    // Almost as wide as the picture, in the lower part, in the middle
+    // Almost as wide as the picture, in the middle
     // (in pixels of the screen, one texel per pixel)
     ImVec2 pixel = ImGui::GetIO().DisplayFramebufferScale;
     float scale = ImMin(width * 0.94f / screen->size.x, height * 0.46f / screen->size.y);
@@ -601,7 +593,7 @@ static void Picture(ImDrawList* draw, int tab, uint32_t index, const CatalogItem
     int pixelsHigh = ImMax(1, (int)std::round(screen->size.y * scale * pixel.y));
     ImVec2 size(pixelsWide / pixel.x, pixelsHigh / pixel.y);
     ImVec2 at(std::round((min.x + (width - size.x) * 0.5f) * pixel.x) / pixel.x,
-        std::round((max.y - height * 0.06f - size.y) * pixel.y) / pixel.y);
+        std::round((min.y + (height - size.y) * 0.5f) * pixel.y) / pixel.y);
     ImTextureID texture = (ImTextureID)(intptr_t)ScreenTexture(screen, pixelsWide, pixelsHigh);
     // A dark copy under it, around the strokes, keeps the text readable over the bright parts of the picture
     float offset = 1.0f / pixel.x;
@@ -625,7 +617,7 @@ static bool Card(const CatalogItem& item, uint32_t index, int tab, ImVec2 size, 
     ImDrawList* draw = ImGui::GetWindowDrawList();
     float rounding = S(10.0f);
     ImVec2 imageMax(min.x + size.x, min.y + std::floor(size.x * 9.0f / 16.0f));
-    Picture(draw, tab, index, item, min, imageMax, rounding, hover, Ui::Animate(key + 2, ImGui::IsItemHovered() ? 1.0f : 0.0f, 0.35f));
+    Picture(draw, tab, index, item, min, imageMax, rounding, hover, nullptr);
     if (on > 0.0f)
         draw->AddRect(ImVec2(min.x - S(1.0f), min.y - S(1.0f)), ImVec2(imageMax.x + S(1.0f), imageMax.y + S(1.0f)),
             Ui::Color(Ui::theme.accent, on), rounding + S(1.0f), 0, S(2.0f));
@@ -791,7 +783,7 @@ static bool Details(int tab, ImVec2 position, ImVec2 size) {
         if (g_tabs[tab].cards) {
             ImVec2 max(min.x + width, min.y + std::floor(width * 9.0f / 16.0f));
             float reveal = Ui::Animate(ImGui::GetID("reveal"), ImGui::IsMouseHoveringRect(min, max) ? 1.0f : 0.0f, 0.35f);
-            Picture(draw, tab, (uint32_t)index, item, min, max, S(10.0f), 0.0f, reveal);
+            Picture(draw, tab, (uint32_t)index, item, min, max, S(10.0f), 0.0f, &reveal);
             ImGui::Dummy(ImVec2(width, max.y - min.y + S(12.0f)));
         }
         min = ImGui::GetCursorScreenPos();
