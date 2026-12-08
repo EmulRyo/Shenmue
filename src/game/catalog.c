@@ -141,6 +141,9 @@ static bool MapOfPath(const char* relative, int* scene, char id[CATALOG_ID_SIZE]
 static void AddMaps(const FoundMap* maps, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) {
         const GameDB_Map* map = GameDB_FindMap(maps[i].id, NULL);
+        // Apart those that the game doesn't walk through: of the cutscenes, the betas, the tests... Those missing from the
+        // table are shown, to be seen
+        CatalogKind kind = map != NULL && strcmp(map->kind, "playable") != 0 ? CATALOG_OTHER_MAPS : CATALOG_MAPS;
         char discs[32] = "";
         CatalogItem item = { .map = map, .detail = KeepText(maps[i].id), .path = NULL, .rank = map != NULL && map->area[0] != '\0' ? 0 : 1 };
         for (int s = 0; s < CATALOG_SCENES; s++) {
@@ -157,7 +160,7 @@ static void AddMaps(const FoundMap* maps, uint32_t count) {
         item.note = KeepText(note);
         item.group = map != NULL && map->area[0] != '\0' ? map->area : CATALOG_OTHER;
         item.title = map != NULL && map->name[0] != '\0' ? map->name : item.detail;
-        Add(CATALOG_MAPS, item);
+        Add(kind, item);
     }
 }
 

@@ -194,12 +194,16 @@ void Test_CutsceneIndex(const TestContext* context) {
         CHECK(false, "no file in %s", context->content);
         return;
     }
-    uint32_t mapCount;
-    const CatalogItem* maps = Catalog_Items(CATALOG_MAPS, &mapCount);
+    // All the maps: those of the home screen, then those of the cutscenes, the betas...
+    static const CatalogKind kinds[] = { CATALOG_MAPS, CATALOG_OTHER_MAPS };
     for (int s = 0; s < CATALOG_SCENES; s++) {
-        for (uint32_t m = 0; m < mapCount; m++) {
-            if (maps[m].scenes[s] != NULL)
-                AddMap(maps[m].scenes[s], maps[m].detail, s, writing);
+        for (int k = 0; k < 2; k++) {
+            uint32_t mapCount;
+            const CatalogItem* maps = Catalog_Items(kinds[k], &mapCount);
+            for (uint32_t m = 0; m < mapCount; m++) {
+                if (maps[m].scenes[s] != NULL)
+                    AddMap(maps[m].scenes[s], maps[m].detail, s, writing);
+            }
         }
     }
     Catalog_Free();

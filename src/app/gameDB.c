@@ -99,7 +99,7 @@ static void LoadCharacters(void) {
     }
 }
 
-#define GAMEDB_MAP_VIEW_COLUMN  7
+#define GAMEDB_MAP_VIEW_COLUMN  8
 
 // The view of the picture of a map: "x,y,z,tx,ty,tz", position and target, then its date: ",1986-12-02 10:00",
 // ",nodate" without date, nothing for that of the start
@@ -129,17 +129,17 @@ static void WriteView(const GameDB_Map* map, char* cell, size_t size) {
             date->minute);
 }
 
-// id, ipac, scenes, name, area, notes, loading, view
+// id, ipac, scenes, name, area, kind, notes, loading, view
 static void LoadMaps(void) {
     Table table;
-    if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 8, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
+    if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 9, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
         Log_Error("[GameDB]: Out of memory\n");
         return;
     }
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
         GameDB_Map* map = &g_maps[g_mapCount++];
-        *map = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6] };
+        *map = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6], cells[7] };
         ReadView(cells[GAMEDB_MAP_VIEW_COLUMN], map);
     }
 }
