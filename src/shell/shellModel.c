@@ -52,8 +52,11 @@ static void CutsceneCharacters(const char* ids, char* out, size_t size) {
     }
 }
 
+// Numbered from 1 in the order of the list: the numbers of the game (index of the SCEX chunk, slot where the program
+// loads the sequence) leave gaps, e.g. the slots 9 to 16 of JHW0
 static void ReadCutscenes(const MapScene* scene) {
     uint32_t count = MAPINFOView_CutsceneCount();
+    uint32_t number = 0;
     for (uint32_t i = 0; i < count; i++) {
         bool chunk = i < scene->file.cutsceneCount;
         if (chunk ? !scene->cutscenes[i].valid : !scene->sequenceFound[i - scene->file.cutsceneCount])
@@ -61,10 +64,10 @@ static void ReadCutscenes(const MapScene* scene) {
         ShellModel_Item* item = Add(&g_model.cutscenes, i);
         if (item == NULL)
             return;
+        snprintf(item->title, sizeof(item->title), "Cutscene %u", ++number);
         if (chunk) {
             const MapCutscene* cutscene = &scene->cutscenes[i];
             uint32_t seconds = cutscene->duration / 30;
-            snprintf(item->title, sizeof(item->title), "Cutscene %u", i);
             CutsceneCharacters(cutscene->ids, item->detail, sizeof(item->detail));
             snprintf(item->note, sizeof(item->note), "%u:%02u", seconds / 60, seconds % 60);
         }
@@ -75,8 +78,8 @@ static void ReadCutscenes(const MapScene* scene) {
             long slot = strtol(text + strlen("loaded"), &name, 10);
             while (*name == ' ')
                 name++;
-            snprintf(item->title, sizeof(item->title), "Cutscene %ld", slot);
             snprintf(item->detail, sizeof(item->detail), "%s", name);
+            snprintf(item->note, sizeof(item->note), "slot %ld", slot);
         }
         if (item->detail[0] == '\0')
             snprintf(item->detail, sizeof(item->detail), "No characters");
