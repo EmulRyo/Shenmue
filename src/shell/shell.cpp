@@ -43,6 +43,8 @@ static const float LIST_WIDTH = 296.0f, DETAILS_WIDTH = 360.0f, OPTIONS_WIDTH = 
 static const float BAR_HEIGHT = 56.0f, TIMELINE_HEIGHT = 100.0f;
 static const float IDLE_SECONDS = 2.5f;     // Without moving the mouse, for the panels to leave a cutscene
 static const int COVER_WIDTH = 640, COVER_HEIGHT = 360;
+// The smallest window, in logical pixels: the tabs of the home screen beside its panel of details
+static const int MIN_WIDTH = 1000, MIN_HEIGHT = 640;
 static const int COVER_FRAMES = 45;         // After a cutscene starts, for its first image to be seen
 
 static const ImVec4 g_accents[] = {
@@ -105,6 +107,10 @@ bool Shell_Init(void) {
     Ui::Init();
     Ui::SetScale(GetWindowScaleDPI().y);
     g_shell.frame = WindowFrame_Install(GetWindowHandle());
+    if (g_shell.frame)
+        WindowFrame_SetMinSize(MIN_WIDTH, MIN_HEIGHT);
+    else
+        SetWindowMinSize((int)(MIN_WIDTH * GetWindowScaleDPI().x), (int)(MIN_HEIGHT * GetWindowScaleDPI().y));
     return true;
 }
 

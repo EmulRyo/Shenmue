@@ -43,6 +43,7 @@ static const float CARD_TEXT = 50.0f;       // Under the image
 static const float HEADER_HEIGHT = 38.0f;
 static const float ROW_HEIGHT = 44.0f;
 static const float TAB_WIDTH = 116.0f;
+static const float FILTER_MIN_WIDTH = 180.0f;   // Narrower, the filter goes under the tabs
 
 // The tabs, in their order
 static const struct {
@@ -349,7 +350,10 @@ static void Placeholder(ImDrawList* draw, ImVec2 min, ImVec2 max, const char* gr
         ImU32 alpha = (vertex.col >> IM_COL32_A_SHIFT) & 0xFF;
         vertex.col = (vertex.col & ~IM_COL32_A_MASK) | ((ImU32)(alpha * (1.0f - t)) << IM_COL32_A_SHIFT);
     }
+    // None on a card too small (ImGui needs a size of the font above 0)
     float size = ImMin(max.y - min.y, max.x - min.x) * 0.30f / Ui::Scale();
+    if (!(size >= 1.0f))
+        return;
     Ui::TextCentered(draw, Ui::fontIcons, size, ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f),
         Ui::Color(ImVec4(1.0f, 1.0f, 1.0f, 0.30f + 0.10f * lift)), glyph);
 }
@@ -1093,7 +1097,14 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
     ImGui::EndChild();
     bool maps = g_tabs[g_home.tab].kind == CATALOG_MAPS;
     float kindWidth = maps ? S(MAP_KIND_WIDTH) + S(8.0f) : 0.0f;
+    // The kind and the filter at the right of the tabs, or under them at the left when they don't fit
     float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f) - kindWidth);
+    float right = start.x + width;  // Of the filter
+    if (filterWidth < S(FILTER_MIN_WIDTH)) {
+        start.y += S(BAR_HEIGHT) + S(8.0f);
+        filterWidth = ImMax(ImMin(S(300.0f), width - kindWidth), 0.0f);
+        right = start.x + kindWidth + filterWidth;
+    }
     // The kind of the maps shown, left of the filter, with the number of maps of each
     if (maps && ready) {
         int counts[MAP_KIND_COUNT] = {};
@@ -1106,13 +1117,13 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
         static const char* names[MAP_KIND_COUNT];
         for (int k = 0; k < MAP_KIND_COUNT; k++)
             names[k] = g_mapKinds[k].name;
-        ImGui::SetCursorScreenPos(ImVec2(start.x + width - filterWidth - kindWidth, start.y));
+        ImGui::SetCursorScreenPos(ImVec2(right - filterWidth - kindWidth, start.y));
         int mapKind = g_home.mapKind;
         if (Ui::Dropdown("map kind", names, counts, MAP_KIND_COUNT, &mapKind, S(MAP_KIND_WIDTH), S(BAR_HEIGHT),
             "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..."))
             SetMapKind(mapKind);
     }
-    ImGui::SetCursorScreenPos(ImVec2(start.x + width - filterWidth, start.y));
+    ImGui::SetCursorScreenPos(ImVec2(right - filterWidth, start.y));
     Ui::Filter("filter", g_home.filter, (int)sizeof(g_home.filter), "Filter", filterWidth, S(BAR_HEIGHT));
     ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + S(BAR_HEIGHT) + S(10.0f)));
     tab = g_home.tab;

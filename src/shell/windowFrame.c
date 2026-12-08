@@ -25,6 +25,7 @@ static struct {
     bool                moving;     // The user moves or resizes the window
     bool                drawing;    // Inside redraw
     LARGE_INTEGER       lastDraw;
+    int                 minWidth, minHeight;    // Of the contents, in logical pixels
 } g_frame;
 
 #define REDRAW_TIMER        1
@@ -108,6 +109,24 @@ static LRESULT CALLBACK FrameProc(HWND window, UINT message, WPARAM wParam, LPAR
             return result;
         }
         break;
+    case WM_GETMINMAXINFO:
+        if (g_frame.minWidth > 0 || g_frame.minHeight > 0) {
+            // GLFW would add the title bar of the system: the frame is what the window has around its contents
+            LRESULT result = CallWindowProcW(g_frame.previous, window, message, wParam, lParam);
+            MINMAXINFO* info = (MINMAXINFO*)lParam;
+            RECT frame, inside;
+            GetWindowRect(window, &frame);
+            GetClientRect(window, &inside);
+            UINT dpi = GetDpiForWindow(window);
+            int width = MulDiv(g_frame.minWidth, dpi, 96) + (frame.right - frame.left) - inside.right;
+            int height = MulDiv(g_frame.minHeight, dpi, 96) + (frame.bottom - frame.top) - inside.bottom;
+            if (info->ptMinTrackSize.x < width)
+                info->ptMinTrackSize.x = width;
+            if (info->ptMinTrackSize.y < height)
+                info->ptMinTrackSize.y = height;
+            return result;
+        }
+        break;
     case WM_NCHITTEST:
         return HitTest(window, wParam, lParam);
     case WM_NCMOUSEMOVE:
@@ -167,6 +186,23 @@ bool WindowFrame_Install(void* handle) {
     SetWindowPos(window, NULL, 0, 0, frame.right - frame.left + client.right - inside.right,
         frame.bottom - frame.top + client.bottom - inside.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     return true;
+}
+
+void WindowFrame_SetMinSize(int width, int height) {
+    g_frame.minWidth = width;
+    g_frame.minHeight = height;
+    if (g_frame.window == NULL)
+        return;
+    // A smaller window grows now
+    RECT frame, inside;
+    GetWindowRect(g_frame.window, &frame);
+    GetClientRect(g_frame.window, &inside);
+    UINT dpi = GetDpiForWindow(g_frame.window);
+    int minWidth = MulDiv(width, dpi, 96), minHeight = MulDiv(height, dpi, 96);
+    if (!IsZoomed(g_frame.window) && !IsIconic(g_frame.window) && (inside.right < minWidth || inside.bottom < minHeight)) {
+        SetWindowPos(g_frame.window, NULL, 0, 0, frame.right - frame.left + (inside.right < minWidth ? minWidth - inside.right : 0),
+            frame.bottom - frame.top + (inside.bottom < minHeight ? minHeight - inside.bottom : 0), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int count, WindowFrame_Rect maximize) {
@@ -260,6 +296,7 @@ void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int c
     (void)height; (void)controls; (void)count; (void)maximize;
 }
 
+void WindowFrame_SetMinSize(int width, int height) { (void)width; (void)height; }
 void WindowFrame_SetRedraw(WindowFrame_Redraw redraw) { (void)redraw; }
 bool WindowFrame_SimulateResize(int width, int height, int frames) { (void)width; (void)height; (void)frames; return false; }
 bool WindowFrame_GetPlacement(WindowFrame_Rect* normal, bool* maximized) { (void)normal; (void)maximized; return false; }

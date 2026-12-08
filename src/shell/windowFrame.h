@@ -21,6 +21,8 @@ typedef struct {
 // window: the handle of the window (GetWindowHandle of raylib). Keeps the size of its contents. Returns false if the title
 // bar of the system stays
 bool WindowFrame_Install(void* window);
+// The smallest size of the window contents that the user can give it, in logical pixels (scaled by the DPI of the monitor)
+void WindowFrame_SetMinSize(int width, int height);
 // Every frame: the title bar, which moves the window but in the controls drawn over it, and its maximize button
 void WindowFrame_SetTitleBar(int height, const WindowFrame_Rect* controls, int count, WindowFrame_Rect maximize);
 // The system tracks the mouse over the maximize button, not the window
