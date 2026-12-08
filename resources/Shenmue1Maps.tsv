@@ -21,10 +21,10 @@ DRHT		01,02,03	Liu's Barber and Hair Salon	Dobuita	playable		ldryurih	-0.768,1.3
 DRME		01,02,03	Manpukuken Ramen	Dobuita	playable		ldmanpuk	-2.482,1.443,1.334,2.917,0.708,-2.350,1986-12-02 10:00
 DRSA		01,02,03	Russiya China Shop	Dobuita	playable		ldrosiya	1.416,2.089,-0.538,6.370,-0.057,-4.978,1986-12-02 10:00
 DSBA		01,02,03	Yamaji Soba Noodles	Dobuita	playable		ldsobaya	1.002,2.099,-1.649,4.182,0.782,-3.673,1986-12-02 10:00
-DSKI		01,02,03	Global Travel Agency	Dobuita	playable		ldsekair	
+DSKI		01,02,03	Global Travel Agency	Dobuita	playable		ldsekair	1.025,1.548,-0.846,5.887,0.271,-6.128,1986-12-02 10:00
 DSLI		01,02,03	Bar Linda	Dobuita	playable		ldlinda	-0.367,1.059,-1.365,-1.407,1.072,-4.546,1986-12-02 10:00
-DSLT		01,02,03	Slot House	Dobuita	playable		ldslotho	4.872,2.149,-0.068,3.350,1.117,-4.425,1986-12-02 10:00
-DSUS		01,02,03	Takara Sushi	Dobuita	playable		ldtakara	-4.518,2.090,-0.908,-1.426,0.454,-3.960,1986-12-02 10:00
+DSLT		01,02,03	Slot House	Dobuita	playable		ldslotho	4.551,1.602,-0.938,2.725,0.718,-5.209,1986-12-02 10:00
+DSUS		01,02,03	Takara Sushi	Dobuita	playable		ldtakara	-5.655,1.980,-2.030,-1.537,0.644,-3.708,1986-12-02 10:00
 DTKY		01,02,03	Maeda Barber Shop	Dobuita	playable		ldriyoma	4.070,1.582,1.722,-4.240,-0.255,-4.818,1986-12-02 10:00
 DURN		01,02,03	Lapis Fortune Teller	Dobuita	playable		ldrapisu	1.939,1.822,0.887,1.779,0.498,-4.818,1986-12-02 10:00
 DXMS		03		Dobuita	cutscene			

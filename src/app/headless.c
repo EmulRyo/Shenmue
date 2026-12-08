@@ -549,7 +549,15 @@ void Headless_Capture(void) {
         ImageCrop(&image, (Rectangle) { (float)((image.width - width) / 2), (float)((image.height - height) / 2), (float)width, (float)height });
         ImageResize(&image, g_script.thumbWidth, g_script.thumbHeight);
     }
-    if (ExportImage(image, g_script.shot))
+    // Written aside then renamed: a process stopped while it writes (Thumbnails_Stop) leaves no half picture
+    const char* part = TextFormat("%s.part.png", g_script.shot);
+    remove(part);
+    bool saved = ExportImage(image, part);
+    if (saved) {
+        remove(g_script.shot);
+        saved = rename(part, g_script.shot) == 0;
+    }
+    if (saved)
         Log_Info("[Headless] Saved %s (%dx%d)\n", g_script.shot, image.width, image.height);
     else
         Fail(0, TextFormat("Can't save %s", g_script.shot));

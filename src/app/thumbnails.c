@@ -19,7 +19,7 @@ extern char** environ;
 #endif
 
 // Changes when the pictures change, so that those of an older version are made again
-#define THUMBNAILS_VERSION "1"
+#define THUMBNAILS_VERSION "2"
 
 static struct {
     char    root[1024];     // The catalog of the folder
@@ -203,8 +203,8 @@ static uint32_t WriteScript(const char* path, const CatalogKind* kinds, int kind
         Log_Error("[Thumbnails]: Can't write %s\n", path);
         return 0;
     }
-    // The characters of the maps would hide them, the shapes of the collisions too
-    fprintf(script, "layer off Characters\nlayer off Shapes\n");
+    // The shapes of the collisions would hide the maps
+    fprintf(script, "layer off Shapes\n");
     uint32_t asked = 0;
     const char* lastMap = NULL;
     for (int k = 0; k < kindCount; k++) {
@@ -301,6 +301,9 @@ void Thumbnails_Start(CatalogKind first) {
 }
 
 void Thumbnails_Changed(void) {
+    // The batch being made would make it only at its end: it starts again with the pictures still missing, those of
+    // the tab shown first
+    Thumbnails_Stop();
     g_thumbs.started = false;
     g_thumbs.version++;
 }

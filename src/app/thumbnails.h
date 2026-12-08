@@ -24,8 +24,8 @@ bool Thumbnails_Path(CatalogKind kind, const CatalogItem* item, char* path, size
 // Starts making the pictures that are missing, those of the kind first, unless they are being made. Once per catalog,
 // and again after Thumbnails_Changed
 void Thumbnails_Start(CatalogKind first);
-// The picture of an item changes (the view of a map was saved): the missing ones are made again at the next
-// Thumbnails_Start, and Thumbnails_Version changes so that the pictures shown are loaded again
+// The picture of an item changes (the view of a map was saved): the batch being made stops, the missing ones are made
+// again at the next Thumbnails_Start, and Thumbnails_Version changes so that the pictures shown are loaded again
 void Thumbnails_Changed(void);
 unsigned Thumbnails_Version(void);
 // The pictures are being made
