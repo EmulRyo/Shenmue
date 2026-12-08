@@ -680,9 +680,17 @@ static bool Card(const CatalogItem& item, uint32_t index, int tab, ImVec2 size, 
     float y = imageMax.y + S(8.0f);
     Ui::TextCut(draw, Ui::fontBold, 14.0f, ImVec2(min.x + S(2.0f), y), size.x - S(4.0f),
         Ui::Color(Ui::Mix(Ui::theme.text, Ui::theme.accent, on)), item.title);
-    char detail[160];
-    std::snprintf(detail, sizeof(detail), "%s%s%s", item.detail, item.detail[0] != '\0' && item.note[0] != '\0' ? "  \xC2\xB7  " : "", item.note);
-    Ui::TextCut(draw, Ui::fontText, 12.0f, ImVec2(min.x + S(2.0f), y + S(19.0f)), size.x - S(4.0f), Ui::Color(Ui::theme.muted), detail);
+    // The detail (the characters of a cutscene) cut with "..." so that the note (its duration) always shows at the end
+    char note[64];
+    std::snprintf(note, sizeof(note), "%s%s", item.detail[0] != '\0' && item.note[0] != '\0' ? "  \xC2\xB7  " : "", item.note);
+    float room = size.x - S(4.0f);
+    float noteWidth = note[0] != '\0' ? Ui::TextSize(Ui::fontText, 12.0f, note).x : 0.0f;
+    ImVec2 line(min.x + S(2.0f), y + S(19.0f));
+    float detailWidth = ImMin(Ui::TextSize(Ui::fontText, 12.0f, item.detail).x, ImMax(room - noteWidth, 0.0f));
+    if (item.detail[0] != '\0')
+        Ui::TextCut(draw, Ui::fontText, 12.0f, line, detailWidth, Ui::Color(Ui::theme.muted), item.detail);
+    if (note[0] != '\0')
+        Ui::TextCut(draw, Ui::fontText, 12.0f, ImVec2(line.x + detailWidth, line.y), room - detailWidth + 1.0f, Ui::Color(Ui::theme.muted), note);
     return clicked;
 }
 
