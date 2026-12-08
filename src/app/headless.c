@@ -313,6 +313,18 @@ static bool RunCommand(int line, char* command, char* argument) {
             AddReply(text);
         }
     }
+    else if (strcmp(command, "mapkind") == 0 && count == 1) {
+        int items = Shell_HomeMapKind(words[0]);
+        if (items < 0)
+            Fail(line, TextFormat("No game folder, or unknown kind of map %s (playable, cutscene, event, beta, test, duplicate, "
+                "unknown, all)", words[0]));
+        else {
+            const char* text = TextFormat("%d maps", items);
+            printf("[Headless] Maps %s: %s\n", words[0], text);
+            fflush(stdout);
+            AddReply(text);
+        }
+    }
     else if (strcmp(command, "entry") == 0 && *argument != '\0') {
         const char* name = Shell_HomeEntry(argument);
         if (name == NULL)

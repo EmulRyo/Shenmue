@@ -86,6 +86,10 @@ bool Toggle(const char* label, bool* value, const char* tooltip = nullptr);
 bool Slider(const char* label, float* value, float min, float max, const char* format);
 // Options side by side, with a pill that slides to the selected one. columns: in each row, 0 for a single row
 bool Segmented(const char* id, const char* const* labels, int count, int* selected, int columns = 0, const char* tooltip = nullptr);
+// A button with the selected choice that opens the list of them, with the number of items of each if counts isn't null.
+// Returns true when another is chosen
+bool Dropdown(const char* id, const char* const* labels, const int* counts, int count, int* selected, float width, float height,
+    const char* tooltip = nullptr);
 // The box of the text that filters a list, with a button that clears it. focus: gives it the keyboard
 void Filter(const char* id, char* text, int size, const char* hint, float width, float height, bool focus = false);
 // The tooltip of the last control, after the mouse rests on it

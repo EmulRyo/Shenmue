@@ -390,6 +390,73 @@ bool Slider(const char* label, float* value, float min, float max, const char* f
     return changed;
 }
 
+bool Dropdown(const char* id, const char* const* labels, const int* counts, int count, int* selected, float width, float height,
+    const char* tooltip) {
+    ImGui::PushID(id);
+    bool clicked = ImGui::InvisibleButton("button", ImVec2(width, height));
+    bool open = ImGui::IsPopupOpen("list");
+    float hover = Animate(ImGui::GetItemID(), ImGui::IsItemHovered() || open ? 1.0f : 0.0f);
+    ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled(min, max, Color(ImVec4(0.0f, 0.0f, 0.0f, 0.28f)), S(9.0f));
+    draw->AddRectFilled(min, max, White(0.06f * hover), S(9.0f));
+    float middle = (min.y + max.y) * 0.5f;
+    const char* label = *selected >= 0 && *selected < count ? labels[*selected] : "";
+    TextCut(draw, fontBold, 13.0f, ImVec2(min.x + S(14.0f), middle - TextSize(fontBold, 13.0f, label).y * 0.5f),
+        max.x - min.x - S(44.0f), Color(theme.text), label);
+    TextCentered(draw, fontIcons, 13.0f, ImVec2(max.x - S(18.0f), middle), Color(Mix(theme.muted, theme.text, hover)), GLYPH_EXPANDED);
+    if (!open)
+        Tooltip(tooltip);
+    if (clicked)
+        ImGui::OpenPopup("list");
+
+    bool changed = false;
+    ImGui::SetNextWindowPos(ImVec2(min.x, max.y + S(4.0f)));
+    ImGui::SetNextWindowSize(ImVec2(width, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(5.0f), S(5.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, S(10.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.105f, 0.112f, 0.125f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 0.12f));
+    if (ImGui::BeginPopup("list", ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNav)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            ImGui::CloseCurrentPopup();
+        for (int i = 0; i < count; i++) {
+            ImGui::PushID(i);
+            bool chosen = ImGui::InvisibleButton("choice", ImVec2(ImGui::GetContentRegionAvail().x, S(30.0f)));
+            float on = Animate(ImGui::GetItemID(), ImGui::IsItemHovered() ? 1.0f : 0.0f, 0.08f);
+            ImVec2 rowMin = ImGui::GetItemRectMin(), rowMax = ImGui::GetItemRectMax();
+            float rowMiddle = (rowMin.y + rowMax.y) * 0.5f;
+            draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled(rowMin, rowMax, White(0.10f * on + (i == *selected ? 0.08f : 0.0f)), S(7.0f));
+            float right = rowMax.x - S(10.0f);
+            if (counts != nullptr) {
+                char number[16];
+                std::snprintf(number, sizeof(number), "%d", counts[i]);
+                ImVec2 size = TextSize(fontText, 12.0f, number);
+                right -= size.x;
+                Text(draw, fontText, 12.0f, ImVec2(right, rowMiddle - size.y * 0.5f), Color(theme.muted), number);
+                right -= S(10.0f);
+            }
+            float x = rowMin.x + S(10.0f);
+            TextCut(draw, fontText, 14.0f, ImVec2(x, rowMiddle - TextSize(fontText, 14.0f, labels[i]).y * 0.5f), right - x,
+                Color(i == *selected ? theme.text : Mix(theme.muted, theme.text, on)), labels[i]);
+            if (chosen) {
+                changed = *selected != i;
+                *selected = i;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(4);
+    ImGui::PopID();
+    return changed;
+}
+
 bool Segmented(const char* id, const char* const* labels, int count, int* selected, int columns, const char* tooltip) {
     if (columns <= 0)
         columns = count;

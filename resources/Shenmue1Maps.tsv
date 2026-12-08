@@ -15,7 +15,7 @@ DKPA		01,02,03	Nana's Karaoke Bar	Dobuita	playable		ldkaraok	5.497,1.804,-1.117,
 DKTY		01,02,03	Antique Shop	Dobuita	playable		ldbunkad	2.971,2.591,-0.807,0.860,0.752,-4.901,1986-12-02 10:00
 DMAJ		01,02,03	Daisangen Mahjong Parlor	Dobuita	playable	00 = Normal Entry	lddaisan	3.606,4.570,-7.049,3.125,3.918,-4.430,1986-12-02 10:00
 DNOZ		01,02	Sakuragaoka	Sakuragaoka	duplicate	Unknown duplicate	ldsakura	
-DOOR		03			unknown			
+DOOR		03	Door tests		test		
 DPIZ		01,02,03	Bob's Pizzeria	Dobuita	playable		ldbpizza	0.525,2.414,-1.415,3.476,0.463,-4.699,1986-12-02 10:00
 DRHT		01,02,03	Liu's Barber and Hair Salon	Dobuita	playable		ldryurih	-0.768,1.333,0.984,-6.632,0.342,-2.522,1986-12-02 10:00
 DRME		01,02,03	Manpukuken Ramen	Dobuita	playable		ldmanpuk	-2.482,1.443,1.334,2.917,0.708,-2.350,1986-12-02 10:00
@@ -27,7 +27,7 @@ DSLT		01,02,03	Slot House	Dobuita	playable		ldslotho	4.872,2.149,-0.068,3.350,1.
 DSUS		01,02,03	Takara Sushi	Dobuita	playable		ldtakara	-4.518,2.090,-0.908,-1.426,0.454,-3.960,1986-12-02 10:00
 DTKY		01,02,03	Maeda Barber Shop	Dobuita	playable		ldriyoma	4.070,1.582,1.722,-4.240,-0.255,-4.818,1986-12-02 10:00
 DURN		01,02,03	Lapis Fortune Teller	Dobuita	playable		ldrapisu	1.939,1.822,0.887,1.779,0.498,-4.818,1986-12-02 10:00
-DXMS		03			cutscene			
+DXMS		03		Dobuita	cutscene			
 DYKZ		01,02,03	Nagai Industries	Dobuita	playable		ldnagaik	-2.410,4.183,2.071,-1.112,3.485,-0.901,1986-12-02 10:00
 FBGG		03			unknown			
 GMCT		02	YOU Arcade	Dobuita	duplicate	Unknown duplicate	ldgameyu	
@@ -38,14 +38,14 @@ JHD0		01,02,03	Hazuki Residence Exterior	Hazuki Residence	playable		ldhazuki	13.
 JOMO		01,02,03	Hazuki Residence Interior	Hazuki Residence	playable		ldomoya,ldkitaku,ldryroom	10.846,1.778,3.341,10.741,1.423,0.963,1986-12-02 10:00
 JU00		01,02,03	Yamanose	Yamanose	playable		ldyamano	-34.299,6.745,36.651,-55.815,-5.092,74.794,1986-12-02 10:00
 JU99		01	Yamanose (BETA 0.4)	Yamanose	beta			
-M3FB		03	Harbor - Mad Angels on Forklift Box Ambush Cutscene	Harbor	cutscene	01 - Guy on Box Cutscene		
-MA00		03	Harbor (Forklift Race + 1st Day of Job)	Harbor	event	99 - Forklift Race	ldsinykk	
-MB9Q		03	UNKNOWN (Cutscene?)		cutscene	01 - Crashes with Black Screen		
-MBQC		03	UNKNOWN (Cutscene?)		cutscene	01 - Crashes with Black Screen		
-MC5Q		03	Harbor - Shadow Step Cutscene	Harbor	cutscene	01 - Black Screen		
-MEND		03	Harbor (Fight Scene With Chai + Ending)	Harbor	event			
+M3FB		03	Mad Angels on Forklift Box Ambush Cutscene	Harbor	cutscene	01 - Guy on Box Cutscene		18.837,2.248,107.565,19.351,1.744,103.806,1986-12-02 10:00
+MA00		03	Forklift Race + 1st Day of Job	Harbor	event	99 - Forklift Race	ldsinykk	
+MB9Q		03	UNKNOWN (Cutscene?)	Harbor	cutscene	01 - Crashes with Black Screen		
+MBQC		03	UNKNOWN (Cutscene?)	Harbor	cutscene	01 - Crashes with Black Screen		
+MC5Q		03	Shadow Step Cutscene	Harbor	cutscene	01 - Black Screen		
+MEND		03	Fight Scene With Chai + Ending	Harbor	event			
 MF99		01			beta			
-MFBT		03	Harbor - (70 Man Battle Area)	Harbor	event	99 - 70 Man Battle		
+MFBT		03	70 Man Battle Area	Harbor	event	99 - 70 Man Battle		
 MFSY		02,03	Harbor	Harbor	playable	99 = Floating Above Ocean	ldsinykk	87.339,6.143,21.694,-1.963,8.662,32.571,1986-12-02 10:00
 MFSY	ALPHA	02,03	Alpha Trading Office	Harbor	playable			
 MFSY	SHOKUDO	02,03	Harbor Cafeteria	Harbor	playable			
@@ -59,7 +59,7 @@ MS8A		02	Warehouse No. 8	Harbor	duplicate	Unknown duplicate	lddai8so
 MS8S		02	Warehouse No. 8	Harbor	duplicate	Unknown duplicate	lddai8so	
 MSBS		03	Hazuki Residence Exterior	Yamanose	cutscene	00 = Scene with Ryo praying in Dojo, sees Iwao with Sword. Then goes onto random cutscenes	ldhazuki	
 NBIK		03			cutscene			
-OP00		01	Hazuki Residence - Intro cutscenes	Cutscene	cutscene		ldopning,ld4dayaf	
+OP00		01	Intro cutscenes	Hazuki Residence	cutscene		ldopning,ld4dayaf	
 OP02		01			cutscene			
 TATQ		01,02,03	Tattoo Parlor	Dobuita	playable		ldtatoo	-1.022,1.749,1.965,1.430,-0.112,-4.710,1986-12-02 10:00
 TERY		03	New Yokosuka Harbor	Harbor	duplicate	Unknown duplicate, possibly related to the bike part	ldsinykk	

@@ -22,10 +22,13 @@ void Shell_Draw(void);
 void Shell_Shutdown(void);
 
 // The home screen (shown without an open file), for the headless mode. Shell_Home closes the open file and shows a kind of
-// items of the catalog ("maps", "files"): returns their number, -1 if the kind is unknown or there is no game folder.
-// Shell_HomeSelect selects the first item of the kind whose title or detail is text, or else that contains it: returns its
-// title, NULL if none. Shell_HomeOpen opens the selected item at the next frame: returns false if none
+// items of the catalog ("maps", "files"): returns the number shown, -1 if the kind is unknown or there is no game folder.
+// Shell_HomeMapKind shows the maps of a kind (GameDB_Map.kind, or "all"): returns their number, -1 if the kind is unknown
+// or there is no game folder. Shell_HomeSelect selects the first item of the kind whose title or detail is text, or else
+// that contains it (showing the maps of its kind): returns its title, NULL if none. Shell_HomeOpen opens the selected item
+// at the next frame: returns false if none
 int Shell_Home(const char* kind);
+int Shell_HomeMapKind(const char* kind);
 const char* Shell_HomeSelect(const char* text);
 bool Shell_HomeOpen(void);
 // Selects the first entry of the selected archive (Music & sounds) whose name contains text: returns its name, NULL if

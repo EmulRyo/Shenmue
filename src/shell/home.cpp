@@ -69,6 +69,24 @@ static const struct {
 
 static const int TAB_COUNT = (int)(sizeof(g_tabs) / sizeof(g_tabs[0]));
 
+// The kinds of maps of the selector of the Maps tab (GameDB_Map.kind), the default first; nullptr for all of them
+static const struct {
+    const char* kind;
+    const char* name;
+} g_mapKinds[] = {
+    { "playable",  "Playable" },
+    { "cutscene",  "Cutscenes" },
+    { "event",     "Fights and QTE" },
+    { "beta",      "Betas" },
+    { "test",      "Tests" },
+    { "duplicate", "Duplicates" },
+    { "unknown",   "Unknown" },
+    { nullptr,     "All maps" },
+};
+
+static const int MAP_KIND_COUNT = (int)(sizeof(g_mapKinds) / sizeof(g_mapKinds[0]));
+static const float MAP_KIND_WIDTH = 160.0f;
+
 // Of the images of the cards until they have their own, by group
 static const ImVec4 g_tints[] = {
     ImVec4(0.30f, 0.45f, 0.52f, 1.0f), ImVec4(0.52f, 0.38f, 0.30f, 1.0f), ImVec4(0.34f, 0.48f, 0.36f, 1.0f),
@@ -85,6 +103,7 @@ struct Line {
 static struct {
     int         tab;
     char        filter[64];
+    int         mapKind;                // Of the maps shown, in g_mapKinds
     int64_t     selected[TAB_COUNT];    // Index of the item in its kind, -1 if none
     int         scene[TAB_COUNT];       // Of the selected map, character or cutscene: 0 to CATALOG_SCENES - 1
     char        root[1024];             // Folder of the catalog
@@ -105,7 +124,7 @@ static struct {
         int     scene;
         char    entry[AFS_NAME_SIZE];
     } pending;
-} g_home = { 0, "", { -1, -1, -1, -1, -1 }, { 0, 0, 0, 0, 0 } };
+} g_home = { 0, "", 0, { -1, -1, -1, -1, -1 }, { 0, 0, 0, 0, 0 } };
 
 static ImVector<int> g_visible;         // Items of the kind that match the filter
 static ImVector<Line> g_lines;
@@ -200,6 +219,20 @@ static bool Matches(const CatalogItem& item, const char* filter) {
         ImStristr(item.group, nullptr, filter, nullptr) != nullptr;
 }
 
+// The kind of a map, "unknown" for those missing from the table of the maps
+static const char* MapKind(const CatalogItem& item) {
+    return item.map != nullptr && item.map->kind[0] != '\0' ? item.map->kind : "unknown";
+}
+
+static bool IsMapOfKind(const CatalogItem& item, int mapKind) {
+    return g_mapKinds[mapKind].kind == nullptr || std::strcmp(MapKind(item), g_mapKinds[mapKind].kind) == 0;
+}
+
+// The item is in the list: it matches the filter, and for a map, it is of the kind chosen
+static bool Shown(int tab, const CatalogItem& item, const char* filter) {
+    return (g_tabs[tab].kind != CATALOG_MAPS || IsMapOfKind(item, g_home.mapKind)) && Matches(item, filter);
+}
+
 // The kinds whose items are in several scenes, chosen in the details panel
 static bool HasScenes(int tab) {
     CatalogKind kind = g_tabs[tab].kind;
@@ -256,6 +289,19 @@ static void Select(int tab, int64_t index) {
         g_home.scene[tab] = FirstScene(items[index]);
 }
 
+// Shows the maps of a kind (in g_mapKinds), the selected one unselected if it is of another
+static void SetMapKind(int mapKind) {
+    g_home.mapKind = mapKind;
+    int tab = 0;
+    while (tab < TAB_COUNT && g_tabs[tab].kind != CATALOG_MAPS)
+        tab++;
+    uint32_t count;
+    const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
+    int64_t selected = g_home.selected[tab];
+    if (selected >= 0 && selected < (int64_t)count && !IsMapOfKind(items[selected], mapKind))
+        Select(tab, -1);
+}
+
 // The lines of the list at the given width: the headers of the groups with items that match the filter, and their rows
 static float Layout(int tab, float width, float* cardWidth, int* columns) {
     g_visible.resize(0);
@@ -270,7 +316,7 @@ static float Layout(int tab, float width, float* cardWidth, int* columns) {
     for (uint32_t g = 0; g < groupCount; g++) {
         int start = g_visible.Size;
         for (uint32_t i = groups[g].first; i < groups[g].first + groups[g].count; i++) {
-            if (Matches(items[i], g_home.filter))
+            if (Shown(tab, items[i], g_home.filter))
                 g_visible.push_back((int)i);
         }
         int shown = g_visible.Size - start;
@@ -719,7 +765,7 @@ static int64_t Items(int tab) {
             if (shown == 0) {
                 // Collapsed: the items of the group that match
                 for (uint32_t i = groups[line.group].first; i < groups[line.group].first + groups[line.group].count; i++)
-                    shown += Matches(items[i], g_home.filter);
+                    shown += Shown(tab, items[i], g_home.filter);
             }
             Header(tab, groups[line.group], shown, width);
             ImGui::PopID();
@@ -1045,7 +1091,27 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
     ImGui::SetCursorPosY(std::floor((S(BAR_HEIGHT) - S(32.0f)) * 0.5f));
     Ui::Segmented("kind", labels, TAB_COUNT, &g_home.tab);
     ImGui::EndChild();
-    float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f));
+    bool maps = g_tabs[g_home.tab].kind == CATALOG_MAPS;
+    float kindWidth = maps ? S(MAP_KIND_WIDTH) + S(8.0f) : 0.0f;
+    float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f) - kindWidth);
+    // The kind of the maps shown, left of the filter, with the number of maps of each
+    if (maps && ready) {
+        int counts[MAP_KIND_COUNT] = {};
+        uint32_t count;
+        const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
+        for (uint32_t i = 0; i < count; i++) {
+            for (int k = 0; k < MAP_KIND_COUNT; k++)
+                counts[k] += IsMapOfKind(items[i], k);
+        }
+        static const char* names[MAP_KIND_COUNT];
+        for (int k = 0; k < MAP_KIND_COUNT; k++)
+            names[k] = g_mapKinds[k].name;
+        ImGui::SetCursorScreenPos(ImVec2(start.x + width - filterWidth - kindWidth, start.y));
+        int mapKind = g_home.mapKind;
+        if (Ui::Dropdown("map kind", names, counts, MAP_KIND_COUNT, &mapKind, S(MAP_KIND_WIDTH), S(BAR_HEIGHT),
+            "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..."))
+            SetMapKind(mapKind);
+    }
     ImGui::SetCursorScreenPos(ImVec2(start.x + width - filterWidth, start.y));
     Ui::Filter("filter", g_home.filter, (int)sizeof(g_home.filter), "Filter", filterWidth, S(BAR_HEIGHT));
     ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + S(BAR_HEIGHT) + S(10.0f)));
@@ -1083,6 +1149,16 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
 
 // The headless mode
 
+// The items of the tab shown without filter
+static int ShownCount(int tab) {
+    uint32_t count;
+    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
+    int shown = 0;
+    for (uint32_t i = 0; i < count; i++)
+        shown += Shown(tab, items[i], "");
+    return shown;
+}
+
 extern "C" int Shell_Home(const char* kind) {
     int tab = 0;
     while (tab < TAB_COUNT && std::strcmp(g_tabs[tab].command, kind) != 0)
@@ -1093,9 +1169,17 @@ extern "C" int Shell_Home(const char* kind) {
     g_home.tab = tab;
     if (!ReadyCatalog())
         return -1;
-    uint32_t count;
-    Catalog_Items(g_tabs[tab].kind, &count);
-    return (int)count;
+    return ShownCount(tab);
+}
+
+extern "C" int Shell_HomeMapKind(const char* kind) {
+    int k = 0;
+    while (k < MAP_KIND_COUNT && (g_mapKinds[k].kind != nullptr ? std::strcmp(g_mapKinds[k].kind, kind) != 0 : std::strcmp(kind, "all") != 0))
+        k++;
+    if (k == MAP_KIND_COUNT || Shell_Home("maps") < 0)
+        return -1;
+    SetMapKind(k);
+    return ShownCount(g_home.tab);
 }
 
 extern "C" const char* Shell_HomeSelect(const char* text) {
@@ -1109,6 +1193,15 @@ extern "C" const char* Shell_HomeSelect(const char* text) {
         for (uint32_t i = 0; i < count; i++) {
             bool found = pass == 0 ? ImStricmp(items[i].title, text) == 0 || ImStricmp(items[i].detail, text) == 0 : Matches(items[i], text);
             if (found) {
+                // A map of another kind: the maps of its kind are shown
+                if (g_tabs[tab].kind == CATALOG_MAPS && !IsMapOfKind(items[i], g_home.mapKind)) {
+                    for (int k = 0; k < MAP_KIND_COUNT; k++) {
+                        if (g_mapKinds[k].kind != nullptr && std::strcmp(g_mapKinds[k].kind, MapKind(items[i])) == 0)
+                            g_home.mapKind = k;
+                    }
+                    if (!IsMapOfKind(items[i], g_home.mapKind))
+                        g_home.mapKind = MAP_KIND_COUNT - 1;
+                }
                 Select(tab, i);
                 g_home.collapsed.SetInt(GroupKey(tab, items[i].group), 2);
                 g_home.reveal = true;

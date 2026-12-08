@@ -35,8 +35,8 @@ typedef struct {
     const char* name;
     const char* area;
     const char* scenes; // Scenes (discs) where it is found, e.g. "01,02,03"
-    const char* kind;   // "playable" (walked through in the game, the only ones of the home screen), "cutscene", "event"
-                        // (a fight or a QTE), "beta", "test", "duplicate" or "unknown"
+    const char* kind;   // "playable" (walked through in the game), "cutscene", "event" (a fight or a QTE), "beta", "test",
+                        // "duplicate" or "unknown"
     const char* notes;  // Empty if none
     const char* loading; // Its loading screens (sprite/<name>.spr), the first the usual one, separated by commas, empty
                          // if none

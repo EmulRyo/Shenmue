@@ -15,8 +15,6 @@ typedef enum {
     CATALOG_CUTSCENES,  // Of the index of the database (GameDB_Cutscenes), of the maps found
     CATALOG_SOUNDS,     // Music, sound banks and voices
     CATALOG_FILES,
-    CATALOG_OTHER_MAPS, // Those that the game doesn't walk through (GameDB_Map.kind): of cutscenes, betas, tests...,
-                        // not shown
     CATALOG_KINDS
 } CatalogKind;
 

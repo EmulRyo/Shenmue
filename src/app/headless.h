@@ -13,7 +13,9 @@
 //   open <file>                    Opens the file, as if it was dropped on the window
 //   home <kind>                    Closes the open file and shows a kind of items of the home screen: maps, characters,
 //                                  cutscenes, sounds or files
-//   select <text>                  Selects the first item of the home screen whose title or detail (e.g. the ID of a map)
+//   mapkind <kind>                 Shows the maps of a kind in the home screen: playable (the default), cutscene, event,
+//                                  beta, test, duplicate, unknown or all
+//   select <text>                 Selects the first item of the home screen whose title or detail (e.g. the ID of a map)
 //                                  is the text, or else that contains it
 //   entry <text>                   Selects the first entry of the selected archive (voices) whose name contains the text
 //   open                           Opens the item (or the entry) selected in the home screen, after a frame that shows
