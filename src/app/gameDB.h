@@ -55,6 +55,8 @@ typedef struct {
     const char* folder;     // Package of one that the program loads (e.g. "D0W0"), or of another map for a slot that it
                             // fills (e.g. "scene/03/MEND/CHAIAUTH", GameDB_SlotCutscene), empty for one of the SCEX chunk
     unsigned    duration;   // Frames, 30 per second
+    int         next;       // For one of the SCEX chunk: the one of the chunk that the program plays after it (the
+                            // player goes on with it), -1 if none
     const char* characters; // IDs, separated by spaces
     const char* subtitle;   // Its first line, in ASCII, empty if it has none
 } GameDB_Cutscene;

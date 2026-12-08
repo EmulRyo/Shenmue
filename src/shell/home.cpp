@@ -864,11 +864,11 @@ static bool Details(int tab, ImVec2 position, ImVec2 size) {
         }
         else if (kind == CATALOG_CUTSCENES && item.cutscene != nullptr) {
             const GameDB_Cutscene* cutscene = item.cutscene;
-            if (cutscene->subtitle[0] != '\0')
-                Field("First line", cutscene->subtitle, width);
+            if (item.subtitle[0] != '\0')
+                Field("First line", item.subtitle, width);
             // The names of the characters, with their IDs
             text[0] = '\0';
-            const char* id = cutscene->characters;
+            const char* id = item.characters;
             while (*id != '\0') {
                 size_t length = std::strcspn(id, " ");
                 char key[16];
@@ -883,9 +883,10 @@ static bool Details(int tab, ImVec2 position, ImVec2 size) {
             }
             Field("Characters", text, width);
             Field("Duration", item.note, width);
-            std::snprintf(text, sizeof(text), "%s %s%s%s", cutscene->map, cutscene->cutscene, cutscene->folder[0] != '\0' ? " of " : "",
+            // Those that the program plays one after the other, which the player plays on
+            std::snprintf(text, sizeof(text), "%s %s%s%s", cutscene->map, item.chain, cutscene->folder[0] != '\0' ? " of " : "",
                 cutscene->folder);
-            Field("Cutscene", text, width);
+            Field(item.chainCount > 1 ? "Cutscenes" : "Cutscene", text, width);
         }
         if (HasScenes(tab)) {
             // The scenes that have the item

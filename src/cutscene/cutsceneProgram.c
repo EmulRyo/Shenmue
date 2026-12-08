@@ -2,11 +2,11 @@
 #include "cutscene/cutscenePlayer.h"
 
 // The frames of the cutscenes of the table of the map (the TRCK chunks of its SCEX chunk), 0 for the empty ones
-static uint32_t* CutsceneFrames(const CutscenePlayer* player, const MAPINFO_File* mapinfo) {
+static uint32_t* CutsceneFrames(const char* mapinfoPath, const MAPINFO_File* mapinfo) {
     uint32_t* frames = calloc(mapinfo->cutsceneCount + 1, sizeof(uint32_t));
     for (uint32_t i = 0; frames != NULL && i < mapinfo->cutsceneCount; i++) {
         char name[CUTSCENEPLAYER_PATH_SIZE + 16];
-        snprintf(name, sizeof(name), "%s #%u", player->mapinfoPath, i);
+        snprintf(name, sizeof(name), "%s #%u", mapinfoPath, i);
         AUTH_Sequence sequence;
         if (mapinfo->cutscenes[i].size > 0 && AUTH_LoadFromMemory(mapinfo->data + mapinfo->cutscenes[i].offset,
             mapinfo->cutscenes[i].size, name, &sequence)) {
@@ -15,6 +15,71 @@ static uint32_t* CutsceneFrames(const CutscenePlayer* player, const MAPINFO_File
         }
     }
     return frames;
+}
+
+// What a cutscene tells of the game: Ryo where it starts, and its characters, which it moves. characters: room for those
+// of the sequence
+static void SequenceScene(const AUTH_Sequence* sequence, uint32_t* characters, SCNCutscene_Scene* scene) {
+    scene->characters = characters;
+    scene->characterCount = 0;
+    scene->ryo = false;
+    for (uint32_t i = 0; characters != NULL && i < sequence->characterCount; i++) {
+        const AUTH_Character* character = &sequence->characters[i];
+        characters[scene->characterCount++] = character->idValue;
+        if (character->idValue != SCNCUTSCENE_RYO || character->curves[AUTH_CHARACTER_X].count == 0)
+            continue;
+        scene->ryo = true;
+        for (int v = 0; v < 3; v++) {
+            scene->ryoPosition[v] = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_X + v], 0.0f, 0.0f);
+            scene->ryoAngle[v] = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_ROTATION_X + v], 0.0f, 0.0f);
+        }
+    }
+}
+
+bool CutsceneProgram_NextCutscenes(const char* mapinfoPath, int32_t* next, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++)
+        next[i] = -1;
+    MAPINFO_File mapinfo;
+    if (!MAPINFO_Load(mapinfoPath, &mapinfo))
+        return true;
+    MapBytecode bytecode;
+    bool ok = true;
+    if (MapProgram_LoadBytecode(mapinfoPath, &mapinfo, &bytecode)) {
+        SCNMap_Setup setup;
+        bool hasSetup = SCNMap_LoadSetup(mapinfoPath, &mapinfo, &bytecode.program, &setup);
+        uint32_t* frames = CutsceneFrames(mapinfoPath, &mapinfo);
+        // One chain for all, which keeps the runs of the cutscenes played before each one
+        SCNCutscene_Chain* chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, hasSetup ? &setup : NULL, frames,
+            mapinfo.cutsceneCount) : NULL;
+        ok = frames != NULL && chain != NULL;
+        for (uint32_t i = 0; ok && i < mapinfo.cutsceneCount && i < count; i++) {
+            AUTH_Sequence sequence;
+            if (frames[i] == 0 || !AUTH_LoadFromMemory(mapinfo.data + mapinfo.cutscenes[i].offset, mapinfo.cutscenes[i].size,
+                mapinfoPath, &sequence))
+                continue;
+            uint32_t* characters = malloc((sequence.characterCount + 1) * sizeof(uint32_t));
+            SCNCutscene_Scene scene = { 0 };
+            SequenceScene(&sequence, characters, &scene);
+            scene.map = hasSetup ? &setup : NULL;
+            scene.chain = chain;
+            scene.next = true;
+            SCNCutscene program;
+            ok = characters != NULL && SCNCutscene_Run(&bytecode.program, i, NULL, sequence.duration, &scene, &program);
+            if (ok && program.found)
+                next[i] = program.next;
+            if (ok)
+                SCNCutscene_Free(&program);
+            free(characters);
+            AUTH_Free(&sequence);
+        }
+        SCNCutscene_FreeChain(chain);
+        free(frames);
+        if (hasSetup)
+            SCNMap_FreeSetup(&setup);
+        MapProgram_FreeBytecode(&bytecode);
+    }
+    MAPINFO_Free(&mapinfo);
+    return ok;
 }
 
 // Runs the program of the map for a cutscene of its table: the slot cutscene, loaded from file (NULL for a cutscene of
@@ -33,7 +98,8 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file,
         // What the cutscene tells of the game: Ryo where it starts, and its characters, which it moves
         const AUTH_Sequence* sequence = &player->sequence;
         uint32_t* characters = malloc((sequence->characterCount + 1) * sizeof(uint32_t));
-        SCNCutscene_Scene scene = { false, { 0 }, { 0 }, 0, characters, NULL };
+        SCNCutscene_Scene scene = { 0 };
+        SequenceScene(sequence, characters, &scene);
         // What the map loads at its start, for the state of the map (its MAP models, its sky)
         if (player->hasMapSetup)
             SCNMap_FreeSetup(&player->mapSetup);
@@ -44,19 +110,8 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file,
             scene.mapStart = display != NULL ? &display->map : NULL;
             scene.time = display != NULL ? &display->time : NULL;
         }
-        for (uint32_t i = 0; characters != NULL && i < sequence->characterCount; i++) {
-            const AUTH_Character* character = &sequence->characters[i];
-            characters[scene.characterCount++] = character->idValue;
-            if (character->idValue != SCNCUTSCENE_RYO || character->curves[AUTH_CHARACTER_X].count == 0)
-                continue;
-            scene.ryo = true;
-            for (int v = 0; v < 3; v++) {
-                scene.ryoPosition[v] = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_X + v], 0.0f, 0.0f);
-                scene.ryoAngle[v] = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_ROTATION_X + v], 0.0f, 0.0f);
-            }
-        }
         double start = GetTime();
-        uint32_t* frames = CutsceneFrames(player, &mapinfo);
+        uint32_t* frames = CutsceneFrames(player->mapinfoPath, &mapinfo);
         scene.chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, scene.map, frames, mapinfo.cutsceneCount) : NULL;
         scene.next = true;
         ok = characters != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene, file, sequence->duration, &scene,

@@ -179,12 +179,97 @@ static void CharacterNames(const char* ids, char* names, size_t size) {
     }
 }
 
-// The cutscenes of the index in the maps found, in their order in each map
+// Two lists of scenes ("01,02") have one in common
+static bool SharesScene(const char* a, const char* b) {
+    for (const char* s = a; *s != '\0'; s += s[2] == ',' ? 3 : 2) {
+        if (strlen(s) < 2)
+            break;
+        char scene[3] = { s[0], s[1], '\0' };
+        if (strstr(b, scene) != NULL)
+            return true;
+    }
+    return false;
+}
+
+// The cutscene of the index that the program plays after the one i (the same map, of its SCEX chunk, in a scene of the
+// same ones), -1 if none
+static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i) {
+    const GameDB_Cutscene* cutscene = &cutscenes[i];
+    if (cutscene->next < 0 || cutscene->folder[0] != '\0')
+        return -1;
+    for (size_t j = 0; j < count; j++) {
+        const GameDB_Cutscene* next = &cutscenes[j];
+        if (j != i && next->folder[0] == '\0' && isdigit((unsigned char)next->cutscene[0]) &&
+            atoi(next->cutscene) == cutscene->next && CompareNoCase(next->map, cutscene->map) == 0 &&
+            SharesScene(cutscene->scenes, next->scenes))
+            return (int)j;
+    }
+    return -1;
+}
+
+// Adds the IDs of a list (separated by spaces) that a list doesn't have yet
+static void AddIds(char* ids, size_t size, const char* more) {
+    while (*more != '\0') {
+        size_t length = strcspn(more, " ");
+        bool found = false;
+        for (const char* id = ids; *id != '\0' && !found;) {
+            size_t idLength = strcspn(id, " ");
+            found = idLength == length && strncmp(id, more, length) == 0;
+            id += idLength;
+            while (*id == ' ')
+                id++;
+        }
+        size_t used = strlen(ids);
+        if (!found && length > 0 && used + length + 2 < size)
+            snprintf(ids + used, size - used, "%s%.*s", used > 0 ? " " : "", (int)length, more);
+        more += length;
+        while (*more == ' ')
+            more++;
+    }
+}
+
+// The cutscenes of the index in the maps found, in their order in each map. Those that the program plays one after the
+// other are one item, the first of them, which the player plays on into the next ones
 static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
     size_t count;
     const GameDB_Cutscene* cutscenes = GameDB_Cutscenes(&count);
+    // played: played after another one; shown: in the chain of an item; walk: the last item whose chain has it (+1)
+    bool* played = calloc(count + 1, sizeof(bool));
+    bool* shown = calloc(count + 1, sizeof(bool));
+    size_t* walk = calloc(count + 1, sizeof(size_t));
+    if (played == NULL || shown == NULL || walk == NULL) {
+        Log_Error("[Catalog]: Out of memory\n");
+        free(played);
+        free(shown);
+        free(walk);
+        return;
+    }
     for (size_t i = 0; i < count; i++) {
+        int next = NextCutscene(cutscenes, count, i);
+        if (next >= 0)
+            played[next] = true;
+    }
+    // The first ones of the chains, then those of the loops that none plays first (e.g. the 0 and the 1 of YDMA)
+    for (size_t pass = 0; pass < 2; pass++)
+    for (size_t i = 0; i < count; i++) {
+        if (pass == 0 ? played[i] : shown[i])
+            continue;
         const GameDB_Cutscene* cutscene = &cutscenes[i];
+        // The chain: its duration, its characters, the first line of its subtitles and its cutscenes
+        unsigned duration = 0, chainCount = 0;
+        char ids[256] = "", numbers[256] = "";
+        const char* subtitle = "";
+        for (int c = (int)i; c >= 0 && walk[c] != i + 1; c = NextCutscene(cutscenes, count, (size_t)c)) {
+            walk[c] = i + 1;
+            shown[c] = true;
+            duration += cutscenes[c].duration;
+            AddIds(ids, sizeof(ids), cutscenes[c].characters);
+            if (subtitle[0] == '\0')
+                subtitle = cutscenes[c].subtitle;
+            size_t used = strlen(numbers);
+            snprintf(numbers + used, sizeof(numbers) - used, "%s%s", used > 0 ? ", " : "", cutscenes[c].cutscene);
+            chainCount++;
+        }
         const FoundMap* found = NULL;
         for (uint32_t m = 0; m < mapCount && found == NULL; m++) {
             if (CompareNoCase(maps[m].id, cutscene->map) == 0)
@@ -210,10 +295,14 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
         item.map = GameDB_FindMap(found->id, NULL);
         item.group = item.map != NULL && item.map->name[0] != '\0' ? item.map->name : Keep(found->id, strlen(found->id));
         item.rank = item.map != NULL && item.map->area[0] != '\0' ? 0 : 1;
+        item.characters = KeepText(ids);
+        item.subtitle = subtitle;
+        item.chain = KeepText(numbers);
+        item.chainCount = chainCount;
         char names[256], text[320];
-        CharacterNames(cutscene->characters, names, sizeof(names));
-        if (cutscene->subtitle[0] != '\0') {
-            snprintf(text, sizeof(text), "\"%s\"", cutscene->subtitle);
+        CharacterNames(ids, names, sizeof(names));
+        if (subtitle[0] != '\0') {
+            snprintf(text, sizeof(text), "\"%s\"", subtitle);
             item.title = KeepText(text);
             item.detail = KeepText(names[0] != '\0' ? names : "No characters");
         }
@@ -221,11 +310,14 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
             item.title = KeepText(names[0] != '\0' ? names : "No characters");
             item.detail = "No dialogue";
         }
-        unsigned seconds = (cutscene->duration + 15) / 30;
+        unsigned seconds = (duration + 15) / 30;
         snprintf(text, sizeof(text), "%u:%02u", seconds / 60, seconds % 60);
         item.note = KeepText(text);
         Add(CATALOG_CUTSCENES, item);
     }
+    free(played);
+    free(shown);
+    free(walk);
 }
 
 static void AddHuman(Humans* humans, const char* name, size_t length) {

@@ -32,7 +32,12 @@ typedef struct {
     const char* id;         // For a character, its ID; for a cutscene, the number of its SCEX chunk or its file (see
                             // GameDB_Cutscene); empty otherwise
     const char* folder;     // For a cutscene loaded by the program, its package; empty otherwise
-    const GameDB_Cutscene* cutscene; // For a cutscene, NULL otherwise
+    const GameDB_Cutscene* cutscene; // For a cutscene, NULL otherwise: the first of those that the program plays one
+                                     // after the other (GameDB_Cutscene.next), which are a single item
+    const char* characters; // For a cutscene, the IDs of the characters of all of them, separated by spaces
+    const char* subtitle;   // For a cutscene, the first line of their subtitles, empty if none
+    const char* chain;      // For a cutscene, their numbers (or files), separated by commas
+    uint32_t    chainCount; // For a cutscene, how many
     bool        archive;    // An AFS archive of streamed music or voices, whose entries are opened (formats/archive/afs.h,
                             // AFS_ListNames, and <path>/<name> as core/fileSystem.h opens them)
     const GameDB_Map* map;  // For a map in the database, NULL otherwise

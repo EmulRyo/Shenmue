@@ -334,5 +334,9 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // of map (NULL if none). ran: false if there is no program (no map, or the cutscene isn't of its table). Returns false
 // on memory error
 bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file, MapScene* map, bool* ran);
+// The cutscene of the table of a map that its program plays after each one of its SCEX chunk (SCNCutscene.next), as
+// CutsceneProgram_Run finds it without a date: next[i] for the cutscene i, -1 if none (or past the table). Returns false
+// on memory error
+bool CutsceneProgram_NextCutscenes(const char* mapinfoPath, int32_t* next, uint32_t count);
 
 #endif
