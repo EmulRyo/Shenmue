@@ -63,6 +63,7 @@ typedef struct {
     char        weatherSkies[512];      // The maps whose sky is chosen by the weather
     uint64_t    airFog;                 // Maps whose fog the weather module sets
     uint64_t    airLight;               // Maps whose light the weather module sets
+    char        airLights[512];         // Those maps
     uint64_t    skyOffsets;             // Maps whose sky has an offset (SCOF chunk)
     uint64_t    fogSets;                // Maps whose program applies a set of their FOG chunk
     uint64_t    fogSetsMissing;         // Of them, those whose FOG chunk hasn't that set
@@ -77,6 +78,10 @@ static void CheckSky(const TestContext* context, const CorpusFile* map, const MA
     stats->skies[sky.source]++;
     stats->airFog += (sky.air & SCNSKY_AIR_FOG) != 0;
     stats->airLight += (sky.air & SCNSKY_AIR_LIGHT) != 0;
+    if (sky.air & SCNSKY_AIR_LIGHT) {
+        size_t length = strlen(stats->airLights);
+        snprintf(stats->airLights + length, sizeof(stats->airLights) - length, " %d/%s", map->disc, map->map);
+    }
     stats->skyOffsets += sky.offset != 0.0f;
     if (sky.fogSet >= 0) {
         stats->fogSets++;
@@ -365,8 +370,11 @@ void Test_ScnData(const TestContext* context) {
     CHECK_EQ(stats.skies[SCNSKY_PROGRAM], 4, "maps whose sky the program loads");
     CHECK_EQ(stats.skies[SCNSKY_CHUNK], 5, "maps whose sky is in the SCRL chunk");
     CHECK_EQ(stats.skyFilesFound, stats.skies[SCNSKY_PROGRAM] + stats.skies[SCNSKY_CHUNK], "files of the skies found");
-    CHECK_EQ(stats.airFog, 16, "maps whose fog the weather module sets");
-    CHECK_EQ(stats.airLight, 15, "maps whose light the weather module sets");
+    // The fog and the light of the module are set at the start of every map: the exteriors that start the module keep them
+    // (Dobuita, the Hazuki residence, Yamanose, the harbour...), its shops and the other interiors clear them
+    CHECK_EQ(stats.airFog, 29, "maps whose fog the weather module sets");
+    CHECK_EQ(stats.airLight, 29, "maps whose light the weather module sets");
+    Test_Info("maps lit by the weather module:%s", stats.airLights);
     // SCOF: -4 in Dobuita and Sakuragaoka (jd00), -6 at the Hazuki residence (jhd0), -2 in Yamanose (ju00), 3 discs
     CHECK_EQ(stats.skyOffsets, 12, "maps whose sky has an offset");
     CHECK_EQ(stats.kinds[SD_FOG], 85, "calls applying a set of the FOG chunk");

@@ -12,9 +12,12 @@
 // its SCRL chunk, or its program loads it (ScrollSprite, 0x0B4), or the program lets the game choose it by the hour and
 // the weather of WEATHER.BIN (0x175, operation 27): the weather module of the game (WAIR, "AppendWeatherAir()" in
 // 1ST_READ.BIN). Starting that module (0x175, operation 1, 0x0C1BCA18) also chooses it, since the flag that lets it
-// choose the sky is set when the game starts (0x0C1BC3D8) and never cleared (e.g. scene/01/ju00).
+// choose the sky is set at the start of every map (0x0C1BC3D8) and never cleared (e.g. scene/01/ju00).
 // Every frame, that module also sets the fog, the colors of the background and the light of the map from its tables of
-// the hours, mixed by the weather, when the program lets it (0x175, operations 23 to 28: SCNSKY_AIR_*)
+// the hours, mixed by the weather, as its flags let it: all of them at the start of every map (0x0C1BC36C, called by the
+// setup of the map 0x0C0F0432), then as the program sets and clears them (0x175, operations 20, 21 and 23 to 28:
+// SCNSKY_AIR_*). The ambient light that it sets replaces that of the group of lights of the map, whatever its mode
+// (0x0C0EAE0C)
 
 #define SCNSKY_START            1       // Operation of SCNGAME_SKY_WEATHER that starts the weather module, choosing the sky
 #define SCNSKY_CHOOSE           27      // Operation of SCNGAME_SKY_WEATHER that chooses the sky by the hour and the weather
@@ -49,9 +52,9 @@ typedef struct {
                                                 // first one if several, -1 if none
     float           offset;                     // Degrees added to the angle of the camera from the horizon to place
                                                 // the sky (the SCOF chunk, 0 without it): the sky goes up when negative
-    uint32_t        air;                        // SCNSKY_AIR_* that the weather module sets in the map: those that the
-                                                // program enables, all of them with the sky of the weather (the game
-                                                // keeps them from map to map: e.g. Dobuita from Sakuragaoka)
+    uint32_t        air;                        // SCNSKY_AIR_* that the weather module sets in the map: with the sky of
+                                                // the weather, all of them but those that the program clears; else
+                                                // those that it sets
 } SCNSky_Map;
 
 // The fog of the tables of the hours of the weather module, as the game sets it: linear with the logarithm of the depth

@@ -18,10 +18,14 @@ static const char* const g_weatherNames[SCNSKY_WEATHER_COUNT] = { "dawn", "day",
 #define SCNSKY_RAIN_LIMIT   0.1f    // Rain or snowfall from this one
 #define SCNSKY_CLOUD_LIMIT  0.25f   // Clouds above this one
 
-// The bits of the flags of the weather module set by the operations 23 to 28 of SCNGAME_SKY_WEATHER (the operation 27 chooses
-// the sky)
+// The bits of the flags of the weather module set (argument not 0) or cleared (0) by the operations 23 to 28 of
+// SCNGAME_SKY_WEATHER (the operation 27 chooses the sky); the operations 20 and 21 set and clear those of their argument
 static const uint32_t g_airBits[6] = { SCNSKY_AIR_FOG, SCNSKY_AIR_BACK, SCNSKY_AIR_LIGHT, 0x70, 0, 0x0F };
 #define SCNSKY_AIR_FIRST    23
+#define SCNSKY_AIR_SET      20
+#define SCNSKY_AIR_CLEAR    21
+// The flags at the start of every map: all of them (0x0C1BC470, in the setup of the map 0x0C0F0432)
+#define SCNSKY_AIR_START    (SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT)
 #define SCNSKY_DAY_SECONDS  86400
 
 // The tables of the hours of the weather module, copied from 1ST_READ.BIN PAL (0x0C2AEEC0 to 0x0C2AFE60): a clear sky,
@@ -100,28 +104,39 @@ void SCNSky_Find(const MAPINFO_File* file, const SD_Data* program, SCNSky_Map* s
     if (MAPINFO_ChunkValue(file, "SCOF", &offset))
         memcpy(&sky->offset, &offset, sizeof(sky->offset));
     const SD_Reference* scroll = NULL;
-    bool chosen = false;
+    // The bits of the flags that the program sets and clears, in any order: those only cleared are taken as cleared, those
+    // set or cleared by an argument not known as set
+    uint32_t set = 0, cleared = 0, setKnown = 0;
     for (uint32_t i = 0; program != NULL && i < program->count; i++) {
         const SD_Reference* reference = &program->references[i];
         if (reference->kind == SD_FOG && (sky->fogSet < 0 || reference->number < sky->fogSet))
             sky->fogSet = reference->number;
         if (reference->kind == SD_SKY && (reference->number == SCNSKY_START || reference->number == SCNSKY_CHOOSE))
             sky->source = SCNSKY_WEATHER;
-        chosen |= reference->kind == SD_SKY && reference->number == SCNSKY_CHOOSE;
         int op = reference->number - SCNSKY_AIR_FIRST;
-        if (reference->kind == SD_SKY && op >= 0 && op < 6 && reference->value != SD_UNKNOWN && reference->value != 0)
-            sky->air |= g_airBits[op];
+        bool known = reference->value != SD_UNKNOWN;
+        if (reference->kind == SD_SKY && op >= 0 && op < 6) {
+            if (known && reference->value == 0)
+                cleared |= g_airBits[op];
+            else
+                set |= g_airBits[op];
+            if (known && reference->value != 0)
+                setKnown |= g_airBits[op];
+        } else if (reference->kind == SD_SKY && reference->number == SCNSKY_AIR_SET && known)
+            set |= (uint32_t)reference->value;
+        else if (reference->kind == SD_SKY && reference->number == SCNSKY_AIR_CLEAR && known)
+            cleared |= (uint32_t)reference->value;
         if (scroll == NULL && reference->kind == SD_FILE && reference->game == SCNGAME_SCROLL && IsScroll(reference->name))
             scroll = reference;
     }
-    // The maps that choose the sky again (27) after the start of the module take its fog, colors and light, which its
-    // flags, kept from map to map, give in the maps before them (e.g. scene/01/d000 after dnoz); the others only those
-    // that they set
+    // The setup of every map sets all the flags, so that the maps that start the weather module take its fog, colors and
+    // light unless their program clears them (e.g. scene/01/jhd0, whose group of lights 0 is that of the night)
     if (sky->source == SCNSKY_WEATHER) {
-        if (chosen)
-            sky->air |= SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT;
+        sky->air = (SCNSKY_AIR_START & ~(cleared & ~set)) | set;
         return;
     }
+    // Without the module, those that it would set if the program started it on a path
+    sky->air = setKnown;
     if (scroll != NULL) {
         sky->source = SCNSKY_PROGRAM;
         snprintf(sky->file, sizeof(sky->file), "%s", scroll->name);
