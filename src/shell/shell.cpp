@@ -92,6 +92,7 @@ static struct {
     bool    frames;             // The bar shows frames instead of times
     int     x, y, width, height; // Of the window when it isn't maximized, with its frame. Without width if it is unknown
     bool    maximized;
+    bool    fps;                // Shown over the scene
 } g_kept = { 0, 0.0f, true, true, false, false };
 
 bool Shell_Init(void) {
@@ -124,6 +125,7 @@ void Shell_BindSettings(void) {
     Settings_BindBool("ui.right", &g_kept.right);
     Settings_BindBool("ui.timeline", &g_kept.timeline);
     Settings_BindBool("ui.frames", &g_kept.frames);
+    Settings_BindBool("ui.fps", &g_kept.fps);
     Settings_BindInt("window.x", &g_kept.x, -far, far);
     Settings_BindInt("window.y", &g_kept.y, -far, far);
     Settings_BindInt("window.width", &g_kept.width, 0, far);
@@ -619,6 +621,7 @@ static void SettingsPanel(ImVec2 display) {
 
     Ui::Heading("Appearance");
     Ui::Toggle("Glass", &Ui::theme.glass, "Blur the scene behind the panels");
+    Ui::Toggle("Frame rate", &g_kept.fps, "Show the frames per second and the longest frame over the scene");
     float opacity = g_kept.opacity * 100.0f;
     if (Ui::Slider("Opacity", &opacity, 20.0f, 95.0f, "%.0f %%"))
         g_kept.opacity = opacity / 100.0f;
@@ -808,6 +811,24 @@ static void UpdateActions(void) {
     Input_SetBlocked(blocked);
 }
 
+// The frames per second and the longest frame of the last half second, over the scene with their right top corner at corner
+static void Fps(ImVec2 corner) {
+    static float elapsed = 0.0f, longest = 0.0f, shown = 0.0f;
+    float frame = GetFrameTime();
+    longest = ImMax(longest, frame);
+    elapsed += frame;
+    if (elapsed >= 0.5f) {
+        shown = longest;
+        elapsed = longest = 0.0f;
+    }
+    const char* text = TextFormat("%d fps  \xC2\xB7  %.1f ms", GetFPS(), shown * 1000.0f);
+    ImVec2 size = Ui::TextSize(Ui::fontText, 13.0f, text);
+    ImVec2 position(std::floor(corner.x - size.x - S(6.0f)), std::floor(corner.y + S(4.0f)));
+    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    Ui::Text(draw, Ui::fontText, 13.0f, ImVec2(position.x + 1.0f, position.y + 1.0f), Ui::Color(ImVec4(0.0f, 0.0f, 0.0f, 0.6f)), text);
+    Ui::Text(draw, Ui::fontText, 13.0f, position, Ui::Color(Ui::theme.text, 0.75f), text);
+}
+
 // The panels come in from their side of the window, and leave by it: the playback bar from the bottom. scene: they are over it, if not the view leaves room for
 // them
 static void Panels(ImVec2 display, bool map, bool scene, ImTextureID blurred) {
@@ -865,6 +886,8 @@ static void Panels(ImVec2 display, bool map, bool scene, ImTextureID blurred) {
         PlaybackBar(ImVec2(std::floor((display.x - barSize.x) * 0.5f), std::floor(display.y - (margin + barSize.y) * bar)), barSize, blurred, timeline);
         ImGui::PopStyleVar();
     }
+    if (scene && g_kept.fps)
+        Fps(ImVec2(display.x - margin - (rightSize.x + margin) * (hasOptions ? right : 0.0f), top));
 }
 
 void Shell_Draw(void) {
