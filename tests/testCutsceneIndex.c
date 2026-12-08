@@ -26,8 +26,10 @@ typedef struct {
     char    cutscene[32];       // The number of the SCEX chunk, or the file that the program loads (e.g. "seqdata1.bin")
     char    folder[32];         // Package of a loaded one (e.g. "D0W0", or "scene/03/MEND/CHAIAUTH" in another map),
                                 // empty for those of the SCEX chunk
+    int32_t slot;               // Of a loaded one: the slot of the table of cutscenes when the program loads only it there
+                                // and the SCEX chunk has none there (CutsceneProgram_SlotSequence), -1 else
     uint32_t duration;
-    int32_t next;               // For those of the SCEX chunk: the one that the program plays after it, -1 if none
+    int32_t next;               // The slot that the program plays after it (CutsceneProgram_NextCutscenes), -1 if none
     char    characters[INDEX_FIELD];
     char    subtitle[INDEX_FIELD];
     char    mapinfo[1024];      // Of the first scene
@@ -115,8 +117,8 @@ static void FirstSubtitle(const Entry* entry, const AUTH_Sequence* sequence, cha
 
 // Adds a cutscene of a scene, or its scene to the same one of another scene
 static void AddEntry(const char* mapinfo, const char* map, int scene, const char* cutscene, const char* folder, const char* package,
-    const AUTH_Sequence* sequence, int32_t next, bool subtitles) {
-    Entry entry = { .duration = sequence->duration, .next = next };
+    const AUTH_Sequence* sequence, int32_t slot, int32_t next, bool subtitles) {
+    Entry entry = { .slot = slot, .duration = sequence->duration, .next = next };
     snprintf(entry.map, sizeof(entry.map), "%s", map);
     snprintf(entry.cutscene, sizeof(entry.cutscene), "%s", cutscene);
     snprintf(entry.folder, sizeof(entry.folder), "%s", folder);
@@ -131,7 +133,7 @@ static void AddEntry(const char* mapinfo, const char* map, int scene, const char
     for (uint32_t i = 0; i < g_count; i++) {
         Entry* same = &g_entries[i];
         if (strcmp(same->map, entry.map) == 0 && strcmp(same->cutscene, entry.cutscene) == 0 && strcmp(same->folder, entry.folder) == 0 &&
-            same->duration == entry.duration && same->next == entry.next && strcmp(same->characters, entry.characters) == 0) {
+            same->slot == entry.slot && same->duration == entry.duration && same->next == entry.next && strcmp(same->characters, entry.characters) == 0) {
             size_t length = strlen(same->scenes);
             snprintf(same->scenes + length, sizeof(same->scenes) - length, ",%02d", scene + 1);
             return;
@@ -159,19 +161,23 @@ static void AddMap(const char* path, const char* map, int scene, bool subtitles)
     bool read = MapProgram_Read(path, &file, &data);
     MAPINFO_Free(&file);
     // The cutscenes that the program plays one after the other
-    int32_t* next = malloc((cutsceneCount + 1) * sizeof(int32_t));
-    if (next == NULL || !CutsceneProgram_NextCutscenes(path, next, cutsceneCount))
+    uint32_t slotCount = 0;
+    int32_t* next = CutsceneProgram_NextCutscenes(path, &slotCount);
+    if (next == NULL)
         CHECK(false, "%s: memory error", path);
+    bool* scex = calloc(cutsceneCount + 1, sizeof(bool));
     for (uint32_t i = 0; i < cutsceneCount; i++) {
         AUTH_Sequence sequence;
         if (!CutscenePlayer_LoadMapCutscene(path, i, &sequence))
             continue;
+        if (scex != NULL)
+            scex[i] = true;
         char number[16];
         snprintf(number, sizeof(number), "%u", i);
-        AddEntry(path, map, scene, number, "", folder, &sequence, next != NULL ? next[i] : -1, subtitles);
+        AddEntry(path, map, scene, number, "", folder, &sequence, -1, next != NULL && i < slotCount ? next[i] : -1,
+            subtitles);
         AUTH_Free(&sequence);
     }
-    free(next);
     for (uint32_t i = 0; read && i < data.count; i++) {
         const SD_Reference* reference = &data.references[i];
         bool seen = false;
@@ -182,9 +188,18 @@ static void AddMap(const char* path, const char* map, int scene, bool subtitles)
         char package[SD_NAME_SIZE];
         if (seen || reference->kind != SD_SEQUENCE || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
             continue;
-        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, -1, subtitles);
+        // The slot that plays it when it is the only one that the program loads there, past the SCEX chunk
+        int32_t slot = reference->number;
+        const SD_Reference* only = slot >= 0 ? CutsceneProgram_SlotSequence(&data, (uint32_t)slot) : NULL;
+        if (only == NULL || strcmp(only->name, reference->name) != 0 || strcmp(only->folder, reference->folder) != 0 ||
+            ((uint32_t)slot < cutsceneCount && scex != NULL && scex[slot]))
+            slot = -1;
+        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, slot,
+            slot >= 0 && next != NULL && (uint32_t)slot < slotCount ? next[slot] : -1, subtitles);
         AUTH_Free(&sequence);
     }
+    free(next);
+    free(scex);
     // Then those of the slots that the program plays and another map fills (e.g. seqdata1.bin of CHAIAUTH of MEND for
     // MC5Q), with their folder in that map (e.g. "scene/03/MEND/CHAIAUTH")
     SD_Data slots = { 0 };
@@ -196,7 +211,7 @@ static void AddMap(const char* path, const char* map, int scene, bool subtitles)
         char package[SD_NAME_SIZE];
         if (!CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
             continue;
-        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, -1, subtitles);
+        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, -1, -1, subtitles);
         AUTH_Free(&sequence);
     }
     SD_FreeData(&slots);
@@ -205,11 +220,13 @@ static void AddMap(const char* path, const char* map, int scene, bool subtitles)
 }
 
 static void FormatEntry(const Entry* entry, bool subtitle, char* line, size_t size) {
-    char next[16] = "";
+    char slot[16] = "", next[16] = "";
+    if (entry->slot >= 0)
+        snprintf(slot, sizeof(slot), "%d", entry->slot);
     if (entry->next >= 0)
         snprintf(next, sizeof(next), "%d", entry->next);
-    snprintf(line, size, "%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
-        entry->duration, next, entry->characters, subtitle ? entry->subtitle : "");
+    snprintf(line, size, "%s\t%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
+        slot, entry->duration, next, entry->characters, subtitle ? entry->subtitle : "");
 }
 
 void Test_CutsceneIndex(const TestContext* context) {
@@ -236,7 +253,7 @@ void Test_CutsceneIndex(const TestContext* context) {
         FILE* file = fopen(INDEX_PATH, "w");
         CHECK(file != NULL, "can't write %s", INDEX_PATH);
         if (file != NULL) {
-            fputs("map\tscenes\tcutscene\tfolder\tduration\tnext\tcharacters\tsubtitle\n", file);
+            fputs("map\tscenes\tcutscene\tfolder\tslot\tduration\tnext\tcharacters\tsubtitle\n", file);
             uint32_t titled = 0;
             for (uint32_t i = 0; i < g_count; i++) {
                 FormatEntry(&g_entries[i], true, line, sizeof(line));

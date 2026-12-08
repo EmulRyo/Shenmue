@@ -85,6 +85,10 @@ static struct {
     int                     cutscene;   // Prepared or being prepared, -1 if none
     char                    path[CUTSCENEPLAYER_PATH_SIZE];
     MapScene*               map;
+    const SD_Reference*     sequence;   // The AUTH file that the program loads in the slot (NextSequence), NULL if none
+    char                    motionBank[1024];   // Its motion file, empty if none
+    char                    soundMapinfo[1024]; // The mapinfo.bin with the banks of its sounds
+    char                    package[SD_NAME_SIZE]; // Its package, set by the thread
     CutscenePlayer*         player;     // Prepared (CutscenePlayer_Prepare), NULL if it failed
     CutsceneSounds_Loaded*  sounds;
 } g_next = { .cutscene = -1 };
@@ -274,17 +278,23 @@ static void PrepareNext(void* arg) {
     (void)arg;
     CutscenePlayer* player = malloc(sizeof(CutscenePlayer));
     AUTH_Sequence sequence;
-    if (player != NULL && (!CutscenePlayer_LoadMapCutscene(g_next.path, (uint32_t)g_next.cutscene, &sequence) ||
-        !CutscenePlayer_Prepare(player, &sequence, g_next.path, g_next.cutscene, NULL, NULL, g_next.map))) {
+    const SD_Reference* reference = g_next.sequence;
+    g_next.package[0] = '\0';
+    if (player != NULL && (!(reference != NULL ? CutscenePlayer_LoadMapSequence(g_next.path, reference, &sequence, g_next.package) :
+        CutscenePlayer_LoadMapCutscene(g_next.path, (uint32_t)g_next.cutscene, &sequence)) ||
+        !CutscenePlayer_Prepare(player, &sequence, g_next.path, g_next.cutscene, reference != NULL ? reference->name : NULL,
+            reference != NULL && g_next.motionBank[0] != '\0' ? g_next.motionBank : NULL, g_next.map))) {
         free(player);
         player = NULL;
     }
     if (player != NULL) {
-        // As Show: the bank of the sounds with the name of the map
+        // As Show: the bank of the sounds with the name of the package of the AUTH file, or of the map
         char folder[CUTSCENEPLAYER_PATH_SIZE];
         Path_Directory(player->path, folder, sizeof(folder));
         g_next.sounds = CutsceneSounds_LoadApart(player->sceneFolder[0] != '\0' ? player->sceneFolder : NULL,
-            player->mapinfoPath, Path_LastComponent(folder), &player->sequence, player->program.found ? &player->program : NULL);
+            reference != NULL ? g_next.soundMapinfo : player->mapinfoPath,
+            reference != NULL && g_next.package[0] != '\0' ? g_next.package : Path_LastComponent(folder), &player->sequence,
+            player->program.found ? &player->program : NULL);
     }
     g_next.player = player;
     Atomic_Store(&g_next.done, 1);
@@ -621,9 +631,25 @@ static void SeekCommand(int direction) {
     }
 }
 
-// The cutscene of the table of the map that its program plays after this one, -1 if none
+// The slot of the table of cutscenes of the map that its program plays after this one, -1 if none
 static int NextCutscene(void) {
     return g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
+}
+
+// The AUTH file that the program loads in the slot of the next cutscene, when the SCEX chunk has none there (e.g.
+// seqdata3.bin of BIKE after seqdata2.bin in scene/03/TERY), NULL else
+static const SD_Reference* NextSequence(int next) {
+    MapScene* map = MAPINFOView_Scene();
+    if (next < 0 || map == NULL || ((uint32_t)next < map->file.cutsceneCount && map->cutscenes[next].valid))
+        return NULL;
+    return CutsceneProgram_SlotSequence(&map->program, (uint32_t)next);
+}
+
+// The motion file of a cutscene that the program loads (MapProgram_SequenceMotionBank), empty if none
+static void SequenceMotionBank(const SD_Reference* sequence, char* path, size_t size) {
+    MapScene* map = MAPINFOView_Scene();
+    if (map == NULL || !MapProgram_SequenceMotionBank(map->filename, &map->program, sequence, path, size))
+        path[0] = '\0';
 }
 
 // Starts preparing the next cutscene in a thread, if it isn't yet
@@ -638,6 +664,12 @@ static void PrepareNextCutscene(void) {
     g_next.cutscene = next;
     snprintf(g_next.path, sizeof(g_next.path), "%s", g_auth.player.path);
     g_next.map = MAPINFOView_Scene();
+    g_next.sequence = NextSequence(next);
+    g_next.motionBank[0] = '\0';
+    if (g_next.sequence != NULL) {
+        SequenceMotionBank(g_next.sequence, g_next.motionBank, sizeof(g_next.motionBank));
+        MapProgram_SequenceMapinfo(g_next.path, g_next.sequence, g_next.soundMapinfo, sizeof(g_next.soundMapinfo));
+    }
     Atomic_Store(&g_next.done, 0);
     g_next.thread = Thread_Create(PrepareNext, NULL);
     if (g_next.thread == NULL)
@@ -654,6 +686,9 @@ static void OpenNext(bool carry) {
     if (next == g_next.cutscene && g_next.player != NULL) {
         CutscenePlayer* player = g_next.player;
         CutsceneSounds_Loaded* sounds = g_next.sounds;
+        const SD_Reference* sequence = g_next.sequence;
+        char package[SD_NAME_SIZE];
+        snprintf(package, sizeof(package), "%s", g_next.package);
         g_next.player = NULL;
         g_next.sounds = NULL;
         g_next.cutscene = -1;
@@ -663,14 +698,23 @@ static void OpenNext(bool carry) {
         CloseView(sounds == NULL);
         g_auth.player = *player;
         free(player);
-        if (Show(NULL, NULL, sounds, carry))
+        if (Show(sequence != NULL ? package : NULL, NULL, sounds, carry)) {
+            g_auth.sequence = sequence;
             CutsceneCloth_Carry(&g_auth.player, cloth, clothCount);
+        }
         CutsceneCloth_FreeCarried(cloth, clothCount);
         return;
     }
     char path[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(path, sizeof(path), "%s", g_auth.player.path);
-    if (!AUTHView_OpenMapCutscene(path, (uint32_t)next))
+    const SD_Reference* sequence = NextSequence(next);
+    if (sequence != NULL) {
+        char motionBank[1024];
+        SequenceMotionBank(sequence, motionBank, sizeof(motionBank));
+        if (!AUTHView_OpenMapSequence(path, sequence, motionBank[0] != '\0' ? motionBank : NULL))
+            Log_Error("[AUTHView_Open]: Failed to load the cutscene %s of %s\n", sequence->name, sequence->folder);
+    }
+    else if (!AUTHView_OpenMapCutscene(path, (uint32_t)next))
         Log_Error("[AUTHView_Open]: Failed to load the cutscene %d\n", next);
 }
 

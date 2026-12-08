@@ -334,9 +334,14 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // of map (NULL if none). ran: false if there is no program (no map, or the cutscene isn't of its table). Returns false
 // on memory error
 bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file, MapScene* map, bool* ran);
-// The cutscene of the table of a map that its program plays after each one of its SCEX chunk (SCNCutscene.next), as
-// CutsceneProgram_Run finds it without a date: next[i] for the cutscene i, -1 if none (or past the table). Returns false
-// on memory error
-bool CutsceneProgram_NextCutscenes(const char* mapinfoPath, int32_t* next, uint32_t count);
+// The AUTH file that the program of a map loads in a slot of the table of cutscenes (SD_SEQUENCE of data) when it loads
+// only that one there (e.g. seqdata3.bin of BIKE in the slot 1 of scene/03/TERY), NULL if none or several. The slots of
+// the SCEX chunk play its cutscenes, the others this file
+const SD_Reference* CutsceneProgram_SlotSequence(const SD_Data* data, uint32_t slot);
+// The slot of the table of cutscenes of a map that its program plays after each one (SCNCutscene.next), as
+// CutsceneProgram_Run finds it without a date: next[s] for the cutscene of the slot s (of the SCEX chunk, or else
+// CutsceneProgram_SlotSequence), -1 if none. *count: the slots. Returns NULL on memory error, an empty array if the map
+// has no program. Freed with free
+int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count);
 
 #endif

@@ -191,20 +191,23 @@ static bool SharesScene(const char* a, const char* b) {
     return false;
 }
 
-// The cutscene of the index that the program plays after the one i (the same map, of its SCEX chunk, in a scene of the
-// same ones), -1 if none
+// The cutscene of the index that the program plays after the one i (the same map, in a scene of the same ones): the one
+// of its SCEX chunk in that slot, or else the one that it loads there. -1 if none
 static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i) {
     const GameDB_Cutscene* cutscene = &cutscenes[i];
-    if (cutscene->next < 0 || cutscene->folder[0] != '\0')
+    if (cutscene->next < 0)
         return -1;
+    int loaded = -1;
     for (size_t j = 0; j < count; j++) {
         const GameDB_Cutscene* next = &cutscenes[j];
-        if (j != i && next->folder[0] == '\0' && isdigit((unsigned char)next->cutscene[0]) &&
-            atoi(next->cutscene) == cutscene->next && CompareNoCase(next->map, cutscene->map) == 0 &&
-            SharesScene(cutscene->scenes, next->scenes))
+        if (j == i || CompareNoCase(next->map, cutscene->map) != 0 || !SharesScene(cutscene->scenes, next->scenes))
+            continue;
+        if (next->folder[0] == '\0' && isdigit((unsigned char)next->cutscene[0]) && atoi(next->cutscene) == cutscene->next)
             return (int)j;
+        if (next->folder[0] != '\0' && next->slot == cutscene->next && loaded < 0)
+            loaded = (int)j;
     }
-    return -1;
+    return loaded;
 }
 
 // Adds the IDs of a list (separated by spaces) that a list doesn't have yet

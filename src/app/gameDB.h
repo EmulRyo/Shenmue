@@ -54,9 +54,11 @@ typedef struct {
     const char* cutscene;   // The number of the SCEX chunk, or the file that the program loads (e.g. "seqdata1.bin")
     const char* folder;     // Package of one that the program loads (e.g. "D0W0"), or of another map for a slot that it
                             // fills (e.g. "scene/03/MEND/CHAIAUTH", GameDB_SlotCutscene), empty for one of the SCEX chunk
+    int         slot;       // Of one that the program loads: the slot of the table of cutscenes that plays it, when the
+                            // program loads only it there and the SCEX chunk has none there; -1 else
     unsigned    duration;   // Frames, 30 per second
-    int         next;       // For one of the SCEX chunk: the one of the chunk that the program plays after it (the
-                            // player goes on with it), -1 if none
+    int         next;       // The slot of the table that the program plays after it (the player goes on with it): the
+                            // cutscene of the SCEX chunk, or else the loaded one with that slot; -1 if none
     const char* characters; // IDs, separated by spaces
     const char* subtitle;   // Its first line, in ASCII, empty if it has none
 } GameDB_Cutscene;
