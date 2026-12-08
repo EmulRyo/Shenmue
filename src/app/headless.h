@@ -21,6 +21,8 @@
 //   open                           Opens the item (or the entry) selected in the home screen, after a frame that shows
 //                                  "Loading..."; a cutscene opens its map and plays
 //   cutscenes                      Lists the cutscenes of the open map
+//   program                        Lists the references of the calls of the program of the open map (kind, game ID,
+//                                  calling function, address, number, value, name, folder): the packages, cutscenes, characters, flags...
 //   cutscene <n | name [folder]>   Opens a cutscene of the open map paused at its first frame
 //   seek <frame>, play, pause      Moves, plays or pauses the open cutscene
 //   frames <n>                   Draws n frames before the next command

@@ -58,19 +58,21 @@ const char* MAPINFOItems_ProgramCalls(SD_Kind kind, int32_t number, const char* 
 // The distinct cutscenes that the program loads in the table of cutscenes, and whether their AUTH file is found.
 // Returns false on memory error
 bool MAPINFOItems_FindSequences(void) {
-    g_map.scene.sequences = calloc(g_map.scene.program.count + 1, sizeof(uint32_t));
-    g_map.scene.sequenceFound = calloc(g_map.scene.program.count + 1, sizeof(bool));
+    // Then those of the slots that another map fills
+    uint32_t total = g_map.scene.program.count + g_map.scene.slotCutscenes.count;
+    g_map.scene.sequences = calloc(total + 1, sizeof(uint32_t));
+    g_map.scene.sequenceFound = calloc(total + 1, sizeof(bool));
     if (g_map.scene.sequences == NULL || g_map.scene.sequenceFound == NULL)
         return false;
-    const SD_Reference* references = g_map.scene.program.references;
-    for (uint32_t i = 0; i < g_map.scene.program.count; i++) {
-        bool found = references[i].kind != SD_SEQUENCE;
+    for (uint32_t i = 0; i < total; i++) {
+        const SD_Reference* reference = MAPINFOItems_Reference(i);
+        bool found = reference->kind != SD_SEQUENCE;
         for (uint32_t j = 0; j < g_map.scene.sequenceCount && !found; j++)
-            found = MAPINFOItems_SameReference(&references[g_map.scene.sequences[j]], &references[i]);
+            found = MAPINFOItems_SameReference(MAPINFOItems_Sequence(j), reference);
         if (found)
             continue;
         size_t size = 0;
-        uint8_t* data = MapProgram_LoadSequence(g_map.scene.filename, &references[i], &size);
+        uint8_t* data = MapProgram_LoadSequence(g_map.scene.filename, reference, &size);
         g_map.scene.sequenceFound[g_map.scene.sequenceCount] = data != NULL;
         free(data);
         g_map.scene.sequences[g_map.scene.sequenceCount++] = i;
@@ -78,8 +80,28 @@ bool MAPINFOItems_FindSequences(void) {
     return true;
 }
 
+// A reference of the program, or of the slots filled by another map after them (MapScene.sequences)
+const SD_Reference* MAPINFOItems_Reference(uint32_t index) {
+    uint32_t count = g_map.scene.program.count;
+    return index < count ? &g_map.scene.program.references[index] : &g_map.scene.slotCutscenes.references[index - count];
+}
+
 const SD_Reference* MAPINFOItems_Sequence(uint32_t index) {
-    return &g_map.scene.program.references[g_map.scene.sequences[index]];
+    return MAPINFOItems_Reference(g_map.scene.sequences[index]);
+}
+
+const GameDB_SlotCutscene* MAPINFOItems_SequenceSlot(uint32_t index) {
+    if (g_map.scene.sequences[index] < g_map.scene.program.count)
+        return NULL;
+    const SD_Reference* sequence = MAPINFOItems_Sequence(index);
+    size_t count = 0;
+    const GameDB_SlotCutscene* slots = GameDB_SlotCutscenes(&count);
+    for (size_t i = 0; i < count; i++) {
+        if (slots[i].slot == sequence->number && Text_EqualsIgnoreCase(slots[i].file, sequence->name) &&
+            strcmp(TextFormat("scene/%s/%s/%s", slots[i].scene, slots[i].source, slots[i].package), sequence->folder) == 0)
+            return &slots[i];
+    }
+    return NULL;
 }
 
 // Its slot, its file and its package (or folder)
@@ -120,8 +142,11 @@ static const char* CameraText(uint32_t index) {
 
 static const char* SequenceText(uint32_t index) {
     const SD_Reference* sequence = MAPINFOItems_Sequence(index);
-    return TextFormat("%3d  %s of %s%s", sequence->number, sequence->name, sequence->folder,
-        g_map.scene.sequenceFound[index] ? "" : " (not found)");
+    const GameDB_SlotCutscene* slot = MAPINFOItems_SequenceSlot(index);
+    const char* found = g_map.scene.sequenceFound[index] ? "" : " (not found)";
+    if (slot != NULL)
+        return TextFormat("%3d  %s of %s, loaded by %s%s", sequence->number, sequence->name, slot->package, slot->source, found);
+    return TextFormat("%3d  %s of %s%s", sequence->number, sequence->name, sequence->folder, found);
 }
 
 // The flags and the bytes of the game used by the program: SD_FLAG_READ and SD_FLAG_SET give a flag, SD_BYTE_READ and

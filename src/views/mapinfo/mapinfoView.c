@@ -432,6 +432,28 @@ const char* MAPINFOView_CutsceneText(uint32_t index) {
     return TextFormat("%s %s", index < g_map.scene.file.cutsceneCount ? "scex" : "loaded", g_map.labels[item]);
 }
 
+uint32_t MAPINFOView_ProgramCount(void) {
+    return g_map.open ? g_map.scene.program.count : 0;
+}
+
+const char* MAPINFOView_ProgramText(uint32_t index) {
+    if (index >= MAPINFOView_ProgramCount())
+        return NULL;
+    const SD_Reference* reference = &g_map.scene.program.references[index];
+    static char text[160];
+    int length = snprintf(text, sizeof(text), "%s game 0x%03X function %u address 0x%X", SD_KindName((SD_Kind)reference->kind),
+        (unsigned)(uint16_t)reference->game, reference->function, reference->address);
+    if (reference->number >= 0 && length < (int)sizeof(text))
+        length += snprintf(text + length, sizeof(text) - length, " number %d", reference->number);
+    if (reference->value != SD_UNKNOWN && length < (int)sizeof(text))
+        length += snprintf(text + length, sizeof(text) - length, " value %d", reference->value);
+    if (reference->name[0] != '\0' && length < (int)sizeof(text))
+        length += snprintf(text + length, sizeof(text) - length, " name %s", reference->name);
+    if (reference->folder[0] != '\0' && length < (int)sizeof(text))
+        snprintf(text + length, sizeof(text) - length, " folder %s", reference->folder);
+    return text;
+}
+
 bool MAPINFOView_PlayCutscene(const char* name, const char* folder) {
     if (!g_map.open || name == NULL || *name == '\0')
         return false;

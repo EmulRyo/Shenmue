@@ -72,6 +72,35 @@ static void PackageModels(MapScene* scene, const char* package, uint32_t* shown,
 
 // The variants of scene/01/d000 at the dates of the display test (the program loads MAP0, MAP1 with snow, MAP2 at
 // Christmas and MAP3 on New Year), shown by the models of their packages; its sky by the hour; its shops by the hour
+// scene/03/mc5q plays the slot 1 without loading it: MEND loads seqdata1.bin of CHAIAUTH there (Shenmue1Slots.tsv),
+// given as a load at the call that plays it, and found in the package of MEND, with the sounds of the program of MEND
+static void CheckSlotCutscenes(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/mc5q/mapinfo.bin", context->content);
+    MAPINFO_File file;
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
+        Test_Info("No scene/03/mc5q/mapinfo.bin");
+        return;
+    }
+    SD_Data program = { 0 }, slots = { 0 };
+    bool read = MapProgram_Read(path, &file, &program) && MapProgram_ReadSlotCutscenes(path, &program, &slots);
+    const SD_Reference* sequence = slots.count == 1 ? &slots.references[0] : NULL;
+    CHECK(read && sequence != NULL && sequence->number == 1 && strcmp(sequence->name, "seqdata1.bin") == 0 &&
+        strcmp(sequence->folder, "scene/03/MEND/CHAIAUTH") == 0, "mc5q: the slot 1 filled by MEND (%u)", slots.count);
+    size_t size = 0;
+    uint8_t* data = sequence != NULL ? MapProgram_LoadSequence(path, sequence, &size) : NULL;
+    CHECK(data != NULL && size > 0, "mc5q: seqdata1.bin found in CHAIAUTH of MEND (%zu bytes)", size);
+    free(data);
+    // Its sounds are in the banks that the program of MEND loads with CHAIAUTH
+    char mapinfo[1024] = "";
+    if (sequence != NULL)
+        MapProgram_SequenceMapinfo(path, sequence, mapinfo, sizeof(mapinfo));
+    CHECK(strstr(mapinfo, "scene/03/mend/mapinfo.bin") != NULL, "mc5q: the sounds of the slot 1 from %s", mapinfo);
+    SD_FreeData(&slots);
+    SD_FreeData(&program);
+    MAPINFO_Free(&file);
+}
+
 void Test_MapScene(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
@@ -164,6 +193,7 @@ void Test_MapScene(const TestContext* context) {
     Test_Info("d000: %u map models, %u doors (%u closed at 10:00, %u at 23:00), sky %s at 10:00, %s at 23:00",
         scene.mapModelCount, scene.file.doorCount, closed[0], closed[1], sky[0], sky[1]);
     MapScene_Free(&scene);
+    CheckSlotCutscenes(context);
 }
 
 // Poses the characters of the cutscene every second: their transforms and the matrices of their nodes are finite.

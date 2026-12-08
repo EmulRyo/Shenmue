@@ -103,6 +103,7 @@ embed_resource(ShenmueEngine Shenmue1Characters.tsv g_shenmue1Characters)
 embed_resource(ShenmueEngine Shenmue1Maps.tsv g_shenmue1Maps)
 embed_resource(ShenmueEngine Shenmue1GameFunctions.tsv g_shenmue1GameFunctions)
 embed_resource(ShenmueEngine Shenmue1Cutscenes.tsv g_shenmue1Cutscenes)
+embed_resource(ShenmueEngine Shenmue1Slots.tsv g_shenmue1Slots)
 # The fonts of the new interface
 embed_resource(Shenmue fonts/Inter-Regular.ttf g_interRegular)
 embed_resource(Shenmue fonts/Inter-SemiBold.ttf g_interSemiBold)

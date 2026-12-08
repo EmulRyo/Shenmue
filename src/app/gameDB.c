@@ -16,6 +16,8 @@ extern const unsigned char g_shenmue1GameFunctions[];
 extern const size_t g_shenmue1GameFunctionsSize;
 extern const unsigned char g_shenmue1Cutscenes[];
 extern const size_t g_shenmue1CutscenesSize;
+extern const unsigned char g_shenmue1Slots[];
+extern const size_t g_shenmue1SlotsSize;
 
 #define GAMEDB_MAX_COLUMNS  16
 #define GAMEDB_BUFFERS      8   // Strings returned by GameDB_CharacterLabel at the same time
@@ -31,8 +33,9 @@ typedef struct {
 } Table;
 
 static bool g_loaded;
-static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount;
+static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount;
 static GameDB_Cutscene* g_cutscenes;
+static GameDB_SlotCutscene* g_slots;
 static GameDB_Character* g_characters;
 static GameDB_Map* g_maps;
 static GameDB_GameFunction* g_gameFunctions;
@@ -174,6 +177,21 @@ static void LoadCutscenes(void) {
     }
 }
 
+// map, scene, slot, source, package, file, notes
+static void LoadSlots(void) {
+    Table table;
+    if (!ReadTable(g_shenmue1Slots, g_shenmue1SlotsSize, 7, &table) ||
+        (g_slots = calloc(table.count + 1, sizeof(GameDB_SlotCutscene))) == NULL) {
+        Log_Error("[GameDB]: Out of memory\n");
+        return;
+    }
+    for (size_t i = 0; i < table.count; i++) {
+        const char** cells = &table.cells[i * table.columns];
+        g_slots[g_slotCount++] = (GameDB_SlotCutscene) { cells[0], cells[1], atoi(cells[2]), cells[3], cells[4], cells[5],
+            cells[6] };
+    }
+}
+
 static void Load(void) {
     if (g_loaded)
         return;
@@ -182,12 +200,19 @@ static void Load(void) {
     LoadMaps();
     LoadGameFunctions();
     LoadCutscenes();
+    LoadSlots();
 }
 
 const GameDB_Cutscene* GameDB_Cutscenes(size_t* count) {
     Load();
     *count = g_cutsceneCount;
     return g_cutscenes;
+}
+
+const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count) {
+    Load();
+    *count = g_slotCount;
+    return g_slots;
 }
 
 const GameDB_Character* GameDB_Characters(size_t* count) {

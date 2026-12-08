@@ -103,9 +103,12 @@ typedef struct {
                                         // point into it. Empty if none
     char                doorSource[64]; // Scene folder of doorMap (e.g. "scene/01/jd00"), empty if none
     SD_Data             program;        // What the program of the map does with it (mapProgram.h), empty if none
+    SD_Data             slotCutscenes;  // The cutscenes that the program plays from slots that another map fills, as loads
+                                        // (MapProgram_ReadSlotCutscenes), empty if none
     uint32_t            sequenceCount;
     uint32_t*           sequences;      // The cutscenes that the program loads in the table of cutscenes: their first
-                                        // reference (SD_SEQUENCE) in program, one per slot, file and package
+                                        // reference (SD_SEQUENCE) in program, one per slot, file and package, then those
+                                        // of slotCutscenes (program.count + their index)
     bool*               sequenceFound;  // Of each one: its AUTH file is in the game files (e.g. scene/01/JHD0/seqdataD.bin
                                         // isn't)
     uint32_t            flagCount;

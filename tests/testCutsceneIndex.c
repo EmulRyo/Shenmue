@@ -12,7 +12,8 @@
 #include "test.h"
 
 // The index of the cutscenes of the maps of Shenmue I (resources/Shenmue1Cutscenes.tsv), for the home screen: those of
-// the SCEX chunk of each mapinfo.bin and those that its program loads, once each, with the scenes that have them, their
+// the SCEX chunk of each mapinfo.bin and those that its program loads, or that it plays from slots filled by another map
+// (Shenmue1Slots.tsv), once each, with the scenes that have them, their
 // duration, their characters and the first line of their subtitles. The test checks that the index matches the files
 // (but the subtitles, long to read), and with SHENMUE_WRITE_INDEX set in the environment it writes it again
 
@@ -23,7 +24,8 @@ typedef struct {
     char    map[16];
     char    scenes[16];         // e.g. "01,02,03"
     char    cutscene[32];       // The number of the SCEX chunk, or the file that the program loads (e.g. "seqdata1.bin")
-    char    folder[32];         // Package of a loaded one (e.g. "D0W0"), empty for those of the SCEX chunk
+    char    folder[32];         // Package of a loaded one (e.g. "D0W0", or "scene/03/MEND/CHAIAUTH" in another map),
+                                // empty for those of the SCEX chunk
     uint32_t duration;
     char    characters[INDEX_FIELD];
     char    subtitle[INDEX_FIELD];
@@ -177,6 +179,21 @@ static void AddMap(const char* path, const char* map, int scene, bool subtitles)
         AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, subtitles);
         AUTH_Free(&sequence);
     }
+    // Then those of the slots that the program plays and another map fills (e.g. seqdata1.bin of CHAIAUTH of MEND for
+    // MC5Q), with their folder in that map (e.g. "scene/03/MEND/CHAIAUTH")
+    SD_Data slots = { 0 };
+    if (read && !MapProgram_ReadSlotCutscenes(path, &data, &slots))
+        CHECK(false, "%s: memory error", path);
+    for (uint32_t i = 0; i < slots.count; i++) {
+        const SD_Reference* reference = &slots.references[i];
+        AUTH_Sequence sequence;
+        char package[SD_NAME_SIZE];
+        if (!CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
+            continue;
+        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, subtitles);
+        AUTH_Free(&sequence);
+    }
+    SD_FreeData(&slots);
     if (read)
         SD_FreeData(&data);
 }

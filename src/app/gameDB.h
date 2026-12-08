@@ -52,16 +52,31 @@ typedef struct {
     const char* map;        // ID, e.g. "D000"
     const char* scenes;     // Scenes (discs) that have it, e.g. "01,02,03"
     const char* cutscene;   // The number of the SCEX chunk, or the file that the program loads (e.g. "seqdata1.bin")
-    const char* folder;     // Package of one that the program loads (e.g. "D0W0"), empty for one of the SCEX chunk
+    const char* folder;     // Package of one that the program loads (e.g. "D0W0"), or of another map for a slot that it
+                            // fills (e.g. "scene/03/MEND/CHAIAUTH", GameDB_SlotCutscene), empty for one of the SCEX chunk
     unsigned    duration;   // Frames, 30 per second
     const char* characters; // IDs, separated by spaces
     const char* subtitle;   // Its first line, in ASCII, empty if it has none
 } GameDB_Cutscene;
 
-// All the characters, all the maps and all the cutscenes, in the order of the files
+// A cutscene that the program of a map plays from a slot of the table of cutscenes that neither the map nor its program
+// fills, because another map loads it there (resources/Shenmue1Slots.tsv): e.g. MC5Q plays the slot 1, which MEND
+// fills with seqdata1.bin of CHAIAUTH before the same calls
+typedef struct {
+    const char* map;        // ID of the map that plays it, e.g. "MC5Q"
+    const char* scene;      // Its scene (disc), e.g. "03"
+    int         slot;
+    const char* source;     // ID of the map that loads it, in the same scene, e.g. "MEND"
+    const char* package;    // Its package in the folder of that map, e.g. "CHAIAUTH"
+    const char* file;       // e.g. "seqdata1.bin"
+    const char* notes;      // Empty if none
+} GameDB_SlotCutscene;
+
+// All the characters, all the maps, all the cutscenes and all the slots filled by another map, in the order of the files
 const GameDB_Character* GameDB_Characters(size_t* count);
 const GameDB_Map* GameDB_Maps(size_t* count);
 const GameDB_Cutscene* GameDB_Cutscenes(size_t* count);
+const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count);
 
 // NULL if the ID isn't in the database
 const GameDB_Character* GameDB_FindCharacter(const char* id);

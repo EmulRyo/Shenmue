@@ -1,0 +1,2 @@
+map	scene	slot	source	package	file	notes
+MC5Q	03	1	MEND	CHAIAUTH	seqdata1.bin	The fight with Chai (QTE): MEND loads it in the slot 1, then runs the same calls as MC5Q

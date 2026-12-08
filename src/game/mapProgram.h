@@ -37,8 +37,18 @@ void MapProgram_FreeBytecode(MapBytecode* bytecode);
 bool MapProgram_ContentFolder(const char* mapinfoPath, char* folder, size_t size);
 // The AUTH file of a cutscene that the program loads in the table of cutscenes (SD_SEQUENCE): in the PKS file of its
 // package in the folder of the map, or in the folder of the package extracted, or a file of a scene folder (e.g.
-// "SCENE/01/DNOZ", seqdata2.bin). Returns NULL if it isn't found. The data is freed with free
+// "SCENE/01/DNOZ", seqdata2.bin), or a package of another map (e.g. "scene/03/MEND/CHAIAUTH"). Returns NULL if it isn't
+// found. The data is freed with free
 uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* sequence, size_t* size);
+// The cutscenes that the program plays from slots of the table of cutscenes that another map fills
+// (GameDB_SlotCutscenes), as loads of them (SD_SEQUENCE) at the first call that plays each one, with the folder of
+// their package in that map (e.g. "scene/03/MEND/CHAIAUTH"); only for the slots that the program doesn't load itself.
+// data is empty if there is none. Returns false on memory error
+bool MapProgram_ReadSlotCutscenes(const char* mapinfoPath, const SD_Data* program, SD_Data* data);
+// The mapinfo.bin of the map whose program loads a cutscene in the table of cutscenes, with the banks of its sounds and
+// its music: for a package of another map (e.g. "scene/03/MEND/CHAIAUTH"), the mapinfo.bin of that map, else the one of
+// the map (mapinfoPath)
+void MapProgram_SequenceMapinfo(const char* mapinfoPath, const SD_Reference* sequence, char* path, size_t size);
 // The motion file that the program loads (SCNGAME_MOTION_BANK) for a cutscene that it loads in the table of cutscenes:
 // the one of the same function nearest to the load of the cutscene, which plays its motions (scene/01/dnoz loads
 // M_01SKI.BIN with SEQDATA4.BIN and SEQDATA5.BIN, M_01FUL.BIN with SEQDATA2.BIN and SEQDATA3.BIN, and both have

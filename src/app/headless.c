@@ -267,6 +267,21 @@ static void PrintCutscenes(int line) {
     fflush(stdout);
 }
 
+// Lists the references of the calls of the program of the open map, one per line
+static void PrintProgram(int line) {
+    uint32_t count = MAPINFOView_ProgramCount();
+    if (count == 0) {
+        Fail(line, MAPINFOView_IsOpen() ? "The map has no program" : "No map is open");
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const char* text = MAPINFOView_ProgramText(i);
+        printf("[Headless] %s\n", text);
+        AddReply(text);
+    }
+    fflush(stdout);
+}
+
 // Runs a command, or turns it into steps. line is its line in the script, or 0 if it comes from the pipe. Returns false
 // to end the application
 static bool RunCommand(int line, char* command, char* argument) {
@@ -436,6 +451,8 @@ static bool RunCommand(int line, char* command, char* argument) {
     }
     else if (strcmp(command, "cutscenes") == 0)
         PrintCutscenes(line);
+    else if (strcmp(command, "program") == 0)
+        PrintProgram(line);
     // Opens a cutscene of the map paused at its first frame: the number of one of the SCEX chunk, or the name (and the
     // folder) of one loaded by the program
     else if (strcmp(command, "cutscene") == 0 && count >= 1) {

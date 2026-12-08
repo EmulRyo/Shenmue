@@ -199,7 +199,18 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
         snprintf(lower, sizeof(lower), "%s/%s", folder, sequence->name);
         ToLower(lower);
         snprintf(path, sizeof(path), "%s/%s", root, lower);
-        return FS_FileExists(path) ? File_LoadToMemoryDecompressed(path, size) : NULL;
+        if (FS_FileExists(path))
+            return File_LoadToMemoryDecompressed(path, size);
+        // Or a package of another map (MapProgram_ReadSlotCutscenes, e.g. "scene/03/MEND/CHAIAUTH")
+        snprintf(lower, sizeof(lower), "%s", folder);
+        ToLower(lower);
+        snprintf(path, sizeof(path), "%s/%s", root, lower);
+        uint8_t* data = LoadExtracted(path, base, size);
+        if (data == NULL) {
+            snprintf(path, sizeof(path), "%s/%s.pks", root, lower);
+            data = LoadPacked(path, base, size);
+        }
+        return data;
     }
     // A package of the folder of the map
     snprintf(lower, sizeof(lower), "%s", sequence->folder);
@@ -213,6 +224,65 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
         data = LoadPacked(path, base, size);
     }
     return data;
+}
+
+bool MapProgram_ReadSlotCutscenes(const char* mapinfoPath, const SD_Data* program, SD_Data* data) {
+    memset(data, 0, sizeof(*data));
+    char root[MAPPROGRAM_PATH_SIZE];
+    const char* parts[4] = { NULL };
+    if (!SplitPath(mapinfoPath, root, sizeof(root), parts, 4))
+        return true;
+    size_t count = 0;
+    const GameDB_SlotCutscene* slots = GameDB_SlotCutscenes(&count);
+    for (size_t i = 0; i < count; i++) {
+        const GameDB_SlotCutscene* slot = &slots[i];
+        if (!Text_EqualsIgnoreCase(slot->map, parts[1]) || strcmp(slot->scene, parts[2]) != 0)
+            continue;
+        // At the first call that plays the slot, if the program doesn't load it itself
+        const SD_Reference* play = NULL;
+        bool loaded = false;
+        for (uint32_t r = 0; r < program->count; r++) {
+            const SD_Reference* reference = &program->references[r];
+            if (reference->number != slot->slot)
+                continue;
+            if (reference->kind == SD_CUTSCENE && play == NULL)
+                play = reference;
+            loaded |= reference->kind == SD_SEQUENCE;
+        }
+        if (play == NULL || loaded)
+            continue;
+        SD_Reference* references = realloc(data->references, (data->count + 1) * sizeof(SD_Reference));
+        if (references == NULL) {
+            SD_FreeData(data);
+            return false;
+        }
+        data->references = references;
+        SD_Reference* reference = &references[data->count++];
+        *reference = (SD_Reference) { .kind = SD_SEQUENCE, .game = SCNGAME_SEQUENCE, .function = play->function,
+            .address = play->address, .number = slot->slot, .value = SD_UNKNOWN };
+        snprintf(reference->name, sizeof(reference->name), "%s", slot->file);
+        snprintf(reference->folder, sizeof(reference->folder), "scene/%s/%s/%s", slot->scene, slot->source, slot->package);
+    }
+    return true;
+}
+
+void MapProgram_SequenceMapinfo(const char* mapinfoPath, const SD_Reference* sequence, char* path, size_t size) {
+    snprintf(path, size, "%s", mapinfoPath);
+    char root[MAPPROGRAM_PATH_SIZE], scene[8], map[SD_NAME_SIZE], package[SD_NAME_SIZE], lower[SD_NAME_SIZE * 2];
+    const char* parts[4] = { NULL };
+    const char* folder = sequence->folder;
+    while (*folder == '/')
+        folder++;
+    // scene/NN/<map>/<package>
+    if (sequence->kind != SD_SEQUENCE || !SplitPath(mapinfoPath, root, sizeof(root), parts, 4) ||
+        sscanf(folder, "%*[sScCeEnN]/%7[^/]/%31[^/]/%31[^/]", scene, map, package) != 3)
+        return;
+    snprintf(lower, sizeof(lower), "scene/%s/%s", scene, map);
+    ToLower(lower);
+    char candidate[MAPPROGRAM_PATH_SIZE];
+    snprintf(candidate, sizeof(candidate), "%s/%s/mapinfo.bin", root, lower);
+    if (FS_FileExists(candidate))
+        snprintf(path, size, "%s", candidate);
 }
 
 // The motion files that the game loads from misc whatever the folder given (the objects and the doors)

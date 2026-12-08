@@ -532,6 +532,10 @@ bool MapScene_Load(MapScene* scene, const char* filepath, const MAPINFO_File* fi
     // What the program does with the map, if it has one
     if (!MapProgram_Read(filepath, &scene->file, &scene->program))
         SD_FreeData(&scene->program);
+    if (!MapProgram_ReadSlotCutscenes(filepath, &scene->program, &scene->slotCutscenes)) {
+        MapScene_Free(scene);
+        return false;
+    }
     SCNSky_Find(&scene->file, &scene->program, &scene->sky);
     // The models of the map at the date of the game, if its program can be emulated
     scene->hasDate = MapDate_Open(filepath, &scene->file);
@@ -570,6 +574,7 @@ void MapScene_Free(MapScene* scene) {
     free(scene->scripts);
     free(scene->cutscenes);
     SD_FreeData(&scene->program);
+    SD_FreeData(&scene->slotCutscenes);
     free(scene->sequences);
     free(scene->sequenceFound);
     free(scene->flags);

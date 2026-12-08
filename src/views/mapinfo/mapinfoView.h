@@ -40,6 +40,12 @@ void MAPINFOView_Look(Vector3 position, Vector3 target);
 uint32_t MAPINFOView_CutsceneCount(void);
 // The text of a cutscene of the list ("scex" or "loaded", then its label in the tree), NULL if out of range
 const char* MAPINFOView_CutsceneText(uint32_t index);
+// The references of the calls of the program of the open map (scnData.h), in their order. 0 if no map is open
+uint32_t MAPINFOView_ProgramCount(void);
+// The text of a reference: its kind, the ID of the function of the game, the calling function and the address of the
+// call, then its number, value, name and folder when it
+// has them. NULL if out of range
+const char* MAPINFOView_ProgramText(uint32_t index);
 // Plays a cutscene in the view of the cutscenes, as the play button: name is the number of a cutscene of the SCEX chunk,
 // or the name of one that the program loads (in folder if not NULL nor empty, the first found otherwise). Returns false
 // if there is no such cutscene or it can't be loaded

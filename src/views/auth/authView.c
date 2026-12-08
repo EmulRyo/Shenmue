@@ -339,9 +339,9 @@ static bool CharacterDrawn(void* context, uint32_t character) {
 }
 
 // Shows the cutscene of the player once prepared (CutscenePlayer_Prepare): loads its models, and plays its sounds, loaded
-// apart (CutsceneSounds_LoadApart, with carry if it plays on after the previous one) or else loaded now (package: as
-// Start)
-static bool Show(const char* package, CutsceneSounds_Loaded* sounds, bool carry) {
+// apart (CutsceneSounds_LoadApart, with carry if it plays on after the previous one) or else loaded now (package and
+// soundMapinfo: as Start)
+static bool Show(const char* package, const char* soundMapinfo, CutsceneSounds_Loaded* sounds, bool carry) {
     if (!CutscenePlayer_Finish(&g_auth.player, package) || !CreateLabels() ||
         (g_auth.player.ran && !AUTHProgram_CreateItems())) {
         Log_Error("[AUTHView_Open]: Memory error\n");
@@ -361,7 +361,8 @@ static bool Show(const char* package, CutsceneSounds_Loaded* sounds, bool carry)
     if (sounds != NULL)
         CutsceneSounds_Use(sounds, g_auth.player.program.found ? &g_auth.player.program : NULL, carry);
     else
-        CutsceneSounds_Load(g_auth.player.sceneFolder[0] != '\0' ? g_auth.player.sceneFolder : NULL, g_auth.player.mapinfoPath,
+        CutsceneSounds_Load(g_auth.player.sceneFolder[0] != '\0' ? g_auth.player.sceneFolder : NULL,
+            soundMapinfo != NULL ? soundMapinfo : g_auth.player.mapinfoPath,
             package != NULL && package[0] != '\0' ? package : GetFileName(GetDirectoryPath(g_auth.player.path)), &g_auth.player.sequence,
             g_auth.player.program.found ? &g_auth.player.program : NULL);
     ComputeBounds();
@@ -373,32 +374,35 @@ static bool Show(const char* package, CutsceneSounds_Loaded* sounds, bool carry)
     return true;
 }
 
+// soundMapinfo: the mapinfo.bin whose program loads the banks of the sounds and of the music, NULL for that of the map
+// (another map for a cutscene that it loads in a slot played by the map, MapProgram_SequenceMapinfo)
 static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package, const char* file,
-    const char* motionBank) {
+    const char* motionBank, const char* soundMapinfo) {
     AUTHView_Close();
     if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene())) {
         Log_Error("[AUTHView_Open]: Memory error\n");
         return false;
     }
-    return Show(package, NULL, false);
+    return Show(package, soundMapinfo, NULL, false);
 }
 
 bool AUTHView_Open(const char* filepath) {
     AUTH_Sequence sequence;
-    return AUTH_Load(filepath, &sequence) && Start(&sequence, filepath, -1, NULL, NULL, NULL);
+    return AUTH_Load(filepath, &sequence) && Start(&sequence, filepath, -1, NULL, NULL, NULL, NULL);
 }
 
 bool AUTHView_OpenMapCutscene(const char* filepath, uint32_t cutscene) {
     AUTH_Sequence sequence;
     return CutscenePlayer_LoadMapCutscene(filepath, cutscene, &sequence) &&
-        Start(&sequence, filepath, (int)cutscene, NULL, NULL, NULL);
+        Start(&sequence, filepath, (int)cutscene, NULL, NULL, NULL, NULL);
 }
 
 bool AUTHView_OpenMapSequence(const char* filepath, const SD_Reference* sequence, const char* motionBank) {
     AUTH_Sequence loaded;
-    char package[SD_NAME_SIZE];
+    char package[SD_NAME_SIZE], soundMapinfo[1024];
+    MapProgram_SequenceMapinfo(filepath, sequence, soundMapinfo, sizeof(soundMapinfo));
     if (!CutscenePlayer_LoadMapSequence(filepath, sequence, &loaded, package) ||
-        !Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank))
+        !Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank, soundMapinfo))
         return false;
     g_auth.sequence = sequence;
     return true;
@@ -659,7 +663,7 @@ static void OpenNext(bool carry) {
         CloseView(sounds == NULL);
         g_auth.player = *player;
         free(player);
-        if (Show(NULL, sounds, carry))
+        if (Show(NULL, NULL, sounds, carry))
             CutsceneCloth_Carry(&g_auth.player, cloth, clothCount);
         CutsceneCloth_FreeCarried(cloth, clothCount);
         return;

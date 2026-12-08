@@ -234,16 +234,28 @@ static void CutsceneProperties(Properties* properties, uint32_t index) {
 // A cutscene loaded by the program in a slot of the table of cutscenes: its AUTH file is loaded when it is played
 static void SequenceProperties(Properties* properties, uint32_t index) {
     const SD_Reference* sequence = MAPINFOItems_Sequence(index);
+    const GameDB_SlotCutscene* slot = MAPINFOItems_SequenceSlot(index);
     Properties_Int(properties, "Slot", sequence->number);
     Properties_Text(properties, "File", sequence->name);
-    Properties_Text(properties, strchr(sequence->folder, '/') != NULL ? "Folder" : "Package", sequence->folder);
-    uint32_t loads = 0;
-    for (uint32_t i = 0; i < g_map.scene.program.count; i++)
-        loads += MAPINFOItems_SameReference(&g_map.scene.program.references[i], sequence);
-    Properties_Int(properties, "Loaded by calls", loads);
+    if (slot != NULL) {
+        Properties_Text(properties, "Package", slot->package);
+        Properties_Text(properties, "Loaded by the map", GameDB_FindMap(slot->source, NULL) != NULL ?
+            TextFormat("%s (%s)", slot->source, GameDB_FindMap(slot->source, NULL)->name) : slot->source);
+        if (slot->notes[0] != '\0')
+            Properties_Text(properties, "Notes", slot->notes);
+    } else {
+        Properties_Text(properties, strchr(sequence->folder, '/') != NULL ? "Folder" : "Package", sequence->folder);
+        uint32_t loads = 0;
+        for (uint32_t i = 0; i < g_map.scene.program.count; i++)
+            loads += MAPINFOItems_SameReference(&g_map.scene.program.references[i], sequence);
+        Properties_Int(properties, "Loaded by calls", loads);
+    }
     Properties_Text(properties, "Played by the program", MAPINFOItems_ProgramCalls(SD_CUTSCENE, sequence->number, NULL));
     if ((uint32_t)sequence->number < g_map.scene.file.cutsceneCount)
         Properties_Note(properties, "The slot of a TRCK chunk of the map: the program replaces its cutscene");
+    if (slot != NULL)
+        Properties_Note(properties, "The program plays the slot without loading it: another map loads the cutscene there "
+            "before (Shenmue1Slots.tsv)");
     if (g_map.scene.sequenceFound[index])
         Properties_Note(properties, "Play it with the Play button of the toolbar (Enter)");
     else
@@ -292,7 +304,8 @@ void MAPINFOProperties_Draw(Rectangle bounds) {
         CutsceneProperties(properties, item->index);
         break;
     case ITEM_SEQUENCE:
-        Properties_Begin(properties, bounds, TextFormat("Cutscene %d, loaded by the program", MAPINFOItems_Sequence(item->index)->number));
+        Properties_Begin(properties, bounds, TextFormat("Cutscene %d, loaded by %s", MAPINFOItems_Sequence(item->index)->number,
+            MAPINFOItems_SequenceSlot(item->index) != NULL ? "another map" : "the program"));
         SequenceProperties(properties, item->index);
         break;
     case ITEM_FLAG:

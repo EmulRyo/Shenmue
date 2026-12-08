@@ -124,7 +124,10 @@ uint32_t MAPINFOItems_ProgramCount(SD_Kind kind, int32_t number, const char* nam
 bool MAPINFOItems_SameReference(const SD_Reference* a, const SD_Reference* b);
 const char* MAPINFOItems_ProgramCalls(SD_Kind kind, int32_t number, const char* name);
 bool MAPINFOItems_FindSequences(void);
+const SD_Reference* MAPINFOItems_Reference(uint32_t index);
 const SD_Reference* MAPINFOItems_Sequence(uint32_t index);
+// The row of the table of the slots filled by another map of a cutscene of the list, NULL if the program loads it
+const GameDB_SlotCutscene* MAPINFOItems_SequenceSlot(uint32_t index);
 int32_t MAPINFOItems_CameraNumber(const char* id);
 const char* MAPINFOItems_CameraCharacters(int32_t number);
 int32_t MAPINFOItems_FlagKey(const SD_Reference* reference);
