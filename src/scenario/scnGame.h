@@ -44,6 +44,7 @@
 #define SCNGAME_EYES                0x099   // (character, mode, &point or frames, frames)
 #define SCNGAME_ARRAY_ACCESS        0x09A   // (array, operation, index[, value])
 #define SCNGAME_ACTIVE              0x0A8   // (character, 1 wakes, 0 puts to sleep)
+#define SCNGAME_MAP_POSITION        0x0AE   // (slot, &position, angle): moves and turns a MAP model
 #define SCNGAME_SCROLL              0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free,
                                             // slot, frames)
 #define SCNGAME_NODE                0x0C9   // (character, node, &position, &rotation, mode)

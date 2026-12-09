@@ -86,11 +86,12 @@ static Matrix CharacterTransform(const CHRT_Character* character, const MT5Rende
 }
 
 // Models of the map: MAP.mt5, MAP01.mt5... in the folder, in its subfolders (mpk00, map0...) and in its PKF/PKS files,
-// and the packed files of type MAPM, whatever their name (e.g. JYUU.MAPM in the packages of op99.afs of scene/01/op00)
+// and the packed files of types MAPM and MAPD (loaded hidden), whatever their name (e.g. JYUU.MAPM in the packages of
+// op99.afs of scene/01/op00, SOUKO12.MAPD of scene/02/mfsy)
 static bool IsMapModel(const MapFile* file) {
     if (!IsFileExtension(file->name, ".mt5"))
         return false;
-    if (file->packed != NULL && strcmp(file->packed->type, "MAPM") == 0)
+    if (file->packed != NULL && (strcmp(file->packed->type, "MAPM") == 0 || strcmp(file->packed->type, "MAPD") == 0))
         return true;
     const char* name = GetFileName(file->name);
     if (toupper((unsigned char)name[0]) != 'M' || toupper((unsigned char)name[1]) != 'A' || toupper((unsigned char)name[2]) != 'P')
@@ -257,6 +258,7 @@ static void PlaceModels(MapScene* scene, const char* folder, const MapFile* file
                 files[i].package[0] != '\0' ? "  " : "", files[i].package);
             scene->mapModelSlots[scene->instanceCount] = SCNDisplay_SlotOfFile(files[i].name);
             scene->mapModelUnloaded[scene->instanceCount] = !IsLoadedMapModel(scene, &files[i], scene->mapModelSlots[scene->instanceCount]);
+            scene->mapModelHidden[scene->instanceCount] = files[i].packed != NULL && strcmp(files[i].packed->type, "MAPD") == 0;
             snprintf(scene->mapModelPackages[scene->instanceCount], IPAC_FILENAME_SIZE, "%s", files[i].package);
             snprintf(scene->mapModelFiles[scene->instanceCount], SCNMAP_NAME_SIZE, "%s",
                 TextToUpper(GetFileNameWithoutExt(files[i].name)));
@@ -475,12 +477,13 @@ void MapSceneModels_Load(MapScene* scene, const char* folder) {
     scene->mapModelFiles = calloc(count + 1, sizeof(*scene->mapModelFiles));
     scene->mapModelVariants = calloc(count + 1, sizeof(bool));
     scene->mapModelUnloaded = calloc(count + 1, sizeof(bool));
+    scene->mapModelHidden = calloc(count + 1, sizeof(bool));
     MapFiles doorMapFiles = { 0 };
     DoorFiles doorFiles = { 0 };
     bool borrowed = false;
     if (fileModels != NULL && scene->scripts != NULL && scene->mapModelNames != NULL && scene->mapModelSlots != NULL &&
         scene->mapModelPackages != NULL && scene->mapModelFiles != NULL && scene->mapModelVariants != NULL &&
-        scene->mapModelUnloaded != NULL) {
+        scene->mapModelUnloaded != NULL && scene->mapModelHidden != NULL) {
         for (uint32_t i = 0; i < count; i++)
             fileModels[i] = -1;
 
@@ -562,6 +565,7 @@ void MapScene_Free(MapScene* scene) {
     free(scene->mapModelFiles);
     free(scene->mapModelVariants);
     free(scene->mapModelUnloaded);
+    free(scene->mapModelHidden);
     free((void*)scene->doorErrors);
     free(scene->originalDoors);
     free(scene->originalLights);

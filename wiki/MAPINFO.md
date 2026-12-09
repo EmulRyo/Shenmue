@@ -298,13 +298,15 @@ Running the [bytecode](SCN#bytecode) of the 136 SCN files with the date known (G
 
 #### Slots of the MAP models
 
-The game keeps the MAP models of a map in a table of 32 slots of 0x60 bytes (`0x0C21E328`): at 0 whether the slot is shown (`0x098`, MapModelDisplay), at 0xC its model, at 0x58 its opacity (`0x1A3`, MapModelOpacity). When the map starts, its loader (`0x0C130B40`) empties every slot and shows it (`0x0C130704`: shown, opacity 1), then loads the models of the map:
+The game keeps the MAP models of a map in a table of 32 slots of 0x60 bytes (`0x0C21E328`): at 0 whether the slot is shown (`0x098`, MapModelDisplay), at 0xC its model, at 0x1C a translation (3 floats) and at 0x28 an angle around Y (`0x10000` for a turn) given by `0x0AE` (MapModelPosition), at 0x58 its opacity (`0x1A3`, MapModelOpacity). The model is drawn turned by the angle, then translated (`0x0C12F1E2`): the program of `scene/02/ydb1` (the basement of the Hazuki residence) moves `MAP01.MT5` by (7.88, 1.21, 1.45) when it starts, which is modelled overlapping `MAP.MT5`. When the map starts, its loader (`0x0C130B40`) empties every slot and shows it (`0x0C130704`: shown, opacity 1, no translation nor angle), then loads the models of the map:
 
 - With the chunk `MAPE`, the models of its list: `MAP.MT5` for 0, `MAPnn.MT5` for `nn`, in the slots 0, 1, 2... (no file has it).
 - Else with the chunk `MAPT`, the packages `MPK00` to `MPKnn` (`MAPR` of them, at least one).
 - Else with `MAPR` at 0 or more (0 without the chunk, at most 31), `MAP.MT5` in the slot 0 and `MAP01.MT5` to `MAPnn.MT5` in the slots 1 to `nn` (`nn` = `MAPR`); with `MAPR` at -1, none.
 
-The models of a package are its files of type `MAPM` (the extension in the [IPAC](IPAC) dictionary, an [MT5](MT5) model): when the package is loaded (`0x13C`, Package, or by the loader), each one takes the first free slot (`0x0C130888`), in the order of the dictionary, whatever its name (`0x0C13895E`), keeping the display of the slot; when the package is freed (`0x13C` operation 6), its slots are emptied and shown again (`0x0C1387EC`, `0x0C1308FE`). The slot is the number of the name of the model (`MAP.MT5` 0, `MAPnn.MT5` `nn`) only when the packages fill the slots in that order. Running the [bytecode](SCN#bytecode) of the 136 SCN files from the start of their map, with the `MAPM` files of the packages of their folder (and of the packages of other folders that they load by name), 534 of the 633 models are loaded, and 62 take a slot other than the number of their name:
+Then the slots of the [chunk `MAPD`](#list-chunks) are hidden (`0x0C130FC4`, called by `0x0C0F258A` after the loader).
+
+The models of a package are its files of types `MAPM` and `MAPD` (the extension in the [IPAC](IPAC) dictionary, an [MT5](MT5) model): when the package is loaded (`0x13C`, Package, or by the loader), each one takes the first free slot (`0x0C130888`), in the order of the dictionary, whatever its name (`0x0C13895E`), a `MAPM` model keeping the display of the slot and a `MAPD` model hiding it. The 18 `MAPD` models are in the packages `souko02`, `souko03`, `souko04`, `souko12`, `souko13`, `souko14`, `souko18`, `alpha` and `shokudo` of the two `mfsy` (`MAPSO02`... `MAPALP`, `MAPSHOK`), one each; when the package is freed (`0x13C` operation 6), its slots are emptied and shown again (`0x0C1387EC`, `0x0C1308FE`). The slot is the number of the name of the model (`MAP.MT5` 0, `MAPnn.MT5` `nn`) only when the packages fill the slots in that order. Running the [bytecode](SCN#bytecode) of the 136 SCN files from the start of their map, with the `MAPM` files of the packages of their folder (and of the packages of other folders that they load by name), 534 of the 633 models are loaded, and 62 take a slot other than the number of their name:
 
 | Map | Packages | Slots |
 |-----|----------|-------|
@@ -941,5 +943,5 @@ Lists of `int32` values ended by -1.
 
 | Chunk  | Example | Description |
 |--------|---------|-------------|
-| `MAPD` | `4, 8, 12, 13, 14, 15, -1` | Unknown (`mkyu`, `m3fb`, `ma00`, `mbqc`, `mc5q`) |
+| `MAPD` | `4, 8, 12, 13, 14, 15, -1` | MAP Display: slots of the MAP models hidden when the map starts, once its models are loaded (`0x0C130FC4`). In the two `mkyu` (slot 1), `m3fb` and `ma00` (3, 7, 10), `mbqc` and `mc5q` (4, 8, 12 to 15). See [slots of the MAP models](#slots-of-the-map-models) |
 | `SCLM` | `0, 7, 1, 28, -1` | Skies loaded in the slots of the code of the sky when the map starts: pairs of a slot (0 to 2) and the number `nn` of `SCROLLnn.SPR`, ended by -1 (`scene/01/op00`: `SCROLL07` in the slot 0 and `SCROLL28` in the slot 1; `scene/03/msbs`: `SCROLL99` in the slot 0). See [sky](#sky) |

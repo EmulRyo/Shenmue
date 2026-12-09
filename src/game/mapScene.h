@@ -133,6 +133,7 @@ typedef struct {
                                         // extension, in upper case (e.g. "OMADO", "MAP01")
     bool*               mapModelVariants; // The program loads the package of the model: a variant of the map
     bool*               mapModelUnloaded; // The game doesn't load the model: MAPnn.MT5 with nn above the MAPR chunk (0+)
+    bool*               mapModelHidden; // Of type MAPD in its package: loaded hidden, until the program shows it
                                         // (e.g. map01.mt5 of scene/02/toki, whose MAPR is 0), hidden in the tree
     bool                hasDate;        // The program can be emulated at a date (mapDate.h)
     SCNSky_Map          sky;            // Where the sky of the map comes from, and what the weather module sets
@@ -232,6 +233,9 @@ typedef struct {
     float   (*characterFade)(const char* id);
     // The MAP model of a slot (MapModelDisplay): changes shown, whether the map shows it at its date, and sets its fade
     void    (*mapModel)(int slot, bool* shown, float* fade);
+    // Its place (MapModelPosition): changes whether it is moved, its translation and its angle around Y in radians, as
+    // the map places it at its start
+    void    (*mapModelPlace)(int slot, bool* placed, float translation[3], float* angle);
     // The slot of a MAP model of a package of the map (the name of the package, e.g. "op99#026", and of the model without
     // extension, e.g. "OMADO"), as the packages loaded by the program give them: false if not known (the slot of the
     // view is kept, and its display at the date); slot -1 if the model isn't loaded (not drawn)

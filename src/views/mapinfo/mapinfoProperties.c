@@ -49,6 +49,13 @@ static void MapModelProperties(Properties* properties, uint32_t index) {
     }
     if (g_map.scene.hasDate && g_mapOptions.scene.date)
         Properties_Text(properties, "At the date", MapSceneDate_MapModelText(&g_map.scene, index));
+    float translation[3], angle;
+    if (SCNMap_SlotPlace(MapSceneDate_MapState(&g_map.scene, false), slot, translation, &angle)) {
+        Properties_Text(properties, "Moved by", TextFormat("%.3f, %.3f, %.3f", translation[0], translation[1],
+            translation[2]));
+        if (angle != 0.0f)
+            Properties_Float(properties, "Turned by", angle * RAD2DEG);
+    }
     Properties_Section(properties, "Model");
 }
 

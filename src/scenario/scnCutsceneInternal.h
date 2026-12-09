@@ -81,7 +81,7 @@ typedef struct {
 // What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
 // the cutscenes played), the last music and volume commands, the bank of each slot, and the last calls for each hand.
 // The calls are in the pools of the context (their before: the clock at the call)
-#define CARRY_OFFSET    0x1400
+#define CARRY_OFFSET    0x1800
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
 #define CARRY_SOUNDS    24

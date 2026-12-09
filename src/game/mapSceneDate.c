@@ -323,6 +323,7 @@ typedef enum {
     DATE_HIDDEN,
     DATE_VARIES,        // Shown or hidden by the paths of the program (e.g. after a flag of the game)
     DATE_NOT_LOADED,    // A variant whose package the program doesn't load at the date
+    DATE_MAP_HIDDEN,    // Hidden by the map at its start (MAPD), and not shown by the program
 } DateState;
 
 // The state of the map at the first frame of its program (scnMap.h), at the date of the view (atDate, only when the date
@@ -351,7 +352,7 @@ int MapSceneDate_ModelSlot(MapScene* scene, uint32_t model, bool* loaded) {
     return slot;
 }
 
-static DateState MapModelDate(MapScene* scene, uint32_t model) {
+static DateState ProgramModelDate(MapScene* scene, uint32_t model) {
     const SCNDisplay* display = DateDisplay(scene);
     if (display == NULL || scene->mapModelSlots == NULL || model >= scene->mapModelCount)
         return DATE_UNCHANGED;
@@ -370,6 +371,19 @@ static DateState MapModelDate(MapScene* scene, uint32_t model) {
     }
 }
 
+// What the program does with the model at the date, or else whether the map hides it at its start, whatever the date: a
+// model of type MAPD in its package, or its slot in the chunk MAPD
+static DateState MapModelDate(MapScene* scene, uint32_t model) {
+    DateState state = ProgramModelDate(scene, model);
+    if (state != DATE_UNCHANGED || scene->mapModelSlots == NULL || model >= scene->mapModelCount)
+        return state;
+    if (scene->mapModelHidden != NULL && scene->mapModelHidden[model])
+        return DATE_MAP_HIDDEN;
+    bool loaded;
+    int slot = MapSceneDate_ModelSlot(scene, model, &loaded);
+    return slot >= 0 && slot < 32 && (SCNMap_HiddenSlots(&scene->file) & (1u << slot)) ? DATE_MAP_HIDDEN : DATE_UNCHANGED;
+}
+
 // The program hides the MAP model of a slot at its start, at the date
 bool MapSceneDate_IsSlotHidden(MapScene* scene, int slot) {
     const SCNDisplay* display = DateDisplay(scene);
@@ -378,7 +392,7 @@ bool MapSceneDate_IsSlotHidden(MapScene* scene, int slot) {
 
 bool MapSceneDate_IsHidden(MapScene* scene, uint32_t model) {
     DateState state = MapModelDate(scene, model);
-    return state == DATE_HIDDEN || state == DATE_NOT_LOADED;
+    return state == DATE_HIDDEN || state == DATE_NOT_LOADED || state == DATE_MAP_HIDDEN;
 }
 
 const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model) {
@@ -387,6 +401,8 @@ const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model) {
     case DATE_HIDDEN: return "hidden by the program";
     case DATE_VARIES: return "shown or hidden, depending on the paths of the program";
     case DATE_NOT_LOADED: return "not loaded: the program loads its package at other dates";
+    case DATE_MAP_HIDDEN: return scene->mapModelHidden != NULL && scene->mapModelHidden[model] ?
+        "loaded hidden (type MAPD)" : "hidden by the map (MAPD chunk)";
     default: return scene->mapModelVariants[model] ? "loaded by the program" : "not changed by the program";
     }
 }

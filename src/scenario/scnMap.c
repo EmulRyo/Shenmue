@@ -17,6 +17,20 @@
 
 // The setup
 
+uint32_t SCNMap_HiddenSlots(const MAPINFO_File* file) {
+    const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "MAPD");
+    uint32_t slots = 0;
+    for (uint32_t pos = chunk != NULL ? chunk->offset + SCNMAP_CHUNK_DATA : 0;
+         chunk != NULL && pos + 4 <= chunk->offset + chunk->size; pos += 4) {
+        int32_t slot = (int32_t)Bytes_ReadU32(file->data + pos);
+        if (slot == -1)
+            break;
+        if (slot >= 0 && slot < SCNMAP_SLOTS)
+            slots |= 1u << slot;
+    }
+    return slots;
+}
+
 void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
     memset(setup, 0, sizeof(*setup));
     // MAPR: 0 without it, at most 31, -1 for none (0x0C130EE2)
@@ -24,6 +38,7 @@ void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
     int32_t mapModels = MAPINFO_ChunkValue(file, "MAPR", &value) ? (int32_t)value : 0;
     setup->mapModels = mapModels > 31 ? 31 : mapModels < 0 ? -1 : mapModels;
     setup->mapPackages = MAPINFO_ChunkValue(file, "MAPT", &value) && value != 0;
+    setup->hiddenSlots = SCNMap_HiddenSlots(file);
     // MAPE: the model of each slot until -1 (0x0C1309D0)
     const MAPINFO_Chunk* table = MAPINFO_FindChunk(file, "MAPE");
     for (uint32_t pos = table != NULL ? table->offset + SCNMAP_CHUNK_DATA : 0;
@@ -52,7 +67,7 @@ void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
 }
 
 bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count,
-    const int8_t* scrolls) {
+    uint32_t hidden, const int8_t* scrolls) {
     if (setup->packageCount == SCNMAP_PACKAGES)
         return false;
     SCNMap_Package* packages = realloc(setup->packages, (setup->packageCount + 1) * sizeof(SCNMap_Package));
@@ -67,6 +82,7 @@ bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*model
         return false;
     memcpy(package->models, models, count * sizeof(*package->models));
     package->modelCount = count;
+    package->hiddenModels = hidden;
     for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
         package->scrolls[s] = scrolls != NULL ? scrolls[s] : SCNMAP_SCROLL_NONE;
     setup->packageCount++;
@@ -141,11 +157,13 @@ int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model)
 typedef struct {
     char        models[SCNMAP_SLOTS][SCNMAP_NAME_SIZE];
     uint32_t    count;
+    uint32_t    hidden;         // Bit m: the model m is of type MAPD
     int8_t      scrolls[SCNMAP_SCROLL_SLOTS];
 } PackageContents;
 
 static void ClearContents(PackageContents* contents) {
     contents->count = 0;
+    contents->hidden = 0;
     for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
         contents->scrolls[s] = SCNMAP_SCROLL_NONE;
 }
@@ -159,13 +177,13 @@ static bool HasContents(const PackageContents* contents) {
 
 static bool AddContents(SCNMap_Setup* setup, const char* name, const PackageContents* contents) {
     return SCNMap_AddPackage(setup, name, (const char (*)[SCNMAP_NAME_SIZE])contents->models, contents->count,
-        contents->scrolls);
+        contents->hidden, contents->scrolls);
 }
 
 static int8_t ScrollOfName(const char* name);
 
-// The models of type MAPM and the scrolls of the types SCR0 and SCR1 (loaded in the slots 0 and 1 by the loader of the
-// packages 0x0C138374) of the IPAC block of a PKF or PKS file in memory (its dictionary: 8 characters of name, 4 of type),
+// The models of types MAPM and MAPD (loaded hidden) and the scrolls of the types SCR0 and SCR1 (loaded in the slots 0 and
+// 1 by the loader of the packages 0x0C138374) of the IPAC block of a PKF or PKS file in memory (its dictionary: 8 characters of name, 4 of type),
 // added to contents in order
 static void AddPackageContents(const uint8_t* data, size_t size, PackageContents* contents) {
     if (size < 8 || (memcmp(data, "PAKF", 4) != 0 && memcmp(data, "PAKS", 4) != 0))
@@ -186,8 +204,12 @@ static void AddPackageContents(const uint8_t* data, size_t size, PackageContents
             name[length] = (char)toupper(block[entry + length]);
         name[length] = '\0';
         const uint8_t* type = block + entry + 8;
-        if (memcmp(type, "MAPM", 4) == 0 && contents->count < SCNMAP_SLOTS)
+        bool hidden = memcmp(type, "MAPD", 4) == 0;
+        if ((memcmp(type, "MAPM", 4) == 0 || hidden) && contents->count < SCNMAP_SLOTS) {
+            if (hidden)
+                contents->hidden |= 1u << contents->count;
             memcpy(contents->models[contents->count++], name, sizeof(name));
+        }
         else if (memcmp(type, "SCR0", 4) == 0 || memcmp(type, "SCR1", 4) == 0) {
             strcat(name, ".SPR");
             contents->scrolls[type[3] - '0'] = ScrollOfName(name);
@@ -368,7 +390,7 @@ static bool IsLoaded(const SCNMap_State* state, int package) {
 }
 
 // The scrolls of a package replace those of their slots (0x0C09BAB0), and its models take the first free slots, in
-// order (0x0C13895E): hidden or shown as their slot is
+// order (0x0C13895E): those of type MAPM shown or hidden as their slot is, those of type MAPD hidden
 static void LoadPackage(const SCNMap_Setup* setup, SCNMap_State* state, int package) {
     if (package < 0 || IsLoaded(state, package))
         return;
@@ -386,10 +408,19 @@ static void LoadPackage(const SCNMap_Setup* setup, SCNMap_State* state, int pack
             return;
         state->slotPackages[slot] = (uint8_t)package;
         state->slotModels[slot] = (uint8_t)m;
+        if (p->hiddenModels & (1u << m)) {
+            state->displaySet |= 1u << slot;
+            state->shown &= ~(1u << slot);
+            state->displayVaries &= ~(1u << slot);
+        }
     }
 }
 
-// A slot freed: emptied, shown and opaque (0x0C1308FE, 0x0C130704)
+static bool Known(const SCNMap_Call* call, uint32_t argument) {
+    return argument < call->count && (call->known & (1u << argument));
+}
+
+// A slot freed: emptied, shown, opaque and in place (0x0C1308FE, 0x0C130704)
 static void FreeSlot(SCNMap_State* state, int slot) {
     uint32_t bit = 1u << slot;
     state->slotPackages[slot] = SCNMAP_SLOT_FREE;
@@ -399,6 +430,36 @@ static void FreeSlot(SCNMap_State* state, int slot) {
     state->displayVaries &= ~bit;
     state->opacitySet |= bit;
     state->opacity[slot] = 1.0f;
+    state->placeSet &= ~bit;
+    state->placeVaries &= ~bit;
+    memset(state->translations[slot], 0, sizeof(state->translations[slot]));
+    state->angles[slot] = 0;
+}
+
+// MapModelPosition (0x0C16521E): the translation pointed by the argument 1 (in pointed) and the angle
+static void PlaceCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0) || call->values[0] >= SCNMAP_SLOTS)
+        return;
+    int slot = (int)call->values[0];
+    uint32_t bit = 1u << slot;
+    state->placeSet |= bit;
+    state->placeVaries &= ~bit;
+    if ((call->pointedKnown & 7) != 7 || !Known(call, 2))
+        state->placeVaries |= bit;
+    for (int c = 0; c < 3; c++)
+        state->translations[slot][c] = Bytes_FloatFromBits(call->pointed[c]);
+    state->angles[slot] = Known(call, 2) ? (int32_t)call->values[2] : 0;
+}
+
+bool SCNMap_SlotPlace(const SCNMap_State* state, int slot, float translation[3], float* angle) {
+    if (state == NULL || slot < 0 || slot >= SCNMAP_SLOTS)
+        return false;
+    uint32_t bit = 1u << slot;
+    if (!(state->placeSet & bit) || (state->placeVaries & bit))
+        return false;
+    memcpy(translation, state->translations[slot], sizeof(state->translations[slot]));
+    *angle = (float)(uint16_t)state->angles[slot] * (2.0f * PI / 65536.0f);
+    return true;
 }
 
 static void FreePackage(SCNMap_State* state, int package) {
@@ -440,11 +501,15 @@ void SCNMap_Init(const SCNMap_Setup* setup, SCNMap_State* state) {
             state->slotModels[s] = (uint8_t)s;
         }
     }
+    // Then the slots of MAPD are hidden (0x0C130FC4)
+    state->displaySet |= setup->hiddenSlots;
+    state->shown &= ~setup->hiddenSlots;
 }
 
 bool SCNMap_Changes(int32_t id) {
     switch (id) {
-    case SCNGAME_PACKAGE: case SCNGAME_MAP_DISPLAY: case SCNGAME_MAP_OPACITY: case SCNGAME_SCROLL: case SCNGAME_SKY_WEATHER:
+    case SCNGAME_PACKAGE: case SCNGAME_MAP_DISPLAY: case SCNGAME_MAP_OPACITY: case SCNGAME_MAP_POSITION: case SCNGAME_SCROLL:
+    case SCNGAME_SKY_WEATHER:
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
         return true;
@@ -453,9 +518,6 @@ bool SCNMap_Changes(int32_t id) {
     }
 }
 
-static bool Known(const SCNMap_Call* call, uint32_t argument) {
-    return argument < call->count && (call->known & (1u << argument));
-}
 
 // The end of a crossfade (0x0C09B5F8): the scroll that appeared is shown, and its slot is emptied if asked
 static void EndFade(SCNMap_State* state) {
@@ -865,6 +927,9 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->opacity[call->values[0]] = opacity > 1.0f ? 1.0f : opacity;
         }
         break;
+    case SCNGAME_MAP_POSITION:
+        PlaceCall(state, call);
+        break;
     case SCNGAME_SCROLL:
         ScrollCall(state, call);
         break;
@@ -1024,6 +1089,9 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
     case SCNGAME_FOG:
         ReadPointed(call, 0, memory, out);
         break;
+    case SCNGAME_MAP_POSITION:
+        ReadPointed(call, 1, memory, out);
+        break;
     case SCNGAME_MIRROR:
         ReadMirror(call, memory, out);
         break;
@@ -1096,6 +1164,10 @@ void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
         state->displayVaries = (state->displayVaries & ~bit) | (start->displayVaries & bit);
         state->opacitySet = (state->opacitySet & ~bit) | (start->opacitySet & bit);
         state->opacity[s] = start->opacity[s];
+        state->placeSet = (state->placeSet & ~bit) | (start->placeSet & bit);
+        state->placeVaries = (state->placeVaries & ~bit) | (start->placeVaries & bit);
+        memcpy(state->translations[s], start->translations[s], sizeof(state->translations[s]));
+        state->angles[s] = start->angles[s];
     }
     // Once all its models are placed
     for (uint32_t s = 0; s < SCNMAP_SLOTS; s++) {

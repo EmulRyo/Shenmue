@@ -490,6 +490,13 @@ static void MapModelChange(int slot, bool* shown, float* fade) {
         *fade = 1.0f - opacity;
 }
 
+// The place of a MAP model (MapModelPosition) as the path of the program to the cutscene and the cutscene leave it
+static void MapModelPlace(int slot, bool* placed, float translation[3], float* angle) {
+    SCNMap_State state;
+    if (AUTHView_MapState(&state))
+        *placed = SCNMap_SlotPlace(&state, slot, translation, angle);
+}
+
 // The slot of a MAP model of a package that the program loads, as the state of the map at the current frame has it
 static bool MapModelSlot(const char* package, const char* model, int* slot) {
     SCNMap_State state;
@@ -502,7 +509,8 @@ static bool MapModelSlot(const char* package, const char* model, int* slot) {
     return true;
 }
 
-static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelSlot = MapModelSlot };
+static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
+    .mapModelSlot = MapModelSlot };
 
 bool AUTHView_MapState(SCNMap_State* state) {
     return g_auth.player.hasMapSetup && g_auth.player.program.found &&

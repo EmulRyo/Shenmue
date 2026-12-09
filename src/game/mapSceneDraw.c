@@ -130,7 +130,14 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             changes->mapModel(slot, &shown, &fade);
         if (!shown || fade >= 1.0f)
             continue;
+        // The place that the program gives to the slot (MapModelPosition): turned, then translated
+        float translation[3] = { 0 }, angle = 0.0f;
+        bool placed = SCNMap_SlotPlace(MapSceneDate_MapState(scene, false), slot, translation, &angle);        if (changes != NULL && changes->mapModelPlace != NULL && slot >= 0)
+            changes->mapModelPlace(slot, &placed, translation, &angle);
         scene->visibleInstances[count] = scene->instances[i];
+        if (placed)
+            scene->visibleInstances[count].transform = MatrixMultiply(scene->instances[i].transform,
+                MatrixMultiply(MatrixRotateY(angle), MatrixTranslate(translation[0], translation[1], translation[2])));
         scene->visibleInstances[count].lighting = mapLighting;
         scene->visibleInstances[count++].fade = fade;
     }

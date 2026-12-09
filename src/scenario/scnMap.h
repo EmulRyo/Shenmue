@@ -16,7 +16,9 @@
 //   package (the IPAC dictionary of its PKF and PKS files, in order) takes the first free slot when the package is loaded
 //   (0x0C13895E, 0x0C130888), whatever its name (e.g. JIMENHAL, NAIB, NIWAKAL and OMADO of the entries 26 and 27 of
 //   scene/01/op00/op99.afs take the slots 0 to 3), and frees it when the package is freed (0x0C1387EC), which empties the
-//   slot and shows it again. MapModelDisplay (0x098) shows or hides a slot, MapModelOpacity (0x1A3) sets its opacity
+//   slot and shows it again. MapModelDisplay (0x098) shows or hides a slot, MapModelOpacity (0x1A3) sets its opacity,
+//   MapModelPosition (0x0AE) its place: the model is turned around Y, then translated (e.g. MAP01.MT5 of scene/02/ydb1,
+//   which would overlap MAP.MT5 where it is modelled)
 // - The sky, of the scroll module (state at 0x0C1F8D90): the scroll shown (a SCROLLnn.SPR file of the sprite folder, that
 //   of the SCRL chunk at the start) and 3 slots of scrolls loaded in advance (those of the SCLM chunk at the start, read
 //   by 0x0C09B406: pairs of slot and scroll number, ended by -1). ScrollSprite (0x0B4) loads the scroll shown (0), loads
@@ -122,8 +124,10 @@ typedef struct {
 typedef struct {
     char        name[SCNMAP_NAME_SIZE];
     uint32_t    modelCount;
-    char        (*models)[SCNMAP_NAME_SIZE]; // Names of its models of type MAPM (e.g. "OMADO"), in the order of the IPAC
-                                             // dictionaries, in upper case
+    char        (*models)[SCNMAP_NAME_SIZE]; // Names of its models of types MAPM and MAPD (e.g. "OMADO"), in the order of
+                                             // the IPAC dictionaries, in upper case
+    uint32_t    hiddenModels;   // Bit m: the model m is of type MAPD, loaded hidden (0x0C13895E), e.g. the warehouses
+                                // SOUKOnn of scene/02/mfsy
     int8_t      scrolls[SCNMAP_SCROLL_SLOTS]; // The scrolls of its entries of type SCR0 and SCR1 (e.g. SCROLL67 in the
                                               // package SHDR of scene/01/op02), loaded in the slots 0 and 1 with the
                                               // package (0x0C09BAB0), SCNMAP_SCROLL_NONE for none
@@ -134,6 +138,7 @@ typedef struct {
     int32_t         mapModels;      // MAPR (0 without it, at most 31): MAP.MT5 to MAPnn.MT5 loaded in the slots 0 to nn,
                                     // -1 for none
     bool            mapPackages;    // MAPT (not 0): the packages MPK00 to MPKnn instead (n = MAPR - 1, MPK00 for 0)
+    uint32_t        hiddenSlots;    // MAPD: bit s, the slot s hidden once the models are loaded (SCNMap_HiddenSlots)
     uint32_t        mapTableCount;  // MAPE: the models of the slots 0, 1...: 0 for MAP.MT5, n for MAPnn.MT5, instead
     int32_t         mapTable[SCNMAP_SLOTS];
     int32_t         scroll;         // SCRL: the scroll shown, SCNMAP_SCROLL_NONE for none
@@ -157,6 +162,10 @@ typedef struct {
     uint32_t    displayVaries;                  // Bit s: set to a value that the emulation doesn't know
     uint32_t    opacitySet;
     float       opacity[SCNMAP_SLOTS];
+    uint32_t    placeSet;                       // Bit s: the place of the slot s set by MapModelPosition (else none)
+    uint32_t    placeVaries;                    // Bit s: set to values that the emulation doesn't know
+    float       translations[SCNMAP_SLOTS][3];
+    int32_t     angles[SCNMAP_SLOTS];           // Around Y, 0x10000 per turn
     uint32_t    loaded[(SCNMAP_PACKAGES + 31) / 32]; // Bit p: the package p is loaded
     uint32_t    unknownLoads;                   // Packages loaded whose name the emulation doesn't know
     // Sky
@@ -235,12 +244,16 @@ typedef struct {
                                                 // "SCROLL07.SPR")
 } SCNMap_Call;
 
-// The setup of a map, from its mapinfo.bin (MAPR, MAPT, SCRL, SCLM, FOG), without packages
+// The slots that the chunk MAPD of a mapinfo.bin hides at the start of the map, after its models are loaded (0x0C130FC4,
+// called by 0x0C0F258A after 0x0C130B40): a list of slots ended by -1 (e.g. the slot 1 of scene/02/mkyu). Bit s for
+// the slot s
+uint32_t SCNMap_HiddenSlots(const MAPINFO_File* file);
+// The setup of a map, from its mapinfo.bin (MAPR, MAPT, MAPD, SCRL, SCLM, FOG), without packages
 void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup);
-// Adds a package, its MAP models (names in upper case, without extension) and the scrolls of its slots (NULL for none).
-// Returns false on memory error or if there are SCNMAP_PACKAGES already
+// Adds a package, its MAP models (names in upper case, without extension; bit m of hidden: the model m is loaded hidden)
+// and the scrolls of its slots (NULL for none). Returns false on memory error or if there are SCNMAP_PACKAGES already
 bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*models)[SCNMAP_NAME_SIZE], uint32_t count,
-    const int8_t* scrolls);
+    uint32_t hidden, const int8_t* scrolls);
 // The setup of a map from its mapinfo.bin and the MAP models (type MAPM) and the scrolls (types SCR0 and SCR1) of the
 // packages of its folder: its PKF/PKS files
 // and the pairs of PKF and PKS entries of its AFS files without IDX file; and of the packages of other folders that its
@@ -265,6 +278,9 @@ void SCNMap_Advance(SCNMap_State* state, int32_t frame);
 float SCNMap_FadeAlpha(const SCNMap_State* state, int32_t frame);
 // The slot of a MAP model of a package of the setup, -1 if it isn't loaded
 int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int package, const char* model);
+// The place that MapModelPosition gives to a slot (state NULL: none): its translation and its angle around Y in radians
+// (the model is turned, then translated). False if not placed, or placed by values that the emulation doesn't know
+bool SCNMap_SlotPlace(const SCNMap_State* state, int slot, float translation[3], float* angle);
 // The index of a model in a package (name without extension, compared ignoring the case), -1 if none
 int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model);
 
