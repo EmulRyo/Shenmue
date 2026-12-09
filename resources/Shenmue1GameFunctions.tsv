@@ -37,7 +37,7 @@ id	handler	arguments	name	description	character
 023	0x0C158EC8	2, 3			yes
 024	0x0C158F00	2			yes
 025	0x0C0AE08E	3	ModelFlags	Sets (argument 2 not 0) or clears (0) the bits of argument 1 in the first byte of the flags of the model of the character of ID argument 0 (character word 0x40, its pointer 0x3C; 0x0C0AE0B8). OsageReset (0x132) sets the bit 0x10 this way	yes
-026	0x0C16519C	0			
+026	0x0C16519C	0	ArrivalPoint	Returns the point of arrival of the current map: the third value given at the last change of map (0x0C0EE90A, kept at 0x0C20DF60 beside the scene 0x0C20DF58 and the map 0x0C20DF5C), which also selects the start position among the entries of the map. Programs compare it with values such as 9 and 99.	
 027	0x0C165538	2	CharacterScale	The scale of the character of ID argument 0: the 3 floats pointed by argument 1, at the words 0x34 to 0x3C of the character (0x0C0AB2D8), applied to its model	yes
 028	0x0C166306	7	PlayMotion	Plays a motion on the character of ID argument 0, through its motion module (ID MOTM): argument 1 is the motion ID (e.g. 724), stored in the module, which clears its bit 0x02 (see MotionEnded, 0x029). Arguments 2 to 4 are floats (usually -1), argument 5 the speed (usually 1.0, the field that MotionSpeed, 0x04E, sets), argument 6 unknown	yes
 029	0x0C16643C	1	MotionEnded	Returns the bit 0x02 of the motion module of the character of ID argument 0, cleared by PlayMotion (0x028): the programs wait for it after playing a motion (while it returns 0)	yes
@@ -52,7 +52,7 @@ id	handler	arguments	name	description	character
 032	0x0C16BEB4	2	Pad	Returns a value of the state of the controller of argument 0 (0x14 bytes each at 0x0C21F578), chosen by argument 1: 0 the 16-bit value 0x04, 1 the 16-bit value 0x08 (buttons; the pause task pauses on its bit 0x800), 2 the 16-bit value 0x0A, 3 to 6 the bytes 0x0C to 0x0F, 7 the 16-bit value 0x12
 033	0x0C158F3E				yes
 034	0x0C158F5E				yes
-035	0x0C15625A	1			yes
+035	0x0C15625A	1	Battle	Sets a free battle up from a structure: its first word selects the action (-7 sets the battle mode, -6 keeps the time of the battle in the state values, others the fighters); the enemies are read from EN_<name>.BIN of the FIGH package of the scene.	yes
 036	0x0C156398	5			
 037	0x0C165C48	4			yes
 038	0x0C163682				
@@ -135,7 +135,7 @@ id	handler	arguments	name	description	character
 085	0x0C1687B4				
 086	0x0C1687B8				
 087	0x0C16A9DA				yes
-088	0x0C1563DA	2			yes
+088	0x0C1563DA	2	FightState	State of the fighters of a free battle (table 0x0C2273D0, 16 fighters): second argument 0 state of a character, 1 number of fighters, 3 state by ID, 4 float of a character, 5 result of the battle.	yes
 089	0x0C1564CA	0			
 08A	0x0C16C08A	5			
 08B	0x0C16C0B8				
@@ -183,7 +183,7 @@ id	handler	arguments	name	description	character
 0B5	0x0C16355C	2			
 0B6	0x0C1564E2	1			
 0B7	0x0C1564E8				
-0B8	0x0C15634E	4			yes
+0B8	0x0C15634E	4	FighterFlags	Sets (second argument 0) or clears (1) bits of the flags of a fighter of the battle (character, -1 the current one); some bits start reactions. Returns 1, or 0 if the character doesn't fight.	yes
 0B9	0x0C1564FE	1			yes
 0BA	0x0C165252				
 0BB	0x0C156522				yes
@@ -312,7 +312,7 @@ id	handler	arguments	name	description	character
 136	0x0C16C0BC				
 137	0x0C16C0C0				
 138	0x0C16BC5C	3			
-139	0x0C165D38	1-3			yes
+139	0x0C165D38	1-3	CapsuleToys	Capsule toy machine (GACRCASG/GACGSHEG models and motions, GCPN): op 0 starts it (customer, machine), 2 and 3 choose, 4 turns it, 6 gives a character, 11 to 15 the states of the toy; returns -1 when not active.	yes
 13A	0x0C158CA4	2	CharacterOpacity	The opacity of the character of ID argument 0: the float of argument 1 (1.0 opaque, 0.0 invisible), stored at 0x48 of the character; called frame after frame to fade characters in and out	yes
 13B	0x0C190B08	2-5			
 13C	0x0C15FC78	2-5	Package	Packages (PKF/PKS files), in a table of 32 loaded ones, the operation in arguments 0 and 1. (0, 0): starts loading the package named in argument 3 from the folder of argument 2 (e.g. "scene/01/JOMO", "COMMON01"), returning 0 if it is already loaded; (0, 2): returns the state of the loading (the programs wait while it isn't 0); (0, 5): returns 1 if the package of argument 2 is loaded; (0, 6): frees it; (0, 8): loads the PKF and PKS pair of entries argument 3 and 4 of the AFS file of argument 2 (OP99.afs). (2, 2) and (2, 3) take a package by name too	
@@ -380,14 +380,14 @@ id	handler	arguments	name	description	character
 17A	0x0C163EEA	3			
 17B	0x0C0BB0A2				
 17C	0x0C0BB0BA				
-17D	0x0C1674E2	4			yes
-17E	0x0C167542	1			yes
+17D	0x0C1674E2	4	MoveToPoint	*Probably* sends the character of ID argument 0 to a point: fills its XMPT component (created with a VMPT one) with the position of argument 1 (or its own position), the values of arguments 2 and 3 and the mode 5; the update 0x0C0FD1DC turns the point into the frame of the character. Programs set the speed of the motions with MotionSpeed (0x04E) first.	yes
+17E	0x0C167542	1	MovingToPoint	Returns 1 if the XMPT component of the character of ID argument 0 is active in the mode 5 of MoveToPoint (0x17D), else 0.	yes
 17F	0x0C16BF9A	1			
 180	0x0C16BFB6	2			
 181	0x0C164330	1, 4, 6			yes
 182	0x0C173B00	3	Nop182	Does nothing in this version (only returns), though the programs call it with 3 arguments	
 183	0x0C0C2F00	2			yes
-184	0x0C163F2A	2			
+184	0x0C163F2A	2	ScenarioStep	Step of the scenario (kept at 0x0C142EB4 as tens): op 0 returns its units, op 1 its tens, op 2 sets it to the second argument and returns the tens. Programs compare (1)*10 + (0) with the step.	
 185	0x0C16C128	2	MapBit	Sets (argument 1 not 0) or clears (0) the bit of argument 0 (0 to 31) of the word at 0xE0 of the work area of the map (0x0C219030)	
 186	0x0C17174C	2			
 187	0x0C16BE2E	4			
@@ -421,7 +421,7 @@ id	handler	arguments	name	description	character
 1A3	0x0C165352	2	MapModelOpacity	The opacity of the MAP model of the slot of argument 0 (see 0x098): the float of argument 1, limited to 1.0, stored at 0x58 of the slot (table 0x0C21E328, 0x60 bytes each)		
 1A4	0x0C158D4E				
 1A5	0x0C16C0D2	1, 4			
-1A6	0x0C164082	4			
+1A6	0x0C164082	4	Moves	Moves of the move scrolls (WAZA.FON, WAZAHYOU.SPR): op 0 opens the window of the moves, op 1 closes it, op 2 (type, move, level) learns a move, ops 4, 5, 7 show the messages "has been learned" / "has been mastered", op 6 (type, move) returns the level of a move.	
 1A7	0x0C167360	6			yes
 1A8	0x0C167512	5			yes
 1A9	0x0C16C17C	2, 3			
