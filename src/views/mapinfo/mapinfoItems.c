@@ -364,7 +364,8 @@ bool MAPINFOItems_Create(void) {
     g_map.labels = malloc(count * sizeof(*g_map.labels));
     g_map.failedItems = malloc(count * sizeof(bool));
     bool* visibleItems = malloc(count * sizeof(bool));
-    if (g_map.items == NULL || g_map.labels == NULL || g_map.failedItems == NULL || visibleItems == NULL) {
+    g_map.dateHiddenItems = calloc(count, sizeof(bool));
+    if (g_map.items == NULL || g_map.labels == NULL || g_map.failedItems == NULL || visibleItems == NULL || g_map.dateHiddenItems == NULL) {
         free(visibleItems);
         return false;
     }

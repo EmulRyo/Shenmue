@@ -67,6 +67,8 @@ typedef struct {
     char                (*labels)[MAPSCENE_LABEL_SIZE];
     bool*               failedItems;    // Doors and characters without their model
     bool*               visibleItems;   // Their eye in the tree
+    bool*               dateHiddenItems; // The MAP models and characters that the map hides at the date when their eye
+                                        // was last closed by it (MAPINFOView_SyncDateEyes)
     Tree                tree;
     Properties          properties;     // Of the selected item
     bool                mapExpanded;    // The characters of the CHRD chunk in the tree

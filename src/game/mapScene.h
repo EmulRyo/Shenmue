@@ -159,6 +159,10 @@ typedef struct {
     MapScene_Options*   options;
     bool                (*isVisible)(void* context, MapScene_Kind kind, int32_t index);
     void*               visibleContext;
+    // isVisible already hides what the map hides at the date (MapSceneDate_IsHidden, MapSceneDate_IsCharacterHidden),
+    // and shows it if the user wants: drawn as it says. With the changes of a cutscene, the MAP models that it hides
+    // because of the date are left to the cutscene
+    bool                visibleHidesDate;
 } MapScene;
 
 static inline bool MapScene_Visible(const MapScene* scene, MapScene_Kind kind, int32_t index) {

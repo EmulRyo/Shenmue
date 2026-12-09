@@ -114,9 +114,10 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     }
     uint32_t count = 0;
     for (uint32_t i = 0; i < scene->mapModelCount && MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1); i++) {
-        if (!MapScene_Visible(scene, MAPSCENE_MAP_MODEL, (int32_t)i))
+        bool hidden = MapSceneDate_IsHidden(scene, i), loaded;
+        if (!MapScene_Visible(scene, MAPSCENE_MAP_MODEL, (int32_t)i) && !(scene->visibleHidesDate && hidden && changes != NULL))
             continue;
-        bool shown = !MapSceneDate_IsHidden(scene, i), loaded;
+        bool shown = !hidden || (scene->visibleHidesDate && changes == NULL);
         float fade = 0.0f;
         int slot = MapSceneDate_ModelSlot(scene, i, &loaded);
         // The slot of the model in the state of the other view
@@ -132,7 +133,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             continue;
         // The place that the program gives to the slot (MapModelPosition): turned, then translated
         float translation[3] = { 0 }, angle = 0.0f;
-        bool placed = SCNMap_SlotPlace(MapSceneDate_MapState(scene, false), slot, translation, &angle);        if (changes != NULL && changes->mapModelPlace != NULL && slot >= 0)
+        bool placed = SCNMap_SlotPlace(MapSceneDate_MapState(scene, false), slot, translation, &angle);
+        if (changes != NULL && changes->mapModelPlace != NULL && slot >= 0)
             changes->mapModelPlace(slot, &placed, translation, &angle);
         scene->visibleInstances[count] = scene->instances[i];
         if (placed)
@@ -157,7 +159,7 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         if (!character->shown || character->model < 0 || !MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)i))
             continue;
         // The shutters and the insides of the shops by the hour of the date
-        float fade = MapSceneDate_IsCharacterHidden(scene, i) ? 1.0f : 0.0f;
+        float fade = !scene->visibleHidesDate && MapSceneDate_IsCharacterHidden(scene, i) ? 1.0f : 0.0f;
         if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
             fade = changes->characterFade(character->info.id);
         if (fade < 1.0f) {

@@ -79,6 +79,35 @@ static bool SceneVisible(void* context, MapScene_Kind kind, int32_t index) {
     return g_mapOptions.layers[kinds[kind].layer] && (index < 0 || MAPINFOView_IsItemVisible(kinds[kind].item, (uint32_t)index));
 }
 
+// The eyes of the MAP models and of the characters that the map hides at the date (the program, the MAPD chunk, the
+// hours of the shops) are closed, and opened again when the date shows them, so that the user can show them. The eye
+// of a model that the game doesn't load stays closed
+static void SyncDateEyes(void) {
+    if (g_map.visibleItems == NULL || g_map.dateHiddenItems == NULL)
+        return;
+    for (uint32_t i = 0; i < g_map.scene.mapModelCount; i++) {
+        uint32_t item = g_map.firstItems[ITEM_MAP_MODEL] + i;
+        bool hidden = MapSceneDate_IsHidden(&g_map.scene, i);
+        if (hidden != g_map.dateHiddenItems[item]) {
+            g_map.dateHiddenItems[item] = hidden;
+            g_map.visibleItems[item] = !hidden && !(g_map.scene.mapModelUnloaded != NULL && g_map.scene.mapModelUnloaded[i]);
+        }
+    }
+    bool changed = false;
+    for (uint32_t i = 0; i < g_map.scene.characterCount; i++) {
+        uint32_t item = g_map.firstItems[ITEM_CHARACTER] + i;
+        bool hidden = MapSceneDate_IsCharacterHidden(&g_map.scene, i);
+        if (hidden != g_map.dateHiddenItems[item]) {
+            g_map.dateHiddenItems[item] = hidden;
+            changed |= g_map.visibleItems[item] != !hidden;
+            g_map.visibleItems[item] = !hidden;
+        }
+    }
+    // The instances of the characters are those of the visible ones
+    if (changed)
+        MapSceneModels_ShowCharacters(&g_map.scene);
+}
+
 MapScene* MAPINFOView_Scene(void) {
     return g_map.open ? &g_map.scene : NULL;
 }
@@ -247,6 +276,7 @@ void MAPINFOView_Close(void) {
     free(g_map.labels);
     free(g_map.failedItems);
     free(g_map.visibleItems);
+    free(g_map.dateHiddenItems);
     memset(&g_map, 0, sizeof(g_map));
 }
 
@@ -264,6 +294,8 @@ bool MAPINFOView_Open(const char* filepath) {
         MAPINFOView_Close();
         return false;
     }
+    g_map.scene.visibleHidesDate = true;
+    SyncDateEyes();
     ComputeBounds();
     ResetCamera();
     FreeCamera_SetFly(&g_map.camera, g_mapOptions.fly);
@@ -760,6 +792,7 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     const MAPINFO_Camera* source = g_map.mapCamera ? SelectedCamera() : NULL;
     Camera3D camera;
     Rectangle view = area;
+    SyncDateEyes();
     DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
     if (source != NULL) {
         camera = MapCamera(source);
@@ -805,12 +838,13 @@ static void DrawTree(Rectangle bounds) {
     const MAPINFO_File* file = &g_map.scene.file;
     Tree* tree = &g_map.tree;
     int clicked = -1;
+    SyncDateEyes();
     Tree_Begin(tree, bounds);
     TreeLayer(LAYER_INFO, ITEM_INFO, g_map.firstItems[ITEM_MAP_MODEL] - g_map.firstItems[ITEM_INFO], false, &clicked);
-    // The models hidden at the date are dimmed
+    // The eyes of the models hidden at the date are closed (SyncDateEyes), which dims them
     Tree_BeginGroup(tree, g_mapLayerNames[LAYER_MAP], &g_mapOptions.expanded[LAYER_MAP], &g_mapOptions.layers[LAYER_MAP]);
     for (uint32_t i = 0; i < g_map.scene.mapModelCount; i++)
-        TreeItem(g_map.firstItems[ITEM_MAP_MODEL] + i, true, MapSceneDate_IsHidden(&g_map.scene, i), &clicked);
+        TreeItem(g_map.firstItems[ITEM_MAP_MODEL] + i, true, false, &clicked);
     Tree_EndGroup(tree);
     TreeLayer(LAYER_DOORS, ITEM_DOOR, file->doorCount, true, &clicked);
     TreeLayer(LAYER_CAMERAS, ITEM_CAMERA, file->cameraCount, true, &clicked);
@@ -838,8 +872,7 @@ static void DrawTree(Rectangle bounds) {
             package != NULL ? &package->shown : NULL);
         for (uint32_t i = 0; i < g_map.scene.characterCount; i++) {
             if (g_map.scene.characters[i].package == p)
-                changed |= TreeItem(g_map.firstItems[ITEM_CHARACTER] + i, true, !g_map.scene.characters[i].shown ||
-                    MapSceneDate_IsCharacterHidden(&g_map.scene, i), &clicked);
+                changed |= TreeItem(g_map.firstItems[ITEM_CHARACTER] + i, true, !g_map.scene.characters[i].shown, &clicked);
         }
         changed |= Tree_EndGroup(tree);
     }
