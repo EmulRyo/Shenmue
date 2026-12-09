@@ -208,8 +208,18 @@ static void ComputeBounds(void) {
     g_map.radius = Bounds_Radius(&bounds, 2.0f);
 }
 
+// The view of the picture of the map on the home screen (Shenmue1Maps.tsv), else the whole map seen from above, as its
+// picture then
 static void ResetCamera(void) {
     FreeCamera_Reset(&g_map.camera, g_map.center, (Vector3) { 0.0f, 0.0f, 1.0f }, g_map.radius, SCENE3D_FOVY);
+    const GameDB_Map* map = GameDB_MapOfFile(g_map.scene.filename);
+    if (map != NULL && map->hasView) {
+        const float* view = map->view;
+        FreeCamera_LookFrom(&g_map.camera, (Camera3D) { { view[0], view[1], view[2] }, { view[3], view[4], view[5] },
+            { 0.0f, 1.0f, 0.0f }, SCENE3D_FOVY, CAMERA_PERSPECTIVE });
+        g_map.fit = false;
+        return;
+    }
     g_map.camera.pitch = 0.8f;
     g_map.fit = true;
 }
@@ -506,7 +516,7 @@ static void Settings(void) {
 
 void MAPINFOView_Toolbar(void) {
     Toolbar_Section("Camera");
-    if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera", KEY_R)) {
+    if (Toolbar_Button(ICON_RESTART, "Reset", "Reset the free camera to the view of the picture of the map", KEY_R)) {
         ResetCamera();
         g_map.mapCamera = false;
     }
