@@ -127,7 +127,7 @@ The most common commands, from most to least used:
 | `Cloth` | — | 80 | Unknown, only in `Human` characters |
 | `Level` | `level:float` | 68 | Unknown: 3, 0, 1 or 2 |
 | `Bone` | `name:string` | 62 | Only in `Human` characters, always `AKI` |
-| `Adjust` | 1 to 4 strings | 62 | Unknown, with the values `CHAR`, `MAP`, `FLOAT` and `NONE` (e.g. `Adjust("MAP", "CHAR")`) |
+| `Adjust` | 1 to 4 strings | 62 | What the collisions of the character take into account (e.g. `Adjust("MAP", "CHAR")`): `MAP` the map, `CHAR` the other characters, `FLOAT` unknown, `NONE` nothing. The game turns these into the bits 0x02, 0x04 and 0x80 of the flags of the collision of the character, with 0x01 always set |
 | `LineWalk` | — | 57 | Unknown |
 | `Step` | `type:string` | 35 | Sound of the steps (*probably*), always `SOFT` |
 | `Walk3D` | — | 34 | Unknown |

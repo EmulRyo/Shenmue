@@ -3,11 +3,11 @@ id	handler	arguments	name	description	character
 001	0x0C0BAFF6	2			
 002	0x0C0BB01C	2-9, 11	StartThread	Starts a thread of the program: the function in argument 0, the number of its arguments in argument 1, and those arguments. Returns the thread	
 003	0x0C0BB048	1	KillThread	Ends the thread in argument 0 (0: the current one). Returns 1 if it was running	
-004	0x0C173B46	1			yes
+004	0x0C173B46	1	CharacterExists	Returns 1 if a character of ID argument 0 exists, else 0	yes
 005	0x0C14215C	1			yes
 006	0x0C16C050	3, 4, 6	DebugText	Draws a debug text when a debug flag of the game is set: argument 0 and 1 the position (column and row), argument 2 a printf format (e.g. "Volume = %3d") and its values after it	
 007	0x0C0BB082	2			
-008	0x0C173DC2	3			yes
+008	0x0C173DC2	3	CreateCharacter	Creates a character of the kind of argument 0 (an index of the table of 16-bit values at 0x0C2991E0, 0x0C0F0C68) and returns its ID, or 0 if it can't: argument 2, or with 0 the first free ID among " 000" to " 999" (a space and 3 digits). It gets an image module (IMGM component), and argument 1, if not 0, is passed to it with a value of the map (0x0C0E3324)	yes
 009	0x0C173B84	2, 3	FloatMath	Operation on floats chosen by argument 0 (comparisons, conversions, differences of vectors), on the next arguments	
 00A	0x0C15606C	4			yes
 00B	0x0C15614C	5			
@@ -15,7 +15,7 @@ id	handler	arguments	name	description	character
 00D	0x0C15655E				yes
 00E	0x0C15724C	1	CameraMode	*Probably* the mode of the camera of the game: stores argument 0 (0 almost always, also 9 and 17) at 0x114 of the camera (0x0C203670) and updates its mode (word 0x04) with 0x0C09EB6E, which takes that value unless the map has none (then 0x11 or the current one); entering mode 6 or 8 resets a float to 1.0, leaving mode 0x11 calls 0x0C1428F4
 00F	0x0C15725A				
-010	0x0C15725E	1			
+010	0x0C15725E	1	CameraFov	Sets the field of view of the camera of the game: argument 0 is the horizontal angle of the 4:3 screen in units of 0x10000 per turn, kept at 0xAC of the camera (0x0C203670) unless it is locked (0x0C2037D4), then applied by 0x0C09F33E (vertical angle at 0xB8)	
 011	0x0C157278	3	MapCamera	Shows the camera of the ECAM chunk of the map whose ID is argument 0 (e.g. 2019 for the camera "2019"), through the camera controller of the game (mode 3). Arguments 1 and 2 are the IDs of two characters, or 0: the relative cameras (flag 0x200) are shown with a character (e.g. 'AKIR', 'TBOX')	yes
 012	0x0C1572EA	0			
 013	0x0C157300	2			
@@ -36,20 +36,20 @@ id	handler	arguments	name	description	character
 022	0x0C158EA4				yes
 023	0x0C158EC8	2, 3			yes
 024	0x0C158F00	2			yes
-025	0x0C0AE08E	3			yes
+025	0x0C0AE08E	3	ModelFlags	Sets (argument 2 not 0) or clears (0) the bits of argument 1 in the first byte of the flags of the model of the character of ID argument 0 (character word 0x40, its pointer 0x3C; 0x0C0AE0B8). OsageReset (0x132) sets the bit 0x10 this way	yes
 026	0x0C16519C	0			
-027	0x0C165538	2			yes
+027	0x0C165538	2	CharacterScale	The scale of the character of ID argument 0: the 3 floats pointed by argument 1, at the words 0x34 to 0x3C of the character (0x0C0AB2D8), applied to its model	yes
 028	0x0C166306	7	PlayMotion	Plays a motion on the character of ID argument 0, through its motion module (ID MOTM): argument 1 is the motion ID (e.g. 724), stored in the module, which clears its bit 0x02 (see MotionEnded, 0x029). Arguments 2 to 4 are floats (usually -1), argument 5 the speed (usually 1.0, the field that MotionSpeed, 0x04E, sets), argument 6 unknown	yes
 029	0x0C16643C	1	MotionEnded	Returns the bit 0x02 of the motion module of the character of ID argument 0, cleared by PlayMotion (0x028): the programs wait for it after playing a motion (while it returns 0)	yes
 02A	0x0C1664C8	3			yes
 02B	0x0C1666F0	1			yes
-02C	0x0C1667AC	4			yes
-02D	0x0C1696B8	1-3			yes
+02C	0x0C1667AC	4	LookAtStart	As LookAt (0x16C), with the same arguments, but always starts again (0x0C0FF152) instead of only changing the point when the character already looks somewhere	yes
+02D	0x0C1696B8	1-3	PlayerControl	The control of the player, the operation in argument 0 (19, 0 to 0x12): 0 takes it away (word 0x1F8 of the player at 0x0C28FC18 to 0, its state, word 0x20, to 2), 1 gives it back (1 and 1), 2 returns whether the player has it (e.g. the stairs: "Kaidan" takes it if the player has it). The other operations call other functions of the player module (0x0C0A6xxx to 0x0C0AAxxx); 0x0E and 0x10 take a character ID in argument 1	yes
 02E	0x0C16B6C0	1, 9	Fade	Fades the screen: a number of frames in argument 0 and two colors (alpha, red, green, blue) in the next 8 arguments; the color goes from the first one to the second in the frames (with 0, the first one stays) and is drawn over the screen. With -1, returns whether it is still going	
 02F	0x0C16B7AE	2			
 030	0x0C16BE0A	3			
-031	0x0C16BE40	1			
-032	0x0C16BEB4	2			
+031	0x0C16BE40	1	PlayerPad	As Pad (0x032), on the controller of the player (found with 0x0C0F0A98 and 0x0C1379C6): returns the value of argument 0
+032	0x0C16BEB4	2	Pad	Returns a value of the state of the controller of argument 0 (0x14 bytes each at 0x0C21F578), chosen by argument 1: 0 the 16-bit value 0x04, 1 the 16-bit value 0x08 (buttons; the pause task pauses on its bit 0x800), 2 the 16-bit value 0x0A, 3 to 6 the bytes 0x0C to 0x0F, 7 the 16-bit value 0x12
 033	0x0C158F3E				yes
 034	0x0C158F5E				yes
 035	0x0C15625A	1			yes
@@ -69,52 +69,52 @@ id	handler	arguments	name	description	character
 043	0x0C15847C	2	Parent	Sets the parent of the character of ID argument 0 (the word 0x04 of the character, the frame its position and angles are relative to): -1 none, 0 to 31 the entry of that number of a table of 32 (0x24 bytes each, at 0xE4 of the work area of the map, 0x0C219030), else the character of that ID (e.g. 'BASE'). Its position and angles are read before and written back after, so they keep their values in the new frame	yes
 044	0x0C157362				yes
 045	0x0C16A672				yes
-046	0x0C158FD0	2			yes
+046	0x0C158FD0	2	CharacterCollision	The collisions of the character of ID argument 0, the flags (word 0x08) of its CCOW component, which the Adjust command of the CHRT scripts sets (1, then 2 for "MAP", 4 for "CHAR", 0x80 for "FLOAT"): argument 1 equal to 1 sets the bits 7 (on, map and characters) and 2 clears them, 3 and 4 set and clear 2 (the map), 5 and 6 set and clear 4 (the characters), 9 and 10 set and clear 0x2000; 7 and 8 return the bits 4 and 2	yes
 047	0x0C1606A2	1-4, 6			
 048	0x0C16088A				
 049	0x0C16B7E6	1	Fog	Sets the fog from the 4 values pointed by argument 0: the distance where it starts, the distance where it is complete, its density and its color (ARGB), and enables it	
 04A	0x0C16B86C		GetFog	Copies the 4 values of the fog (as Fog takes them) to argument 0	
 04B	0x0C16B8A2	1	FogEnable	Enables (argument 0 not 0) or disables the fog	
-04C	0x0C172E1C	2, 3, 5, 7			
+04C	0x0C172E1C	2, 3, 5, 7	LineWalk	The paths that the characters follow (LNWK component, 0x0C0EE758), the operation in argument 0 and the character of ID argument 1: points of 16 bytes (a 16-bit value, a 16-bit type: 0 next point, 3 loop, 5 stop; X, Z, radius), followed frame after frame by 0x0C0ED832, a point being reached closer than its radius	
 04D	0x0C173EBA	2	CharacterKill	Calls on the character of ID argument 0 the function of the flag KILL of the CHRT scripts (0x0C0AACE4), with argument 1 (always 1)	yes
 04E	0x0C166254	2	MotionSpeed	*Probably* the speed of the motions of the character of ID argument 0: sets the float of argument 1 (1.0, 1.3...) in the field of its motion module that PlayMotion (0x028) sets from its argument 5, and in another one 0x38 bytes after it	yes
-04F	0x0C173D18	2, 3			
+04F	0x0C173D18	2, 3	FloatCompare	Operation on the floats a and b of arguments 1 and 2, chosen by argument 0, which returns an integer: 0 a > b, 1 a < b, 2 a >= b, 3 a <= b, 4 a truncated to an integer, 5 the angle of the direction (a, b) (x and z differences) in units of 0x10000 per turn (0x0C0915E0), 6 a random integer from 0 to a - 1 (a is an integer here)
 050	0x0C15597C	1-3	Cutscene	Cutscenes of the table of 70 slots of the map (the TRCK chunk n of the SCEX chunk is the cutscene n; game_13E loads others): with argument 0 from 0 to 69, plays the cutscene of that slot. Negative values are other operations: -1 returns the state of the cutscene being played (the programs wait while it is not 0), -8 returns a flag of the slot of argument 1 and -12 sets it to argument 2, -4 and -5 set and clear a flag of the cutscene being played, -6 stops it, -10 returns 1 when the player presses the button that skips the cutscenes (only the prologue of scene/01/op00, whose thread then stops the cutscene and sets the variable that the program tests to skip the next ones)	
 051	0x0C159AD4	1-3	GameFlags	Flags and values of the game, the operation in argument 0: 11 returns the flag of argument 1 (0 to 1023, bits of the 128 bytes at 0x0C225AE8) and 12 sets it to argument 2; 13 and 14 the same with the 64 flags at 0x0C225AE0; 15 returns the byte of argument 1 (0 to 31, at 0x0C225B68) and 16 sets it. The other operations (0, 1, 2, 6 to 10, 0x11 to 0x1E) do other things. The programs use the flags 5 to 1023 and the bytes 3 to 31	
 052	0x0C169874	3			yes
 053	0x0C16988E	1			
 054	0x0C1698B4	1			
 055	0x0C1698C2				
-056	0x0C1710B4	3			
+056	0x0C1710B4	3	SetDates	Sets the date of the game from the 7 bytes pointed by argument 0 (as SetDate, 0x058) and the second date (0x0C226E34, the one of SetHours 0x05C) from those pointed by argument 1	
 057	0x0C1710C4				
-058	0x0C1710E0	1			
+058	0x0C1710E0	1	SetDate	Sets the date and the hour of the game from the 7 bytes pointed by argument 0, in the layout of GetDate (0x059), at 0x0C226E20; the day of the week is computed from the date (0x0C182934)
 059	0x0C1710EE	1	GetDate	Copies the date and the hour of the game to the 7 bytes pointed by argument 0: the year minus 1900 (86 for 1986), the month, the day, the day of the week, the hour, the minute and the second	
 05A	0x0C1710FC				
-05B	0x0C171112	1			
-05C	0x0C171120	5			
-05D	0x0C159074	2			yes
+05B	0x0C171112	1	AddDays	Adds argument 0 days to the date of the game (0x0C182A52: months of 28 to 31 days, February of 29 in the years multiple of 4, the year after 99 back to 0)	
+05C	0x0C171120	5	SetHours	Sets the hour of the game to argument 0 and the minute to argument 1 (seconds 0), and a second date (7 bytes at 0x0C226E34, after the date at 0x0C226E20) to the same day at the hour and minute of arguments 2 and 3, the next day when earlier than the first; the second date is probably when a period of the game ends	
+05D	0x0C159074	2	CollisionFloat	Sets (argument 1: 1) or clears (2) the bit 0x80 of the collision flags of the character of ID argument 0 (CCOW, see CharacterCollision 0x046): the one of "FLOAT" in the Adjust command of the CHRT scripts	yes
 05E	0x0C165C74	4	HandPose	A pose of the fingers of a detailed hand of the character of ID argument 0 (argument 1: 0 left, else right): argument 2 points to 19 x 3 angles (0x10000 = 360 degrees) of the joints 31, 30, 29, 35-32, 39-36, 43-40, 47-44 of the HM skeleton, added to the rest, reached in max(argument 3 / 2, 1) frames and kept until the next hand motion	yes
-05F	0x0C16BF6E	1			
-060	0x0C16BF8A	2			
+05F	0x0C16BF6E	1	GetStatusValue	Returns a value of the state of the game at 0x0C222610 (just before the values of GameValues, 0x1AF), chosen by argument 0: 0, 1, 2 and 8 the words 0x00, 0x14, 0x18 and 0x1C, 3 to 6 the 16-bit values 0x20 to 0x26, 7 the 16-bit value 0x2C; -1 for others
+060	0x0C16BF8A	2	SetStatusValue	Sets the value of argument 0 (as GetStatusValue, 0x05F) to argument 1; with 8 it also keeps the largest value set at 0xD8 of the values of GameValues
 061	0x0C156230	5			
-062	0x0C164DAC	1			
-063	0x0C164D9E	1			
+062	0x0C164DAC	1	LightsReset	Resets the 128 lights of the light table of the game (0x0C0EB8B4 on each); with argument 0 equal to 1 the light 0 is then on as a directional light	
+063	0x0C164D9E	1	LightReset	Resets the light of argument 0 of the light table of the game (0x44 bytes each at 0x0C299110): off, and its color, position and direction to the defaults	
 064	0x0C164C74	1	AmbientColor	The ambient color: the 4 floats pointed by argument 0, as in the LGHT chunks (0.3, red, green, blue; the first one replaced by the luminance of the color)	
-065	0x0C164C82	2			
+065	0x0C164C82	2	LightEnable	Switches on (argument 1: 1) or off (0) the light of argument 0 (below 128) of the light table of the game (0x44 bytes each, the first word; those below 32 are also passed to the renderer, 0x0C1D16E0); with argument 1 equal to -1 returns its state (3 for a light out of range). The drawing of the characters sets up the light 31 for each one only while it is off
 066	0x0C164CD0	3	LightControl	Changes the light of the current group whose ID is argument 0 (0x44 bytes each) with the operation of argument 1 (0 to 11) and the value of argument 2: 0 sets its type (below 5), 2 its color, 4 its intensity, 5 its range, 7 its position, 8 its direction	
 067	0x0C164DBA				
-068	0x0C164DCA	2			
-069	0x0C164DDA	2			
-06A	0x0C164DEA	3			
+068	0x0C164DCA	2	DirectionalLight	Makes the light of argument 0 a directional light (type 2): resets it, sets its direction from the vector pointed by argument 1 (0x0C0EB640) and switches it on	
+069	0x0C164DDA	2	PointLight	Makes the light of argument 0 a point light (type 3): resets it, sets its position from the vector pointed by argument 1 (0x0C0EB566) and switches it on	
+06A	0x0C164DEA	3	SpotLight	Makes the light of argument 0 a spot light (type 4): resets it, sets its position from the vector pointed by argument 1 and its direction from the one pointed by argument 2, and switches it on	
 06B	0x0C158504	5			
 06C	0x0C16BA88	3	SoundCommand	A command to the sound driver: argument 0 is the command, its operation in the low byte (handled at 0x0C17B3CC), arguments 1 and 2 a slot of the sound banks and a value (masked with 0x7F). 0xA8 plays a music sequence and 0xA9 or 0xAB an effect sequence, by the ID of their group (low 16 bits, e.g. 0x3FA8, the music of the bank of the slot 2) and their index in it (high 16 bits), as the sound IDs of the AUTH files (e.g. 0x1D04A9); 0x4A0 sets the volume of the bank of the slot (0 to 127), 0xAA0 fades it out in value frames	
 06D	0x0C16BBF6	1	PlayVoice	Probably plays a voice clip, named in argument 0 (e.g. "SY11A006")	
 06E	0x0C1573B8	2, 4			
 06F	0x0C16B8B4	2	BackColors	The 4 colors of the background of the sky (as the BACK chunk of the FOG chunk of mapinfo.bin), the operation in argument 0: 0 sets them from argument 1, 1 copies them to it, 2 sets the color the screen is cleared with (argument 1) and the flag that uses it instead of the first pixel of the sky, 3 reads that color, 4 sets the flag (argument 1), 5 reads it	
 070	0x0C157E0E	4	Reach	Where a bone of the skeleton of the character of ID argument 0 goes (argument 1: the ID of the bone, 11 and 17 the hands): argument 2 points to the position, in the space of the map with the flag 0x40000000 of argument 3. The arm reaches it instead of the target of the motion	yes
-071	0x0C1574D8	2			
+071	0x0C1574D8	2	CameraFloats	Three floats of the camera of the game (0x0C203670), the operation in argument 0: 0 sets the one at 0x104 to argument 1, 1 returns it, 2 and 3 the same for 0x108, 4 and 5 for 0x10C (the one that CameraFade, 0x15F, compares with the characters)	
 072	0x0C1586C8	2			yes
-073	0x0C16B980	1			
+073	0x0C16B980	1	SkyShown	Shows (argument 0 not 0) or hides (0) the sky of the map (the scroll of ScrollSprite, 0x0B4): stores argument 0 at 0x0C1F8DA8	
 074	0x0C16556E	3	FaceSlot	With argument 1 equal to 0, returns the slot (0 to 7) of the detailed face of the character of ID argument 0 (its _F model and _FTBL skin, attached the first time), or -1 if it has none. With 1, returns another value of the character (-1 if below 1)	yes
 075	0x0C16566A	4	FaceAnimation	Animates (argument 1: 1) or freezes (0) the face of the character of ID argument 0: a frozen face keeps its pose and does not blink, look or speak. Argument 2 is an expression (poses 6 x expression of its TALK set), taken at the next change of the face, and argument 3 a number of frames	yes
 076					
@@ -143,7 +143,7 @@ id	handler	arguments	name	description	character
 08D	0x0C16581A				yes
 08E	0x0C165866				
 08F	0x0C173ED4	3			yes
-090	0x0C1585A4	1			yes
+090	0x0C1585A4	1	GetParent	Returns the parent of the character of ID argument 0, as Parent (0x043) sets it: the entry (0 to 31) of the table of the map, else the ID of the parent character, else -1	yes
 091	0x0C158710	2			yes
 092	0x0C174036				
 093	0x0C174056				
@@ -204,7 +204,7 @@ id	handler	arguments	name	description	character
 0CA	0x0C16C238	2	VoiceArchive	Probably opens (argument 0: 1) or closes (0) the archive of voices named in argument 1 (e.g. "E1032", "SY11")	
 0CB	0x0C166AD6	4			yes
 0CC	0x0C15915C				yes
-0CD	0x0C15655A	2			
+0CD	0x0C15655A	2	Nop0CD	Does nothing in this version (only returns), though the programs call it with 2 arguments	
 0CE	0x0C166C94				yes
 0CF	0x0C1695C8				
 0D0	0x0C1695F2				
@@ -215,7 +215,7 @@ id	handler	arguments	name	description	character
 0D5	0x0C157834	10			yes
 0D6	0x0C163CAA				
 0D7	0x0C163CC0				
-0D8	0x0C1578BE	3			
+0D8	0x0C1578BE	3	CameraShake	Shakes the camera: the offsets x and y of arguments 0 and 1 and the damping of argument 2 (0x0C09F544, globals 0x0C2037C8 to 0x0C2037D0); each frame the view is translated in the space of the camera (0x0C09F586)	
 0D9	0x0C169916				
 0DA	0x0C15786A	2			
 0DB	0x0C181C14				
@@ -236,7 +236,7 @@ id	handler	arguments	name	description	character
 0EA	0x0C165AC8	3			yes
 0EB	0x0C165AF2	4	HandTurn	Turns a detailed hand of the character of ID argument 0 (argument 1: 0 left, else right) at the wrist: argument 3 points to 3 angles around X, Y and Z (0x10000 = 360 degrees); for each axis, bit 2 x axis of argument 2 sets its angle and the next bit adds it. The hand keeps them until the next call	yes
 0EC	0x0C166D9A	7	ObjectMotion	Plays on the nodes of the model of the character of ID argument 0 the sampled MOTN motion of ID argument 1 (0: the one playing goes on), which starts at frame 0 up to its last frame at the speed of its header; then sets the first frame (argument 2), the last one (3) and the current one (4) if 0 or more, the speed (5) if below 32767, and clears (0) or ors (more than 0) the flags (6, bit 4: loop, else it stops at the end) (e.g. the wings of the hawk of scene/01/op02)	yes
-0ED	0x0C172E30	1			
+0ED	0x0C172E30	1	Nop0ED	Does nothing in this version (only returns, as 0x0EE, 0x11B to 0x11E and the 0x0C172E30 of the weather), though the programs call it with 1 argument	
 0EE	0x0C172E30				
 0EF	0x0C1590B2	3			yes
 0F0	0x0C158B3A	1			yes
@@ -253,14 +253,14 @@ id	handler	arguments	name	description	character
 0FB	0x0C166EA0	1			yes
 0FC	0x0C173DBE				
 0FD	0x0C1655F0	3			yes
-0FE	0x0C165E84	4, 5			
+0FE	0x0C165E84	4, 5	Zero0FE	Returns 0 and does nothing else, though the programs call it with 4 or 5 arguments	
 0FF	0x0C166EC6	2, 3			yes
-100	0x0C15FF40	2-7			
+100	0x0C15FF40	2-7	Particles	Emitters of particles (EFPT, 16 at 0x0C20400C; particles of 0x40 bytes), the operation in argument 0 and the emitter (returned by 0) in argument 1: 0 creates one at the point pointed by argument 1 with the data pointed by argument 2, the number of particles (e.g. 100) and other values, and returns it; then e.g. 1 starts it, 3 and 4 (returns a value) act on it, 6 sets two vectors (pointed), 7 a float (e.g. 0.1 then 0: probably the rate of emission), 8, 14 and 15 two floats, 9 its color (3 or 4 bytes in arguments 2 to 5, copied to every particle), 10 a float, 11 a byte (255), 12 a value (10)	
 101	0x0C1652A4	2			
 102	0x0C1652CA				
 103	0x0C1578F4				
 104	0x0C1578F8				
-105	0x0C160890	1			
+105	0x0C160890	1	CharacterLightsEnable	Enables (argument 0 not 0) or disables (0) the light 31 of the characters for all of them (0x0C221EE0): while it is 0, the drawing of the characters (0x0C145296) doesn't set up a light for each one (see CharacterOwnLight 0x16B)	
 106	0x0C165E8A				yes
 107	0x0C16552C				
 108	0x0C165530				
@@ -277,14 +277,14 @@ id	handler	arguments	name	description	character
 113	0x0C1656AC	4	FaceExpression	Expression of the face of the character of ID argument 0: argument 1 (0 to 11) selects the poses 6 x expression of its TALK set, reached in argument 3 frames. Argument 2 is the pose of the mouth within the expression (-1 rest), kept by the CLIP module of the character while it does not speak. The command 4 of the AUTH files runs the same code	yes
 114	0x0C160438	2-4, 6, 9			
 115	0x0C158CFE	1			
-116	0x0C15791A	1, 2			
+116	0x0C15791A	1, 2	Interaction	*Probably* the places of the map where the player can act (Free Quest), the operation in argument 0: 0 starts with the table pointed by argument 1, -1 returns the ID of the place the player acts on, or -1 (e.g. 'TEL0' a telephone, 'GCH0' to 'GCH5' the capsule machines in D000), 2 ends it (and gives back the button guide, 0x143), 3 returns another result (0 to 8 in D000), 4 and 5 set two values, 6 returns a value
 117	0x0C1565D8	1-6, 9, 10			yes
 118	0x0C1650A0	3			yes
 119	0x0C165090	2			
 11A	0x0C16BC4E	1			
 11B	0x0C172E30				
 11C	0x0C172E30				
-11D	0x0C172E30	1			
+11D	0x0C172E30	1	Nop11D	Does nothing in this version (only returns, the same code as 0x0ED), though the programs call it with 1 argument	
 11E	0x0C172E30				
 11F	0x0C165F84				
 120	0x0C1652DA	2, 3			
@@ -320,9 +320,9 @@ id	handler	arguments	name	description	character
 13E	0x0C155D4E	2, 4	SequenceData	Cutscenes of the table of 70 slots played by game_050, the slot in argument 1: with argument 0 equal to 0, loads in it the AUTH file named in argument 2 (e.g. "seqdata1.bin": SEQDATA1.AUTH) from the package of argument 3 (e.g. "D0W0": d0w0.pks)	
 13F	0x0C132078	2			yes
 140	0x0C1579A0	1			
-141	0x0C165FF4	2			
+141	0x0C165FF4	2	Nop141	Does nothing in this version (only returns), though the programs call it with 2 arguments	
 142	0x0C0AE048	2			yes
-143	0x0C163DB6	3			
+143	0x0C163DB6	3	ButtonGuide	The guide of the buttons shown at the bottom of the screen (texts such as "[Free Quest] Return, Notebook, Zoom, Item, Look, Run, Action, Walk, Cancel"), the operation in argument 0: 0 shows the guide of argument 1 (above 64: 0) in the mode of argument 2, 1 calls 0x0C0E00E8 with argument 1, others call 0x0C0E0266 (which loads the sprites TNPUSH_A, TNGMOV00 and TNTMOV00 or 01)
 144	0x0C165FF8	5			
 145	0x0C17427C				
 146	0x0C171CD0	3			yes
@@ -350,14 +350,14 @@ id	handler	arguments	name	description	character
 15C	0x0C16BC14	2	StreamMusic	Plays a music clip streamed from the disc: the entry named argument 0 (e.g. "OPEN1") of the music AFS files of the stream folder of the scene (bgm01.afs...), searched by 0x0C0B4370 among the open archives, in one of 2 stream players; argument 1 is 0. Returns a handle of the player	
 15D	0x0C1742C8	1			
 15E	0x0C160B40	0			
-15F	0x0C158CC8	2			yes
+15F	0x0C158CC8	2	CameraFade	*Probably* fades out the character of ID argument 0 when the camera comes too close: argument 1 enables (1) or disables (0) its CPAM component and returns whether it was enabled; disabling it sets the opacity (word 0x48, as CharacterOpacity) back to 1.0. Each frame the component lowers the opacity by 0.05 down to 0 while a value of the camera (0x10C of 0x0C203670) is below the float 0x4C of the character, or while the character is in the middle of the screen, else raises it by 0.05 up to 1.0	yes
 160	0x0C167128	3			yes
 161	0x0C0C2EE8	2			
 162	0x0C0C2F0C	1			yes
-163	0x0C160B5C	2-6, 8			yes
+163	0x0C160B5C	2-6, 8	Water	The surfaces of water (the pond and the sea of the harbor; a table of 2 at 0x0C227030), the operation in argument 0: 0 creates one (position, folder and texture, folder and model, scale of the grid of 17 x 17, flags), 17 the file of its grid, 24 its color (4 bytes, the first not alpha), 18 probably its height	yes
 164	0x0C1320AA	2			
 165	0x0C167330	5			yes
-166	0x0C168368	1-4, 6, 8			
+166	0x0C168368	1-4, 6, 8	Characters	The characters loaded in the map (lists by state at 0x0C21D850 to 0x0C21D86C), the operation in argument 0 (0 to 0x1F, and 600 to 602, 666) and returns a value: 1 returns whether the character of ID argument 1 exists (searched in the table of the map, 0x0C15363C), 2 with 0 processes the list 0x0C21D864 (1 only sets 0x0C21D8A8), 3 frees the characters of two lists, 4 removes the character of ID argument 1 from its list (argument 2 equal to 0: frees it), 5 starts loading the files of the character of ID argument 1 and 6 ends it (returns 0 while not loaded), 8 sets or clears a flag (0x0C21D8A4), 15 returns the sum of 6 counters, 16 the smaller of two
 167	0x0C158CE2	1			
 168	0x0C0C2EF4	18, 22			
 169	0x0C0C2EFA	1			
@@ -369,7 +369,7 @@ id	handler	arguments	name	description	character
 16F	0x0C171638	6			yes
 170	0x0C1653DA	2			
 171	0x0C1579BC				
-172	0x0C158D20	2			yes
+172	0x0C158D20	2	FindNode	Returns the node of the model of the character of ID argument 0 whose ID has argument 1 in its low 16 bits (0x0C0924A0, the search of NodeTransform 0x0C9), or 0	yes
 173	0x0C1579CA	1, 4			
 174	0x0C172E34	2	WeatherEnable	Enables (argument 1: 1) or disables (0) the weather module: the levels of the rain and the snow, their particles and the sky of the weather; the operation in argument 0 is 1 (2 returns the state)	
 175	0x0C172E80	1, 2	SkyWeather	The module of the sky and of the light of the weather (WAIR), the operation in argument 0: 1 starts it, 2 stops it, 27 loads the sky of the hour and the weather (SCROLL60 to SCROLL66.SPR of the sprite folder), 23, 24 and 25 (argument 1: 1 or 0) let it set the fog, the colors of the background and the light, or not; 10 to 13 replace its tables of the hours; 3 and 4 set the level of the clouds (at once, in frames), 5 returns it; 15 (0 or 1) stops or lets it give its colors to the rain, the snow and the ripples	
@@ -385,15 +385,15 @@ id	handler	arguments	name	description	character
 17F	0x0C16BF9A	1			
 180	0x0C16BFB6	2			
 181	0x0C164330	1, 4, 6			yes
-182	0x0C173B00	3			
+182	0x0C173B00	3	Nop182	Does nothing in this version (only returns), though the programs call it with 3 arguments	
 183	0x0C0C2F00	2			yes
 184	0x0C163F2A	2			
-185	0x0C16C128	2			
+185	0x0C16C128	2	MapBit	Sets (argument 1 not 0) or clears (0) the bit of argument 0 (0 to 31) of the word at 0xE0 of the work area of the map (0x0C219030)	
 186	0x0C17174C	2			
 187	0x0C16BE2E	4			
 188	0x0C16372A	2			
 189	0x0C157B70	3			
-18A	0x0C16BAC8	2			
+18A	0x0C16BAC8	2	AmbientSoundControl	*Probably* controls the sources of ambient sound of AmbientSound (0x18B), the operation in argument 0: 0 starts (a command to the sound driver, then clears the table of 16 entries), 1 stops (silences 3 channels), 2 restarts the entry of argument 1 (1 to 16, above 16 all of them) and marks it in use if it has data, 3 only marks it in use if it has data
 18B	0x0C16BB56	8	AmbientSound	*Probably* a source of ambient sound: fills the entry of argument 0 (1 to 16) of a table of 16 entries of 0x2C bytes (allocated with the tag AMB1, pointer at 0x0C226734, whose reset clears 16 channels of the sound driver): 1 (in use), arguments 1 and 2, the floats of arguments 3 to 5 (e.g. 3.0, 60.0, 1.0: probably the distances and the volume), arguments 6 and 7. Arguments 2 and 7 point to data of the program (e.g. (9, 0, &data, 3.0, 60.0, 1.0, 0, &data))
 18C	0x0C0C2F06	1-5			
 18D	0x0C157BA0	1			
@@ -403,7 +403,7 @@ id	handler	arguments	name	description	character
 191	0x0C173FA0	3			yes
 192	0x0C172DE6	0			
 193	0x0C163FFE	2	LoadingScreen	*Probably* the loading screen (its code uses LOADNUM.GZ, LSCN and the sprite folder): argument 0 equal to 1 calls one function, 0 and 2 another one with 0 or 1 and, for 2, argument 1 (a map ID such as 'MFSY')	
-194	0x0C164032	2			
+194	0x0C164032	2	ButtonGuideSave	*Probably* keeps and gives back the button guide (0x143), the operation in argument 0: 0 keeps the current guide and marks the state, 1 gives it back (and calls 0x0C12EC6E), 2 returns whether it is kept
 195	0x0C174350	1	PauseEnable	Allows (argument 0: 1) or forbids (0) pausing the game: clears or sets the bit 0x20 of the flags at 0x0C20DF54 (0x21 when the game starts). The pause task (0x0C13A270) doesn't pause while the bit is set, and leaves the pause when it gets set
 196	0x0C166BA0				yes
 197	0x0C165376	2, 4			
