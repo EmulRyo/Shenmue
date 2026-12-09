@@ -58,7 +58,6 @@ static const Color g_characterColor = { 90, 170, 255, 255 };
 MAPINFOView_State g_map;
 MAPINFOView_Options g_mapOptions = {
     .layers = { [LAYER_MAP] = true, [LAYER_DOORS] = true, [LAYER_SHAPES] = true, [LAYER_CHARACTERS] = true },
-    .expanded = { [LAYER_INFO] = true, [LAYER_CAMERAS] = true, [LAYER_CHARACTERS] = true, [LAYER_CUTSCENES] = true },
     .fly = true,
     .scene = { .lights = true, .date = true, .sky = true, .weather = true },
 };
@@ -300,7 +299,7 @@ bool MAPINFOView_Open(const char* filepath) {
     ResetCamera();
     FreeCamera_SetFly(&g_map.camera, g_mapOptions.fly);
     g_map.selected = -1;
-    g_map.mapExpanded = true;
+    g_map.mapExpanded = false;
 
     Log_Info("[MAPINFOView_Open]: %u chunks, %u cameras, %u lights, %u shapes, %u characters (%u shown with their model), %u map models, %u of %u doors\n",
         file.chunkCount, file.cameraCount, file.lightCount, file.shapeCount, g_map.scene.characterCount, g_map.scene.modelledCharacters,

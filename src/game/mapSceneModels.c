@@ -354,7 +354,7 @@ static void LoadScripts(MapScene* scene, const MapFile* files, uint32_t count) {
                 package->variantOf = (int)q;
         }
         package->shown = package->variantOf < 0;
-        package->expanded = package->shown;
+        package->expanded = false;
     }
 }
 

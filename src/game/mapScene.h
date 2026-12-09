@@ -43,7 +43,7 @@ typedef struct {
     uint32_t            characterCount;
     int                 variantOf;      // Previous package with one of its character IDs, -1 if none
     bool                shown;          // Its characters are shown; at first, those of the packages that aren't variants
-    bool                expanded;       // In the tree; at first, the shown ones
+    bool                expanded;       // In the tree; collapsed at first
 } MapPackage;
 
 // A character of the CHRD chunk or of a CHRT script of a package of the map. The displayed ones (positioned in the scene,
