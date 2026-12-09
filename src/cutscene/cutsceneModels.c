@@ -46,13 +46,13 @@ static const MapFile* MapModel(CutscenePlayer* player, const char* file, const c
 // none), in the files of the map of a cutscene of a mapinfo.bin (preferably of the package of the script), or in the
 // folder of the models of the scene (e.g. scene/01/model/chara/ykb_m.mt5, Ryo). packed is the file if it is packed, NULL
 // otherwise, and textures the files with its textures; info its Character block if not NULL (its image points into the
-// script). Returns false if the script has no such character with a model file
+// script). id NULL takes any character of the script. Returns false if the script has no such character with a model file
 static bool ScriptModel(CutscenePlayer* player, const CHRT_Script* script, const char* id, const char* folder, const char* package, const IPAC_FileList* files,
     char* path, size_t size, const IPAC_File** packed, const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     for (uint32_t i = 0; i < script->commandCount; i++) {
         const CHRT_Command* command = &script->commands[i];
         if (!CHRT_IsCommand(command, "Character") || command->argCount == 0 || command->args[0].type != CHRT_ARG_LITERAL ||
-            strcmp(command->args[0].literal, id) != 0)
+            (id != NULL && strcmp(command->args[0].literal, id) != 0))
             continue;
         CHRT_Character character;
         CHRT_ReadCharacter(script, i, &character);
@@ -67,7 +67,7 @@ static bool ScriptModel(CutscenePlayer* player, const CHRT_Script* script, const
         snprintf(models, sizeof(models), "%s/%s", player->sceneFolder, MAPFILES_SCENE_MODELS);
         const IPAC_File* packageFile = files != NULL ? PackageModel(files, file) : NULL;
         if (packageFile != NULL) {
-            snprintf(path, size, "%s/%s", id, packageFile->filename);
+            snprintf(path, size, "%s/%s", command->args[0].literal, packageFile->filename);
             *packed = packageFile;
             *textures = files;
             *human = character.human;
@@ -100,9 +100,11 @@ static bool ScriptFileModel(CutscenePlayer* player, const char* scriptPath, cons
 
 // Model of a character in the CHRT script of its PKF/PKS pair in the scene when it isn't extracted (e.g.
 // scene/01/stream/humans/FUKU.pkf, with CHARA.chrt and FUK_M.MT5, or the same files of humans.afs), whose files are loaded
-// into files. Returns the script where it was found, NULL if none
-static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed,
-    const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
+// into files. The second package of a character (e.g. TJM2, the other clothes of TJMA) declares the character of the first
+// one: with declared, without a character of its ID, its script gives the model of the character that it declares.
+// Returns the script where it was found, NULL if none
+static const char* HumanPackageModel(CutscenePlayer* player, const char* id, bool declared, IPAC_FileList* files, char* path, size_t size,
+    const IPAC_File** packed, const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     const char* extensions[2] = { "pkf", "pks" };
     uint32_t pksFirst = 0;
     for (int i = 0; i < 2; i++) {
@@ -117,15 +119,20 @@ static const char* HumanPackageModel(CutscenePlayer* player, const char* id, IPA
         if (i == 0)
             pksFirst = files->count;
     }
-    for (uint32_t i = 0; i < files->count; i++) {
-        const IPAC_File* file = &files->files[i];
-        CHRT_Script script;
-        if (!IsFileExtension(file->filename, ".chrt") || !CHRT_LoadFromMemory(file->data, file->size, file->filename, &script))
-            continue;
-        bool found = ScriptModel(player, &script, id, NULL, NULL, files, path, size, packed, textures, human, info);
-        CHRT_Free(&script);
-        if (found)
+    for (int pass = 0; pass < (declared ? 2 : 1); pass++) {
+        for (uint32_t i = 0; i < files->count; i++) {
+            const IPAC_File* file = &files->files[i];
+            CHRT_Script script;
+            if (!IsFileExtension(file->filename, ".chrt") || !CHRT_LoadFromMemory(file->data, file->size, file->filename, &script))
+                continue;
+            bool found = ScriptModel(player, &script, pass == 0 ? id : NULL, NULL, NULL, files, path, size, packed, textures, human, info);
+            CHRT_Free(&script);
+            if (!found)
+                continue;
+            if (*packed != NULL)
+                snprintf(path, size, "%s/%s", id, (*packed)->filename);
             return TextFormat("%s/%s.%s/%s", CUTSCENEMODELS_HUMANS, id, extensions[i < pksFirst ? 0 : 1], file->filename);
+        }
     }
     return NULL;
 }
@@ -139,7 +146,7 @@ bool CutsceneModels_Human(const char* sceneFolder, const char* id, IPAC_FileList
     const IPAC_FileList* textures = NULL;
     bool human = false;
     *packed = NULL;
-    bool found = HumanPackageModel(player, id, files, path, size, packed, &textures, &human, NULL) != NULL;
+    bool found = HumanPackageModel(player, id, true, files,path, size, packed, &textures, &human, NULL) != NULL;
     free(player);
     return found;
 }
@@ -272,7 +279,7 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
     snprintf(humans, sizeof(humans), "%s/%s/%s/CHARA.chrt", player->sceneFolder, CUTSCENEMODELS_HUMANS, id);
     if (player->sceneFolder[0] != '\0' && ScriptFileModel(player, humans, id, path, size, packed, textures, human, info))
         return TextFormat("%s/%s/CHARA.chrt", CUTSCENEMODELS_HUMANS, id);
-    if (player->sceneFolder[0] != '\0' && (source = HumanPackageModel(player, id, humanFiles, path, size, packed, textures, human, info)) != NULL)
+    if (player->sceneFolder[0] != '\0' && (source = HumanPackageModel(player, id, false, humanFiles,path, size, packed, textures, human, info)) != NULL)
         return source;
     if (mapScript != NULL && ScriptModel(player, mapScript, id, mapFolder, NULL, NULL, path, size, packed, textures, human, info))
         return player->cutscene >= 0 ? "mapinfo.bin" : "mapinfo.bin of the map";

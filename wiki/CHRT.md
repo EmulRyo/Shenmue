@@ -217,6 +217,10 @@ The values below are those of the first variant; the second one only differs in 
 
 No CHRT file stored in an [IPAC](IPAC) block has this placeholder.
 
+## Packages of other clothes
+
+The packages of the characters in `scene/0N/stream/humans.afs` are named by the ID of the character, and their `CHARA` script declares that ID. Some characters have a second package with other clothes, whose script declares the ID of the first one instead of its own: `TJM2` (Eri Tajima in kimono, `HHT_L`) declares `TJMA`, and `FUK2` (Masayuki Fukuhara with a bandage, `FUC_M`) declares `FUKU`.
+
 ## Example
 
 A person, with the model, face and hands defined by the `DefImage` blocks of the same file:
