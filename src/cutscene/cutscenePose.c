@@ -140,27 +140,8 @@ static int32_t FindFrom(const MT5Mesh* mesh, int32_t start, uint16_t id) {
     return -1;
 }
 
-// The values (0x10000 = 360 degrees) of the fingers of a hand of the body at a frame, by the first count calls of the
-// program: those of the model, or the shape of the last BodyHand for the hand, reached in its frames from the values at
-// its call by a step of (shape - values) / frames each frame, then the shape at the last one (code at 0x0C0D9088 and
-// 0x0C0D92E8)
-static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, uint32_t count,
-    float frame, float values[8]) {
-    const SCNCutscene* program = &player->program;
-    int32_t last = -1;
-    for (uint32_t i = 0; i < count && i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
-        const SCNCutscene_Hand* call = &program->hands[i];
-        if (call->function == SCNGAME_BODY_HAND && call->character == idValue && call->side == side)
-            last = (int32_t)i;
-    }
-    if (last < 0) {
-        for (int k = 0; k < 8; k++)
-            values[k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] * 65536.0f / 360.0f : 0.0f;
-        return;
-    }
-    const SCNCutscene_Hand* call = &program->hands[last];
-    float from[8];
-    ShapeAt(player, mesh, nodes, idValue, side, (uint32_t)last, (float)call->frame, from);
+// The values of the fingers of a hand at a frame by a call of BodyHand, from those at its call
+static void CallShape(const SCNCutscene_Hand* call, uint32_t side, const float from[8], float frame, float values[8]) {
     float elapsed = frame - (float)call->frame + (float)call->before;
     for (int k = 0; k < 8; k++) {
         int32_t target = (int16_t)g_bodyShapes[call->motion][side == 0 ? 1 : 0][g_shapeValues[k]];
@@ -173,6 +154,34 @@ static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t n
         values[k] = elapsed < steps ? (float)start + step * elapsed :
             Lerp((float)start + step * steps, (float)target, elapsed - steps);
     }
+}
+
+// The values (0x10000 = 360 degrees) of the fingers of a hand of the body at a frame: those of the model, or the shape of
+// the last BodyHand for the hand, reached in its frames from the values at its call by a step of (shape - values) /
+// frames each frame, then the shape at the last one (code at 0x0C0D9088 and 0x0C0D92E8). The calls are followed in
+// their order, each one from where the previous one left the fingers at its frame
+static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, float frame,
+    float values[8]) {
+    const SCNCutscene* program = &player->program;
+    float from[8];
+    for (int k = 0; k < 8; k++)
+        from[k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] * 65536.0f / 360.0f : 0.0f;
+    const SCNCutscene_Hand* last = NULL;
+    for (uint32_t i = 0; i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
+        const SCNCutscene_Hand* call = &program->hands[i];
+        if (call->function != SCNGAME_BODY_HAND || call->character != idValue || call->side != side)
+            continue;
+        if (last != NULL) {
+            float at[8];
+            CallShape(last, side, from, (float)call->frame, at);
+            memcpy(from, at, sizeof(at));
+        }
+        last = call;
+    }
+    if (last != NULL)
+        CallShape(last, side, from, frame, values);
+    else
+        memcpy(values, from, sizeof(from));
 }
 
 // Turns the fingers of the hands of the body as BodyHand shapes them, and keeps their angles at rest in saved
@@ -188,7 +197,7 @@ static void ShapeHands(CutscenePlayer* player, uint32_t index, CutscenePlayer_Mo
             saved[side][k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] : 0.0f;
         }
         float values[8];
-        ShapeAt(player, mesh, nodes, idValue, (uint32_t)side, player->program.handCount, frame, values);
+        ShapeAt(player, mesh, nodes, idValue, (uint32_t)side, frame, values);
         for (int k = 0; k < 8; k++) {
             if (nodes[k] >= 0)
                 (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = values[k] * 360.0f / 65536.0f;

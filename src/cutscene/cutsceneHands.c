@@ -181,22 +181,11 @@ static bool HandAt(CutscenePlayer* player, uint32_t idValue, uint32_t side, floa
     return shown;
 }
 
-// The angles (0x10000 = 360 degrees) of the nodes of a hand at a frame, by the first count calls of the program for it
-// (code at 0x0C0DDEFC of 1ST_READ.BIN): those of the motion of the last call that plays one (or of the rest), or those
-// of a pose of HandPose. A pose gives the angles of 19 joints of the fingers, from the rest, and puts the others at
-// rest; the hand goes to it in max(frames / 2, 1) frames, the same part of the way for every joint, from the angles of
-// the frame of the call (the difference wrapped to half a turn), and keeps it until another motion
-static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands, uint32_t idValue, uint32_t side, uint32_t count, float frame,
-    float angles[HM_NODES][3]) {
-    const SCNCutscene* program = &player->program;
-    int32_t last = -1;
-    for (uint32_t i = 0; i < count && i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
-        if (program->hands[i].character == idValue && program->hands[i].side == side &&
-            Detailed(&program->hands[i]))
-            last = (int32_t)i;
-    }
+// The angles of the nodes of a hand at a frame by a call for it (NULL: the rest), from those at the frame of the call
+// for a pose
+static void CallAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands, const SCNCutscene_Hand* call,
+    const float from[HM_NODES][3], float frame, float angles[HM_NODES][3]) {
     const float units = CUTSCENEHANDS_UNITS * RAD2DEG;
-    const SCNCutscene_Hand* call = last >= 0 ? &program->hands[last] : NULL;
     const HMOT_Motion* motion = call != NULL && call->function != SCNGAME_HAND_POSE ? FindMotion(player, call->motion) : NULL;
     float motionFrame = motion != NULL ? MotionFrame(call, motion, frame) : 0.0f;
     for (int n = 0; n < HM_NODES; n++) {
@@ -208,8 +197,6 @@ static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands
     }
     if (call == NULL || call->function != SCNGAME_HAND_POSE)
         return;
-    float from[HM_NODES][3];
-    HandAngles(player, hands, idValue, side, (uint32_t)last, (float)call->frame, from);
     int32_t frames = call->frames >> 1;
     float t = Clamp((frame - (float)call->frame + (float)call->before + 1.0f) / (float)(frames > 1 ? frames : 1), 0.0f, 1.0f);
     for (int n = 0; n < HM_NODES; n++) {
@@ -225,6 +212,31 @@ static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands
             angles[n][a] = from[n][a] + d * t;
         }
     }
+}
+
+// The angles (0x10000 = 360 degrees) of the nodes of a hand at a frame, by the calls of the program for it (code at
+// 0x0C0DDEFC of 1ST_READ.BIN): those of the motion of the last call that plays one (or of the rest), or those of a pose
+// of HandPose. A pose gives the angles of 19 joints of the fingers, from the rest, and puts the others at rest; the hand
+// goes to it in max(frames / 2, 1) frames, the same part of the way for every joint, from the angles of the frame of the
+// call (the difference wrapped to half a turn), and keeps it until another motion. The calls are followed in their
+// order, a pose from where the previous call left the hand at its frame
+static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands, uint32_t idValue, uint32_t side, float frame,
+    float angles[HM_NODES][3]) {
+    const SCNCutscene* program = &player->program;
+    const SCNCutscene_Hand* last = NULL;
+    float from[HM_NODES][3] = { 0 };
+    for (uint32_t i = 0; i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
+        const SCNCutscene_Hand* call = &program->hands[i];
+        if (call->character != idValue || call->side != side || !Detailed(call))
+            continue;
+        if (call->function == SCNGAME_HAND_POSE) {
+            float at[HM_NODES][3];
+            CallAngles(player, hands, last, from, (float)call->frame, at);
+            memcpy(from, at, sizeof(at));
+        }
+        last = call;
+    }
+    CallAngles(player, hands, last, from, frame, angles);
 }
 
 // The turn of a hand at the wrist at a frame, by the HandTurn calls before it (code at 0x0C165AF2 and 0x0C0DE4F6 of
@@ -298,7 +310,7 @@ uint32_t CutsceneHands_Pose(CutscenePlayer* player, uint32_t character, const Ma
         static float angles[HM_NODES][3], matrices[HM_NODES][16];
         uint32_t idValue = player->sequence.characters[character].idValue;
         float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
-        HandAngles(player, hands, idValue, (uint32_t)side, player->program.handCount, frame, angles);
+        HandAngles(player, hands, idValue, (uint32_t)side, frame, angles);
         for (int n = 0; n < HM_NODES; n++) {
             for (int a = 0; a < 3; a++)
                 angles[n][a] *= 2.0f * PI / 65536.0f;
