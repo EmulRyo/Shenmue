@@ -255,7 +255,10 @@ const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setu
         if (strcmp(own->packages[i].name, setup->packages[i].name) != 0)
             return NULL;
     }
-    const SCNDisplay* display = scene->hasDate ? MapDate_Display() : NULL;
+    // Not the previous date while the map opened from a cutscene computes its own: the state of the map at the start of
+    // the cutscene would lack the packages that the program loads at the date (e.g. the street of map0 by the park of
+    // scene/01/d000)
+    const SCNDisplay* display = scene->hasDate ? MapDate_WaitDisplay() : NULL;
     return display != NULL && display->mapFollowed ? display : NULL;
 }
 

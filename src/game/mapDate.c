@@ -175,6 +175,16 @@ const SCNDisplay* MapDate_Display(void) {
     return g_date.displayValid && g_date.hasRequest ? &g_date.display : NULL;
 }
 
+const SCNDisplay* MapDate_WaitDisplay(void) {
+    while (g_date.thread != NULL) {
+        Join();
+        Collect();
+        if (g_date.hasRequest && !SameTime(&g_date.workerTime, &g_date.requested))
+            Start();
+    }
+    return g_date.displayValid && g_date.hasRequest ? &g_date.display : NULL;
+}
+
 bool MapDate_Current(void) {
     return g_date.displayValid && g_date.hasRequest && SameTime(&g_date.displayTime, &g_date.requested);
 }

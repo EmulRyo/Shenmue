@@ -286,8 +286,8 @@ bool MapScene_WalkTransform(uint32_t id, float y, float frame, Matrix* transform
 // the map has no sky
 void MapScene_DrawSky(MapScene* scene, Camera3D camera, Rectangle area);
 // The emulation of the program of the map at the date of the options (scnDisplay.h: its date, and the state of the map at
-// its first frame), for a setup of the same packages as the scene (setup: what the map loads at its start). NULL if scene
-// is NULL, has no date or doesn't follow the state of the map
+// its first frame), for a setup of the same packages as the scene (setup: what the map loads at its start), waiting for it
+// while it is computed. NULL if scene is NULL, has no date or doesn't follow the state of the map
 const SCNDisplay* MapScene_DateDisplay(MapScene* scene, const SCNMap_Setup* setup);
 // The same with the sky of a state of the map at a frame (scnMap.h): its scroll, a crossfade, the colors of the
 // background and the clear color, or the sky of the scene if its scroll isn't known

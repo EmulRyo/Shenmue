@@ -32,6 +32,8 @@ void MapDate_Request(const WEATHER_Date* date);
 // before the first one or if it failed. Call it every frame: it collects the result of the thread and starts the next
 // request
 const SCNDisplay* MapDate_Display(void);
+// The same at the date of the last request, waiting for the emulation if it is being computed
+const SCNDisplay* MapDate_WaitDisplay(void);
 // The display is the one of the last request
 bool MapDate_Current(void);
 bool MapDate_Busy(void);
