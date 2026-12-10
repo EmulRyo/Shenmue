@@ -371,6 +371,8 @@ static const char* DataText(const SD_Reference* reference) {
     case SD_SKY:
         return reference->value == SD_UNKNOWN ? TextFormat("Sky and weather light: operation %d", reference->number) :
             TextFormat("Sky and weather light: operation %d, %d", reference->number, reference->value);
+    case SD_MAP_CHANGE:
+        return TextFormat("Goes to the map %s, point %d", reference->name, reference->number);
     default:
         return TextFormat("File %s", reference->name);
     }
@@ -876,7 +878,8 @@ static void DrawProperties(Rectangle bounds) {
         Properties_Begin(properties, bounds, "Program data");
         Properties_Text(properties, "Kind", SD_KindName((SD_Kind)reference->kind));
         if (reference->name[0] != '\0')
-            Properties_Text(properties, reference->kind == SD_CAMERA ? "Character" : "Name", reference->name);
+            Properties_Text(properties, reference->kind == SD_CAMERA ? "Character" : reference->kind == SD_MAP_CHANGE ? "Map" :
+                "Name", reference->name);
         if (reference->kind == SD_WAKE || reference->kind == SD_SLEEP || reference->kind == SD_CHARACTER)
             Views_CharacterProperties(properties, reference->name);
         if (reference->kind == SD_CAMERA && reference->folder[0] != '\0')
@@ -888,7 +891,8 @@ static void DrawProperties(Rectangle bounds) {
             Properties_Int(properties, reference->kind == SD_AFS_PACKAGE ? "Entry" : reference->kind == SD_CAMERA ? "Camera" :
                 reference->kind == SD_FLAG_READ || reference->kind == SD_FLAG_SET ? "Flag" :
                 reference->kind == SD_BYTE_READ || reference->kind == SD_BYTE_SET ? "Byte" :
-                reference->kind == SD_SKY ? "Operation" : reference->kind == SD_FOG ? "Set" : "Slot", reference->number);
+                reference->kind == SD_SKY ? "Operation" : reference->kind == SD_FOG ? "Set" :
+                reference->kind == SD_MAP_CHANGE ? "Point of arrival" : "Slot", reference->number);
         if (reference->value != SD_UNKNOWN)
             Properties_Int(properties, "Value", reference->value);
         Properties_Text(properties, "Game function", name != NULL ? TextFormat("%s (0x%X)", name, reference->game) :

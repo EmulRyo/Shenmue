@@ -7,28 +7,95 @@
 #include "scenario/scnDisplay.h"
 #include "scenario/scnVm.h"
 
-// The state of a path: the last display of each slot before the first yield, and the last state written of each door
+// The display of the slots by the calls of a path
 typedef struct {
     uint32_t    set;        // Bit s: the slot s was shown or hidden
     uint32_t    shown;      // Bit s: the last call showed it
     uint32_t    computed;   // Bit s: the last call gave a value that isn't known
+} SlotBits;
+
+// The state of a path: the last display of each slot before its first yield, then after it while the screen stays
+// covered, and the last state written of each door
+typedef struct {
+    SlotBits    first;
+    SlotBits    covered;
+    bool        isCovered;  // The path covered the screen with an opaque color at once, and started no fade since
     uint8_t     doors[SCNDISPLAY_DOORS / 4]; // 2 bits per door: SCNDisplay_Door
 } PathSlots;
 
 _Static_assert(sizeof(PathSlots) <= VM_PATH_SIZE, "The state of a path must fit in the path");
+
+// Per thread (VM_MAX_THREADS), bit s: the slot s is shown or hidden on a path, or not set by one (missing)
+typedef struct {
+    uint32_t*   shown;
+    uint32_t*   hidden;
+    uint32_t*   missing;
+    uint32_t    last;       // Highest thread with a path that sets a slot + 1
+} ThreadSlots;
 
 typedef struct {
     const BC_Program*       program;
     const SCNDisplay_Time*  time;
     const SCNMap_Setup*     map;
     SCNDisplay*             display;
-    uint32_t*               shown;      // Per thread (VM_MAX_THREADS): bit s, the slot s is shown on a settled path
-    uint32_t*               hidden;     // The same, hidden
-    uint32_t                lastThread; // Highest thread settled + 1
+    ThreadSlots             first;      // On the settled paths, before their first yield
+    ThreadSlots             covered;    // At the end of the paths, after their first yield while the screen is covered
     int64_t                 records;    // Offset of the door records in the data, -1 if none
     uint8_t                 doorStates[SCNDISPLAY_DOORS]; // Per door: bit SCNDisplay_Door, at the end of a path
     bool                    mapEnded;   // The state of the map is the one at the end of the thread of the entry point
 } Context;
+
+static void SetSlot(SlotBits* bits, const VM_Call* call) {
+    uint32_t bit = 1u << call->values[0];
+    bits->set |= bit;
+    bits->shown &= ~bit;
+    bits->computed &= ~bit;
+    if (!VM_Known(call, 1))
+        bits->computed |= bit;
+    else if (call->values[1] != 0)
+        bits->shown |= bit;
+}
+
+static void AddSlots(ThreadSlots* threads, uint32_t thread, const SlotBits* bits) {
+    if (thread >= VM_MAX_THREADS)
+        return;
+    threads->missing[thread] |= ~bits->set;
+    if (bits->set == 0)
+        return;
+    threads->shown[thread] |= bits->shown | bits->computed;
+    threads->hidden[thread] |= (bits->set & ~bits->shown) | bits->computed;
+    if (thread + 1 > threads->last)
+        threads->last = thread + 1;
+}
+
+// The display of a slot by the last thread that shows or hides it. With all false, a slot that a path of that thread
+// doesn't set is unset
+static uint8_t ThreadSlot(const ThreadSlots* threads, uint32_t slot, bool all) {
+    uint32_t bit = 1u << slot;
+    for (uint32_t t = threads->last; t-- > 0;) {
+        bool shown = (threads->shown[t] & bit) != 0, hidden = (threads->hidden[t] & bit) != 0;
+        if (!shown && !hidden)
+            continue;
+        if (!all && (threads->missing[t] & bit))
+            return SCNDISPLAY_UNSET;
+        return shown && hidden ? SCNDISPLAY_VARIES : shown ? SCNDISPLAY_SHOWN : SCNDISPLAY_HIDDEN;
+    }
+    return SCNDISPLAY_UNSET;
+}
+
+static bool NewThreadSlots(ThreadSlots* threads) {
+    memset(threads, 0, sizeof(*threads));
+    threads->shown = calloc(VM_MAX_THREADS, sizeof(uint32_t));
+    threads->hidden = calloc(VM_MAX_THREADS, sizeof(uint32_t));
+    threads->missing = calloc(VM_MAX_THREADS, sizeof(uint32_t));
+    return threads->shown != NULL && threads->hidden != NULL && threads->missing != NULL;
+}
+
+static void FreeThreadSlots(ThreadSlots* threads) {
+    free(threads->shown);
+    free(threads->hidden);
+    free(threads->missing);
+}
 
 static SCNDisplay_Door PathDoor(const PathSlots* slots, uint32_t door) {
     return (SCNDisplay_Door)((slots->doors[door / 4] >> (door % 4 * 2)) & 3);
@@ -234,19 +301,25 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
             c->display->eventQueries++;
         break;
     case SCNGAME_MAP_DISPLAY:
-        if (!yielded && VM_Known(call, 0) && call->values[0] < SCNDISPLAY_SLOTS) {
+        if (VM_Known(call, 0) && call->values[0] < SCNDISPLAY_SLOTS) {
             PathSlots slots;
             memcpy(&slots, path, sizeof(slots));
-            uint32_t bit = 1u << call->values[0];
-            slots.set |= bit;
-            slots.shown &= ~bit;
-            slots.computed &= ~bit;
-            if (!VM_Known(call, 1))
-                slots.computed |= bit;
-            else if (call->values[1] != 0)
-                slots.shown |= bit;
+            if (!yielded || slots.isCovered) {
+                SetSlot(yielded ? &slots.covered : &slots.first, call);
+                memcpy(path, &slots, sizeof(slots));
+                c->display->slotCalls++;
+            }
+        }
+        break;
+    case SCNGAME_SCREEN_FADE:
+        // The map isn't seen while the screen is covered: a fade of 0 frames keeps its first color (0x0C1745B8), and
+        // a program that covers the screen with it often goes on setting up its map after a frame, before it fades the
+        // screen in (e.g. scene/02/ms08 hides MAP.MT5 and MAP01.MT5 then)
+        if (VM_Known(call, 0) && (int32_t)call->values[0] >= 0) {
+            PathSlots slots;
+            memcpy(&slots, path, sizeof(slots));
+            slots.isCovered = call->values[0] == 0 && VM_Known(call, 1) && call->values[1] == 255;
             memcpy(path, &slots, sizeof(slots));
-            c->display->slotCalls++;
         }
         break;
     case SCNGAME_PACKAGE:
@@ -264,6 +337,10 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         break;
     case SCNGAME_ARRAY_ACCESS:
         AccessRecords(c, call, path, memory, answer);
+        break;
+    case SCNGAME_ARRIVAL_POINT:
+        if (c->time->hasArrival)
+            *answer = (VM_Answer) { .known = true, .value = c->time->arrival };
         break;
     case SCNGAME_WATER:
         Water(c, call, memory);
@@ -300,12 +377,7 @@ static void OnSettled(void* context, uint32_t thread, const uint8_t* path, VM_Me
         return;
     PathSlots slots;
     memcpy(&slots, path, sizeof(slots));
-    if (slots.set == 0)
-        return;
-    c->shown[thread] |= slots.shown | slots.computed;
-    c->hidden[thread] |= (slots.set & ~slots.shown) | slots.computed;
-    if (thread + 1 > c->lastThread)
-        c->lastThread = thread + 1;
+    AddSlots(&c->first, thread, &slots.first);
 }
 
 // The doors are opened and closed after the first frame, and only those of the area of the map where Ryo is (e.g.
@@ -320,6 +392,7 @@ static void OnEnded(void* context, uint32_t thread, const uint8_t* path, bool re
     }
     PathSlots slots;
     memcpy(&slots, path, sizeof(slots));
+    AddSlots(&c->covered, thread, &slots.covered);
     for (uint32_t d = 0; d < c->display->doorCount; d++)
         c->doorStates[d] |= (uint8_t)(1 << PathDoor(&slots, d));
 }
@@ -336,8 +409,9 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
         start.scroll = SCNMAP_SCROLL_UNKNOWN;
         NoteState(map, &start, display);
     }
-    Context context = { program, time, map, display, calloc(VM_MAX_THREADS, sizeof(uint32_t)), calloc(VM_MAX_THREADS, sizeof(uint32_t)), 0,
-        -1, { 0 } };
+    Context context = { program, time, map, display };
+    context.records = -1;
+    bool ok = NewThreadSlots(&context.first) && NewThreadSlots(&context.covered);
     const SCN_Program* scn = program->scn;
     MAPINFO_DoorTable doors;
     if (MAPINFO_FindDoorTable(scn->data, scn->header.size, &doors) && doors.recordCount > 0 &&
@@ -347,22 +421,19 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
     }
     VM_Environment environment = { &context, OnCall, OnSettled, .ended = OnEnded };
     VM_Result result;
-    bool ok = context.shown != NULL && context.hidden != NULL && VM_RunEnvironment(program, &environment, &result);
+    ok = ok && VM_RunEnvironment(program, &environment, &result);
     if (ok) {
         display->threads = result.threads;
         display->skipped = result.skipped;
         display->truncated = result.truncated;
         VM_Free(&result);
-        // The last thread that shows or hides each slot
+        // The last thread that shows or hides each slot at its first frame. A slot that none sets then: as the paths of
+        // the last thread that sets it while the screen is covered all leave it (the other paths of the program, such as
+        // those of the events played with the screen covered, don't change it at the start)
         for (uint32_t s = 0; s < SCNDISPLAY_SLOTS; s++) {
-            uint32_t bit = 1u << s;
-            for (uint32_t t = context.lastThread; t-- > 0;) {
-                bool shown = (context.shown[t] & bit) != 0, hidden = (context.hidden[t] & bit) != 0;
-                if (shown || hidden) {
-                    display->slots[s] = shown && hidden ? SCNDISPLAY_VARIES : shown ? SCNDISPLAY_SHOWN : SCNDISPLAY_HIDDEN;
-                    break;
-                }
-            }
+            display->slots[s] = ThreadSlot(&context.first, s, true);
+            if (display->slots[s] == SCNDISPLAY_UNSET)
+                display->slots[s] = ThreadSlot(&context.covered, s, false);
         }
         for (uint32_t d = 0; d < display->doorCount; d++) {
             uint8_t states = context.doorStates[d];
@@ -371,8 +442,8 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
                 (states & (1 << SCNDISPLAY_DOOR_CLOSED)) ? SCNDISPLAY_DOOR_CLOSED : SCNDISPLAY_DOOR_UNSET;
         }
     }
-    free(context.shown);
-    free(context.hidden);
+    FreeThreadSlots(&context.first);
+    FreeThreadSlots(&context.covered);
     ReadWalks(program, display);
     return ok;
 }

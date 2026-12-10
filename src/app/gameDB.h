@@ -76,6 +76,20 @@ typedef struct {
     const char* notes;      // Empty if none
 } GameDB_SlotCutscene;
 
+// A point of arrival of a map (resources/Shenmue1Arrivals.tsv, written by the test arrivals): a value that the programs
+// of the maps of a scene give when Ryo goes to it (SCNGAME_MAP_CHANGE), which its program reads (SCNGAME_ARRIVAL_POINT)
+typedef struct {
+    const char* map;        // ID, e.g. "MS08"
+    const char* scene;      // e.g. "02"
+    int         point;
+    const char* from;       // IDs of the maps that give it, separated by commas
+} GameDB_Arrival;
+
+// The points of arrival of a map in a scene (e.g. "02"), in increasing order. NULL and *count 0 if none is known
+const GameDB_Arrival* GameDB_Arrivals(const char* map, const char* scene, size_t* count);
+// The point of arrival of a map in a scene when it has only one, else NULL
+const GameDB_Arrival* GameDB_OnlyArrival(const char* map, const char* scene);
+
 // All the characters, all the maps, all the cutscenes and all the slots filled by another map, in the order of the files
 const GameDB_Character* GameDB_Characters(size_t* count);
 const GameDB_Map* GameDB_Maps(size_t* count);

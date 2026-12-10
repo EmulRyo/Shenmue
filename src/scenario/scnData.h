@@ -40,6 +40,9 @@ typedef enum {
     SD_SKY,             // number: an operation of the sky and the light of the weather (SCNGAME_SKY_WEATHER), value:
                         // its argument (SD_UNKNOWN if it has none or it isn't constant)
     SD_FOG,             // number: a set of the FOG chunk applied (SCNGAME_FOG_SET)
+    SD_MAP_CHANGE,      // name: the ID of the map that Ryo goes to (e.g. "MFSY"), number: the point of arrival there
+                        // (SCNGAME_ARRIVAL_POINT), value: the first argument of SCNGAME_MAP_CHANGE (SD_UNKNOWN if not
+                        // constant)
     SD_FILE,            // name: another string with an extension (e.g. "M_MDOR.BIN", "SCROLL00.SPR"); folder: for a
                         // motion file loaded by SCNGAME_MOTION_BANK, its scene folder (e.g. "SCENE/01/DNOZ")
     SD_KIND_COUNT

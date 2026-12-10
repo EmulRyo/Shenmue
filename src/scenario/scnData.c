@@ -4,7 +4,7 @@
 #include "sh4/sh4Listing.h"
 
 static const char* const g_kindNames[SD_KIND_COUNT] = {
-    "package", "AFS package", "cutscene", "sequence", "wake", "sleep", "character", "sound bank", "camera", "flag read", "flag set", "byte read", "byte set", "sky", "fog", "file",
+    "package", "AFS package", "cutscene", "sequence", "wake", "sleep", "character", "sound bank", "camera", "flag read", "flag set", "byte read", "byte set", "sky", "fog", "map change", "file",
 };
 
 const char* SD_KindName(SD_Kind kind) {
@@ -178,6 +178,13 @@ static bool ReadCall(SD_Data* data, uint32_t* capacity, const Source* source, co
             data->references[data->count - 1].value = (int32_t)a[1].value;
     } else if (id == SCNGAME_FOG_SET && a[0].constant && a[0].value < 16) {
         ok &= Add(data, capacity, source, SD_FOG, (int32_t)a[0].value, NULL, NULL);
+    } else if (id == SCNGAME_MAP_CHANGE && a[1].constant && SD_IsCharacterId(a[1].value) && a[2].constant &&
+        a[2].value < 0x10000) {
+        char map[5];
+        IdText(a[1].value, map);
+        ok &= Add(data, capacity, source, SD_MAP_CHANGE, (int32_t)a[2].value, map, NULL);
+        if (ok && a[0].constant)
+            data->references[data->count - 1].value = (int32_t)a[0].value;
     } else if (id == SCNGAME_MOTION_BANK && a[0].constant && a[0].value < 100 && a[1].constant &&
         SD_IsCharacterId(a[1].value) && a[2].string != NULL && IsFileName(a[2].string)) {
         char name[5], folder[SD_NAME_SIZE];
@@ -225,7 +232,8 @@ typedef struct {
 
 static bool IsIndirectGame(int32_t id) {
     return id == SCNGAME_PACKAGE || id == SCNGAME_SEQUENCE || id == SCNGAME_CUTSCENE || id == SCNGAME_ACTIVE ||
-        id == SCNGAME_CAMERA || id == SCNGAME_SOUND_BANK || id == SCNGAME_SOUND_BANKS || id == SCNGAME_FLAGS;
+        id == SCNGAME_CAMERA || id == SCNGAME_SOUND_BANK || id == SCNGAME_SOUND_BANKS || id == SCNGAME_FLAGS ||
+        id == SCNGAME_MAP_CHANGE;
 }
 
 static bool HasParameter(const SH4_Value* values, uint32_t count) {

@@ -4,6 +4,7 @@
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/thread.h"
+#include "app/gameDB.h"
 #include "game/mapDate.h"
 #include "game/mapProgram.h"
 
@@ -31,6 +32,8 @@ typedef struct {
     bool            displayValid;
     SCNDisplay_Time requested;
     bool            hasRequest;
+    bool            hasArrival;     // The point of arrival in the map, when the programs of its scene give only one
+    uint32_t        arrival;
 } MapDateState;
 
 static MapDateState g_date;
@@ -59,6 +62,24 @@ static void Join(void) {
     }
 }
 
+// The point of arrival in the map: the only one that the programs of its scene give when Ryo goes to it (e.g. 0 for
+// scene/02/ms08, whose program has a way for the point 90, which waits for the pad to choose a cutscene)
+static void FindArrival(const char* mapinfoPath) {
+    g_date.hasArrival = false;
+    char name[64], path[MAPDATE_PATH_SIZE];
+    char scene[3], map[16];
+    // actNN_<map>.scn
+    if (!MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) ||
+        sscanf(name, "act%2[0-9]_%15[^.]", scene, map) != 2)
+        return;
+    const GameDB_Arrival* arrival = GameDB_OnlyArrival(map, scene);
+    if (arrival != NULL) {
+        g_date.hasArrival = true;
+        g_date.arrival = (uint32_t)arrival->point;
+        Log_Info("[MapDate]: point of arrival %d (from %s)\n", arrival->point, arrival->from);
+    }
+}
+
 bool MapDate_Open(const char* mapinfoPath, const MAPINFO_File* file) {
     MapDate_Close();
     char content[MAPDATE_PATH_SIZE];
@@ -66,6 +87,7 @@ bool MapDate_Open(const char* mapinfoPath, const MAPINFO_File* file) {
         LoadWeather(content);
     if (!MapProgram_LoadBytecode(mapinfoPath, file, &g_date.bytecode))
         return false;
+    FindArrival(mapinfoPath);
     g_date.hasMap = SCNMap_LoadSetup(mapinfoPath, file, &g_date.bytecode.program, &g_date.map);
     return true;
 }
@@ -113,7 +135,7 @@ static void Worker(void* arg) {
 
 static bool SameTime(const SCNDisplay_Time* a, const SCNDisplay_Time* b) {
     return a->year == b->year && a->month == b->month && a->day == b->day && a->hour == b->hour && a->minute == b->minute &&
-        a->events == b->events;
+        a->events == b->events && a->hasArrival == b->hasArrival && a->arrival == b->arrival;
 }
 
 static void Collect(void) {
@@ -136,7 +158,8 @@ static void Start(void) {
 void MapDate_Request(const WEATHER_Date* date) {
     if (!g_date.bytecode.loaded)
         return;
-    g_date.requested = (SCNDisplay_Time) { date->year, date->month, date->day, date->hour, date->minute, MapDate_Events(date) };
+    g_date.requested = (SCNDisplay_Time) { date->year, date->month, date->day, date->hour, date->minute, MapDate_Events(date),
+        g_date.hasArrival, g_date.arrival };
     g_date.hasRequest = true;
     if (g_date.thread == NULL && !(g_date.displayValid && SameTime(&g_date.displayTime, &g_date.requested)))
         Start();

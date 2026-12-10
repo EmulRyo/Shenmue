@@ -18,6 +18,8 @@ extern const unsigned char g_shenmue1Cutscenes[];
 extern const size_t g_shenmue1CutscenesSize;
 extern const unsigned char g_shenmue1Slots[];
 extern const size_t g_shenmue1SlotsSize;
+extern const unsigned char g_shenmue1Arrivals[];
+extern const size_t g_shenmue1ArrivalsSize;
 
 #define GAMEDB_MAX_COLUMNS  16
 #define GAMEDB_BUFFERS      8   // Strings returned by GameDB_CharacterLabel at the same time
@@ -33,7 +35,8 @@ typedef struct {
 } Table;
 
 static bool g_loaded;
-static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount;
+static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount, g_arrivalCount;
+static GameDB_Arrival* g_arrivals;
 static GameDB_Cutscene* g_cutscenes;
 static GameDB_SlotCutscene* g_slots;
 static GameDB_Character* g_characters;
@@ -193,6 +196,20 @@ static void LoadSlots(void) {
     }
 }
 
+// map, scene, point, from
+static void LoadArrivals(void) {
+    Table table;
+    if (!ReadTable(g_shenmue1Arrivals, g_shenmue1ArrivalsSize, 4, &table) ||
+        (g_arrivals = calloc(table.count + 1, sizeof(GameDB_Arrival))) == NULL) {
+        Log_Error("[GameDB]: Out of memory\n");
+        return;
+    }
+    for (size_t i = 0; i < table.count; i++) {
+        const char** cells = &table.cells[i * table.columns];
+        g_arrivals[g_arrivalCount++] = (GameDB_Arrival) { cells[0], cells[1], atoi(cells[2]), cells[3] };
+    }
+}
+
 static void Load(void) {
     if (g_loaded)
         return;
@@ -202,6 +219,30 @@ static void Load(void) {
     LoadGameFunctions();
     LoadCutscenes();
     LoadSlots();
+    LoadArrivals();
+}
+
+const GameDB_Arrival* GameDB_Arrivals(const char* map, const char* scene, size_t* count) {
+    Load();
+    *count = 0;
+    for (size_t i = 0; i < g_arrivalCount; i++) {
+        if (Text_EqualsIgnoreCase(g_arrivals[i].map, map) && strcmp(g_arrivals[i].scene, scene) == 0) {
+            // The rows of a map and a scene follow each other
+            size_t first = i;
+            while (i < g_arrivalCount && Text_EqualsIgnoreCase(g_arrivals[i].map, map) &&
+                strcmp(g_arrivals[i].scene, scene) == 0)
+                i++;
+            *count = i - first;
+            return &g_arrivals[first];
+        }
+    }
+    return NULL;
+}
+
+const GameDB_Arrival* GameDB_OnlyArrival(const char* map, const char* scene) {
+    size_t count;
+    const GameDB_Arrival* arrivals = GameDB_Arrivals(map, scene, &count);
+    return count == 1 ? arrivals : NULL;
 }
 
 const GameDB_Cutscene* GameDB_Cutscenes(size_t* count) {

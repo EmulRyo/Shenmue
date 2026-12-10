@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "corpus.h"
+#include "app/gameDB.h"
 #include "formats/map/weather.h"
 #include "formats/script/scn.h"
 #include "scenario/scnDisplay.h"
@@ -12,7 +13,7 @@
 // WEATHER.BIN, the skies, the fog and the light that the weather chooses, and the display of the maps by the scene programs at a date: the files have the 4 chunks, the events of
 // FCAS are those of the wiki (snow on the ground, Christmas and New Year), and the emulation of the 136 SCN files at
 // the dates of the events gives the variants of the maps that the wiki describes (e.g. MAPY with snow in
-// scene/01/jd00, MAP04 hidden in betd)
+// scene/01/jd00, MAP04 hidden in betd, MAP.MT5 and MAP01 hidden in scene/02/ms08 with the screen covered)
 
 static void CheckWeather(const char* content, const char* name, uint32_t days, int lastMonth, int lastDay) {
     char path[CORPUS_PATH_SIZE];
@@ -193,6 +194,13 @@ static void CheckDisplays(const char* name, const SCNDisplay displays[TIME_COUNT
             CHECK_EQ(displays[0].slots[s], SCNDISPLAY_HIDDEN, "act01_betd: slots 4 to 10 hidden");
         CHECK_EQ(displays[0].slots[0], SCNDISPLAY_UNSET, "act01_betd: slot 0 (hidden at the end only)");
     }
+    // Hidden a frame after the screen is covered, on the way of the point of arrival 0
+    if (strcmp(name, "scenario/act02_ms08.scn") == 0)
+        CHECK(displays[0].slots[0] == SCNDISPLAY_HIDDEN && displays[0].slots[1] == SCNDISPLAY_HIDDEN &&
+            displays[0].slots[3] == SCNDISPLAY_UNSET, "act02_ms08: slots 0 and 1 hidden");
+    // The event that covers the screen and hides 2, 4 and 6 is only one of the ways of the thread
+    if (strcmp(name, "scenario/act01_jd00.scn") == 0)
+        CHECK(displays[0].slots[2] == SCNDISPLAY_UNSET && displays[0].slots[3] == SCNDISPLAY_HIDDEN, "act01_jd00: slots 2, 3");
     if (strcmp(name, "scenario/act01_dnoz.scn") == 0) {
         CHECK(displays[0].slots[8] == SCNDISPLAY_SHOWN && displays[0].slots[9] == SCNDISPLAY_HIDDEN, "act01_dnoz: slots 8, 9");
         CHECK(displays[1].slots[8] == SCNDISPLAY_HIDDEN && displays[1].slots[9] == SCNDISPLAY_SHOWN, "act01_dnoz: slots 8, 9 with snow");
@@ -220,14 +228,24 @@ void Test_Display(const TestContext* context) {
             continue;
         }
         SCNDisplay displays[TIME_COUNT];
+        // With the point of arrival in the map when its scene has only one, as the application runs it
+        SCNDisplay_Time times[TIME_COUNT];
+        char scene[3];
+        snprintf(scene, sizeof(scene), "%02d", list.files[i].disc);
+        const GameDB_Arrival* arrival = GameDB_OnlyArrival(list.files[i].map, scene);
+        for (uint32_t t = 0; t < TIME_COUNT; t++) {
+            times[t] = g_times[t];
+            times[t].hasArrival = arrival != NULL;
+            times[t].arrival = arrival != NULL ? (uint32_t)arrival->point : 0;
+        }
         // The time is only given to GetDate and Weather: if the program doesn't call them, the other times give the same
-        bool ok = SCNDisplay_Run(&program, &g_times[0], NULL, &displays[0]);
+        bool ok = SCNDisplay_Run(&program, &times[0], NULL, &displays[0]);
         bool timeless = ok && displays[0].dateQueries == 0 && displays[0].eventQueries == 0;
         for (uint32_t t = 1; t < TIME_COUNT && ok; t++) {
             if (timeless)
                 displays[t] = displays[0];
             else
-                ok = SCNDisplay_Run(&program, &g_times[t], NULL, &displays[t]);
+                ok = SCNDisplay_Run(&program, &times[t], NULL, &displays[t]);
         }
         CHECK(ok, "%s: emulation", list.files[i].name);
         if (ok) {

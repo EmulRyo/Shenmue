@@ -74,6 +74,8 @@ typedef struct {
     int         hour;
     int         minute;
     uint8_t     events;     // Of the day (WEATHER_EVENT_* of weather.h)
+    bool        hasArrival; // The point of arrival in the map is known (SCNGAME_ARRIVAL_POINT answers it), else the
+    uint32_t    arrival;    // program follows all its ways
 } SCNDisplay_Time;
 
 // A path given to a character (the first one given to it, at any time)

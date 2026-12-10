@@ -42,6 +42,7 @@ void Test_GameInstall(const TestContext* context);
 void Test_Settings(const TestContext* context);
 void Test_Catalog(const TestContext* context);
 void Test_CutsceneIndex(const TestContext* context);
+void Test_Arrivals(const TestContext* context);
 
 static const Test s_tests[] = {
     { "mapinfo_chunks", Test_MapinfoChunks, true },
@@ -72,6 +73,7 @@ static const Test s_tests[] = {
     { "settings",       Test_Settings,      false },
     { "catalog",        Test_Catalog,       true },
     { "cutscene_index", Test_CutsceneIndex, true },
+    { "arrivals",       Test_Arrivals,      true },
 };
 
 static int s_checks;
