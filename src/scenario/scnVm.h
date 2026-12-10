@@ -141,7 +141,8 @@ bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t
 // don't wait). A wait (a service of ctx[0x2C]) yields: the service 0 waits the number of frames of its argument, the
 // others 1 frame. The threads started with StartThread run from the frame they are started, after those started before
 // them, and KillThread ends them. A run from the call (not rewound) starts with it the threads that the path of the
-// snapshot started since its last wait or its last call that plays a cutscene (Cutscene with a slot). The values aren't
+// snapshot started since its last wait or its last call that plays a cutscene (Cutscene with a slot), and KillThread
+// with the answer of their StartThread (the address of the call with the high bit) ends them. The values aren't
 // forked: a conditional branch on an unknown result goes the way of 0 (the loops that wait for something of the game
 // end, the blocks of an unknown condition are skipped). A thread that doesn't wait within VM_TIMED_STEPS instructions
 // is stopped

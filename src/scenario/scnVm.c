@@ -11,12 +11,18 @@ typedef struct {
 } Value;
 
 #define VM_STARTED_THREADS  8   // Kept by a path since its last wait
+// The answer of StartThread in a run without time: this bit with the address of the call. A run with time from the
+// call starts again the threads that the path started (VM_RunTimed), and KillThread with that answer ends them: the
+// thread of a cutscene that the program ends after it (e.g. the loop of the cutscene 3 of ARAR, which fades the screen
+// to black at every turn after its frame 2100)
+#define VM_THREAD_HANDLE    0x80000000u
 
 // A thread started by a path: its function (offset in the program) and its arguments
 typedef struct {
     uint32_t    function;
     uint32_t    count;
     Value       arguments[VM_MAX_ARGUMENTS];
+    uint32_t    handle;     // Answered by StartThread (VM_THREAD_HANDLE)
 } Started;
 
 static const Value g_unknown = { 0, false };
@@ -66,6 +72,7 @@ struct VM_Snapshot {
 typedef struct {
     const VM_TimedEnvironment* environment;
     State**     threads;        // VM_TIMED_THREADS
+    uint32_t    handles[VM_TIMED_THREADS];  // Of the threads started again from the snapshot (Started), else 0
     uint32_t    count;
     uint32_t    current;
     uint32_t    frame;
@@ -736,6 +743,16 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
     if (call->id == SCNGAME_KILL_THREAD) {
         if (call->count < 1 || !arguments[0].known)
             return g_unknown;
+        // A thread started by the path of the snapshot before its call: those started again from it
+        if (arguments[0].value & VM_THREAD_HANDLE) {
+            bool running = false;
+            for (uint32_t t = 0; t < timeline->count; t++) {
+                if (timeline->handles[t] == arguments[0].value) {                    running |= timeline->threads[t]->status != THREAD_ENDED;
+                    timeline->threads[t]->status = THREAD_ENDED;
+                }
+            }
+            return Known(running);
+        }
         uint32_t index = arguments[0].value == 0 ? timeline->current : arguments[0].value - 1;
         if (index >= timeline->count)
             return Known(0);
@@ -798,12 +815,16 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
         arguments[0].value < VM_PROGRAM_BASE + program->codeEnd) {
         uint32_t threadArguments = arguments[1].value < call.count - 2 ? arguments[1].value : call.count - 2;
         AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state->variables);
+        uint32_t handle = VM_THREAD_HANDLE | call.address;
         if (state->startedCount < VM_STARTED_THREADS) {
             Started* started = &state->started[state->startedCount++];
             started->function = arguments[0].value - VM_PROGRAM_BASE;
             started->count = threadArguments;
             memcpy(started->arguments, arguments + 2, threadArguments * sizeof(Value));
+            started->handle = handle;
         }
+        Value answer = Answer(machine, state, &call);
+        return answer.known ? answer : Known(handle);
     }
     return Answer(machine, state, &call);
 }
@@ -1352,6 +1373,7 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
         if (thread == NULL)
             break;
         thread->wake = 0;
+        timeline.handles[timeline.count] = started->handle;
         timeline.threads[timeline.count++] = thread;
     }
     for (uint32_t frame = 0; frame < frames && machine.ok; frame++) {
