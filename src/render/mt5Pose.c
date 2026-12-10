@@ -211,6 +211,10 @@ bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body) {
                 body->hips[side] = FindNode(mesh, hips[side], 0x0E);
                 body->legs[side][i] = FindNode(mesh, legs[side][i], hips[side]);
             }
+            // A few bodies have a thigh under the other one (0x10 under 0x15 in joj_m.mt5, Etsuko): it turns from the
+            // pelvis (see ComputeFrame)
+            if (i == 0 && body->legs[side][i] < 0)
+                body->legs[side][i] = FindNode(mesh, legs[side][i], legs[1 - side][0]);
             found = found && body->legs[side][i] >= 0;
         }
         for (int i = 0; i < 4; i++) {
@@ -475,7 +479,16 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             if (bones->hips[side] != 0 && index == body->hips[side])
                 world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->hips[side], frame, node)));
             if (index == leg[0]) {
-                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->legs[side][0], frame, node)));
+                // A thigh under the other one turns from the pelvis, at its place in the pose of the file, as the other
+                MT5Mesh_Node thigh = *node;
+                Matrix from = parentWorld, rest = LocalRotation(node);
+                if (parent >= 0 && parent == body->legs[1 - side][0]) {
+                    Matrix relative = Mul(MatrixInvert(bind[body->pelvis]), bind[i]);
+                    thigh.position = Origin(relative);
+                    rest = RotationOf(relative);
+                    from = world[body->pelvis];
+                }
+                world[i] = Mul(from, LocalWith(&thigh, BoneRotationOr(motion, bones->legs[side][0], frame, rest)));
                 bool found;
                 Vector3 target = BoneValue(motion, bones->legs[side][1], true, frame, &found);
                 const MT5Mesh_Node* shin = &mesh->nodes[leg[1]];

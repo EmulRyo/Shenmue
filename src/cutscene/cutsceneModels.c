@@ -253,11 +253,11 @@ static const char* MapScriptsModel(CutscenePlayer* player, const char* id, char*
 }
 
 // Model file of a character: in the CHRT scripts of the folder of the cutscene (e.g. the bus driver BUSS of
-// scene/01/d000/buss), or of the PKF/PKS files of the map for a cutscene of a mapinfo.bin; in the folder of the character
-// in the scene (scene/01/stream/humans/YAMA), or in its PKF/PKS pair if it isn't extracted (loaded into humanFiles); or in
-// the characters of the mapinfo.bin of the map, the parent folder of an AUTH file (Ryo, AKIR, in scene/01/d000). packed
-// is the file if it is packed, and textures the files with its textures. Returns the script where it was found, NULL if
-// none
+// scene/01/d000/buss), or of the PKF/PKS files and the mapinfo.bin of the map for a cutscene of a mapinfo.bin; in the
+// folder of the character in the scene (scene/01/stream/humans/YAMA), or in its PKF/PKS pair if it isn't extracted
+// (loaded into humanFiles); or in the characters of the mapinfo.bin of the map, the parent folder of an AUTH file (Ryo,
+// AKIR, in scene/01/d000). packed is the file if it is packed, and textures the files with its textures. Returns the
+// script where it was found, NULL if none
 static const char* FindCharacterModel(CutscenePlayer* player, const char* id, const CHRT_Script* mapScript, const char* mapFolder, IPAC_FileList* humanFiles,
     char* path, size_t size, const IPAC_File** packed, const IPAC_FileList** textures, bool* human, CHRT_Character* info) {
     const char* source = NULL;
@@ -275,14 +275,19 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
     }
     if (source != NULL)
         return source;
+    // The characters that the mapinfo.bin of the cutscene declares are those that the game loads with the map, with the
+    // model of the cutscenes (e.g. JOJ_M of ETKO in scene/02/arar, whose package of humans.afs has only JOJ_L, without
+    // the bones of a body)
+    if (player->cutscene >= 0 && mapScript != NULL && ScriptModel(player, mapScript, id, mapFolder, NULL, NULL, path, size, packed, textures, human, info))
+        return "mapinfo.bin";
     char humans[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(humans, sizeof(humans), "%s/%s/%s/CHARA.chrt", player->sceneFolder, CUTSCENEMODELS_HUMANS, id);
     if (player->sceneFolder[0] != '\0' && ScriptFileModel(player, humans, id, path, size, packed, textures, human, info))
         return TextFormat("%s/%s/CHARA.chrt", CUTSCENEMODELS_HUMANS, id);
     if (player->sceneFolder[0] != '\0' && (source = HumanPackageModel(player, id, false, humanFiles,path, size, packed, textures, human, info)) != NULL)
         return source;
-    if (mapScript != NULL && ScriptModel(player, mapScript, id, mapFolder, NULL, NULL, path, size, packed, textures, human, info))
-        return player->cutscene >= 0 ? "mapinfo.bin" : "mapinfo.bin of the map";
+    if (player->cutscene < 0 && mapScript != NULL && ScriptModel(player, mapScript, id, mapFolder, NULL, NULL, path, size, packed, textures, human, info))
+        return "mapinfo.bin of the map";
     if (player->sceneFolder[0] != '\0' && (source = StreamPackageModel(player, id, humanFiles, path, size, packed, textures, human, info)) != NULL)
         return source;
     return NULL;
