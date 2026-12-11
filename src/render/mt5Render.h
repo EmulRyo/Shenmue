@@ -136,5 +136,8 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
 void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
 // The same for instances whose transforms reflect them (a mirror), whose polygons turn the other way
 void MT5Render_DrawReflected(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
+// Whether the bounding sphere of a model placed by transform reaches the view of the current 3D mode (false: none of
+// its triangles would be drawn). For the models in their rest pose: an animation can take them out of their sphere
+bool MT5Render_InView(const MT5Render_Model* model, Matrix transform);
 
 #endif

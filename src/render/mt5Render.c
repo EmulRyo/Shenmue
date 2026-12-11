@@ -412,7 +412,11 @@ static int WrapMode(uint8_t uvFlags, uint8_t flip, uint8_t clamp) {
 static int CompareDepth(const void* a, const void* b) {
     float depthA = ((const MT5Render_SortEntry*)a)->depth;
     float depthB = ((const MT5Render_SortEntry*)b)->depth;
-    return depthA < depthB ? 1 : depthA > depthB ? -1 : 0; // Farthest first
+    if (depthA != depthB)
+        return depthA < depthB ? 1 : -1; // Farthest first
+    // The same order at every sort for equal depths
+    uint32_t indexA = ((const MT5Render_SortEntry*)a)->index, indexB = ((const MT5Render_SortEntry*)b)->index;
+    return indexA < indexB ? -1 : indexA > indexB ? 1 : 0;
 }
 
 // Reorders the data of the triangles of a mesh attribute
@@ -427,23 +431,40 @@ static void SortTriangles(MT5Mesh_Group* group, Vector3 eye, Vector3 forward) {
     Mesh* mesh = &group->mesh;
     uint32_t count = group->triangleCount;
     MT5Render_SortEntry* entries = malloc(count * sizeof(MT5Render_SortEntry));
-    uint8_t* temp = malloc(count * 9 * sizeof(float)); // The biggest attribute: 3 vertices with 3 floats
-    if (entries == NULL || temp == NULL) {
-        free(entries);
-        free(temp);
+    if (entries == NULL)
         return;
-    }
 
     double depthSum = 0.0;
-    for (uint32_t t = 0; t < count; t++) {
+    for (uint32_t i = 0; i < count; i++) {
+        // In the order of the last sort, which changes little from one frame to the next
+        uint32_t t = mesh->indices != NULL ? mesh->indices[i * 3] / 3u : i;
         const float* v = &mesh->vertices[t * 9];
         Vector3 center = { (v[0] + v[3] + v[6]) / 3.0f, (v[1] + v[4] + v[7]) / 3.0f, (v[2] + v[5] + v[8]) / 3.0f };
-        entries[t] = (MT5Render_SortEntry) { Vector3DotProduct(Vector3Subtract(center, eye), forward), t };
-        depthSum += entries[t].depth;
+        entries[i] = (MT5Render_SortEntry) { Vector3DotProduct(Vector3Subtract(center, eye), forward), t };
+        depthSum += entries[i].depth;
     }
     group->depth = count > 0 ? (float)(depthSum / count) : 0.0f;
     qsort(entries, count, sizeof(MT5Render_SortEntry), CompareDepth);
 
+    // Only the indices of the triangles change, a sixth of the size of the vertices
+    if (mesh->indices != NULL) {
+        for (uint32_t i = 0; i < count; i++) {
+            unsigned short first = (unsigned short)(entries[i].index * 3);
+            mesh->indices[i * 3] = first;
+            mesh->indices[i * 3 + 1] = first + 1;
+            mesh->indices[i * 3 + 2] = first + 2;
+        }
+        rlUpdateVertexBufferElements(mesh->vboId[RL_DEFAULT_SHADER_ATTRIB_LOCATION_INDICES], mesh->indices,
+            (int)(count * 3 * sizeof(unsigned short)), 0);
+        free(entries);
+        return;
+    }
+    // Else the triangles themselves (more than 65536 vertices)
+    uint8_t* temp = malloc(count * 9 * sizeof(float)); // The biggest attribute: 3 vertices with 3 floats
+    if (temp == NULL) {
+        free(entries);
+        return;
+    }
     PermuteTriangles(mesh->vertices, 9 * sizeof(float), entries, count, temp);
     PermuteTriangles(mesh->texcoords, 6 * sizeof(float), entries, count, temp);
     PermuteTriangles(mesh->normals, 9 * sizeof(float), entries, count, temp);
@@ -698,6 +719,27 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
     int lit = 0;
     SetShaderValue(render->shader, render->litLoc, &lit, SHADER_UNIFORM_INT);
     free(order);
+}
+
+// The planes of the clip space of the matrix that DrawMesh uses, taken to model space: the sphere is out of the view if
+// it is entirely behind one of them
+bool MT5Render_InView(const MT5Render_Model* model, Matrix transform) {
+    Matrix clip = MatrixMultiply(MatrixMultiply(transform, MatrixMultiply(rlGetMatrixTransform(), rlGetMatrixModelview())),
+        rlGetMatrixProjection());
+    const float w[4] = { clip.m3, clip.m7, clip.m11, clip.m15 };
+    const float rows[3][4] = { { clip.m0, clip.m4, clip.m8, clip.m12 }, { clip.m1, clip.m5, clip.m9, clip.m13 },
+        { clip.m2, clip.m6, clip.m10, clip.m14 } };
+    Vector3 center = model->mesh.center;
+    for (int r = 0; r < 3; r++) {
+        for (int sign = -1; sign <= 1; sign += 2) {
+            float a = w[0] + sign * rows[r][0], b = w[1] + sign * rows[r][1], c = w[2] + sign * rows[r][2];
+            float d = w[3] + sign * rows[r][3];
+            float length = sqrtf(a * a + b * b + c * c);
+            if (length > 0.0f && (a * center.x + b * center.y + c * center.z + d) / length < -model->mesh.radius)
+                return false;
+        }
+    }
+    return true;
 }
 
 void MT5Render_DrawReflected(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera) {

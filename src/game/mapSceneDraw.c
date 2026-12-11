@@ -141,10 +141,14 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             scene->visibleInstances[count].transform = MatrixMultiply(scene->instances[i].transform,
                 MatrixMultiply(MatrixRotateY(angle), MatrixTranslate(translation[0], translation[1], translation[2])));
         scene->visibleInstances[count].lighting = mapLighting;
-        scene->visibleInstances[count++].fade = fade;
+        scene->visibleInstances[count].fade = fade;
+        // Those out of the view aren't drawn, nor their translucent triangles sorted
+        if (MT5Render_InView(scene->visibleInstances[count].model, scene->visibleInstances[count].transform))
+            count++;
     }
     for (uint32_t i = 0; i < scene->file.doorCount && MapScene_Visible(scene, MAPSCENE_DOOR, -1); i++) {
-        if (scene->doorInstances[i] >= 0 && MapScene_Visible(scene, MAPSCENE_DOOR, (int32_t)i)) {
+        if (scene->doorInstances[i] >= 0 && MapScene_Visible(scene, MAPSCENE_DOOR, (int32_t)i) &&
+            MT5Render_InView(scene->instances[scene->doorInstances[i]].model, scene->instances[scene->doorInstances[i]].transform)) {
             scene->visibleInstances[count] = scene->instances[scene->doorInstances[i]];
             scene->visibleInstances[count].frame = MapSceneDate_IsDoorClosed(scene, i) ? MT5MESH_FRAME_CLOSE : MT5MESH_FRAME_OPEN;
             scene->visibleInstances[count++].lighting = mapLighting;

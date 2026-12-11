@@ -403,6 +403,17 @@ bool MT5Mesh_BuildPart(const MT5_Model* model, const MT5_Node* external, MT5Mesh
             free(world);
             return false;
         }
+        // The translucent triangles are drawn through indices, which are sorted from back to front when the camera moves
+        // (MT5Render_DrawTranslucent) without moving the vertices; those of 16 bits reach 65536 vertices
+        if (result->groups[i].listType == MT5_LIST_TRANSLUCENT && mesh->vertexCount <= 65536) {
+            mesh->indices = MemAlloc(mesh->vertexCount * sizeof(unsigned short));
+            if (mesh->indices == NULL) {
+                free(world);
+                return false;
+            }
+            for (int v = 0; v < mesh->vertexCount; v++)
+                mesh->indices[v] = (unsigned short)v;
+        }
     }
 
     Vector3 min = { INFINITY, INFINITY, INFINITY };
