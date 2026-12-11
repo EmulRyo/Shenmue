@@ -423,6 +423,11 @@ static void ScreenCall(Context* c, uint32_t frame, const VM_Call* call, VM_Answe
     c->ok &= GROWARRAY_PUSH(cutscene->screens, cutscene->screenCount, 8, screen);
 }
 
+// Whether the last fade of the screen ends with it covered (opaque)
+static bool ScreenCovered(const SCNCutscene* cutscene) {
+    return cutscene->screenCount > 0 && cutscene->screens[cutscene->screenCount - 1].to[0] == 255;
+}
+
 // A call that scales a character with a known character and vector
 static void ScaleCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Scale scale = { frame, call->address, call->values[0], { 0 } };
@@ -950,8 +955,11 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
             call->values[0] != c->slot && c->cutscene->next < 0)
             c->cutscene->next = (int32_t)call->values[0];
         // The fades of the screen until the next cutscene is played (e.g. the fade to black after the cutscene 24 of
-        // scene/01/op00)
-        else if (call->id == SCNGAME_SCREEN_FADE && c->cutscene->next < 0)
+        // scene/01/op00), and only until the screen is covered: the fades after it show the map again, out of the
+        // cutscene (e.g. the cutscene 25 of scene/01/d000 fades to black before its end and the program shows the map
+        // after it)
+        else if (call->id == SCNGAME_SCREEN_FADE && c->cutscene->next < 0 &&
+            (!VM_Known(call, 0) || call->values[0] == 0xFFFFFFFF || !ScreenCovered(c->cutscene)))
             ScreenCall(c, frame, call, answer);
         return;
     }

@@ -82,6 +82,17 @@ static void CheckBus(const BC_Program* program) {
     CHECK(faded, "act01_d000: cutscene 17, screen faded to black from 216 to 246");
     CHECK(!early, "act01_d000: cutscene 17, banks and music 0x3FA8 of the map after the fade, past the end");
     SCNCutscene_Free(&cutscene);
+
+    // 25 (seqdata6.bin of DJHN_06) fades to black before its end: the fade that shows the map again after it isn't the
+    // cutscene's, the screen stays black
+    if (!SCNCutscene_Run(program, 25, "seqdata6.bin", 678, NULL, &cutscene) || !cutscene.found) {
+        CHECK(false, "act01_d000: cutscene 25 not run");
+        return;
+    }
+    uint8_t color[4] = { 0 };
+    CHECK(cutscene.screenCount >= 1 && SCNCutscene_ScreenAt(&cutscene, SCNCutscene_ScreenEnd(&cutscene) + 30, color) &&
+        color[0] == 255, "act01_d000: cutscene 25, screen black after the end (%u fades, alpha %u)", cutscene.screenCount, color[0]);
+    SCNCutscene_Free(&cutscene);
 }
 
 // The characters placed, e.g. "TBK1 TBK2"
