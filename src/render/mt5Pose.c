@@ -225,7 +225,11 @@ bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body) {
                 if (body->arms[side][i] < 0)
                     body->arms[side][i] = FindNode(mesh, oldHands[side], arms[side][2]);
             }
-            found = found && body->arms[side][i] >= 0;
+            // Some animals have no shoulder, the upper arm under the torso (e.g. DG1_M.chrm, the dog of
+            // scene/03/dxms/xmas.pks): the rotation of the shoulder of the motions is then left out
+            if (i == 1 && body->arms[side][0] < 0 && body->tail[0] >= 0)
+                body->arms[side][1] = FindNode(mesh, arms[side][1], 0x01);
+            found = found && (body->arms[side][i] >= 0 || (i == 0 && body->tail[0] >= 0));
         }
         // The IK takes the thigh, the shin and the foot as a chain, also the upper arm, the forearm and the hand
         found = found && IsChild(mesh, body->legs[side][1], body->legs[side][0]) && IsChild(mesh, body->legs[side][2], body->legs[side][1]) &&

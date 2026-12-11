@@ -463,6 +463,21 @@ static void ObjectMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     c->ok &= GROWARRAY_PUSH(cutscene->objectMotions, cutscene->objectMotionCount, 8, motion);
 }
 
+// A call that plays a motion of the banks on a character (PlayMotion), or that changes its speed (MotionSpeed), with the
+// character and the motion known. The speed is argument 5 of PlayMotion (the game keeps it in the motion module)
+static void PlayMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
+    bool play = call->id == SCNGAME_PLAY_MOTION;
+    uint32_t speedArgument = play ? 5 : 1;
+    if (call->count <= speedArgument || !VM_Known(call, 0) || !VM_Known(call, 1) || (play && call->values[1] == 0))
+        return;
+    float speed = VM_Known(call, speedArgument) ? Bytes_FloatFromBits(call->values[speedArgument]) : 1.0f;
+    if (!isfinite(speed))
+        speed = 1.0f;
+    SCNCutscene_PlayMotion motion = { frame, call->address, call->values[0], play ? call->values[1] : 0, speed };
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->playMotions, cutscene->playMotionCount, 8, motion);
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -1029,6 +1044,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_OBJECT_MOTION:
         ObjectMotionCall(c, frame, call);
+        break;
+    case SCNGAME_PLAY_MOTION:
+    case SCNGAME_MOTION_SPEED:
+        PlayMotionCall(c, frame, call);
         break;
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);

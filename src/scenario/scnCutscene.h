@@ -351,6 +351,16 @@ typedef struct {
 #define SCNCUTSCENE_OBJECT_LOOP     4           // Flag of the object motions: loop
 #define SCNCUTSCENE_OBJECT_SPEED    32767.0f    // A speed of a call from it up doesn't change it
 
+// A call that plays a motion of the MOTN banks on a character through its motion module (PlayMotion), or that changes
+// the speed of the motion that plays (MotionSpeed, motion 0)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    motion;     // 0: only the speed changes
+    float       speed;      // Frames of the motion per frame of the cutscene
+} SCNCutscene_PlayMotion;
+
 // A call that plays a sampled motion on a character (ObjectMotion), with its arguments known
 typedef struct {
     uint32_t    frame;
@@ -411,6 +421,8 @@ typedef struct {
     SCNCutscene_Scale*  scales;     // In the order of the calls
     uint32_t            objectMotionCount;
     SCNCutscene_ObjectMotion* objectMotions; // In the order of the calls
+    uint32_t            playMotionCount;
+    SCNCutscene_PlayMotion* playMotions; // In the order of the calls
     uint32_t            screenCount;
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
@@ -503,6 +515,11 @@ bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32
 // call (the current frame of the motion moved by the speed up to it). Returns false if none
 bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,
     SCNCutscene_ObjectState* state);
+// The motion that the program plays on a character at a time in frames (PlayMotion): its ID, the frame of the call that
+// played it and its frame at that time (moved by the speeds since that call, not kept within the motion). Returns false
+// if none
+bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, float time, uint32_t* motion,
+    uint32_t* start, float* current);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change

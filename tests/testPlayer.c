@@ -1031,6 +1031,54 @@ static void CheckKitten(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The dog DOG_ of the cutscene 5 of scene/03/dxms walks: the program plays on it DOG_DOG_WALK3_LP (PlayMotion 0xEA05, of
+// the MOTN of xmas.pks) at 0.4 times its speed, without any motion command; its model DG1_M has no shoulders
+static void CheckWalkingDog(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/dxms/mapinfo.bin", context->content);
+    const char* what = "dxms cutscene 4";
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 4, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 4, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "%s: opened", what);
+        return;
+    }
+    int32_t dog = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "DOG_") == 0 && player.characterModels[c].model >= 0)
+            dog = (int32_t)c;
+    }
+    const CutscenePlayer_Model* model = dog >= 0 ? &player.models[player.characterModels[dog].model] : NULL;
+    CHECK(model != NULL && model->body, "%s: the dog DOG_ with the body of a dog", what);
+    if (model == NULL || !model->body) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    // The front paws move along the body (the motion lasts 31 frames, 78 frames of the cutscene at 0.4)
+    const MT5Pose_Body* body = &model->bodyNodes;
+    uint32_t posed = 0;
+    float least = INFINITY, most = -INFINITY;
+    for (uint32_t frame = 400; frame < 480; frame += 4) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)dog);
+        if (!model->posed)
+            continue;
+        posed++;
+        const Matrix* pose = model->pose;
+        Vector3 paw = Vector3Subtract((Vector3) { pose[body->arms[0][3]].m12, pose[body->arms[0][3]].m13, pose[body->arms[0][3]].m14 },
+            (Vector3) { pose[body->torso].m12, pose[body->torso].m13, pose[body->torso].m14 });
+        float along = Vector3Length((Vector3) { paw.x, 0.0f, paw.z });
+        least = fminf(least, along);
+        most = fmaxf(most, along);
+    }
+    CHECK(posed == 20 && most - least > 0.03f, "%s: dog posed %u/20, front paw from %.3f to %.3f of the torso", what, posed,
+        least, most);
+    Test_Info("%s: front paw of the dog from %.3f to %.3f of the torso", what, least, most);
+    CutscenePlayer_Close(&player);
+}
+
 static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
     float values[3] = { 0 };
     *found = false;
@@ -1325,6 +1373,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckOp00(context);
     CheckHawk(context);
     CheckKitten(context);
+    CheckWalkingDog(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

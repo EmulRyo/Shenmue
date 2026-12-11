@@ -305,6 +305,19 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         float first = (float)Arg(command, 2), last = fminf((float)Arg(command, 3), (float)motion->frames);
         frame = Clamp(first + player->time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, last));
     }
+    // A motion that the program plays after the last one of the commands (e.g. the walk of the dog DOG_ in the
+    // cutscene 5 of scene/03/dxms, which has no command), looped
+    uint32_t played, start;
+    float current;
+    if (model->body && SCNCutscene_PlayMotionAt(&player->program, character->idValue, fmaxf(player->time * AUTH_FRAME_RATE, 0.0f),
+        &played, &start, &current) && (command == NULL || start >= command->frame)) {
+        const MOTN_Motion* programMotion = CutsceneMotions_Find(player, played);
+        if (programMotion != NULL && programMotion->frames > 0) {
+            motion = programMotion;
+            float frames = (float)motion->frames;
+            frame = fmodf(fmodf(current, frames) + frames, frames);
+        }
+    }
     MT5Pose_Reach reach;
     bool reaching = motion != NULL && ProgramReach(player, index, &reach);
     float saved[2][8];

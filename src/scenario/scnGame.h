@@ -19,11 +19,14 @@
 #define SCNGAME_CHARACTER_DISPLAY   0x01F   // (character, 1 shows, 2 hides; 0 reads)
 #define SCNGAME_ARRIVAL_POINT       0x026   // (): the point of arrival in the map, the third argument of MapChange
 #define SCNGAME_CHARACTER_SCALE     0x027   // (character, &scale)
+#define SCNGAME_PLAY_MOTION         0x028   // (character, motion, float, float, float, speed, flags): a motion of the
+                                            // MOTN banks (e.g. 0xEA05, the walk of the dog DOG_ of scene/03/dxms)
 #define SCNGAME_SCREEN_FADE         0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
 #define SCNGAME_MAP_CHANGE          0x030   // (kind, map, point): Ryo goes to the map (e.g. 'MFSY'), at the point of arrival
 #define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
 #define SCNGAME_FOG_ENABLE          0x04B   // (0 / 1)
 #define SCNGAME_LINE_WALK           0x04C   // (operation, character, ...): the paths that the characters follow
+#define SCNGAME_MOTION_SPEED        0x04E   // (character, speed): of the motion that PlayMotion plays
 #define SCNGAME_CUTSCENE            0x050   // (slot): plays a cutscene of the table; (-1): 1 while it plays
 #define SCNGAME_FLAGS               0x051   // (11, flag) / (12, flag, value): reads / sets a flag; (15, byte) / (16,
                                             // byte, value)
