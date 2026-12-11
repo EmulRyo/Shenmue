@@ -325,6 +325,7 @@ void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
     // The hair and the clothes at the frame, simulated from the start of the cutscene
     const MT5Mesh_Replaced* replaced = NULL;
     uint32_t replacedCount = CutsceneCloth_Pose(player, index, &replaced);
+    replacedCount = CutsceneFaces_Jaw(player, index, &replaced, replacedCount);
     const bool* hidden = CutsceneHands_HiddenNodes(player, index, CutsceneFaces_HiddenNodes(player, index));
     if (hidden != NULL || replacedCount > 0 || model->clothPosed)
         MT5Render_PoseWith(&model->model, CutscenePose_BodyWorld(player, index),

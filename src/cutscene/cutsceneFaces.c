@@ -1,6 +1,7 @@
 // The detailed faces of the characters of a cutscene: the face model (_F) of a character replaces the head of its body,
 // and its skin (FTBL) is posed with the poses of the TALK files: the expressions of the face commands, the shapes of the
-// mouth of the lip-sync records of the voices, and blinking
+// mouth of the lip-sync records of the voices, and blinking. The characters without a detailed face open and close the
+// jaw of their body instead
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "formats/sound/lipsync.h"
@@ -27,6 +28,9 @@
 #define CUTSCENEFACES_EYE_LEFT      0x4E
 #define CUTSCENEFACES_FRONT_FRAMES  16.0f           // Frames to turn the eyes back to the front (EyesLook mode 0)
 #define CUTSCENEFACES_EYE_LIMIT     30.0f           // Degrees the eyes turn without FTBL file
+#define CUTSCENEFACES_HEAD          0xFFBD          // Head of the bodies, and node of their spare jaws
+#define CUTSCENEFACES_JAW           0xFFBC          // Jaw of the head of the bodies
+#define CUTSCENEFACES_JAW_SHAPES    3               // The jaw of the head, the closed one and the open one
 
 // The pose of the mouth within the expression for each shape of the lip-sync records (table at 0x0C26C708)
 static const int32_t g_mouthPoses[] = { 0, 3, 2, 5, 4, 1 };
@@ -69,12 +73,74 @@ static const TALK_Set* TalkSet(CutscenePlayer* player, const char* facePath, int
     return set >= 0 && (uint32_t)set < file->setCount ? &file->sets[set] : NULL;
 }
 
+// The next child of the parent of a node, -1 if none (the nodes are in depth first order)
+static int32_t NextSibling(const MT5_Model* model, int32_t node) {
+    for (uint32_t i = (uint32_t)node + 1; i < model->nodeCount; i++) {
+        if (model->nodes[i].parent == model->nodes[node].parent)
+            return (int32_t)i;
+        if (model->nodes[i].parent < model->nodes[node].parent)
+            break;
+    }
+    return -1;
+}
+
+static bool IsJawShape(const MT5_Model* model, int32_t node, uint32_t vertexCount) {
+    return node >= 0 && model->nodes[node].hasMesh && model->nodes[node].vertexCount >= vertexCount;
+}
+
+// The jaws of a body without a detailed face (code at 0x0C0AC918 and 0x0C0AC36C): the jaw of its head (0xFFBC under the
+// node 0xFFBD of the skeleton), and the closed and the open ones, the first two children of the first other node 0xFFBD
+// among the nodes under the root (e.g. KHI_L.chrm, Wang Guang Ji). The game moves the vertices of the jaw of the head to
+// those of the other two, and keeps its normals
+static void LoadJaws(CutscenePlayer* player, uint32_t character, const char* body, const IPAC_File* packed) {
+    CutscenePlayer_Model* model = &player->models[player->characterModels[character].model];
+    CutscenePlayer_Face* result = &player->faces[character];
+    MT5_Model source;
+    if (!(packed != NULL ? MT5_LoadFromMemory(packed->data, packed->size, packed->filename, &source) : MT5_Load(body, &source)))
+        return;
+    int32_t head = model->bodyNodes.head, jaw = -1, spare = -1;
+    for (uint32_t i = 0; i < source.nodeCount; i++) {
+        uint32_t id = source.nodes[i].id & 0xFFFF;
+        if (jaw < 0 && id == CUTSCENEFACES_JAW && source.nodes[i].parent == head && source.nodes[i].hasMesh)
+            jaw = (int32_t)i;
+        if (spare < 0 && id == CUTSCENEFACES_HEAD && source.nodes[i].parent == 0 && (int32_t)i != head)
+            spare = (int32_t)i;
+    }
+    // Past the last child, the game takes the last one
+    int32_t closed = spare >= 0 && (uint32_t)spare + 1 < source.nodeCount && source.nodes[spare + 1].parent == spare ? spare + 1 : -1;
+    int32_t open = closed >= 0 ? NextSibling(&source, closed) : -1;
+    open = open >= 0 ? open : closed;
+    uint32_t count = jaw >= 0 ? source.nodes[jaw].vertexCount : 0;
+    if (count > 0 && IsJawShape(&source, closed, count) && IsJawShape(&source, open, count)) {
+        result->jawShapes = malloc(CUTSCENEFACES_JAW_SHAPES * count * 3 * sizeof(float));
+        result->jawNormals = malloc(count * 3 * sizeof(float));
+        result->jawPositions = malloc(count * 3 * sizeof(float));
+        if (result->jawShapes != NULL && result->jawNormals != NULL && result->jawPositions != NULL) {
+            const int32_t shapes[CUTSCENEFACES_JAW_SHAPES] = { jaw, closed, open };
+            for (int s = 0; s < CUTSCENEFACES_JAW_SHAPES; s++) {
+                for (uint32_t v = 0; v < count; v++)
+                    memcpy(&result->jawShapes[(s * count + v) * 3], source.nodes[shapes[s]].vertices[v].position, 3 * sizeof(float));
+            }
+            for (uint32_t v = 0; v < count; v++)
+                memcpy(&result->jawNormals[v * 3], source.nodes[jaw].vertices[v].normal, 3 * sizeof(float));
+            result->jawCount = count;
+            result->jaw = (uint32_t)jaw;
+            Log_Debug("    jaws of the body: node %d, closed %d, open %d\n", jaw, closed, open);
+        }
+    }
+    MT5_Free(&source);
+}
+
 bool CutsceneFaces_Load(CutscenePlayer* player, uint32_t character, const char* face, const char* body, const IPAC_File* packed) {
     CutscenePlayer_Model* model = &player->models[player->characterModels[character].model];
     CutscenePlayer_Face* result = &player->faces[character];
     char path[CUTSCENEPLAYER_PATH_SIZE], skinPath[CUTSCENEPLAYER_PATH_SIZE];
-    if (!model->body || model->bodyNodes.head < 0 || !FacePath(player, face, body, path, sizeof(path)))
+    if (!model->body || model->bodyNodes.head < 0)
         return false;
+    if (!FacePath(player, face, body, path, sizeof(path))) {
+        LoadJaws(player, character, body, packed);
+        return false;
+    }
     snprintf(skinPath, sizeof(skinPath), "%.*s_ftbl.bin", (int)strlen(path) - 6, path);
 
     // The node of the body whose mesh the negative indices of the face use: the parent of the head
@@ -122,6 +188,10 @@ void CutsceneFaces_Free(CutscenePlayer* player, uint32_t character) {
     free(face->hidden);
     free(face->offsets);
     free(face->eyelidFrames);
+    free(face->jawShapes);
+    free(face->jawNormals);
+    free(face->jawPositions);
+    free(face->replaced);
     memset(face, 0, sizeof(*face));
 }
 
@@ -221,8 +291,27 @@ typedef float CutsceneFaces_Mouth[CUTSCENEFACES_MOUTH_POSES];
 // - A voice moves the mouth to the pose of each shape of its lip-sync in 4 frames (8 to the shape 0). Each key holds
 //   half of its duration (1/60 s), with the carry of the game; the mouth starts to move to the next shape when its key
 //   is fewer than 5 frames away, and moves to it again when it starts. After the last key it goes to the rest in 8.
+enum { CUTSCENEFACES_STATE_NONE, CUTSCENEFACES_STATE_REST, CUTSCENEFACES_STATE_POSE, CUTSCENEFACES_STATE_DONE };
+
+// The jaw of a body without a detailed face, moved with the mouth (code at 0x0C0AC9BE, 0x0C0AC4F2 and 0x0C0AC5F2): it
+// only opens or closes. Each new pose of the mouth (state POSE) opens the jaw if it was closed and closes it if it was
+// open, in 4 frames, or closes it in 8 for the pose 0; a pose is ignored while the jaw moves. The rest (state REST, or
+// no voice) closes it in 8 frames, and then the jaw of the head is drawn again as it is in the file. The vertices go
+// by equal steps from where they are to those of the closed or the open jaw
+typedef struct {
+    bool            held;           // Moved: the game keeps the vertices in one of its 3 slots
+    bool            open;
+    bool            done;           // The move is over
+    int32_t         frames;
+    int32_t         count;
+    float           step[CUTSCENEFACES_JAW_SHAPES];
+    float           value[CUTSCENEFACES_JAW_SHAPES]; // Weights of the jaw of the head, of the closed one and of the open one
+} CutsceneFaces_Jaws;
+
 typedef struct {
     const LIPSYNC_Record* record;   // Of the voice, NULL if it isn't speaking
+    int32_t         state;          // CUTSCENEFACES_STATE_*: the last move of the frame, for the jaws
+    CutsceneFaces_Jaws jaws;
     uint32_t        key;
     int32_t         counter;        // Frames left in the key
     int32_t         carry;
@@ -235,10 +324,12 @@ typedef struct {
     CutsceneFaces_Mouth value;
 } CutsceneFaces_Clip;
 
+// A move of the mouth to a pose, or to the rest if pose is negative
 static void ClipMove(CutsceneFaces_Clip* s, int32_t pose, int32_t frames) {
     s->target = pose < 0 ? 0 : pose < CUTSCENEFACES_MOUTH_POSES ? pose : CUTSCENEFACES_MOUTH_POSES - 1;
     s->frames = frames < 1 ? 1 : frames;
     s->moved = true;
+    s->state = pose < 0 ? CUTSCENEFACES_STATE_REST : CUTSCENEFACES_STATE_POSE;
 }
 
 static void ClipShape(CutsceneFaces_Clip* s, uint16_t shape) {
@@ -250,7 +341,7 @@ static void ClipShape(CutsceneFaces_Clip* s, uint16_t shape) {
 static void ClipKey(CutsceneFaces_Clip* s) {
     if (s->key >= s->record->keyCount) {
         s->record = NULL;
-        ClipMove(s, 0, CUTSCENEFACES_MOUTH_CLOSE);
+        ClipMove(s, -1, CUTSCENEFACES_MOUTH_CLOSE);
         return;
     }
     int32_t duration = (int16_t)s->record->keys[s->key].duration, sum = s->carry + duration;
@@ -271,6 +362,56 @@ static void ClipEvent(CutsceneFaces_Clip* s, const CutsceneFaces_Change* change,
     }
     else if (change->mouth != CUTSCENEFACES_KEEP)
         ClipMove(s, change->mouth, (int32_t)change->frames);
+}
+
+// The jaw goes to the closed or the open one in a number of frames, from the jaw of the head if it wasn't moved
+static void JawMove(CutsceneFaces_Jaws* j, bool open, int32_t frames) {
+    j->open = open;
+    j->frames = frames;
+    j->count = 0;
+    j->done = false;
+    if (!j->held) {
+        j->held = true;
+        memset(j->value, 0, sizeof(j->value));
+        j->value[0] = 1.0f;
+    }
+    for (int i = 0; i < CUTSCENEFACES_JAW_SHAPES; i++)
+        j->step[i] = ((i == (open ? 2 : 1) ? 1.0f : 0.0f) - j->value[i]) / (float)frames;
+}
+
+// A frame of the move: a step, or the closed or the open jaw at its last frame. Returns true if the move is over
+static bool JawStep(CutsceneFaces_Jaws* j) {
+    if (++j->count < j->frames) {
+        for (int i = 0; i < CUTSCENEFACES_JAW_SHAPES; i++)
+            j->value[i] += j->step[i];
+        return false;
+    }
+    for (int i = 0; i < CUTSCENEFACES_JAW_SHAPES; i++)
+        j->value[i] = i == (j->open ? 2 : 1) ? 1.0f : 0.0f;
+    return true;
+}
+
+// A frame of the jaws, after the keys of the voice
+static void JawFrame(CutsceneFaces_Clip* s) {
+    CutsceneFaces_Jaws* j = &s->jaws;
+    int32_t state = s->state;
+    s->state = state == CUTSCENEFACES_STATE_NONE ? state : CUTSCENEFACES_STATE_DONE;
+    if (state == CUTSCENEFACES_STATE_REST && j->open)
+        JawMove(j, false, CUTSCENEFACES_MOUTH_CLOSE);
+    else if (state == CUTSCENEFACES_STATE_POSE && j->done) {
+        bool closing = s->target == g_mouthPoses[0];
+        JawMove(j, closing ? false : !j->open, closing ? CUTSCENEFACES_MOUTH_CLOSE : CUTSCENEFACES_MOUTH_OPEN);
+    }
+    if (!j->held)
+        return;
+    if (!j->done)
+        j->done = JawStep(j);
+    if (s->record == NULL) {
+        if (j->open)
+            JawMove(j, false, CUTSCENEFACES_MOUTH_CLOSE);
+        else if (j->done)
+            j->held = false;
+    }
 }
 
 // The end of a frame, after its events: the keys of the voice, then the blend
@@ -296,21 +437,32 @@ static void ClipFrame(CutsceneFaces_Clip* s) {
         for (int p = 0; p < CUTSCENEFACES_MOUTH_POSES; p++)
             s->value[p] = s->count < s->frames ? s->value[p] + s->step[p] : p == s->target ? 1.0f : 0.0f;
     }
+    JawFrame(s);
+}
+
+// The weights of the jaws while they are moved, the jaw of the head alone otherwise
+static void JawWeights(const CutsceneFaces_Jaws* j, float weights[CUTSCENEFACES_JAW_SHAPES]) {
+    for (int i = 0; i < CUTSCENEFACES_JAW_SHAPES; i++)
+        weights[i] = j->held ? j->value[i] : i == 0 ? 1.0f : 0.0f;
 }
 
 // The mouth of a character at a frame, between two frames of the game: from the rest at the start of the cutscene,
-// moved by all the events up to it
-static void MouthAt(CutscenePlayer* player, uint32_t idValue, float frame, CutsceneFaces_Mouth mouth) {
+// moved by all the events up to it. Also the weights of the jaws of its body (jaw, NULL if not needed)
+static void MouthAt(CutscenePlayer* player, uint32_t idValue, float frame, CutsceneFaces_Mouth mouth, float* jaw) {
     CutsceneFaces_Clip s = { 0 };
     s.value[0] = 1.0f;
+    s.jaws.done = true;
     CutsceneFaces_Change change;
     const LIPSYNC_Record* voice;
     uint32_t c = 0, p = 0;
     int32_t whole = (int32_t)floorf(frame);
+    float jawBefore[CUTSCENEFACES_JAW_SHAPES], jawAfter[CUTSCENEFACES_JAW_SHAPES];
     bool pending = NextEvent(player, idValue, (float)(whole + 1), &c, &p, &change, &voice);
     for (int32_t f = 0; f <= whole + 1; f++) {
-        if (f == whole + 1)
+        if (f == whole + 1) {
             memcpy(mouth, s.value, sizeof(s.value));
+            JawWeights(&s.jaws, jawBefore);
+        }
         while (pending && change.frame <= (float)f) {
             ClipEvent(&s, &change, voice);
             pending = NextEvent(player, idValue, (float)(whole + 1), &c, &p, &change, &voice);
@@ -320,6 +472,9 @@ static void MouthAt(CutscenePlayer* player, uint32_t idValue, float frame, Cutsc
     float t = frame - (float)whole;
     for (int i = 0; i < CUTSCENEFACES_MOUTH_POSES; i++)
         mouth[i] += (s.value[i] - mouth[i]) * t;
+    JawWeights(&s.jaws, jawAfter);
+    for (int i = 0; jaw != NULL && i < CUTSCENEFACES_JAW_SHAPES; i++)
+        jaw[i] = jawBefore[i] + (jawAfter[i] - jawBefore[i]) * t;
 }
 
 // The eyelids of a face as the game moves them (at 0x44 of its FACE component; code at 0x0C0BBB60, 0x0C0BC38A and
@@ -649,7 +804,7 @@ MT5Render_Model* CutsceneFaces_Pose(CutscenePlayer* player, uint32_t character, 
     int32_t previous = before.expression, current = last.expression;
     float expressionAlpha = Clamp((frame - last.frame) / last.frames, 0.0f, 1.0f);
     CutsceneFaces_Mouth mouthPoses;
-    MouthAt(player, idValue, frame, mouthPoses);
+    MouthAt(player, idValue, frame, mouthPoses, NULL);
     float blink = EyelidsAt(player, face, frame);
 
     // Each bone is moved by one part of the face: the eyes or the mouth
@@ -675,4 +830,35 @@ MT5Render_Model* CutsceneFaces_Pose(CutscenePlayer* player, uint32_t character, 
         face->mouth = mouthPoses[p] > mouthPoses[face->mouth] ? p : face->mouth;
     face->eyelids = blink;
     return &face->model;
+}
+
+uint32_t CutsceneFaces_Jaw(CutscenePlayer* player, uint32_t character, const MT5Mesh_Replaced** replaced, uint32_t count) {
+    CutscenePlayer_Face* face = player->faces != NULL ? &player->faces[character] : NULL;
+    if (face == NULL || face->jawCount == 0)
+        return count;
+    uint32_t idValue = player->sequence.characters[character].idValue;
+    CutsceneFaces_Mouth mouth;
+    float weights[CUTSCENEFACES_JAW_SHAPES];
+    MouthAt(player, idValue, fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), mouth, weights);
+    face->jawOpen = weights[2];
+    if (weights[0] >= 1.0f)
+        return count;
+    for (uint32_t v = 0; v < face->jawCount * 3; v++) {
+        face->jawPositions[v] = 0.0f;
+        for (int s = 0; s < CUTSCENEFACES_JAW_SHAPES; s++)
+            face->jawPositions[v] += weights[s] * face->jawShapes[s * face->jawCount * 3 + v];
+    }
+    // After those of the cloth
+    if (face->replacedSize < count + 1) {
+        MT5Mesh_Replaced* grown = realloc(face->replaced, (count + 1) * sizeof(MT5Mesh_Replaced));
+        if (grown == NULL)
+            return count;
+        face->replaced = grown;
+        face->replacedSize = count + 1;
+    }
+    if (count > 0)
+        memcpy(face->replaced, *replaced, count * sizeof(MT5Mesh_Replaced));
+    face->replaced[count] = (MT5Mesh_Replaced) { face->jaw, face->jawCount, face->jawPositions, face->jawNormals };
+    *replaced = face->replaced;
+    return count + 1;
 }

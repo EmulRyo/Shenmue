@@ -95,6 +95,16 @@ typedef struct {
     bool            frozen;     // By FaceAnimation of the program of the map
     float*          eyelidFrames; // How closed the eyes are at each frame of the cutscene, NULL until simulated
     Vector2         eyes[2];    // Angles of the eyes 0x4D and 0x4E in degrees: down, to the left
+    // Without a detailed face, the mouth of the body: the jaw of its head (node 0xFFBC), whose vertices go to those of a
+    // closed or an open jaw (children of another node 0xFFBD of the body)
+    uint32_t        jawCount;   // Vertices of the jaw, 0 if the body has no such jaws
+    uint32_t        jaw;        // Node of the jaw on the head
+    float*          jawShapes;  // Positions of the vertices: of the jaw, of the closed one and of the open one
+    float*          jawNormals; // Of the jaw, kept by the game
+    float*          jawPositions; // At the current frame
+    float           jawOpen;    // How much the jaw goes to the open one at the current frame, for the properties
+    uint32_t        replacedSize;
+    MT5Mesh_Replaced* replaced; // Those of the cloth and the jaw
 } CutscenePlayer_Face;
 
 #define CUTSCENEPLAYER_HAND_SIDES 2   // Left (node 0xFFBE of the body, _TL model), right (0xFFBF, _TR)
@@ -285,13 +295,18 @@ bool CutsceneModels_Human(const char* sceneFolder, const char* id, IPAC_FileList
 
 // cutsceneFaces.c: the detailed faces of the characters, posed with the expression, the voice and blinking. Load is called
 // after the model of the body of the character is loaded (body: its file, packed: the file if it is packed) with the
-// model of the Face command of its script (empty if none). Returns false if the character has no face
+// model of the Face command of its script (empty if none). Returns false if the character has no face; then the jaws of
+// its body are loaded if it has them
 bool CutsceneFaces_Load(CutscenePlayer* player, uint32_t character, const char* face, const char* body, const IPAC_File* packed);
 void CutsceneFaces_Free(CutscenePlayer* player, uint32_t character);
 const bool* CutsceneFaces_HiddenNodes(CutscenePlayer* player, uint32_t character); // The nodes of the body that the face replaces, NULL if no face
 // Puts the face in the pose of the current frame on the body in a pose (world matrices of its nodes), placed in the map
 // with transform. Returns the face model to draw with the body, NULL if none
 MT5Render_Model* CutsceneFaces_Pose(CutscenePlayer* player, uint32_t character, const Matrix* body, Matrix transform);
+// Adds the jaw of the body of a character without a detailed face at the current frame to the vertices of the body
+// replaced (count of them in *replaced, e.g. by the cloth), if it is moved. Returns the new count, and *replaced points
+// to them
+uint32_t CutsceneFaces_Jaw(CutscenePlayer* player, uint32_t character, const MT5Mesh_Replaced** replaced, uint32_t count);
 
 // cutsceneHands.c: the detailed hands of the characters, shown and posed by the calls of the program of the map. Load is
 // called after the model of the body of the character is loaded (body: its file, packed: the file if it is packed).

@@ -173,6 +173,10 @@ A negative vertex index `-n` points to the vertex `vertexCount - n` of the mesh 
 
 Some character models have a second branch under the root with copies of a node that have no mesh (same `id` as the head) and children with `parentOffset` = 0 and the same `id` as the face. They look like alternative faces (e.g. expressions) that replace the face mesh. Their negative vertex indices point to the mesh of the node with the same `id` as their parent (the head). The copy of the head is placed at the origin, not at the head, so these meshes are only correct when attached to the original node.
 
+### Jaws of the bodies
+
+In the bodies of the characters without a detailed face (e.g. `KHI_L.chrm`, Wang Guang Ji), the head `0xFFBD` has a child `0xFFBC`, the jaw, and the second branch is a copy of the head without mesh, among the children of the first node under the root, with two children `0xFFBC` that have as many vertices as the jaw: the first one is the jaw closed, the second one the jaw open. The game makes these characters speak with them: on each new shape of the mouth of the [lip-sync](Lip-sync) it moves the positions of the vertices of the jaw of the head to those of the open jaw if it was closed, or to those of the closed one if it was open, by equal steps over 4 frames (1/30 s), and to the closed one over 8 frames for the shape 0 and after the voice. It keeps the normals of the jaw of the head. The vertices of the jaw of the head are used again as they are in the file once the jaw is closed after the voice. With a detailed face, the jaw is hidden with the head.
+
 ## Hair and cloth nodes
 
 Some bodies have nodes that the game moves with the motions of the character, by their ID (52 of the models of `scene/01/model/chara`):

@@ -1187,6 +1187,47 @@ static void CheckD000(const TestContext* context, const char* name, const char* 
     CutscenePlayer_Close(&player);
 }
 
+// Wang Guang Ji has no detailed face: in the cutscene seqdata7.bin of DJHN_07 of scene/01/d000 his voices open and close
+// the jaw of his body (KHI_L.chrm), which is closed again at the end
+static void CheckJaws(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
+    const char* what = "d000 seqdata7.bin of DJHN_07";
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!OpenProgramSequence(path, "seqdata7.bin", "DJHN_07", what, &sequence, &player, &ran))
+        return;
+    CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "d000", &player.sequence, player.program.found ? &player.program : NULL);
+    int32_t wang = -1, ryo = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (memcmp(&player.sequence.characters[c].idValue, "YKHI", 4) == 0)
+            wang = (int32_t)c;
+        if (memcmp(&player.sequence.characters[c].idValue, "AKIR", 4) == 0)
+            ryo = (int32_t)c;
+    }
+    CHECK(wang >= 0 && player.faces[wang].jawCount > 0 && !player.faces[wang].loaded, "%s: jaws of the body of YKHI", what);
+    CHECK(ryo >= 0 && player.faces[ryo].loaded && player.faces[ryo].jawCount == 0, "%s: detailed face of AKIR, no jaws", what);
+    uint32_t open = 0, moved = 0, changes = 0;
+    float last = 0.0f;
+    for (uint32_t frame = 0; wang >= 0 && player.faces[wang].jawCount > 0 && frame <= player.sequence.duration; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        const MT5Mesh_Replaced* replaced = NULL;
+        uint32_t count = CutsceneFaces_Jaw(&player, (uint32_t)wang, &replaced, 0);
+        float jaw = player.faces[wang].jawOpen;
+        open += jaw > 0.99f;
+        moved += count == 1 && replaced != NULL && replaced[0].node == player.faces[wang].jaw;
+        changes += (jaw > 0.5f) != (last > 0.5f);
+        last = jaw;
+    }
+    CHECK(open > 20 && changes > 20 && moved > open, "%s: YKHI jaw open at %u frames, %u changes, moved at %u", what, open,
+        changes, moved);
+    CHECK(last == 0.0f, "%s: YKHI jaw closed at the end (%.2f open)", what, last);
+    Test_Info("%s: YKHI jaw open at %u of %u frames, %u changes, moved at %u", what, open, sequence.duration, changes, moved);
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&player);
+}
+
 // Counts the changes of the subtitle of a cutscene of scene/01/op00, frame by frame, and finds a text
 static uint32_t CountSubtitles(const TestContext* context, uint32_t cutscene, const char* find, uint32_t* start, uint32_t* end,
     bool* foundRyo) {
@@ -1297,6 +1338,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckBraids(context);
     CheckChains(context);
     CheckSubtitles(context);
+    CheckJaws(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
     static const char* const books[] = { "TBK1", "TBK2" };

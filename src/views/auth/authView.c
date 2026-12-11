@@ -1369,8 +1369,8 @@ static void CharacterProperties(Properties* properties, uint32_t index) {
             Properties_Text(properties, "Found in", characterModel->source);
         Properties_Bool(properties, "Human", characterModel->human);
         const CutscenePlayer_Face* face = &g_auth.player.faces[index];
-        Properties_Text(properties, "Face", !face->loaded ? "none" : face->set != NULL ? face->name :
-            TextFormat("%s (no FTBL file: not animated)", face->name));
+        Properties_Text(properties, "Face", face->loaded ? (face->set != NULL ? face->name :
+            TextFormat("%s (no FTBL file: not animated)", face->name)) : face->jawCount > 0 ? "none: jaws of the body" : "none");
     }
     if (HasMovement(character)) {
         Properties_Section(properties, "Now");
@@ -1396,6 +1396,8 @@ static void CharacterProperties(Properties* properties, uint32_t index) {
             const Vector2* eyes = g_auth.player.faces[index].eyes;
             Properties_Text(properties, "Eyes", TextFormat("%.1f, %.1f / %.1f, %.1f", eyes[0].x, eyes[0].y, eyes[1].x, eyes[1].y));
         }
+        if (g_auth.player.faces[index].jawCount > 0)
+            Properties_Text(properties, "Jaw", TextFormat("%.0f %% open", g_auth.player.faces[index].jawOpen * 100.0f));
         if (g_auth.player.hands != NULL && g_auth.player.hands[index].loaded) {
             const char* names[CUTSCENEPLAYER_HAND_SIDES] = { "Left hand", "Right hand" };
             for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
