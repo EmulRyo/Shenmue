@@ -51,8 +51,9 @@
 //                 (0x070) of the vector moved from it gives the move and the node (e.g. the hands of Ryo on the arm of
 //                 Lan Di, from his hand, in the cutscene 7 of scene/01/op00)
 //   CharacterDisplay (0x01F, 1 shows, 2 hides) and CharacterActive (0x0A8, 1 wakes, 0 puts to sleep): the characters
-//                 drawn (e.g. VM_0 hidden and JIHN shown for the cutscene 22 of scene/01/d000, JIHN put to sleep at
-//                 its frame 1600). The calls before the cutscene that leave a known flag are given at the frame 0
+//                 drawn (e.g. VM_0 hidden and JIHN shown for the cutscene 22 of scene/01/d000) and those asleep, still
+//                 drawn (JIHN at its frame 1600). The calls before the cutscene that leave a known flag are given at the
+//                 frame 0
 //   Attach        (0x0E6): (character, to character, node, &position, &angles) attaches a character to a node of another
 //                 one (the node whose ID has node in its low 16 bits; the character itself if it has none), at a position
 //                 (3 floats) and angles (3 integers, 0x10000 = 360°) relative to it: the can CAN1 in the hand (node 18)
@@ -479,9 +480,11 @@ bool SCNCutscene_PlacesCharacter(const SCNCutscene* cutscene, uint32_t character
 bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float position[3], float angle[3]);
 // The program shows, hides, wakes or puts to sleep the character
 bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t character);
-// Whether the character is drawn at a frame (included) by the calls up to it: shown and awake. shown: in, whether the
-// character is shown before the calls (the DISP flag of its CHRT script). Returns false if no call sets one of its flags
-// up to it (shown is then left)
+// Whether the character is drawn at a frame (included) by the calls up to it: shown by the last CharacterDisplay. Asleep
+// (CharacterActive) it is still drawn: the game only stops its task, and the awake bit is read only by the searches of
+// the characters near another one (e.g. JIHN, put to sleep at the frame 1600 of the cutscene 22 of scene/01/d000, stays
+// behind Ryo and YKHI). shown: in, whether the character is shown before the calls (the DISP flag of its CHRT script).
+// Returns false if no CharacterDisplay call is made up to it (shown is then left)
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown);
 // The opacity of a character at a frame (CharacterOpacity), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float* opacity);

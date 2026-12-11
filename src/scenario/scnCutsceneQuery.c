@@ -102,19 +102,14 @@ bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t charact
 }
 
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown) {
-    bool found = false, display = *shown, active = true;
+    bool found = false;
     for (uint32_t i = 0; i < cutscene->displayCount && cutscene->displays[i].frame <= frame; i++) {
         const SCNCutscene_Display* d = &cutscene->displays[i];
-        if (d->character != character)
+        if (d->character != character || d->active)
             continue;
         found = true;
-        if (d->active)
-            active = d->on;
-        else
-            display = d->on;
+        *shown = d->on;
     }
-    if (found)
-        *shown = display && active;
     return found;
 }
 

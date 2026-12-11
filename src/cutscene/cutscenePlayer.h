@@ -163,7 +163,7 @@ typedef struct {
 // (NodeTransform, e.g. the flaps of MALS): a character of the package that the program loads for it (CAN1 of
 // scene/01/stream/sprt.pkf), of the map, of the package of the cutscene or of a package of the stream folder of the
 // scene, drawn by the cutscene from the first call that places or attaches it (from the frame 0 if the program only
-// moves its nodes) while the program doesn't hide it (CharacterDisplay) nor puts it to sleep (CharacterActive)
+// moves its nodes) while the program doesn't hide it (CharacterDisplay; asleep, CharacterActive, it is still drawn)
 typedef struct {
     uint32_t        idValue;
     char            id[5];

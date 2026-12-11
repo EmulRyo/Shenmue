@@ -156,11 +156,19 @@ static void CheckVendingMachine(const BC_Program* program) {
         "act01_d000: cutscene 22, JIHN at VM_0 at the frame 0 (%g %g %g, %g)", position[0], position[1], position[2], angle[1]);
     bool shown = true;
     CHECK(SCNCutscene_ShownAt(&cutscene, MAP_MACHINE, 0, &shown) && !shown, "act01_d000: cutscene 22, VM_0 hidden");
+    // Put to sleep, but still drawn
+    int binAsleep = -1, machineAsleep = -1;
+    for (uint32_t n = 0; n < cutscene.displayCount; n++) {
+        const SCNCutscene_Display* display = &cutscene.displays[n];
+        if (display->active && !display->on && display->character == BIN)
+            binAsleep = (int)display->frame;
+        if (display->active && !display->on && display->character == VENDING_MACHINE)
+            machineAsleep = (int)display->frame;
+    }
+    CHECK_EQ(binAsleep, 0, "act01_d000: cutscene 22, GOMB asleep");
+    CHECK_EQ(machineAsleep, 1600, "act01_d000: cutscene 22, JIHN asleep at 1600");
     shown = true;
-    CHECK(SCNCutscene_ShownAt(&cutscene, BIN, 0, &shown) && !shown, "act01_d000: cutscene 22, GOMB asleep");
-    shown = true;
-    CHECK(!SCNCutscene_ShownAt(&cutscene, VENDING_MACHINE, 1599, &shown) &&
-        SCNCutscene_ShownAt(&cutscene, VENDING_MACHINE, 1600, &shown) && !shown, "act01_d000: cutscene 22, JIHN asleep at 1600");
+    CHECK(!SCNCutscene_ShownAt(&cutscene, VENDING_MACHINE, 1600, &shown) && shown, "act01_d000: cutscene 22, JIHN drawn asleep");
     // The can of the drink bought, SPRT before the choice of the player, in the hand of Ryo at 160, given to YKHI at 255
     // and dropped at 1810; the letter in the hand of Ryo from 580 to 1160
     const SCNCutscene_Package* package = SCNCutscene_PackageOf(&cutscene, CAN);
