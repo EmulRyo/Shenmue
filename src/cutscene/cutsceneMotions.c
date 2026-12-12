@@ -185,7 +185,7 @@ void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, con
     }
 }
 
-// Last frame that the commands play of a motion
+// Last frame that the commands play of a motion, from 0 (their frames count from 1)
 static uint32_t LastPlayedFrame(CutscenePlayer* player, uint32_t id) {
     uint32_t last = 0;
     for (uint32_t i = 0; i < player->sequence.commandCount; i++) {
@@ -193,7 +193,7 @@ static uint32_t LastPlayedFrame(CutscenePlayer* player, uint32_t id) {
         if (command->opcode == AUTH_COMMAND_MOTION && Arg(command, 1) == id && Arg(command, 3) > last)
             last = Arg(command, 3);
     }
-    return last;
+    return last > 0 ? last - 1 : 0;
 }
 
 // Decodes a motion, once, lasting up to a frame if possible

@@ -107,7 +107,7 @@ Every motion starts with a 32-bit word:
 
 | Bits  | Name     | Description                                                                     |
 |------:|----------|---------------------------------------------------------------------------------|
-| 0–14  | `frames` | Length of the motion in frames: the keys go from frame 0 to frame `frames`      |
+| 0–14  | `frames` | Length of the motion in frames: the keys go from frame 0 to frame `frames - 1` (`frames + 1` samples in the [sampled motions](#sampled-motions)) |
 | 15    | `wide`   | The keyframe counts are uint16 instead of uint8 (61 motions, from 446 to 4412 frames) |
 | 16–31 | `type`   | `0xFFFF`: [sampled motion](#sampled-motions). Bit 31 set: [raw motion](#raw-motions). Otherwise a [keyframe motion](#keyframe-motions), and the value is a [character type](#character-types) (0 to 20). The raw motions use the same values in bits 16–30 |
 
@@ -279,7 +279,7 @@ The other skeletons of animals in the table, types 16 (41 bones) and 17 (42 bone
 
 **Section 0 — Keyframe counts.** One uint8 per channel (uint16 if `wide` is set): the number of keys of the channel besides the first and the last one, which always exist. If the next section uses uint16 and the size is odd, one padding byte follows.
 
-**Section 1 — Keyframe frames.** For each channel in order, the frames of its inner keys: uint8 if `frames` is 255 or less, uint16 otherwise. The first key is at frame 0 and the last one at frame `frames`; neither of them is stored. The frames grow, but two keys can have the same frame (683 channels), which makes a jump in the value.
+**Section 1 — Keyframe frames.** For each channel in order, the frames of its inner keys: uint8 if `frames` is 255 or less, uint16 otherwise. The first key is at frame 0 and the last one at frame `frames - 1`; neither of them is stored. No inner key of the 1531 keyframe motions of `motion/motion.bin` is at frame `frames - 1`, and the channels with only these two keys move at the speed of their tangents only with the last key there: e.g. the hips of the walk `0x2DF` of Ryo (37 frames) go from Z = -0.040 to Z = -1.479 with tangents of -1.20 units per second, 0.040 per frame, which takes 36 frames. The frames grow, but two keys can have the same frame (683 channels), which makes a jump in the value.
 
 **Section 2 — Key types.** For each channel in order, 2 bits per key (counting the first and the last one), 4 keys per byte starting with the highest bits; every channel starts on a new byte and the unused bits are 0. One padding byte follows if needed to make `offsets[3]` even. The type is the number of values the key stores in section 3:
 
@@ -300,9 +300,9 @@ Example (`scene/01/jomo/common01.pks`, `M_TBLK`, motion 0 `AKI_KAIWA_LP_DENWA_HA
 
 ```
 bone list    0x01F8 (bone 0, pos+rot) 0x0238 (bone 1, rot) 0x0A38 (bone 5, rot) 0x11C0 (bone 8, pos) ... 0 → 63 channels
-channel 1    bone 0 position Y   counts 1  frames [0] 30 [60]  types 2 2 2
+channel 1    bone 0 position Y   counts 1  frames [0] 30 [59]  types 2 2 2
              values (-0.0011, 1.1309) (-0.0046, 1.1299) (-0.0011, 1.1309)
-channel 3    bone 0 rotation X   counts 0  frames [0] [60]     types 3 1
+channel 3    bone 0 rotation X   counts 0  frames [0] [59]     types 3 1
              values (-0.0061, 0.0, -0.0010) (-0.0010)
 ```
 
@@ -334,7 +334,7 @@ The entries are the nodes of the [MT5 / CHRM](MT5) model of the object, in the o
 
 ### Raw motions
 
-Bit 31 of the first word is set. The motion stores the value of every channel at each frame, with no keys: `frames` blocks of the same size (not `frames + 1` as the keys of the other motions), one after the other. Unlike the keyframe motions, they give the bend of the knees and the elbows instead of the positions that the feet, the hands and the head reach (forward kinematics).
+Bit 31 of the first word is set. The motion stores the value of every channel at each frame, with no keys: `frames` blocks of the same size, one after the other, like the frames 0 to `frames - 1` of the keyframe motions. Unlike the keyframe motions, they give the bend of the knees and the elbows instead of the positions that the feet, the hands and the head reach (forward kinematics).
 
 | Offset | Size          | Type      | Name        | Description                                                |
 |-------:|--------------:|-----------|-------------|------------------------------------------------------------|

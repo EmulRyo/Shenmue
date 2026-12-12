@@ -164,8 +164,8 @@ static bool ReadKeyframes(const uint8_t* data, size_t size, bool wide, MOTN_Moti
     if (motion->keys == NULL)
         return false;
 
-    // Section 1: the frames of the inner keys, uint16 if there are more than 255 frames
-    size_t frameSize = motion->frames > 255 ? 2 : 1;
+    // Section 1: the frames of the inner keys, uint16 if there are more than 255 frames (frames is the last one)
+    size_t frameSize = motion->frames + 1 > 255 ? 2 : 1;
     size_t frames = sections[1];
     MOTN_Key* key = motion->keys;
     for (uint32_t c = 0; c < count; c++) {
@@ -329,6 +329,11 @@ bool MOTN_ReadMotion(const MOTN_Bank* bank, uint32_t index, MOTN_Motion* motion)
     else {
         motion->type = type & ~MOTN_RAW_FLAG;
         motion->kind = type & MOTN_RAW_FLAG ? MOTN_RAW : MOTN_KEYFRAME;
+        // The word of a keyframe motion is the number of frames: its last key is on the frame before (no inner key of
+        // the 1531 keyframe motions of motion/motion.bin is on it, and the hips of the walks, with two keys, go at the
+        // speed of their tangents only so)
+        if (motion->kind == MOTN_KEYFRAME && motion->frames > 0)
+            motion->frames--;
         read = motion->kind == MOTN_RAW ? ReadRaw(data, size, motion->frames, motion) :
             ReadKeyframes(data, size, (word & MOTN_WIDE) != 0, motion);
     }

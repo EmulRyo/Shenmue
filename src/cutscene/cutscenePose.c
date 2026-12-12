@@ -5,6 +5,7 @@
 static Matrix PlacedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const float position[3], const float angle[3]);
 static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone);
 static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform);
+static Matrix CurveTransform(CutscenePlayer* player, uint32_t index, float time);
 
 // The last motion that the character started at or before the current frame: it keeps the pose of its last frame after
 // its end. NULL if none
@@ -328,22 +329,34 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
     const MOTN_Motion* motion = command != NULL ? CutsceneMotions_Find(player, Arg(command, 1)) : NULL;
     float frame = 0.0f;
-    Vector3 shift = Vector3Zero();
+    Vector3 worldShift = Vector3Zero(), shift = Vector3Zero();
     if (motion != NULL) {
-        float first = (float)Arg(command, 2), last = fminf((float)Arg(command, 3), (float)motion->frames);
-        float played = first + player->time * AUTH_FRAME_RATE - command->frame;
-        frame = Clamp(played, first, fmaxf(first, last));
-        // The frames drawn between the last frame of a motion and the next command, which plays it again from the same
-        // frame (a walk repeated by the commands, e.g. Ryo in the cutscene 5 of scene/03/dxms): the start of the next
-        // repeat, moved by what the hips go forward in one, instead of a stop at every repeat (30 frames per second in
-        // the files, 60 in the views)
-        float period = last - first + 1.0f;
+        // The frames of the arguments count from 1: the game plays the frames first - 1 to last - 1 of the motion, then
+        // keeps the last one (code at 0x0C1547F6 of 1ST_READ.BIN). E.g. the walk 0x2DF of Ryo in the cutscene 5 of
+        // scene/03/dxms, played from 1 to 36 every 36 frames: its frames 0 to 35, its frame 36 being the frame 0 again
+        float first = fmaxf((float)Arg(command, 2) - 1.0f, 0.0f);
+        float last = fminf((float)Arg(command, 3) - 1.0f, (float)motion->frames);
+        // Before a command that follows at once, the frames drawn between the last frame and the next command (30 per
+        // second in the files, 60 in the views) go on with the motion instead of stopping
         const AUTH_Command* next = NextPoseCommand(player, command);
-        if (played > last && played < last + 1.0f && next != NULL && Arg(next, 1) == Arg(command, 1) &&
-            Arg(next, 2) == Arg(command, 2) && Arg(next, 3) == Arg(command, 3) && (float)next->frame == (float)command->frame + period &&
-            last - period >= 0.0f) {
-            frame = played - period;
-            shift = Vector3Subtract(MT5Pose_HipsPosition(motion, last), MT5Pose_HipsPosition(motion, last - period));
+        float end = next != NULL && (float)next->frame <= (float)command->frame + last - first + 1.0f ?
+            fminf(last + 1.0f, (float)motion->frames) : last;
+        frame = Clamp(first + player->time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, end));
+        // A walk repeated by the commands, whose curves jump at each repeat by about what the hips go forward in it (e.g.
+        // Ryo in the cutscenes 4 and 5 of scene/03/dxms: 1.6 cm more and 1 cm less): what the jump misses is spread over
+        // the repeat before it, instead of a step of the hips at the jump. Not done by the game
+        if (next != NULL && Arg(next, 1) == Arg(command, 1) && Arg(next, 2) == Arg(command, 2) &&
+            Arg(next, 3) == Arg(command, 3) && next->frame > command->frame &&
+            (float)next->frame == (float)command->frame + last - first + 1.0f && last + 1.0f <= (float)motion->frames) {
+            float boundary = (float)next->frame / AUTH_FRAME_RATE;
+            Vector3 going = Vector3Transform(MT5Pose_HipsPosition(motion, last + 1.0f),
+                CurveTransform(player, index, boundary - 0.01f / AUTH_FRAME_RATE));
+            Vector3 repeated = Vector3Transform(MT5Pose_HipsPosition(motion, first),
+                CurveTransform(player, index, boundary + 0.001f / AUTH_FRAME_RATE));
+            Vector3 missed = Vector3Subtract(repeated, going);
+            float progress = Clamp((player->time * AUTH_FRAME_RATE - command->frame) / (float)(next->frame - command->frame), 0.0f, 1.0f);
+            if (Vector3Length(missed) < 0.1f)
+                worldShift = Vector3Scale(missed, progress);
         }
     }
     // A motion that the program plays after the last one of the commands (e.g. the walk of the dog DOG_ in the
@@ -355,9 +368,13 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         const MOTN_Motion* programMotion = CutsceneMotions_Find(player, played);
         if (programMotion != NULL && programMotion->frames > 0) {
             motion = programMotion;
-            shift = Vector3Zero();
+            worldShift = Vector3Zero();
             float frames = (float)motion->frames;
             frame = fmodf(fmodf(current, frames) + frames, frames);
+            // The program moves the character itself: without what the hips go forward in the loop, which would take it
+            // back at every repeat (e.g. the dog, 0.65 m), keeping their sway
+            Vector3 travel = Vector3Subtract(MT5Pose_HipsPosition(motion, frames), MT5Pose_HipsPosition(motion, 0.0f));
+            shift = Vector3Scale(travel, -frame / frames);
         }
     }
     MT5Pose_Reach reach;
@@ -370,7 +387,12 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         motion, frame, reaching ? &reach : NULL, model->pose);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
-    if (model->posed && (shift.x != 0.0f || shift.y != 0.0f || shift.z != 0.0f)) {
+    if (model->posed && Vector3Length(worldShift) > 0.0f) {
+        // From the world to the space of the character
+        Matrix inverse = MatrixInvert(CutscenePose_CharacterTransform(player, index));
+        shift = Vector3Subtract(Vector3Transform(worldShift, inverse), Vector3Transform(Vector3Zero(), inverse));
+    }
+    if (model->posed && Vector3Length(shift) > 0.0f) {
         for (uint32_t i = 0; i < model->model.mesh.nodeCount; i++) {
             model->pose[i].m12 += shift.x;
             model->pose[i].m13 += shift.y;
@@ -422,10 +444,19 @@ Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index) {
     if (attach != NULL && attach->parent != 0 && attach->parent != character->idValue &&
         AttachedTransform(player, attach, CutscenePlayer_Frame(player), &attached))
         return attached;
+    // At the frame that the commands take (CutscenePlayer_Frame): the time added up frame after frame can end just before
+    // the frame of a jump of the curves, which then would come a frame drawn after the motion command of the same frame
+    // (e.g. Ryo 0.66 m back for a frame at the repeats of his walk in the cutscene 4 of scene/03/dxms)
+    return CurveTransform(player, index, player->time + 0.001f / AUTH_FRAME_RATE);
+}
+
+// Where the curves of a character place it at a time
+static Matrix CurveTransform(CutscenePlayer* player, uint32_t index, float time) {
+    const AUTH_Character* character = &player->sequence.characters[index];
     const CutscenePlayer_CharacterModel* characterModel = &player->characterModels[index];
     const CutscenePlayer_Model* model = &player->models[characterModel->model];
-    Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], player->time);
-    Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], player->time);
+    Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], time);
+    Vector3 rotation = CurvePoint(&character->curves[AUTH_CHARACTER_ROTATION_X], time);
     return ProgramScale(player, character->idValue, Scene3D_PlaceTransform(characterModel->human && !model->posed ? model->lift : 0.0f,
         (const float[3]) { rotation.x, rotation.y, rotation.z }, (const float[3]) { position.x, position.y, position.z }));
 }
