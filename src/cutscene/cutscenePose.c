@@ -19,6 +19,15 @@ static const AUTH_Command* PoseCommand(CutscenePlayer* player, uint32_t idValue)
     return motion;
 }
 
+// The next motion command of the character of a motion command, NULL if none
+static const AUTH_Command* NextPoseCommand(CutscenePlayer* player, const AUTH_Command* command) {
+    const AUTH_Command* end = player->sequence.commands + player->sequence.commandCount;
+    for (const AUTH_Command* next = command + 1; next < end; next++)
+        if (next->opcode == AUTH_COMMAND_MOTION && Arg(next, 0) == Arg(command, 0))
+            return next;
+    return NULL;
+}
+
 // The values of a node at a frame of the program, from those of the model
 static void ProgramNode(CutscenePlayer* player, uint32_t character, const MT5Mesh_Node* node, uint32_t frame, SCNCutscene_Transform* transform) {
     *transform = (SCNCutscene_Transform) {
@@ -268,6 +277,24 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
     return any;
 }
 
+// The motion that the program plays on a part of the body of a character at the current time (PartMotion, e.g. the hand
+// of Ryo on the strap of his bag in scene/03/dxms, from the shoulder of the +Z side), looped. Returns false if none
+static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* reach) {
+    float current;
+    const SCNCutscene_PartMotion* part = SCNCutscene_PartMotionAt(&player->program, player->sequence.characters[index].idValue,
+        fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), &current);
+    if (part == NULL)
+        return false;
+    const MOTN_Motion* motion = CutsceneMotions_Find(player, part->motion);
+    if (motion == NULL || !MT5Pose_CanPose(motion))
+        return false;
+    float frames = (float)motion->frames;
+    reach->partMotion = motion;
+    reach->partFrame = frames > 0.0f ? fmodf(fmodf(current, frames) + frames, frames) : 0.0f;
+    reach->partBone = part->bone;
+    return true;
+}
+
 // Puts the model of a character in the pose of the sampled motion that the program plays on it at the current time
 // (ObjectMotion, e.g. the wings of the hawk of scene/01/op02). Returns false if none
 static bool ObjectMotionPose(CutscenePlayer* player, uint32_t character, CutscenePlayer_Model* model) {
@@ -301,9 +328,23 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
     const MOTN_Motion* motion = command != NULL ? CutsceneMotions_Find(player, Arg(command, 1)) : NULL;
     float frame = 0.0f;
+    Vector3 shift = Vector3Zero();
     if (motion != NULL) {
         float first = (float)Arg(command, 2), last = fminf((float)Arg(command, 3), (float)motion->frames);
-        frame = Clamp(first + player->time * AUTH_FRAME_RATE - command->frame, first, fmaxf(first, last));
+        float played = first + player->time * AUTH_FRAME_RATE - command->frame;
+        frame = Clamp(played, first, fmaxf(first, last));
+        // The frames drawn between the last frame of a motion and the next command, which plays it again from the same
+        // frame (a walk repeated by the commands, e.g. Ryo in the cutscene 5 of scene/03/dxms): the start of the next
+        // repeat, moved by what the hips go forward in one, instead of a stop at every repeat (30 frames per second in
+        // the files, 60 in the views)
+        float period = last - first + 1.0f;
+        const AUTH_Command* next = NextPoseCommand(player, command);
+        if (played > last && played < last + 1.0f && next != NULL && Arg(next, 1) == Arg(command, 1) &&
+            Arg(next, 2) == Arg(command, 2) && Arg(next, 3) == Arg(command, 3) && (float)next->frame == (float)command->frame + period &&
+            last - period >= 0.0f) {
+            frame = played - period;
+            shift = Vector3Subtract(MT5Pose_HipsPosition(motion, last), MT5Pose_HipsPosition(motion, last - period));
+        }
     }
     // A motion that the program plays after the last one of the commands (e.g. the walk of the dog DOG_ in the
     // cutscene 5 of scene/03/dxms, which has no command), looped
@@ -314,12 +355,14 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         const MOTN_Motion* programMotion = CutsceneMotions_Find(player, played);
         if (programMotion != NULL && programMotion->frames > 0) {
             motion = programMotion;
+            shift = Vector3Zero();
             float frames = (float)motion->frames;
             frame = fmodf(fmodf(current, frames) + frames, frames);
         }
     }
     MT5Pose_Reach reach;
     bool reaching = motion != NULL && ProgramReach(player, index, &reach);
+    reaching = (motion != NULL && model->body && ProgramPartMotion(player, index, &reach)) || reaching;
     float saved[2][8];
     if (motion != NULL && model->body)
         ShapeHands(player, index, model, saved);
@@ -327,6 +370,13 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         motion, frame, reaching ? &reach : NULL, model->pose);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
+    if (model->posed && (shift.x != 0.0f || shift.y != 0.0f || shift.z != 0.0f)) {
+        for (uint32_t i = 0; i < model->model.mesh.nodeCount; i++) {
+            model->pose[i].m12 += shift.x;
+            model->pose[i].m13 += shift.y;
+            model->pose[i].m14 += shift.z;
+        }
+    }
     if (motion == NULL)
         model->posed = ObjectMotionPose(player, character->idValue, model);
     model->programPosed = !model->posed && ProgramPose(player, character->idValue, model);
@@ -417,10 +467,13 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // The node of a body to which a bone of the skeleton of the game is attached (SCNCutscene_Attach.node): the bones of the
 // skeletons of the persons, from the hips (bone 0), are the torso (1 to 3), the head (4 to 6), the arms of the −Z side
 // (7 to 12, the hand) and +Z side (13 to 18), and the legs, so the bones 11 and 12 are the left hand (0xFFBE) and 17 and
-// 18 the right hand (0xFFBF). -1 for the others, and for the models that aren't bodies: the character itself
+// 18 the right hand (0xFFBF), and the torso (0x01) for 1 to 3 (e.g. the bag ABAG on the back of Ryo, bone 2, in
+// scene/03/dxms). -1 for the others, and for the models that aren't bodies: the character itself
 static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone) {
     if (!model->body)
         return -1;
+    if (bone >= 1 && bone <= 3)
+        return model->bodyNodes.torso;
     if (bone == 11 || bone == 12)
         return model->bodyNodes.arms[0][3];
     if (bone == 17 || bone == 18)

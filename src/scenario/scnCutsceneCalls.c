@@ -478,6 +478,37 @@ static void PlayMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     c->ok &= GROWARRAY_PUSH(cutscene->playMotions, cutscene->playMotionCount, 8, motion);
 }
 
+// A call that plays a motion on a part of the body of a character (PartMotion) or that stops it (PartMotionStop), with
+// the character, the motion and the bone known. False if it doesn't tell them
+bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part) {
+    if (call->count < 1 || !VM_Known(call, 0))
+        return false;
+    *part = (SCNCutscene_PartMotion) { frame, call->address, call->values[0], 0, 0, 0.0f, 0, false };
+    if (call->id == SCNGAME_PART_MOTION_STOP)
+        return true;
+    if (call->count < 4 || !VM_Known(call, 1) || !VM_Known(call, 3) || call->values[1] == 0)
+        return false;
+    part->motion = call->values[1] & 0xFFFF;
+    part->bone = call->values[3] & 0xFFFF;
+    float first = VM_Known(call, 2) ? Bytes_FloatFromBits(call->values[2]) : 0.0f;
+    part->first = isfinite(first) && first > 0.0f ? first : 0.0f;
+    return true;
+}
+
+// Unless the same motion already plays there: the game doesn't play it again (0x0C10D700)
+void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part) {
+    SCNCutscene* cutscene = c->cutscene;
+    const SCNCutscene_PartMotion* last = NULL;
+    for (uint32_t i = 0; i < cutscene->partMotionCount; i++) {
+        if (cutscene->partMotions[i].character == part->character)
+            last = &cutscene->partMotions[i];
+    }
+    if (part->motion != 0 && last != NULL && last->motion == part->motion && last->bone == part->bone &&
+        last->first == part->first)
+        return;
+    c->ok &= GROWARRAY_PUSH(cutscene->partMotions, cutscene->partMotionCount, 8, *part);
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -716,7 +747,7 @@ void CutsceneCalls_AddSnapshotCharacters(Context* c, const VM_Snapshot* snapshot
     }
 }
 
-static void AddAttach(Context* c, const SCNCutscene_Attach* attach) {
+void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach) {
     SCNCutscene* cutscene = c->cutscene;
     c->ok &= GROWARRAY_PUSH(cutscene->attaches, cutscene->attachCount, 16, *attach);
 }
@@ -753,16 +784,16 @@ static void ReachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
     c->ok &= GROWARRAY_PUSH(cutscene->reaches, cutscene->reachCount, 16, reach);
 }
 
-// Attach and Detach: the vectors of Attach, relative to the node
-static void AttachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+// Attach and Detach: the vectors of Attach, relative to the node. False if the call doesn't tell the characters
+bool CutsceneCalls_ReadAttach(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Attach* attach) {
     if (!VM_Known(call, 0))
-        return;
-    SCNCutscene_Attach attach = { frame, call->address, call->values[0], 0, 0, { 0 }, { 0 }, 0 };
+        return false;
+    *attach = (SCNCutscene_Attach) { frame, call->address, call->values[0], 0, 0, { 0 }, { 0 }, 0, false };
     if (call->id == SCNGAME_ATTACH) {
         if (call->count < 5 || !VM_Known(call, 1) || !VM_Known(call, 2) || call->values[1] == 0)
-            return;
-        attach.parent = call->values[1];
-        attach.node = (uint16_t)call->values[2];
+            return false;
+        attach->parent = call->values[1];
+        attach->node = (uint16_t)call->values[2];
         for (int a = 0; a < 2; a++) {
             uint8_t bytes[12];
             uint32_t known = 0;
@@ -771,12 +802,18 @@ static void AttachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memor
             for (int v = 0; v < 3; v++) {
                 if (((known >> (v * 4)) & 0xF) != 0xF)
                     continue;
-                memcpy(a == 0 ? (void*)&attach.position[v] : (void*)&attach.angles[v], bytes + v * 4, 4);
-                attach.known |= (uint8_t)(1 << (a * 3 + v));
+                memcpy(a == 0 ? (void*)&attach->position[v] : (void*)&attach->angles[v], bytes + v * 4, 4);
+                attach->known |= (uint8_t)(1 << (a * 3 + v));
             }
         }
     }
-    AddAttach(c, &attach);
+    return true;
+}
+
+static void AttachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Attach attach;
+    if (CutsceneCalls_ReadAttach(frame, call, memory, &attach))
+        CutsceneCalls_AddAttach(c, &attach);
 }
 
 // The variable pushed as an argument of a call just before it (0: the last push), -1 if it isn't one
@@ -1049,6 +1086,13 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_MOTION_SPEED:
         PlayMotionCall(c, frame, call);
         break;
+    case SCNGAME_PART_MOTION:
+    case SCNGAME_PART_MOTION_STOP: {
+        SCNCutscene_PartMotion part;
+        if (CutsceneCalls_ReadPartMotion(frame, call, &part))
+            CutsceneCalls_AddPartMotion(c, &part);
+        break;
+    }
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);
         break;

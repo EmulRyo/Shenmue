@@ -48,6 +48,11 @@
 #define SCNGAME_MAP_DISPLAY         0x098   // (slot, 1 / 0): shows or hides a MAP model
 #define SCNGAME_EYES                0x099   // (character, mode, &point or frames, frames)
 #define SCNGAME_ARRAY_ACCESS        0x09A   // (array, operation, index[, value])
+#define SCNGAME_PART_MOTION         0x0A1   // (character, motion, first frame, bone ID, flags): a motion of the MOTN
+                                            // banks on the bones from a bone of the skeleton over the motion of the body
+                                            // (e.g. 13, the arm of the +Z side: the hand of Ryo on the strap of his bag
+                                            // in scene/03/dxms)
+#define SCNGAME_PART_MOTION_STOP    0x0A2   // (character)
 #define SCNGAME_ACTIVE              0x0A8   // (character, 1 wakes, 0 puts to sleep)
 #define SCNGAME_MAP_POSITION        0x0AE   // (slot, &position, angle): moves and turns a MAP model
 #define SCNGAME_SCROLL              0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free,

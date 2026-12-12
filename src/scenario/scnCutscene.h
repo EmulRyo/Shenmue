@@ -129,7 +129,8 @@
 // one before (Cutscene with its slot), the calls of that one (run for the frames of its AUTH file, as the game plays
 // it) change the state there, and its frames pass; the calls of the path change it too. The hands, sounds and banks
 // that the state has at the call are given at the frame 0, before the calls of the cutscene, marked as carried, with
-// the frames that have passed since their call (before): a hand motion or a music sequence goes on from there. The waits
+// the frames that have passed since their call (before): a hand motion or a music sequence goes on from there. So are
+// the characters attached to another one (the bag that Ryo carries on his back in scene/03/dxms). The waits
 // of the path between the cutscenes aren't counted, nor what the threads started by the earlier cutscenes do after them
 
 #define SCNCUTSCENE_SOUND_SLOTS 8
@@ -216,6 +217,7 @@ typedef struct {
     uint32_t    position[3]; // Bits of the floats
     int32_t     angles[3];  // 0x10000 = 360°
     uint8_t     known;      // Bit i: position[i] is known, bit 3 + i: angles[i] (an unknown value is 0)
+    bool        carried;    // Attached before the cutscene, at the frame 0
 } SCNCutscene_Attach;
 
 // A Reach with SCNCUTSCENE_REACH_WORLD: the bone of the skeleton of the character (11 the hand of the −Z side, 17 the
@@ -361,6 +363,19 @@ typedef struct {
     float       speed;      // Frames of the motion per frame of the cutscene
 } SCNCutscene_PlayMotion;
 
+// A call that plays a motion on the bones from a bone of the skeleton, over the motion of the body (PartMotion), or that
+// stops it (PartMotionStop, motion 0)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    motion;     // 0: stopped
+    uint32_t    bone;       // ID of the bone of the skeleton of the game (e.g. 13, the shoulder of the +Z side)
+    float       first;      // First frame of the motion
+    uint32_t    before;     // Carried: the frames from the call to the start of the cutscene
+    bool        carried;    // Played before the cutscene, at the frame 0
+} SCNCutscene_PartMotion;
+
 // A call that plays a sampled motion on a character (ObjectMotion), with its arguments known
 typedef struct {
     uint32_t    frame;
@@ -423,6 +438,8 @@ typedef struct {
     SCNCutscene_ObjectMotion* objectMotions; // In the order of the calls
     uint32_t            playMotionCount;
     SCNCutscene_PlayMotion* playMotions; // In the order of the calls
+    uint32_t            partMotionCount;
+    SCNCutscene_PartMotion* partMotions; // In the order of the calls
     uint32_t            screenCount;
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
@@ -520,6 +537,11 @@ bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character,
 // if none
 bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, float time, uint32_t* motion,
     uint32_t* start, float* current);
+// The motion that the program plays on a part of the body of a character at a time in frames (PartMotion), from the last
+// call up to it, NULL if none or stopped. current: its frame at that time (one per frame from the call, not kept within
+// the motion)
+const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
+    float* current);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change

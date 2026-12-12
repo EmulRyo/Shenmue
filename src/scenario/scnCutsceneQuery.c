@@ -187,6 +187,19 @@ bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, f
     return found;
 }
 
+const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
+    float* current) {
+    const SCNCutscene_PartMotion* last = NULL;
+    for (uint32_t i = 0; i < cutscene->partMotionCount && (float)cutscene->partMotions[i].frame <= time; i++) {
+        if (cutscene->partMotions[i].character == character)
+            last = &cutscene->partMotions[i];
+    }
+    if (last == NULL || last->motion == 0)
+        return NULL;
+    *current = last->first + (float)last->before + (time - (float)last->frame);
+    return last;
+}
+
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state) {
     if (!cutscene->mapFollowed || setup == NULL)
         return false;

@@ -35,15 +35,30 @@ typedef struct {
 bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body);
 // Whether the motion can pose a body: a keyframe or raw motion of a person, or a keyframe motion of a dog or a cat
 bool MT5Pose_CanPose(const MOTN_Motion* motion);
+// Position of the hips at a frame of a motion that can pose a body, in the space of the character (0 if it has none)
+Vector3 MT5Pose_HipsPosition(const MOTN_Motion* motion, float frame);
 // World matrix of each node of the body (mesh->nodeCount of them) at a frame of the motion. Returns false if the motion
 // can't pose it
 bool MT5Pose_Compute(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame, Matrix* world);
-// Points that the hands reach instead of the targets of the motion, in the space of the character
+// The bones of the skeleton of the game from which a second motion poses a part of the body (MT5Pose_Reach.partBone)
+#define MT5POSE_PART_TORSO          1   // The torso, the head and the arms
+#define MT5POSE_PART_HEAD           3   // The position of the head (the torso turns to it), the head and where it looks
+#define MT5POSE_PART_SHOULDER_A     7   // The arm of the −Z side, from the shoulder
+#define MT5POSE_PART_UPPER_ARM_A    8   // The arm of the −Z side, from the upper arm
+#define MT5POSE_PART_SHOULDER_B     13  // The arm of the +Z side, from the shoulder
+#define MT5POSE_PART_UPPER_ARM_B    14  // The arm of the +Z side, from the upper arm
+
+// Points that the hands reach instead of the targets of the motion, in the space of the character, and a second motion
+// that poses a part of the body instead of the motion of the body
 typedef struct {
     bool        on[2];      // For the arms of the body: −Z side, +Z side
     Vector3     targets[2];
+    const MOTN_Motion* partMotion; // NULL: none
+    float       partFrame;
+    uint32_t    partBone;   // MT5POSE_PART_*
 } MT5Pose_Reach;
-// As MT5Pose_Compute, with the hands to the points of reach (NULL for none)
+// As MT5Pose_Compute, with the hands to the points of reach and the part of the body posed by the second motion (NULL
+// for none)
 bool MT5Pose_ComputeReaching(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame,
     const MT5Pose_Reach* reach, Matrix* world);
 // Whether a sampled motion can pose the nodes of a model (objects and animals): it animates the first nodes of the

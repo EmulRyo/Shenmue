@@ -69,6 +69,10 @@ static void InitCarry(Carry* carry) {
         carry->banks[s] = -1;
     for (int h = 0; h < CARRY_HANDS; h++)
         carry->hands[h].on = carry->hands[h].last = carry->hands[h].turn = carry->hands[h].shape = -1;
+    for (int a = 0; a < CARRY_ATTACHES; a++)
+        carry->attaches[a] = -1;
+    for (int p = 0; p < CARRY_PARTS; p++)
+        carry->parts[p] = -1;
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -135,6 +139,52 @@ static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call
     if (hand.function == SCNGAME_HAND)
         entry->on = index;
     entry->last = index;
+}
+
+// An Attach or a Detach: the character stays attached to the other one, or no longer is
+static void CarryAttachCall(Context* c, Carry* carry, const SCNCutscene_Attach* call) {
+    int found = -1, empty = -1;
+    for (int a = 0; a < CARRY_ATTACHES; a++) {
+        if (carry->attaches[a] < 0)
+            empty = empty < 0 ? a : empty;
+        else if (c->poolAttaches[carry->attaches[a]].character == call->character)
+            found = a;
+    }
+    if (call->parent == 0) {
+        if (found >= 0)
+            carry->attaches[found] = -1;
+        return;
+    }
+    int slot = found >= 0 ? found : empty;
+    if (slot >= 0)
+        carry->attaches[slot] = POOL(c, poolAttaches, poolAttachCount, *call);
+}
+
+// A PartMotion or a PartMotionStop at a clock: the motion goes on, or no longer plays. The game doesn't play again the
+// motion that already plays there (0x0C10D700)
+static void CarryPartCall(Context* c, Carry* carry, const SCNCutscene_PartMotion* call, uint32_t clock) {
+    int found = -1, empty = -1;
+    for (int p = 0; p < CARRY_PARTS; p++) {
+        if (carry->parts[p] < 0)
+            empty = empty < 0 ? p : empty;
+        else if (c->poolParts[carry->parts[p]].character == call->character)
+            found = p;
+    }
+    if (call->motion == 0) {
+        if (found >= 0)
+            carry->parts[found] = -1;
+        return;
+    }
+    if (found >= 0) {
+        const SCNCutscene_PartMotion* playing = &c->poolParts[carry->parts[found]];
+        if (playing->motion == call->motion && playing->bone == call->bone && playing->first == call->first)
+            return;
+    }
+    int slot = found >= 0 ? found : empty;
+    SCNCutscene_PartMotion part = *call;
+    part.before = clock;
+    if (slot >= 0)
+        carry->parts[slot] = POOL(c, poolParts, poolPartCount, part);
 }
 
 // A music command or a command of the value of a slot, at a clock
@@ -239,6 +289,12 @@ static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
         if (played->attaches[i].parent != 0)
             CutsceneCalls_Attaches(memory, &(VM_Call) { .id = SCNGAME_ATTACH, .count = 1, .known = 1,
                 .values = { played->attaches[i].character } });
+        if (!played->attaches[i].carried)
+            CarryAttachCall(c, &carry, &played->attaches[i]);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->partMotionCount; i++) {
+        if (!played->partMotions[i].carried)
+            CarryPartCall(c, &carry, &played->partMotions[i], carry.clock + played->partMotions[i].frame);
     }
     carry.clock += frames;
     StoreCarry(memory, &carry);
@@ -276,6 +332,28 @@ void CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory) {
         Carry carry;
         CutsceneCarry_Load(memory, NULL, &carry);
         CarrySoundCall(c, &carry, &sound, carry.clock);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNGAME_ATTACH:
+    case SCNGAME_DETACH: {
+        SCNCutscene_Attach attach;
+        if (!CutsceneCalls_ReadAttach(0, call, memory, &attach))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryAttachCall(c, &carry, &attach);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNGAME_PART_MOTION:
+    case SCNGAME_PART_MOTION_STOP: {
+        SCNCutscene_PartMotion part;
+        if (!CutsceneCalls_ReadPartMotion(0, call, &part))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryPartCall(c, &carry, &part, carry.clock);
         StoreCarry(memory, &carry);
         return;
     }
@@ -338,5 +416,26 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
             hand.carried = true;
             CutsceneCalls_AddHand(c, &hand);
         }
+    }
+    for (int a = 0; a < CARRY_ATTACHES; a++) {
+        if (carry->attaches[a] < 0)
+            continue;
+        SCNCutscene_Attach attach = c->poolAttaches[carry->attaches[a]];
+        if (attach.address >= skipFrom && attach.address < skipTo)
+            continue;
+        attach.frame = 0;
+        attach.carried = true;
+        CutsceneCalls_AddAttach(c, &attach);
+    }
+    for (int p = 0; p < CARRY_PARTS; p++) {
+        if (carry->parts[p] < 0)
+            continue;
+        SCNCutscene_PartMotion part = c->poolParts[carry->parts[p]];
+        if (part.address >= skipFrom && part.address < skipTo)
+            continue;
+        part.before = carry->clock - part.before;
+        part.frame = 0;
+        part.carried = true;
+        CutsceneCalls_AddPartMotion(c, &part);
     }
 }

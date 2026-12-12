@@ -222,13 +222,14 @@ static void AddMotion(CutscenePlayer* player, uint32_t id, uint32_t last) {
 }
 
 // Decodes the motions of the motion commands, and the sampled motions that the program plays on the characters
-// (ObjectMotion) and the motions of the banks that it plays on them (PlayMotion). Several banks can have the same ID (e.g. 0x1001 in m_01114.bin and m_0114.bin of scene/01/yq14): the
+// (ObjectMotion) and the motions of the banks that it plays on them (PlayMotion) or on a part of their body
+// (PartMotion). Several banks can have the same ID (e.g. 0x1001 in m_01114.bin and m_0114.bin of scene/01/yq14): the
 // motion is the first one that lasts up to the last frame that the commands play, or else the first one found
 bool CutsceneMotions_Load(CutscenePlayer* player) {
     const AUTH_Sequence* sequence = &player->sequence;
     const SCNCutscene* program = &player->program;
-    player->motions = calloc(sequence->commandCount + program->objectMotionCount + program->playMotionCount + 1,
-        sizeof(CutscenePlayer_Motion));
+    player->motions = calloc(sequence->commandCount + program->objectMotionCount + program->playMotionCount +
+        program->partMotionCount + 1, sizeof(CutscenePlayer_Motion));
     if (player->motions == NULL)
         return false;
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
@@ -243,6 +244,10 @@ bool CutsceneMotions_Load(CutscenePlayer* player) {
     for (uint32_t i = 0; i < program->playMotionCount; i++) {
         if (program->playMotions[i].motion != 0)
             AddMotion(player, program->playMotions[i].motion, 0);
+    }
+    for (uint32_t i = 0; i < program->partMotionCount; i++) {
+        if (program->partMotions[i].motion != 0)
+            AddMotion(player, program->partMotions[i].motion, 0);
     }
     return true;
 }

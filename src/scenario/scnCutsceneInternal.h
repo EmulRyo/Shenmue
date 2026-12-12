@@ -73,19 +73,26 @@ typedef struct {
     SCNCutscene_Sound*  poolSounds;
     uint32_t            poolBankCount;
     SCNCutscene_Bank*   poolBanks;
+    uint32_t            poolAttachCount;
+    SCNCutscene_Attach* poolAttaches;
+    uint32_t            poolPartCount;
+    SCNCutscene_PartMotion* poolParts;
     bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
     bool                startMap;   // Found from a function of the program: the state of the map is that of its start
                                     // (SCNCutscene_Scene.mapStart) until the path sets it
 } Context;
 
 // What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
-// the cutscenes played), the last music and volume commands, the bank of each slot, and the last calls for each hand.
-// The calls are in the pools of the context (their before: the clock at the call)
+// the cutscenes played), the last music and volume commands, the bank of each slot, the last calls for each hand, the
+// characters attached to another one and the motions played on a part of their body. The calls are in the pools of the
+// context (their before: the clock at the call)
 #define CARRY_OFFSET    0x1800
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
 #define CARRY_SOUNDS    24
 #define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
+#define CARRY_ATTACHES  8
+#define CARRY_PARTS     4
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -105,6 +112,8 @@ typedef struct {
     int32_t     sounds[CARRY_SOUNDS];   // The oldest first
     int32_t     banks[CARRY_BANKS];     // Of the slots, and the streamed music
     CarryHand   hands[CARRY_HANDS];
+    int32_t     attaches[CARRY_ATTACHES]; // Index in the pool of the Attach of each attached character, -1 if none
+    int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
 } Carry;
 
 _Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
@@ -115,6 +124,10 @@ uint32_t CutsceneCalls_ReadWord(VM_Memory* memory, uint32_t address, bool* known
 void CutsceneCalls_WriteWord(VM_Memory* memory, uint32_t address, uint32_t value, bool known);
 uint32_t CutsceneCalls_CharacterEntry(VM_Memory* memory, uint32_t character, bool create);
 void CutsceneCalls_Attaches(VM_Memory* memory, const VM_Call* call);
+bool CutsceneCalls_ReadAttach(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Attach* attach);
+void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach);
+bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part);
+void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part);
 void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory);
 void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound);
 void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank);
