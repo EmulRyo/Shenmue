@@ -30,6 +30,12 @@ void        SND_SynthStop(SND_Synth* synth);
 uint32_t    SND_SynthSamplePosition(const SND_Synth* synth);
 void        SND_SynthSeekSample(SND_Synth* synth, uint32_t frame);
 void        SND_SynthSetSampleLoop(SND_Synth* synth, bool loop);
+// The volume of the bank in its slot of the sound driver (0 to 127, 127 at first), which scales the level of each voice as
+// the volume of its channel does: it lowers the loud notes by more decibels than the quiet ones
+void        SND_SynthSetVolume(SND_Synth* synth, int volume);
+// The volume (0 to 127) and the pan (0 left to 127 right, 64 center) of a music channel, like its MIDI controllers 7 and
+// 10. Playing a sequence sets them back to those of the bank
+void        SND_SynthSetChannel(SND_Synth* synth, int channel, int volume, int pan);
 // Renders frames of interleaved stereo samples
 void        SND_SynthRender(SND_Synth* synth, int16_t* output, uint32_t frames);
 // True while the sequence or the sample plays, or while voices sound

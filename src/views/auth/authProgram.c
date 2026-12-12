@@ -298,7 +298,8 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
     Properties_Int(properties, "Calls", item->count);
     if (item->kind == PROGRAM_SOUND) {
         const SCNCutscene_Sound* sound = &program->sounds[item->first];
-        Properties_Text(properties, "Function", TextFormat("SoundCommand (0x%03X)", SCNGAME_SOUND));
+        Properties_Text(properties, "Function", sound->ambient ? TextFormat("AmbientControl (0x%03X)", SCNGAME_AMBIENT_CONTROL) :
+            TextFormat("SoundCommand (0x%03X)", SCNGAME_SOUND));
         Properties_Hex(properties, "Command", sound->command);
         if (IsSlotCommand(sound)) {
             uint32_t operation = SlotOperation(sound);

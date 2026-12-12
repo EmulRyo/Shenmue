@@ -23,6 +23,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->objectMotionCount = 0;
     cutscene->playMotionCount = 0;
     cutscene->partMotionCount = 0;
+    cutscene->sourceCount = 0;
     cutscene->screenCount = 0;
     cutscene->mapCallCount = 0;
 }
@@ -203,6 +204,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         free(context.poolBanks);
         free(context.poolAttaches);
         free(context.poolParts);
+        free(context.poolSources);
         return context.ok;
     }
     cutscene->found = true;
@@ -255,6 +257,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     free(context.poolBanks);
     free(context.poolAttaches);
     free(context.poolParts);
+    free(context.poolSources);
     if (!ok || !context.ok) {
         SCNCutscene_Free(cutscene);
         return false;
@@ -280,6 +283,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->objectMotions);
     free(cutscene->playMotions);
     free(cutscene->partMotions);
+    free(cutscene->sources);
     free(cutscene->screens);
     free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));

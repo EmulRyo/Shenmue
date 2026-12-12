@@ -309,6 +309,7 @@ typedef struct {
     uint32_t    slot;       // Arguments 1 and 2
     uint32_t    value;
     uint8_t     known;      // Bit 0: slot is known, bit 1: value
+    bool        ambient;    // Given by AmbientControl (0x18A) instead of SoundCommand: its channels follow the sources
     bool        carried;    // From before the cutscene (music, volume and fades of the slots), at the frame 0
     uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Sound;
@@ -323,6 +324,42 @@ typedef struct {
     bool        carried;    // Loaded before the cutscene, at the frame 0
     uint32_t    before;     // Then the frames since the call
 } SCNCutscene_Bank;
+
+// A source of the ambient sound (AmbientSource, 0x18B), as a call leaves it. The ambient sound (amb021.snd in all the
+// maps that use it) is a music sequence with a sound in each channel (the birds, the insects, the traffic, the rain...)
+// and their volume at 0: the game (0x0C17BFF8) sets every frame the volume and the pan of the channel source - 1, by
+// the distance and the direction of its place from the camera, the hour and the weather
+#define SCNCUTSCENE_SOURCES         16
+#define SCNCUTSCENE_SOURCE_HOURS    34      // Factors of the volume, one per half hour from 7:00; the last one at night
+#define SCNCUTSCENE_SOURCE_CLOUDS   1       // Weather of a source: quieter with clouds
+#define SCNCUTSCENE_SOURCE_DRY      2       // Quieter with clouds, and more with rain or snow
+#define SCNCUTSCENE_SOURCE_RAIN     3       // Louder with the rain
+
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    source;     // 1 to SCNCUTSCENE_SOURCES
+    bool        active;     // It sounds (false after a stop)
+    bool        centered;   // Not panned, if its volume is 1
+    float       position[3];
+    float       fullDistance; // Full volume up to this distance, then down to 0 at fullDistance + range
+    float       range;
+    float       volume;     // Below 1, the sound is panned (and muffled behind the camera, not done here)
+    uint32_t    weather;    // SCNCUTSCENE_SOURCE_CLOUDS..., 0 for none
+    float       hours[SCNCUTSCENE_SOURCE_HOURS];
+} SCNCutscene_Source;
+
+// What the ambient sound is heard from: the camera (its position and the direction it looks to, in x and z), the hour
+// and the levels of the weather (0 to 1)
+typedef struct {
+    float       position[3];
+    float       forward[3];
+    int         hour;
+    int         minute;
+    float       clouds;
+    float       rain;
+    float       snow;
+} SCNCutscene_Listener;
 
 // A call that shakes the camera, with its arguments known
 typedef struct {
@@ -440,6 +477,8 @@ typedef struct {
     SCNCutscene_PlayMotion* playMotions; // In the order of the calls
     uint32_t            partMotionCount;
     SCNCutscene_PartMotion* partMotions; // In the order of the calls
+    uint32_t            sourceCount;
+    SCNCutscene_Source* sources;    // In the order of the calls (those before the cutscene at the frame 0)
     uint32_t            screenCount;
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
@@ -537,6 +576,10 @@ bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character,
 // if none
 bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, float time, uint32_t* motion,
     uint32_t* start, float* current);
+// The volume (0 to 127) and the pan (-40 left to 40 right, in 64ths of 90 degrees) that the game gives to the channel of
+// each source of the ambient sound at a frame, heard from listener
+void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCutscene_Listener* listener,
+    int volumes[SCNCUTSCENE_SOURCES], int pans[SCNCUTSCENE_SOURCES]);
 // The motion that the program plays on a part of the body of a character at a time in frames (PartMotion), from the last
 // call up to it, NULL if none or stopped. current: its frame at that time (one per frame from the call, not kept within
 // the motion)

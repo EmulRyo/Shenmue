@@ -7,6 +7,7 @@
 #include "app/style.h"
 #include "core/log.h"
 #include "formats/sound/snd.h"
+#include "audio/audioOutput.h"
 #include "audio/sndSynth.h"
 #include "shell/shellUi.h"
 #include "ui/properties.h"
@@ -204,8 +205,7 @@ bool SNDView_Open(const char* filepath) {
         return false;
 
     SNDView_Close();
-    if (!IsAudioDeviceReady())
-        InitAudioDevice();
+    AudioOutput_Open();
     snprintf(g_player.path, sizeof(g_player.path), "%s", filepath);
     g_player.bank = bank;
     g_player.loopEnabled = true;

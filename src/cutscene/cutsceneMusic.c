@@ -4,6 +4,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <raylib.h>
+#include "audio/audioOutput.h"
 #include "audio/sndSynth.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
@@ -13,6 +14,7 @@
 #include "formats/sound/snd.h"
 #include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutsceneSounds.h"
+#include "render/scene3D.h"
 
 #define CUTSCENEMUSIC_MAX_BANKS     128     // Banks named by the program of a map (77 at most)
 #define CUTSCENEMUSIC_NAME_SIZE     32
@@ -43,6 +45,7 @@ typedef struct {
     AudioStream stream;
     int         sequence;       // Played, -1 if none
     float       start;          // Time of the command that plays it
+    bool        ambient;        // Its channels follow the sources of the ambient sound
     bool        streaming;
     int16_t*    ahead;          // The next buffer of the stream, of CUTSCENEMUSIC_BUFFER stereo frames
     uint32_t    aheadFrames;    // Rendered of it
@@ -86,6 +89,11 @@ struct CutsceneMusic_State {
 // The music played, and the state that CutsceneMusic_Load fills in a thread instead of it (CutsceneMusic_SetLoading)
 static CutsceneMusic_State g_played;
 static THREAD_LOCAL CutsceneMusic_State* g_loading;
+
+// What the ambient sound is heard from (CutsceneMusic_SetListener)
+static const AUTH_Curve* g_camera;
+static SCNCutscene_Listener g_listener;
+
 static CutsceneMusic_State* MusicState(void) {
     return g_loading != NULL ? g_loading : &g_played;
 }
@@ -242,6 +250,8 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
     }
     command->track = bank >= 0 ? TrackOf(bank, slot) : -1;
     command->sequence = bank >= 0 ? MusicSequence(bank, music->command) : -1;
+    if (command->track >= 0)
+        g_music.tracks[command->track].ambient = music->ambient;
     g_music.info.found += command->track >= 0;
     if (bank < 0)
         Log_Warning("[CutsceneMusic_Load]: The bank of the music 0x%X of the frame %u isn't known\n", music->command, music->frame);
@@ -313,8 +323,7 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
         FindMusic(sceneFolder, map, keys, keyCount, i);
     }
     FreeUnusedBanks();
-    if (!IsAudioDeviceReady())
-        InitAudioDevice();
+    AudioOutput_Open();
     SetAudioStreamBufferSizeDefault(CUTSCENEMUSIC_BUFFER);
     for (uint32_t i = 0; i < g_music.trackCount; i++) {
         MusicTrack* track = &g_music.tracks[i];
@@ -499,17 +508,6 @@ static float SlotVolume(const SCNCutscene* program, int slot, float time) {
     return volume;
 }
 
-// The gain of a volume, as the sound driver scales the level of the voices with the volume of their channel: a level
-// (0 to 254) multiplied by the volume × 2 / 256, then attenuated by 0.375 dB per 2 steps below 255 (see the SND page of
-// the wiki); the full volume is the reference
-static float Gain(float volume) {
-    if (volume <= 0.0f)
-        return 0.0f;
-    float level = 254.0f * volume * 2.0f / 256.0f;
-    float full = 254.0f * CUTSCENEMUSIC_FULL_VOLUME * 2.0f / 256.0f;
-    return powf(10.0f, -0.375f * (full - level) / 2.0f / 20.0f);
-}
-
 // The sequence that a track plays at a time and the time of its command: the last music command of the track up to the
 // time, unless a music command of another track of its slot, or the load of a bank in its slot, comes after it. -1 if
 // none
@@ -534,6 +532,42 @@ static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, fl
     return sequence;
 }
 
+void CutsceneMusic_SetListener(const AUTH_Curve* camera, const SCNCutscene_Listener* listener) {
+    g_camera = camera;
+    if (listener != NULL)
+        g_listener = *listener;
+}
+
+// Renders frames of the sequence of a track, with the volume of its slot at the time of the frames rendered, which are
+// played later. The channels of the ambient sound follow their sources, as they are heard from the camera at that time
+static void Render(MusicTrack* track, int16_t* output, uint32_t frames) {
+    while (frames > 0) {
+        uint32_t count = frames > CUTSCENEMUSIC_AHEAD ? CUTSCENEMUSIC_AHEAD : frames;
+        float time = track->start + SND_SynthTime(track->synth) / 1000.0f;
+        SND_SynthSetVolume(track->synth, (int)roundf(SlotVolume(g_music.program, track->slot, time)));
+        if (track->ambient) {
+            int volumes[SCNCUTSCENE_SOURCES] = { 0 }, pans[SCNCUTSCENE_SOURCES] = { 0 };
+            if (g_camera != NULL) {
+                time = fmaxf(time, 0.0f);
+                Camera3D camera = Scene3D_CurveCamera(g_camera, time, SCENE3D_FOVY);
+                SCNCutscene_Listener listener = g_listener;
+                listener.position[0] = camera.position.x;
+                listener.position[1] = camera.position.y;
+                listener.position[2] = camera.position.z;
+                listener.forward[0] = camera.target.x - camera.position.x;
+                listener.forward[1] = camera.target.y - camera.position.y;
+                listener.forward[2] = camera.target.z - camera.position.z;
+                SCNCutscene_SourcesAt(g_music.program, time * AUTH_FRAME_RATE, &listener, volumes, pans);
+            }
+            for (int c = 0; c < SCNCUTSCENE_SOURCES; c++)
+                SND_SynthSetChannel(track->synth, c, volumes[c], 64 + pans[c]);
+        }
+        SND_SynthRender(track->synth, output, count);
+        output += count * 2;
+        frames -= count;
+    }
+}
+
 // Starts a sequence of a track at a time after the start of the sequence: the sequence is skipped up to
 // CUTSCENEMUSIC_RENDERED seconds before it (without its notes), then rendered and dropped (the notes held from before are
 // missing)
@@ -552,7 +586,7 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
     uint64_t skip = (uint64_t)(fminf(fmaxf(offset, 0.0f), CUTSCENEMUSIC_RENDERED) * SND_SYNTH_RATE);
     while (skip > 0 && SND_SynthIsPlaying(track->synth)) {
         uint32_t frames = skip < CUTSCENEMUSIC_BUFFER ? (uint32_t)skip : CUTSCENEMUSIC_BUFFER;
-        SND_SynthRender(track->synth, g_music.buffer, frames);
+        Render(track, g_music.buffer, frames);
         skip -= frames;
     }
 }
@@ -561,7 +595,7 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
 static void RenderAhead(MusicTrack* track, uint32_t frames) {
     uint32_t left = CUTSCENEMUSIC_BUFFER - track->aheadFrames;
     frames = frames < left ? frames : left;
-    SND_SynthRender(track->synth, track->ahead + track->aheadFrames * 2, frames);
+    Render(track, track->ahead + track->aheadFrames * 2, frames);
     track->aheadFrames += frames;
 }
 
@@ -631,7 +665,6 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped) {
         }
         if (track->sequence < 0)
             continue;
-        SetAudioStreamVolume(track->stream, Gain(SlotVolume(g_music.program, track->slot, time)));
         for (int b = 0; b < 2 && IsAudioStreamProcessed(track->stream); b++) {
             RenderAhead(track, CUTSCENEMUSIC_BUFFER);
             UpdateAudioStream(track->stream, track->ahead, CUTSCENEMUSIC_BUFFER);

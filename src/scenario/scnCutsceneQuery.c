@@ -187,6 +187,63 @@ bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, f
     return found;
 }
 
+#define SOURCE_FIRST_HALF_HOUR  14      // The first factor of the hours is for 7:00
+#define SOURCE_FULL_VOLUME      127.0f
+#define SOURCE_QUIET_VOLUME     50.0f   // The quieter sounds are silent
+#define SOURCE_MAX_PAN          40
+
+// As 0x0C17BFF8 in 1ST_READ.BIN (PAL)
+static float SourceVolume(const SCNCutscene_Source* source, const SCNCutscene_Listener* listener) {
+    float x = source->position[0] - listener->position[0], z = source->position[2] - listener->position[2];
+    float distance = sqrtf(x * x + z * z), volume;
+    if (distance > source->fullDistance + source->range)
+        volume = 0.0f;
+    else if (distance < source->fullDistance || source->range <= 0.0f)
+        volume = SOURCE_FULL_VOLUME;
+    else
+        volume = SOURCE_FULL_VOLUME / source->range * (source->range - distance + source->fullDistance);
+    // Between the factors of the two half hours
+    int half = listener->hour * 2 + (listener->minute >= 30 ? 1 : 0) - SOURCE_FIRST_HALF_HOUR;
+    if (half < 0)
+        half = SCNCUTSCENE_SOURCE_HOURS - 1;
+    int next = half + 1 < SCNCUTSCENE_SOURCE_HOURS ? half + 1 : SCNCUTSCENE_SOURCE_HOURS - 1;
+    float between = (float)(listener->minute % 30) / 30.0f;
+    volume *= source->hours[half] + (source->hours[next] - source->hours[half]) * between;
+    if (volume <= 0.0f)
+        return 0.0f;
+    if (source->weather == SCNCUTSCENE_SOURCE_CLOUDS)
+        volume -= volume * listener->clouds;
+    else if (source->weather == SCNCUTSCENE_SOURCE_DRY) {
+        float wet = fmaxf(listener->rain, listener->snow);
+        volume -= volume * (wet > 0.01f ? wet + 1.0f : listener->clouds) * 0.45f;
+    } else if (source->weather == SCNCUTSCENE_SOURCE_RAIN)
+        volume = fminf(volume * listener->rain + 32.0f, SOURCE_FULL_VOLUME);
+    return volume < SOURCE_QUIET_VOLUME ? 0.0f : fminf(volume, SOURCE_FULL_VOLUME);
+}
+
+// As 0x0C17BF40: the angle from the direction of the camera, the same in front of it and behind
+static int SourcePan(const SCNCutscene_Source* source, const SCNCutscene_Listener* listener) {
+    if (source->centered && source->volume >= 1.0f)
+        return 0;
+    float x = source->position[0] - listener->position[0], z = source->position[2] - listener->position[2];
+    float ahead = x * listener->forward[0] + z * listener->forward[2];
+    float right = z * listener->forward[0] - x * listener->forward[2];
+    int pan = (int)(atan2f(right, fabsf(ahead)) * 64.0f / 1.57079633f);
+    return pan > SOURCE_MAX_PAN ? SOURCE_MAX_PAN : pan < -SOURCE_MAX_PAN ? -SOURCE_MAX_PAN : pan;
+}
+
+void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCutscene_Listener* listener,
+    int volumes[SCNCUTSCENE_SOURCES], int pans[SCNCUTSCENE_SOURCES]) {
+    const SCNCutscene_Source* sources[SCNCUTSCENE_SOURCES] = { NULL };
+    for (uint32_t i = 0; i < cutscene->sourceCount && (float)cutscene->sources[i].frame <= time; i++)
+        sources[cutscene->sources[i].source - 1] = &cutscene->sources[i];
+    for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
+        bool active = sources[s] != NULL && sources[s]->active;
+        volumes[s] = active ? (int)SourceVolume(sources[s], listener) : 0;
+        pans[s] = active ? SourcePan(sources[s], listener) : 0;
+    }
+}
+
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
     float* current) {
     const SCNCutscene_PartMotion* last = NULL;

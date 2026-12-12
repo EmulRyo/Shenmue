@@ -13,6 +13,7 @@
 #include "app/fileOpen.h"
 #include "app/headless.h"
 #include "app/thumbnails.h"
+#include "audio/audioOutput.h"
 #include "shell/shell.h"
 #include "shell/windowFrame.h"
 #include "views/views.h"
@@ -127,7 +128,7 @@ bool Headless_Start(const char* scriptPath, const char* pipeName) {
     FrameTime_SetFixed(1.0f / 60.0f);
     Dialog_SetHeadless();
     // The views open the audio device when they need it: it is opened now, muted, so nothing is heard
-    InitAudioDevice();
+    AudioOutput_Open();
     if (IsAudioDeviceReady())
         SetMasterVolume(0.0f);
     return true;

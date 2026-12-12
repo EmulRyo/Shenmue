@@ -212,7 +212,7 @@ The AICA plays a sample at 44100 Hz × 2^(`semitones` / 12), where `semitones` =
 
 The levels of the AICA (`DISDL`, `IMXL`, `EFSDL`) go from 0 (off) to 15 (0 dB), 3 dB per step. The pan (`DIPAN`, `EFPAN`) attenuates one side by 3 dB per step of bits 0-3 (15: off): the left side when bit 4 is clear, the right side when it is set. 0 and `10` are the center, `0F` is right only and `1F` left only.
 
-The velocity, the volume of the channel and its expression set the total level of the AICA (`TL`), which attenuates by 0.375 dB per step. The sound driver of the game (`sound/aicadrv.bin`) takes the value of the velocity in the [curve](#section-2-curves) of the layer (0 to 254) and scales it successively by `velocityLevel` of the split, the volume and the expression (0 to 127 each: `level` = `level` × `scale` × 2 / 256, plus 1 when the result is not 0). Then `TL` = (255 − `level`) / 2, or 255 (silence) when the level is 0. So the full velocity and volume give 0 dB, a velocity of 64 about −10 dB, and a volume of 64 about −24 dB.
+The velocity, the volume of the channel and its expression set the total level of the AICA (`TL`), which attenuates by 0.375 dB per step. The sound driver of the game (`sound/aicadrv.bin`) takes the value of the velocity in the [curve](#section-2-curves) of the layer (0 to 254) and scales it successively by `velocityLevel` of the split, the volume and the expression (0 to 127 each: `level` = `level` × `scale` × 2 / 256, plus 1 when the result is not 0). Then `TL` = (255 − `level`) / 2, or 255 (silence) when the level is 0. So the full velocity and volume give 0 dB, a velocity of 64 about −10 dB, and a volume of 64 about −24 dB. The volume of the bank in its slot (the [sound command](MAPINFO#sound-commands) `0x4A0`) is another factor of the same product, not an attenuation of the mix: as the level is in decibels, it lowers the loud notes more than the quiet ones (a volume of 96 takes 12 dB from a level of 254, but 6 dB from a level of 127). The driver starts with the master volume of the AICA (`MVOL`) at 15, 0 dB.
 
 When the split sets its pan and its layer has a `panPattern`, each note takes the next pan of a pattern of the sound driver, starting again after the last one (16 values, or before `FF`):
 
@@ -342,8 +342,8 @@ The settings of the DSP of the AICA, always 0xC28 bytes. The values are stored a
 | 0x004  | 0x24  | uint16[18]    | `outputs` | Level (`EFSDL`, bits 8-11) and pan (`EFPAN`, bits 0-4) of the 16 outputs of the DSP (`EFREG`), then of the 2 external inputs. Usually `0F00` (level 15, center) |
 | 0x028  | 0x200 | uint32[128]   | `coef`    | Coefficient of each step of the program: a 13-bit signed value in bits 3-15 (e.g. `7FF8`) |
 | 0x228  | 0x100 | uint32[64]    | `madrs`   | Addresses in the delay memory (16-bit values). Only the first 32 can be used by the program |
-| 0x328  | 0x800 | uint32[128][4] | `mpro`   | Program: 128 steps of 4 words of 16 bits, see below              |
-| 0xB28  | 0x100 | uint8[256]    | `unknown` | Always 0                                                         |
+| 0x328  | 0x100 | uint8[256]    | `padding` | Always 0: the gap of the registers of the chip between `madrs` (`3200`) and the program (`3400`) |
+| 0x428  | 0x800 | uint32[128][4] | `mpro`   | Program: 128 steps of 4 words of 16 bits, see below              |
 
 A step of the program is an instruction of the AICA in 4 words of 16 bits:
 
@@ -374,7 +374,7 @@ A step of the program is an instruction of the AICA in 4 words of 16 bits:
 | 3    | 8     | `ADREB` | Add `ADRS_REG` to the address                                        |
 | 3    | 7     | `NXADR` | Add 1 to the address                                                 |
 
-There are only two different programs in the 754 files. Both are a stereo reverb of 100 steps (28 delay addresses): they read the mixed voices of input 0 and write the outputs 0 and 1. In 523 files the outputs 0 and 1 are `0F1F` and `0F0F` (left and right), in 66 files `0F0F` and `0F1F`, and in 155 files all the outputs are `0F00`.
+There are only two different programs in the 754 files. Both are a stereo reverb of 84 steps (28 delay addresses): they read the mixed voices of input 0 and write the outputs 0 and 1. In 523 files the outputs 0 and 1 are `0F1F` and `0F0F` (left and right), in 66 files `0F0F` and `0F1F`, and in 155 files all the outputs are `0F00`.
 
 ## Section 7: Sample table
 

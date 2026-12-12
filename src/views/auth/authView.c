@@ -9,6 +9,7 @@
 #include <raymath.h>
 #include "app/style.h"
 #include "app/settings.h"
+#include "audio/audioOutput.h"
 #include "core/log.h"
 #include "core/growArray.h"
 #include "app/gameDB.h"
@@ -667,8 +668,7 @@ static void PrepareNextCutscene(void) {
         return;
     CancelNext();
     // The sounds are loaded in the thread with the audio device ready
-    if (!IsAudioDeviceReady())
-        InitAudioDevice();
+    AudioOutput_Open();
     g_next.cutscene = next;
     snprintf(g_next.path, sizeof(g_next.path), "%s", g_auth.player.path);
     g_next.map = MAPINFOView_Scene();
@@ -870,6 +870,25 @@ void AUTHView_Toolbar(void) {
     Toolbar_Disable(false);
 }
 
+// The ambient sound of the map is heard from the camera of the cutscene, at the hour and with the weather of the map
+static void SetListener(void) {
+    SCNCutscene_Listener listener = { .hour = 10 };
+    MapScene* scene = MAPINFOView_Scene();
+    if (scene != NULL && scene->options->dateSet) {
+        listener.hour = scene->options->gameDate.hour;
+        listener.minute = scene->options->gameDate.minute;
+        SCNMap_State state;
+        SCNWeather weather;
+        if (g_auth.player.program.sourceCount > 0 && MapSceneDate_Weather(scene, AUTHView_MapState(&state) ? &state : NULL,
+            CutscenePlayer_Frame(&g_auth.player), &weather)) {
+            listener.clouds = weather.levels[SCNMAP_CLOUDS];
+            listener.rain = weather.levels[SCNMAP_RAIN];
+            listener.snow = weather.levels[SCNMAP_SNOW];
+        }
+    }
+    CutsceneMusic_SetListener(g_auth.player.sequence.camera, &listener);
+}
+
 static void UpdateInput(Rectangle scene) {
     FreeCamera_KeepFly(&g_auth.camera, g_options.fly);
     if (!g_options.cutsceneCamera)
@@ -890,6 +909,7 @@ static void UpdateInput(Rectangle scene) {
             }
         }
     }
+    SetListener();
     CutsceneSounds_Update(g_auth.player.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
     g_auth.jumped = false;
 }

@@ -92,6 +92,7 @@ struct SND_Synth {
     const SND_Bank* bank;
     Voice           voices[SND_SYNTH_VOICES];
     Channel         channels[CHANNEL_COUNT];
+    uint8_t         volume;             // Of the bank in its slot
     Sequencer       sequencer;
     uint64_t        time;
     uint32_t        age;

@@ -5,6 +5,9 @@
 #include <string.h>
 #include <raylib.h>
 #include <raymath.h>
+#include "audio/audioLimiter.h"
+#include "audio/audioOutput.h"
+#include "audio/sndSynth.h"
 #include "core/fileSystem.h"
 #include "core/path.h"
 #include "formats/archive/afs.h"
@@ -12,6 +15,7 @@
 #include "formats/animation/motn.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
+#include "render/scene3D.h"
 #include "core/thread.h"
 #include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutscenePlayer.h"
@@ -32,7 +36,7 @@ static bool OpenWindow(void) {
     InitWindow(160, 90, "ShenmueTests");
     // The sounds and the music of the cutscenes open the audio device when they need it: it is opened now, muted,
     // so the tests are never heard
-    InitAudioDevice();
+    AudioOutput_Open();
     if (IsAudioDeviceReady())
         SetMasterVolume(0.0f);
     return IsWindowReady();
@@ -947,6 +951,136 @@ static void CheckChain(const TestContext* context) {
     free(next);
 }
 
+// The loudest sample that a synthesizer renders in some seconds
+static int RenderPeak(SND_Synth* synth, float seconds) {
+    int16_t buffer[2048];
+    int peak = 0;
+    for (int b = 0; b < (int)(seconds * SND_SYNTH_RATE / 1024.0f); b++) {
+        SND_SynthRender(synth, buffer, 1024);
+        for (int i = 0; i < 2048; i++)
+            peak = abs(buffer[i]) > peak ? abs(buffer[i]) : peak;
+    }
+    return peak;
+}
+
+// The reverb of the DSP of the sound banks: it starts silent, goes on when the music stops and dies away. tsm009.snd
+// sounds mostly through it. The volume of the slot lowers the music
+static void CheckReverb(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/sound/tsm009.snd", context->content);
+    static SND_Bank bank;
+    if (!SND_Load(path, &bank)) {
+        CHECK(false, "tsm009.snd: loaded");
+        return;
+    }
+    SND_Synth* synth = SND_SynthCreate(&bank);
+    if (synth != NULL) {
+        int silent = RenderPeak(synth, 2.0f);
+        SND_SynthPlaySequence(synth, 0);
+        int music = RenderPeak(synth, 10.0f);
+        SND_SynthStop(synth);
+        int tail = RenderPeak(synth, 0.2f);
+        RenderPeak(synth, 10.0f);
+        int end = RenderPeak(synth, 1.0f);
+        SND_SynthSetVolume(synth, 64);
+        SND_SynthPlaySequence(synth, 0);
+        int low = RenderPeak(synth, 10.0f);
+        Test_Info("tsm009.snd: peak %d before, %d playing, %d stopped, %d at the end, %d at the volume 64", silent, music, tail,
+            end, low);
+        CHECK(silent <= 8, "tsm009.snd: silent before it plays (%d)", silent);
+        CHECK(tail > 100, "tsm009.snd: reverb after the music (%d)", tail);
+        CHECK(end <= 8, "tsm009.snd: the reverb dies away (%d)", end);
+        CHECK(low > 0 && low < music / 2, "tsm009.snd: quieter with the volume of the slot (%d, %d at the full one)", low, music);
+        SND_SynthDestroy(synth);
+    }
+    SND_Free(&bank);
+}
+
+// The limiter of the output raises the quiet sounds and keeps the peaks of the loud ones: the gains of a tone of 440 Hz
+// measured in the effect of Microsoft that the PC version uses
+static void CheckLimiter(void) {
+    static const struct {
+        float level, gain;  // dB
+    } TONES[] = { { -60.0f, 26.02f }, { -36.0f, 18.67f }, { -18.0f, 11.01f }, { -6.0f, 5.74f }, { 6.0f, -6.0f } };
+    enum { RATE = 48000 };
+    float* samples = malloc(RATE * 2 * 2 * sizeof(float));
+    for (int t = 0; samples != NULL && t < (int)(sizeof(TONES) / sizeof(TONES[0])); t++) {
+        AudioLimiter* limiter = AudioLimiter_Create(RATE);
+        if (limiter == NULL)
+            break;
+        float level = powf(10.0f, TONES[t].level / 20.0f);
+        for (int i = 0; i < RATE * 2; i++)
+            samples[i * 2] = samples[i * 2 + 1] = level * (float)sin(i * 2.0 * PI * 440.0 / RATE);
+        AudioLimiter_Process(limiter, samples, RATE * 2);
+        double sum = 0.0;
+        for (int i = RATE * 2; i < RATE * 4; i++)
+            sum += samples[i] * samples[i];
+        float gain = (float)(10.0 * log10(sum / RATE)) - TONES[t].level;
+        CHECK(fabsf(gain - TONES[t].gain) < 0.05f, "Limiter: %.2f dB at %.0f dB, expected %.2f", gain, TONES[t].level,
+            TONES[t].gain);
+        AudioLimiter_Destroy(limiter);
+    }
+    free(samples);
+}
+
+// The ambient sound of scene/03/dxms (AmbientControl and AmbientSource, the birds of amb021.snd) sounds in its cutscene 0
+// next to the music (tsm009.snd), although the program starts both before it. Each source sounds by its distance to the
+// camera, its hours and the weather: the birds sing by day, and not in the rain
+static void CheckAmbientSound(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/dxms/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 0, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 0, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "dxms cutscene 0: opened");
+        return;
+    }
+    const SCNCutscene* program = &player.program;
+    bool ambient = false, music = false;
+    for (uint32_t s = 0; s < program->soundCount; s++) {
+        ambient |= program->sounds[s].ambient && program->sounds[s].command == 0x5DA8;
+        music |= program->sounds[s].command == 0x1BA8;
+    }
+    CHECK(ambient && music, "dxms cutscene 0: ambient sound 0x5DA8 and music 0x1BA8");
+    CHECK(program->sourceCount == 13, "dxms cutscene 0: %u sources of the ambient sound, expected 13", program->sourceCount);
+
+    static const struct { int hour; float rain; const char* name; } listeners[] = {
+        { 10, 0.0f, "10:00" }, { 10, 1.0f, "10:00 in the rain" }, { 22, 0.0f, "22:00" } };
+    uint32_t sounding[3] = { 0 };
+    for (uint32_t l = 0; l < 3; l++)
+        for (float time = 0.0f; time < player.sequence.duration / AUTH_FRAME_RATE; time += 5.0f) {
+            Camera3D camera = Scene3D_CurveCamera(player.sequence.camera, time, SCENE3D_FOVY);
+            SCNCutscene_Listener listener = { .position = { camera.position.x, camera.position.y, camera.position.z },
+                .forward = { camera.target.x - camera.position.x, 0.0f, camera.target.z - camera.position.z },
+                .hour = listeners[l].hour, .clouds = listeners[l].rain, .rain = listeners[l].rain };
+            int volumes[SCNCUTSCENE_SOURCES], pans[SCNCUTSCENE_SOURCES];
+            SCNCutscene_SourcesAt(program, time * AUTH_FRAME_RATE, &listener, volumes, pans);
+            char text[256] = "";
+            for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
+                sounding[l] += volumes[s] > 0;
+                if (volumes[s] > 0)
+                    snprintf(text + strlen(text), sizeof(text) - strlen(text), " %d:%d(%d)", s + 1, volumes[s], pans[s]);
+            }
+            Test_Info("dxms cutscene 0 at %s, %.0f s:%s", listeners[l].name, time, text);
+        }
+    CHECK(sounding[0] > 0, "dxms cutscene 0: ambient sound by day");
+
+    CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "dxms", &player.sequence, program);
+    CutsceneMusic_Info info;
+    CutsceneMusic_GetInfo(&info);
+    if (IsAudioDeviceReady())
+        CHECK(info.music == 2 && info.found == 2, "dxms cutscene 0: %u of %u music found, expected 2", info.found, info.music);
+    SCNCutscene_Listener listener = { .hour = 10 };
+    CutsceneMusic_SetListener(player.sequence.camera, &listener);
+    for (float time = 0.0f; time <= 1.0f; time += 1.0f / 60.0f)
+        CutsceneSounds_Update(time, true, time == 0.0f);
+    CutsceneMusic_SetListener(NULL, NULL);
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&player);
+}
+
 // A cutscene that the program of scene/01/d000 loads (the file name and package of its SD_SEQUENCE reference): the
 // characters that the program places in it (placed, count of them) have their model, and those that it attaches to a
 // character of the cutscene stay near it
@@ -1379,6 +1513,9 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);
     CheckAnimalMotions(context, "scene/01/djaz/m_mobj.bin", "stream/humans.afs/DOGA.pks", "", 18);
     CheckChain(context);
+    CheckLimiter();
+    CheckReverb(context);
+    CheckAmbientSound(context);
     CheckCloth(context, 19);
     CheckCloth(context, 8);
     CheckJacket(context);

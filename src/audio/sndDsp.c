@@ -86,6 +86,9 @@ static DSP_Step DecodeStep(const SND_DSP* program, int index) {
 }
 
 void DSP_Init(DSP* dsp, const SND_DSP* program) {
+    // The delay memory starts silent: in its 16-bit floats, the bits of the 0 aren't the value 0
+    for (int i = 0; i <= DSP_RAM_MASK; i++)
+        dsp->ram[i] = DSP_Pack(0);
     dsp->stepCount = 0;
     for (int step = 0; step < DSP_STEPS; step++) {
         if (program->mpro[step][0] | program->mpro[step][1] | program->mpro[step][2] | program->mpro[step][3])

@@ -222,6 +222,8 @@ The functions with a known meaning (*probably*: inferred from the values passed 
 | `0x176` | Weather        | 346    | 2, 4 to 7 | The weather of the game ([WEATHER](WEATHER)), the operation in argument 0: 12 returns the `events` of the `FCAS` chunk of the current date with argument 1 equal to 0, whether one of their bits 0 to 3 is set with 2 to 5, and whether the day has no event with 1; 11 returns the low byte of the `FCAS` entry of a date (arguments 1 to 3: year, month, day). 1 makes the levels of the [rain and the snow](#rain-and-snow) follow the date of the game (argument 1: 0) or stop following it (1), 2 follows it again in a number of frames (argument 2), 3 returns whether it is not followed, and 13 overrides a level (arguments 1 to 4: kind, back to the date, frames, value). The operations 4 to 10 take a date (arguments 1 to 5: year, month, day, hour, minute): 4 to 7 return the curves of the rain, the snowfall, the clouds and the fourth curve, 8 and 9 the direction and the strength of the wind, and 10 returns 3 if it snows, 2 if it rains, 1 if there are clouds and 0 otherwise |
 | `0x178` | WeatherArea    | 76     | 1 | The objects of the particles of the [rain and the snow](#rain-and-snow), the operation in argument 0: 1 and 8 create one around the camera (argument 1: a number, `0x4000` or 8192), 6 one in a fixed box (center x, y, z, then the full sides), 7 deletes the one of argument 1 (returned by 1, 6 and 8), 9 deletes the first object, 10 takes it out of the module and 11 puts it back; 13 (argument 1: 0 or 1) stops or lets the module lower the number of particles when the frames are too long, and 14 stops or lets it change the sky with the weather |
 | `0x179` | RainSnow       | 288    | 1 to 11 | The particles of the [rain and the snow](#rain-and-snow), the operation in argument 0: for the rain 2 (a float) and 3 add and remove its layers, 4 sets its level at once, 5 in a number of frames, 6 returns it, 7 sets its color, 9 two floats (*probably* the width and the length of the drops); 11 to 18 the same for the snowfall (16 the color, 18 the size), 20 to 27 for the ripples; 36 and 37 set the velocity and its random part (two vectors) of the rain and the snowfall; 38 and 43 set the two volumes without particles (4 points x, z, then the bottom and the top), 39 and 44 give a table of such volumes for each (pointer, number), 40 and 45 delete it, 41 and 46 enable or disable it (0 or 1), 42 and 47 one of its entries (index, 0 or 1) |
+| `0x18A` | AmbientControl | 141    | 2 | Plays and controls the [ambient sound](#ambient-sound) of the map, the operation in argument 0 |
+| `0x18B` | AmbientSource  | 607    | 8 | Sets a source of the [ambient sound](#ambient-sound) (argument 0, 1 to 16): its position, distances, hours and weather |
 | `0x193` | LoadingScreen  | 387    | 2 | *Probably* the loading screen (its code uses `LOADNUM.GZ`, `LSCN` and the `sprite` folder): argument 0 equal to 1 shows it, 0 and 2 another operation, with a map ID in argument 1 for 2 |
 | `0x1A3` | MapModelOpacity | 1 | 2 | The opacity of the MAP model of the slot of argument 0 (see `0x098`, MapModelDisplay): the float of argument 1, limited to 1.0, stored at `0x58` of the 0x60 bytes of the slot. Its only call is in `scene/02/toki`, called frame after frame in the cutscene of `seqdata0.bin`: `map.mt5` (slot 0) fades out from the frame 1800 to 1900, MapModelDisplay hides it at 1900 and shows it at 2520, and it fades in from 2521 to 2580 |
 
@@ -275,12 +277,47 @@ Some packages hold a character that the program chooses at run time: a function 
 | `xxA9`, `xxAB` | `0x1D04A9`, `0x805AB` | Plays an effect sequence, in the same way (the sound IDs of the [AUTH](AUTH#sound-bank) files) |
 | `0x4A0`   | `0x4A0` (2, 110) | Volume of the bank of the slot, 0 to 127. A debug function of the programs changes it with the pad and shows `Volume = %3d` |
 | `0xAA0`   | `0xAA0` (2, 30) | Fades out the bank of the slot in the number of frames of the value: the programs give it with the fades of the screen of the same length (`0x02E` with 60 and `0xAA0` with 60) |
-| `0x9A0`   | `0x9A0` (1, 40) | Unknown, given with `0xAA0` (and in the [SNDD](#sndd--sound-banks) chunk) |
+| `0x9A0`   | `0x9A0` (1, 40) | Fades in the next music of the slot, with the same table of rates as `0xAA0`: given before the command that plays it (and in the [SNDD](#sndd--sound-banks) chunk) |
 | Other `xxA0` | `0x11A0` (4, ±10) | Unknown settings of the slot (bits 8 to 15): the game takes 1 to 7, 9, 0x0A, 0x10, 0x11, 0x1B, 0x28, 0x29 and 0x30, with the value in bits 16 to 22 (none for 2 and 3, the value plus 64 for 5 to 7 and 0x11, 0 to 15 for 0x1B, the value minus 1 for 0x28 to 0x30) and the slot in bits 24 to 27 |
 | `0x00A0` with a value | `0x1200A0` (2, 0) | Unknown: the word is sent as it is, with the slot in bits 24 to 27. A program sends `0x1200A0` every 3 frames in a loop |
 | `xxB0`, `xxA5` to `xxA7` | | Other commands, not given by the programs |
 
 Most music banks (113 of the 191 names of SND files with music sequences: `bgm*.snd`, `fre*.snd`, `tsm*.snd`, `rim*.snd`, `ykm*.snd`) have their music, usually a single sequence, in the group `0x3FA8`: `0x3FA8` plays the music of the bank loaded in the slot 2, which the programs load before (e.g. `bgm127.snd` in `scene/01/betd`, loaded with the voices of its cutscene, `bgm117.snd` in `scene/03/mfsy`). The ambient sounds `amb023.snd`, `amb024.snd`, `amb027.snd`, `amb028.snd`, `amb042.snd`, `amb043.snd` and `amb049.snd` share the group `0x5EA8`. The other music banks have their own group (`0x4AA8` `bgm068.snd`, `0x25A8` `bgm013.snd`, `0x15A8` `bgm001.snd`, `0x64A8` `bgm067.snd`...). The slots of the banks are usually 0 for `system1.snd`, 1 and 3 for the ambient sounds, 2 for the music (`SELECT`, the music chosen by the game, or a `bgm*.snd` bank), 4 for the effects of the scene (`f1dobuit.snd`, `a1_busno.snd`...) and 5 for `battle_1.snd`.
+
+#### Ambient sound
+
+The sounds of the surroundings (birds, dogs, traffic, the rain...) are a music sequence that never stops, `0x5DA8` of `amb021.snd`, loaded in the slot 1. Its parts are in the channels 0 to 13 with the volume 0 in the bank: each channel is a sound that comes from a place of the map, its source, and the game sets its volume and its pan every frame. The programs set the sources with `0x18B` and then play the sequence with `0x18A` (`0`, `0x5DA8`), not with `0x06C`. There are 607 calls to `0x18B` in 35 maps and 141 to `0x18A` in 57. A map can have several sets of sources: the function at `0x1000` of `scene/03/dxms` chooses one of four by the date and the hour.
+
+`0x18B` (AmbientSource, code at `0x0C16BB56` and `0x0C17C426` of `1ST_READ.BIN` PAL) fills an entry of a table of 16 (0x2C bytes each, pointer at `0x0C226734`, tag `AMB1`):
+
+| Argument | Type     | Name     | Description |
+|----------|----------|----------|-------------|
+| 0        | uint32   | source   | 1 to 16: the channel of the sequence plus 1 |
+| 1        | uint32   | centered | 1 = without pan (if the volume is 1.0) |
+| 2        | pointer  | position | 3 floats: the place of the sound. Only x and z are used |
+| 3        | float    | near     | The sound has its full volume up to this distance (1.5 to 100) |
+| 4        | float    | range    | From there the volume goes down, to 0 at near + range (3 to 170) |
+| 5        | float    | volume   | 1.0, 0.9, 0.8 or 0.7. It doesn't change the volume: below 1.0 the sound is filtered (MIDI controller 2) when its source is behind the camera |
+| 6        | uint32   | weather  | 0 = any weather (447 calls), 1 = quieter with the clouds (none), 2 = quieter with the clouds and the rain (107), 3 = the rain itself (53, always the source 15) |
+| 7        | pointer  | hours    | 34 floats, 0.0 to 1.0: a factor of the volume for each half hour from 7:00 to 23:30 |
+
+`0x18A` (AmbientControl, code at `0x0C16BAC8`) takes the operation in argument 0:
+
+| Operation | Calls | Description |
+|-----------|-------|-------------|
+| 0         | 82    | Plays the sequence of argument 1 (always `0x5DA8`), after a fade in of 25 (`0x9A0`) in the slot 1; the 16 channels start at the volume 0 and follow their sources from the next frame |
+| 1         | 28    | Plays the sequence of argument 1 (always `0x5EA8`, the group of `amb023.snd`, `amb024.snd`...) after a fade in of 50: *probably* the noise of the people in a place, as the volume of the channels 1 to 3 of the slot 3 depends on the number of characters near (`0x0C17C500`) |
+| 2         | 26    | Stops the source of argument 1, or all of them over 16 (17 in 21 calls) |
+| 3         | 5     | Sounds the source of argument 1 again, if it was set |
+
+The volume of a source (0 to 127) is calculated every frame at `0x0C17BFF8`:
+
+- The distance is taken on the ground (x and z) from the camera, or from Ryo while the player controls him: 127 up to *near*, then linear down to 0 at *near* + *range*.
+- It is multiplied by the factor of the hour, interpolated between its half hour and the next one. The hours before 7:00 use the last factor.
+- With the weather 1, it loses the level of the clouds (`v -= v * clouds`). With 2, `v -= v * 0.45 * k`, where `k` is 1 plus the [level of the rain or the snow](#levels) if it is over 0.01, or else the level of the clouds. With 3, `v = v * rain + 32`, up to 127.
+- A volume under 50 is silent.
+
+The pan is the angle between the direction of the camera and the source, 64 for 90°, limited to 40 to each side; a source behind the camera sounds at the same side as in front of it (`0x0C17BF40`).
 
 #### Streamed music
 
@@ -866,7 +903,7 @@ A list of commands that end with a 0. The commands load the [SND](SND) sound ban
 | 0       | 4    | —         | End of the list |
 | 1       | 24   | `uint32 slot`, `char[16] name` | Loads the bank `name` (`bgm087.snd`, `amb028.snd`, `f1tomato.snd`...) in `slot`. `FREE` empties the slot, and `SELECT` is found twice |
 | 2       | 16   | `uint32 command`, `uint32 slot`, `uint32 value` | *Probably* plays the music of the map: the first argument always has `0xA8` in its low byte (`0x3FA8` in 83 of 91 commands), as the [sound commands](#sound-commands) that play a music sequence; the third one is 80 to 127 (*probably* the volume of the slot, as `0x4A0`) |
-| 3       | 16   | `uint32 command`, `uint32 slot`, `uint32 value` | Unknown. The first argument is always `0x9A0`, the [sound command](#sound-commands) of the slot also given by the programs; the third one is 15 or 30 |
+| 3       | 16   | `uint32 command`, `uint32 slot`, `uint32 value` | The fade in of the music of the slot: the first argument is always `0x9A0`, the [sound command](#sound-commands) also given by the programs; the third one is 15 or 30 |
 
 5 files (`scene/01/d000`, `scene/02/mksg`, `scene/03/ms08`...) also have blocks that start with `0xFFFFFFFF`, contain values and `0xFFFFFFFE`, and are not understood.
 

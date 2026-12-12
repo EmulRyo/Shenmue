@@ -73,6 +73,8 @@ static void InitCarry(Carry* carry) {
         carry->attaches[a] = -1;
     for (int p = 0; p < CARRY_PARTS; p++)
         carry->parts[p] = -1;
+    for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
+        carry->sources[s] = -1;
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -212,6 +214,10 @@ static void CarryBankCall(Context* c, Carry* carry, const SCNCutscene_Bank* call
         carry->banks[bank.slot] = index;
 }
 
+static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* call) {
+    carry->sources[call->source - 1] = POOL(c, poolSources, poolSourceCount, *call);
+}
+
 // What a cutscene played before leaves: its calls change the carried state, the state of the map and the characters,
 // and its frames pass
 static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
@@ -296,6 +302,9 @@ static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
         if (!played->partMotions[i].carried)
             CarryPartCall(c, &carry, &played->partMotions[i], carry.clock + played->partMotions[i].frame);
     }
+    // Those carried to it are the same as here
+    for (uint32_t i = 0; played != NULL && i < played->sourceCount; i++)
+        CarrySourceCall(c, &carry, &played->sources[i]);
     carry.clock += frames;
     StoreCarry(memory, &carry);
 }
@@ -371,6 +380,23 @@ void CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory) {
         StoreCarry(memory, &carry);
         return;
     }
+    case SCNGAME_AMBIENT_CONTROL:
+    case SCNGAME_AMBIENT_SOURCE: {
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        SCNCutscene_Sound sounds[2];
+        uint32_t count = CutsceneCalls_AmbientSounds(0, call, sounds);
+        for (uint32_t i = 0; i < count; i++)
+            CarrySoundCall(c, &carry, &sounds[i], carry.clock);
+        for (uint32_t s = 1; s <= SCNCUTSCENE_SOURCES; s++) {
+            int32_t index = carry.sources[s - 1];
+            SCNCutscene_Source source;
+            if (CutsceneCalls_ReadSource(0, call, memory, s, index >= 0 ? &c->poolSources[index] : NULL, &source))
+                CarrySourceCall(c, &carry, &source);
+        }
+        StoreCarry(memory, &carry);
+        return;
+    }
     default:
         return;
     }
@@ -437,5 +463,14 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         part.frame = 0;
         part.carried = true;
         CutsceneCalls_AddPartMotion(c, &part);
+    }
+    for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
+        if (carry->sources[s] < 0)
+            continue;
+        SCNCutscene_Source source = c->poolSources[carry->sources[s]];
+        if (source.address >= skipFrom && source.address < skipTo)
+            continue;
+        source.frame = 0;
+        CutsceneCalls_AddSource(c, &source);
     }
 }

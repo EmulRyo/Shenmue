@@ -6,7 +6,6 @@
 #include "audio/sndSynthInternal.h"
 
 #define CONTROL_PERIOD      32      // Samples between the updates of the pitch, the LFO and the levels
-#define MASTER_GAIN         0.6f
 #define FADE_MS             5.0f    // Fade out of the voices that reach a loop that would hold them forever
 #define PI                  3.14159265f
 
@@ -344,6 +343,8 @@ static void UpdateVoiceControl(SND_Synth* synth, Voice* voice) {
         UpdateFilterEnvelope(voice);
 
     int level = ScaleLevel(ScaleLevel(voice->velocityLevel, channel->volume), channel->expression);
+    if (synth->volume < 127)
+        level = ScaleLevel(level, synth->volume);
     float gain = voice->baseGain * TotalLevelGain(synth, level);
     if (voice->ampDepth > 0.0f)
         gain *= powf(10.0f, -voice->ampDepth * (LfoWave(voice->ampWave, voice->lfoPhase) + 1.0f) * 0.5f / 20.0f);
@@ -478,8 +479,8 @@ void SND_SynthRender(SND_Synth* synth, int16_t* output, uint32_t frames) {
         else
             memset(synth->dsp.mixs, 0, sizeof(synth->dsp.mixs));
 
-        output[f * 2] = Clip16(left * MASTER_GAIN);
-        output[f * 2 + 1] = Clip16(right * MASTER_GAIN);
+        output[f * 2] = Clip16(left);
+        output[f * 2 + 1] = Clip16(right);
         synth->time++;
     }
 }
@@ -491,6 +492,7 @@ SND_Synth* SND_SynthCreate(const SND_Bank* bank) {
     if (synth == NULL)
         return NULL;
     synth->bank = bank;
+    synth->volume = 127;
     for (int i = 0; i < 1024; i++)
         synth->levelTable[i] = powf(10.0f, -(1023 - i) * (96.0f / 1024.0f) / 20.0f);
     for (int i = 0; i < 256; i++) {
@@ -556,7 +558,7 @@ void SND_SynthPlaySample(SND_Synth* synth, uint32_t index, uint32_t rate, bool l
     voice->channel = -1;
     voice->loop = loop && voice->sample->loop;
     voice->step = (double)rate / SND_SYNTH_RATE;
-    voice->baseGain = 1.0f / MASTER_GAIN; // The sample at its own level
+    voice->baseGain = 1.0f; // The sample at its own level
 }
 
 uint32_t SND_SynthSamplePosition(const SND_Synth* synth) {
@@ -586,6 +588,18 @@ bool SND_SynthIsPlaying(const SND_Synth* synth) {
             return true;
     }
     return false;
+}
+
+void SND_SynthSetVolume(SND_Synth* synth, int volume) {
+    synth->volume = (uint8_t)(volume < 0 ? 0 : volume > 127 ? 127 : volume);
+}
+
+void SND_SynthSetChannel(SND_Synth* synth, int channel, int volume, int pan) {
+    if (channel < 0 || channel >= SND_MAX_CHANNELS)
+        return;
+    synth->channels[channel].volume = (uint8_t)(volume < 0 ? 0 : volume > 127 ? 127 : volume);
+    synth->channels[channel].pan = (uint8_t)(pan < 0 ? 0 : pan > 127 ? 127 : pan);
+    synth->channels[channel].panSet = true;
 }
 
 uint32_t SND_SynthTime(const SND_Synth* synth) {

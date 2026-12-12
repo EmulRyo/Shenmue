@@ -4,6 +4,7 @@
 #include <raylib.h>
 #include <rlgl.h>
 #include "core/frameTime.h"
+#include "audio/audioOutput.h"
 #include "core/log.h"
 #include "views/views.h"
 #include "app/appActions.h"
@@ -136,8 +137,7 @@ int main(int argc, char** argv) {
     Settings_Save();
     TADBatch_Stop();
     Views_CloseAll();
-    if (IsAudioDeviceReady())
-        CloseAudioDevice();
+    AudioOutput_Close();
     Shell_Shutdown();
     Style_Shutdown();
     CloseWindow();

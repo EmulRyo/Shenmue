@@ -5,6 +5,9 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
 add_subdirectory(src)
 add_subdirectory(vendor/raylib)
+# The mix is at the rate of the game, whatever the device has: its limiter (src/audio/audioLimiter.c) depends on it
+set(AUDIO_OUTPUT_RATE 48000)
+target_compile_definitions(raylib PRIVATE AUDIO_DEVICE_SAMPLE_RATE=${AUDIO_OUTPUT_RATE})
 add_subdirectory(vendor/nativefiledialog-extended)
 # The interface (src/shell), in C++
 set(IMGUI
@@ -44,6 +47,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src PREFIX src FILES ${SRC_ENGINE}
 set_target_properties(ShenmueEngine PROPERTIES C_STANDARD 11 FOLDER libraries)
 target_include_directories(ShenmueEngine PRIVATE vendor/cJSON)
 target_link_libraries(ShenmueEngine PUBLIC ShenmueCore)
+target_compile_definitions(ShenmueEngine PRIVATE AUDIO_OUTPUT_RATE=${AUDIO_OUTPUT_RATE})
 # The folder of Steam is in the registry
 if (WIN32)
     target_link_libraries(ShenmueEngine PUBLIC advapi32)

@@ -387,6 +387,72 @@ static void BankCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddBank(c, &banks[i]);
 }
 
+// AmbientControl (0, command): the game fades the bank of the slot 1 in (0x9A0) and plays the command (0x0C16BAC8)
+uint32_t CutsceneCalls_AmbientSounds(uint32_t frame, const VM_Call* call, SCNCutscene_Sound sounds[2]) {
+    if (call->id != SCNGAME_AMBIENT_CONTROL || !VM_Known(call, 0) || call->values[0] != 0 || !VM_Known(call, 1))
+        return 0;
+    sounds[0] = (SCNCutscene_Sound) { frame, call->address, 0x9A0, 1, 25, 3, true };
+    sounds[1] = (SCNCutscene_Sound) { frame, call->address, call->values[1], 0, 0, 3, true };
+    return 2;
+}
+
+bool CutsceneCalls_ReadSource(uint32_t frame, const VM_Call* call, VM_Memory* memory, uint32_t source,
+    const SCNCutscene_Source* previous, SCNCutscene_Source* out) {
+    if (call->id == SCNGAME_AMBIENT_CONTROL) {
+        // (2, source) stops a source, or all of them over 16, and (3, source) sounds it again if it was set (0x0C17C312)
+        if (previous == NULL || !VM_Known(call, 0) || !VM_Known(call, 1) || (call->values[0] != 2 && call->values[0] != 3) ||
+            (call->values[1] != source && (call->values[0] != 2 || call->values[1] <= SCNCUTSCENE_SOURCES)))
+            return false;
+        *out = *previous;
+        out->frame = frame;
+        out->address = call->address;
+        out->active = call->values[0] == 3;
+        return out->active != previous->active;
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+        if (call->count < 8 || !VM_Known(call, i))
+            return false;
+    }
+    if (call->values[0] != source)
+        return false;
+    *out = (SCNCutscene_Source) { .frame = frame, .address = call->address, .source = source, .active = true,
+        .centered = call->values[1] != 0, .fullDistance = Bytes_FloatFromBits(call->values[3]),
+        .range = Bytes_FloatFromBits(call->values[4]), .volume = Bytes_FloatFromBits(call->values[5]),
+        .weather = call->values[6] };
+    uint32_t known;
+    if (!VM_ReadMemory(memory, call->values[2], sizeof(out->position), (uint8_t*)out->position, &known) || known != 0xFFF)
+        return false;
+    for (uint32_t h = 0; h < SCNCUTSCENE_SOURCE_HOURS; h++) {
+        if (!VM_ReadMemory(memory, call->values[7] + h * 4, 4, (uint8_t*)&out->hours[h], &known) || known != 0xF ||
+            !isfinite(out->hours[h]))
+            return false;
+    }
+    return isfinite(out->position[0]) && isfinite(out->position[2]) && isfinite(out->fullDistance) && isfinite(out->range) &&
+        isfinite(out->volume);
+}
+
+void CutsceneCalls_AddSource(Context* c, const SCNCutscene_Source* source) {
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->sources, cutscene->sourceCount, 16, *source);
+}
+
+static void AmbientCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Sound sounds[2];
+    for (uint32_t i = 0; i < CutsceneCalls_AmbientSounds(frame, call, sounds); i++)
+        CutsceneCalls_AddSound(c, &sounds[i]);
+    for (uint32_t s = 1; s <= SCNCUTSCENE_SOURCES; s++) {
+        const SCNCutscene* cutscene = c->cutscene;
+        const SCNCutscene_Source* previous = NULL;
+        for (uint32_t i = 0; i < cutscene->sourceCount; i++) {
+            if (cutscene->sources[i].source == s)
+                previous = &cutscene->sources[i];
+        }
+        SCNCutscene_Source source;
+        if (CutsceneCalls_ReadSource(frame, call, memory, s, previous, &source))
+            CutsceneCalls_AddSource(c, &source);
+    }
+}
+
 static void AddPlace(Context* c, const SCNCutscene_Place* place) {
     SCNCutscene* cutscene = c->cutscene;
     c->ok &= GROWARRAY_PUSH(cutscene->places, cutscene->placeCount, 16, *place);
@@ -1047,6 +1113,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_SOUND_BANKS:
     case SCNGAME_STREAM:
         BankCall(c, frame, call);
+        break;
+    case SCNGAME_AMBIENT_CONTROL:
+    case SCNGAME_AMBIENT_SOURCE:
+        AmbientCall(c, frame, call, memory);
         break;
     case SCNGAME_CHARACTER_OPACITY:
     case SCNGAME_MAP_DISPLAY:

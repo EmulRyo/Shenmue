@@ -4,6 +4,7 @@
 #include <string.h>
 #include <math.h>
 #include <raylib.h>
+#include "audio/audioOutput.h"
 #include "core/log.h"
 #include "formats/sound/xwm.h"
 #include "ui/toolbar.h"
@@ -59,8 +60,7 @@ bool XWMView_Open(const char* filepath) {
         return false;
 
     XWMView_Close();
-    if (!IsAudioDeviceReady())
-        InitAudioDevice();
+    AudioOutput_Open();
     snprintf(g_player.path, sizeof(g_player.path), "%s", filepath);
     g_player.info = info;
     g_player.pcm = pcm;

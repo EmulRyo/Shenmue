@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <math.h>
 #include <raylib.h>
+#include "audio/audioOutput.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
@@ -791,8 +792,7 @@ void CutsceneSounds_Load(const char* sceneFolder, const char* mapinfo, const cha
 
     if (sceneFolder == NULL)
         return;
-    if (!IsAudioDeviceReady())
-        InitAudioDevice();
+    AudioOutput_Open();
     double start = GetTime();
     LoadVoices(sequence, sceneFolder);
     for (uint32_t i = 0; i < sequence->commandCount; i++) {

@@ -83,6 +83,11 @@
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists
 #define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot
+#define SCNGAME_AMBIENT_CONTROL     0x18A   // (0, command): plays the ambient sound, its channels following the sources
+                                            // of 0x18B; (1, command): the one of the crowd; (2 / 3, source): stops a
+                                            // source (over 16: all) or sounds it again
+#define SCNGAME_AMBIENT_SOURCE      0x18B   // (source, centered, &position, near, range, volume, weather, &hours): a
+                                            // source of the ambient sound, in a place of the map
 #define SCNGAME_WEATHER_ENABLE      0x174   // (1, 1 / 0)
 #define SCNGAME_SKY_WEATHER         0x175   // (operation, value): the sky and the light of the weather (scnSky.h)
 #define SCNGAME_WEATHER             0x176   // (1, 0 / 1): follow the date or not; (12, n): the events; (13, kind, back,

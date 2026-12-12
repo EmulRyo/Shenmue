@@ -143,6 +143,10 @@ set(SRC_ENGINE
     src/app/settings.c
     src/app/settings.h
     src/app/steamFolder.c
+    src/audio/audioLimiter.c
+    src/audio/audioLimiter.h
+    src/audio/audioOutput.c
+    src/audio/audioOutput.h
     src/audio/sndDsp.c
     src/audio/sndDsp.h
     src/audio/sndSequencer.c

@@ -282,7 +282,7 @@ static void ReadDSP(SND_Bank* bank, uint32_t section) {
         dsp->madrs[i] = (uint16_t)Bytes_ReadU32(p + 0x228 + i * 4);
     for (int i = 0; i < 128; i++) {
         for (int j = 0; j < 4; j++)
-            dsp->mpro[i][j] = (uint16_t)Bytes_ReadU32(p + 0x328 + (i * 4 + j) * 4);
+            dsp->mpro[i][j] = (uint16_t)Bytes_ReadU32(p + 0x428 + (i * 4 + j) * 4);
     }
     dsp->present = true;
 }
