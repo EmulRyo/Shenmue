@@ -37,6 +37,13 @@ static const uint8_t g_rawHinges[] = { 7, 14, 28, 34 };
 #define MOTN_SAMPLED_HEADER 12
 #define MOTN_SAMPLED_NODE   32
 
+// Attributes of a motion: after 12 bytes, entries of a kind (one byte) and its data, up to a kind 0 or 8. Size in bytes
+// of the entries of each kind (table at 0x0C2A265C of 1ST_READ.BIN); the files have no kind after the last one
+#define MOTN_ATTRIBUTES_HEADER  12
+#define MOTN_ATTRIBUTE_END      8
+#define MOTN_ATTRIBUTE_MIRRORED 0x13
+static const uint8_t g_attributeSizes[] = { 12, 4, 8, 16, 20, 12, 8, 4, 0, 16, 8, 12, 4, 4, 16, 8, 2, 8, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8 };
+
 void MOTN_Free(MOTN_Bank* bank) {
     free(bank->names);
     free(bank->offsets);
@@ -312,6 +319,18 @@ static bool ReadSampled(const uint8_t* data, size_t size, MOTN_Motion* motion) {
     return true;
 }
 
+// Whether the attributes of a motion have an entry of a kind, as the game looks for it (code at 0x0C10C460 of 1ST_READ.BIN)
+static bool HasAttribute(const MOTN_Bank* bank, uint32_t index, uint8_t kind) {
+    size_t end = Bytes_ReadU32(bank->data + 0x04); // The names, after the attributes
+    size_t pos = (size_t)Bytes_ReadU32(bank->data + MOTN_HEADER_SIZE + index * 8 + 4) + MOTN_ATTRIBUTES_HEADER;
+    while (pos < end && bank->data[pos] != 0 && bank->data[pos] != MOTN_ATTRIBUTE_END && bank->data[pos] < sizeof(g_attributeSizes)) {
+        if (bank->data[pos] == kind)
+            return true;
+        pos += g_attributeSizes[bank->data[pos]];
+    }
+    return false;
+}
+
 bool MOTN_ReadMotion(const MOTN_Bank* bank, uint32_t index, MOTN_Motion* motion) {
     memset(motion, 0, sizeof(MOTN_Motion));
     if (index >= bank->count || bank->offsets[index] == 0 || bank->offsets[index] + 4 > bank->size)
@@ -342,6 +361,7 @@ bool MOTN_ReadMotion(const MOTN_Bank* bank, uint32_t index, MOTN_Motion* motion)
         MOTN_FreeMotion(motion);
         return false;
     }
+    motion->mirrored = HasAttribute(bank, index, MOTN_ATTRIBUTE_MIRRORED);
     return true;
 }
 

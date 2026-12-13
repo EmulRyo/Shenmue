@@ -92,7 +92,7 @@ The motions are not stored in the order of the table, and two entries can share 
 
 ## Attribute block
 
-A variable-size block of 32-bit words for each motion, between the motion table and the names. Its size is the distance to the next block (the last one ends at `namesOffset`); it is a multiple of 4 and always ends with a word `0`. The meaning is unknown.
+A variable-size block of 32-bit words for each motion, between the motion table and the names. Its size is the distance to the next block (the last one ends at `namesOffset`); it is a multiple of 4 and always ends with a word `0`. After the first 12 bytes (unknown) it is a list of entries of bytes: the first byte is the kind of the entry, whose size is in a table of the game (at `0x0C2A265C` of `1ST_READ.BIN`: 4 bytes for the kind 1, 8 for 2, 20 for 4, 4 for `0x13`...). A kind 0 or 8 ends the list (code at `0x0C10C460`). The entry `0x13` marks the [mirrored motions](#mirrored-motions); the meaning of the others is unknown.
 
 - 2597 of the 3753 different blocks are 16 bytes of zeros, and 569 are `0, 0, 0, 0xFFFF0001, 0`.
 - The rest (up to 188 bytes) start with three words (often 0) followed by a list of words that looks like a stream of commands at given frames: e.g. `0x00000008`, then pairs such as `0x00120001 0x00050008` and `0x01120001 0x00050008` (same values for `0x0012` and `0x0112`, probably the left and right side), or `0x05040005 0x001B76AB`.
@@ -235,12 +235,26 @@ When a motion is changed, the game blends the two: the rotations of each bone (a
 | 0x04   | 1    | uint8    | `unknown`  | 0 or 1 |
 | 0x05   | 1    | uint8    | `children` | Number of children |
 | 0x06   | 1    | uint8    | `mirror`   | Index of the same bone of the other side, on the bones of one side; 0 otherwise |
-| 0x07   | 1    | uint8    | `unknown`  | 0 to 4 |
+| 0x07   | 1    | uint8    | `mirrorRule` | How the rotation changes in a [mirrored motion](#mirrored-motions), 0 to 4 |
 | 0x08   | 12   | float[3] | `position` | Relative to the parent: the lengths of the limbs |
 | 0x14   | 12   | int32[3] | `rest`     | Rotation at rest, around X, Y, Z (`0x10000` = 360°) |
 | 0x20   | 4    | uint32   | `children` | Address of the indices of the children (uint8 each) |
 
 A bone aimed at a position that the motion doesn't give keeps its rotation, and the joint after it its rest (e.g. the neck of the animals). With the position, the joint takes the aim, without its rest.
+
+#### Mirrored motions
+
+The game can play a motion as seen in a mirror, with the left and the right of the body swapped: a turn to the left becomes a turn to the right. The motions that programs and the game itself play are mirrored if their [attribute block](#attribute-block) has an entry `0x13`: 62 of `motion/motion.bin`, mostly those of a right side, which share the data of the left one (e.g. `AKI_AKI_WALK090_R` and `AKI_AKI_WALK090_L`, `AKI_AKI_TURN045_R` and `_L`), and a few of other files (e.g. `EXB_AKI_AKI_WALK045_R` of `scene/01/free/m_exbf.bin`). The motions of the commands of the cutscenes ignore that entry, and are mirrored if the command [says so](AUTH#commands) (code at `0x0C10D0CC` and `0x0C10D5EE`). A motion played on a part of the body has its own state, from its own attributes.
+
+Each bone with a side takes the channels of the bone of the other side (`mirror` of the [skeleton](#skeleton)), the positions change the sign of X, and the rotations change by the `mirrorRule` of the bone (table at `0x0C2A24EC`), in turns:
+
+| Rule | Bones | Rotation (x, y, z) becomes |
+|-----:|-------|----------------------------|
+| 0    | Hips and feet | (x, −y, −z) |
+| 1    | Pelvis and torso | (−x, −y − 0.5, −z) |
+| 2    | Head | (−x − 0.5, −y, z) |
+| 3    | Thighs, shoulders, upper arms and hands | (−x, −y, z) |
+| 4    | The rest | unchanged |
 
 #### Skeleton of the animals
 

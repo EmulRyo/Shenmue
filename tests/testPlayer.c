@@ -1207,6 +1207,104 @@ static void CheckPedals(const TestContext* context) {
     }
 }
 
+static Vector3 NodePosition(const Matrix* pose, int32_t node) {
+    return (Vector3) { pose[node].m12, pose[node].m13, pose[node].m14 };
+}
+
+// At the end of the cutscene 5 of scene/03/dxms, Ryo turns to his right with the turn to the left AKI_AKI_WALK090_L
+// mirrored (last argument of the command at the frame 1072), and goes on walking from where it leaves him at 1090
+static void CheckMirroredTurn(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/dxms/mapinfo.bin", context->content);
+    const char* what = "dxms cutscene 4";
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 4, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 4, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "%s: opened", what);
+        return;
+    }
+    int32_t ryo = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "AKIR") == 0 && player.characterModels[c].model >= 0)
+            ryo = (int32_t)c;
+    }
+    const CutscenePlayer_Model* model = ryo >= 0 ? &player.models[player.characterModels[ryo].model] : NULL;
+    const MOTN_Motion* turn = CutsceneMotions_Find(&player, 0x25C);
+    MOTN_Motion mirrored;
+    CHECK(model != NULL && model->body && turn != NULL, "%s: Ryo and his turn", what);
+    if (model == NULL || !model->body || turn == NULL || !MT5Pose_Mirror(turn, &mirrored)) {
+        CHECK(false, "%s: turn mirrored", what);
+        CutscenePlayer_Close(&player);
+        return;
+    }
+
+    // The body goes where it would go seen in a mirror, its left and right changed
+    const MT5Mesh* mesh = &model->model.mesh;
+    const MT5Pose_Body* body = &model->bodyNodes;
+    Matrix* straight = malloc(mesh->nodeCount * sizeof(Matrix));
+    Matrix* other = malloc(mesh->nodeCount * sizeof(Matrix));
+    float worst = 0.0f;
+    for (uint32_t frame = 0; straight != NULL && other != NULL && frame <= turn->frames; frame++) {
+        CHECK(MT5Pose_Compute(mesh, body, turn, (float)frame, straight) &&
+            MT5Pose_Compute(mesh, body, &mirrored, (float)frame, other), "%s: turn at %u", what, frame);
+        int32_t pairs[][2] = {
+            { body->torso, body->torso }, { body->head, body->head },
+            { body->legs[0][0], body->legs[1][0] }, { body->legs[0][1], body->legs[1][1] }, { body->legs[0][2], body->legs[1][2] },
+            { body->arms[0][1], body->arms[1][1] }, { body->arms[0][2], body->arms[1][2] }, { body->arms[0][3], body->arms[1][3] },
+        };
+        for (size_t i = 0; i < 2 * sizeof(pairs) / sizeof(pairs[0]); i++) {
+            const int32_t* pair = pairs[i / 2];
+            Vector3 expected = NodePosition(straight, pair[i % 2]);
+            expected.x = -expected.x;
+            worst = fmaxf(worst, Vector3Distance(expected, NodePosition(other, pair[1 - i % 2])));
+        }
+    }
+    CHECK(worst < 0.02f, "%s: joints of the turn at %.3f of their mirror image", what, worst);
+
+    // AKI_AKI_WALK090_R has the data of AKI_AKI_WALK090_L and the attribute of the motions that are played mirrored. The
+    // walk 0x2DF also has it, but the commands ignore it
+    MOTN_Bank bank;
+    MOTN_Motion right;
+    snprintf(path, sizeof(path), "%s/motion/motion.bin", context->content);
+    bool loaded = MOTN_Load(path, &bank);
+    bool read = loaded && MT5Pose_ReadMotion(&bank, (uint32_t)MOTN_FindMotion(&bank, 0x260), &right);
+    CHECK(read && right.mirrored && !turn->mirrored, "%s: attribute of the mirrored motions", what);
+    for (uint32_t frame = 0; read && straight != NULL && other != NULL && frame <= right.frames; frame++) {
+        MT5Pose_Compute(mesh, body, &right, (float)frame, straight);
+        MT5Pose_Compute(mesh, body, &mirrored, (float)frame, other);
+        CHECK(memcmp(straight, other, mesh->nodeCount * sizeof(Matrix)) == 0, "%s: turn to the right at %u", what, frame);
+    }
+    for (uint32_t i = 0; i < player.sequence.commandCount; i++) {
+        const AUTH_Command* command = &player.sequence.commands[i];
+        if (command->opcode == AUTH_COMMAND_MOTION && Arg(command, 1) == 0x2DF) {
+            const MOTN_Motion* walk = CutsceneMotions_FindOfCommand(&player, command);
+            CHECK(walk != NULL && walk->mirrored && walk != CutsceneMotions_Find(&player, 0x2DF), "%s: walk at %u", what,
+                command->frame);
+        }
+    }
+    if (read)
+        MOTN_FreeMotion(&right);
+    if (loaded)
+        MOTN_Free(&bank);
+    free(straight);
+    free(other);
+    MOTN_FreeMotion(&mirrored);
+
+    // Where his body is before and after the jump of his curves to his next walk
+    Vector3 places[2];
+    for (int i = 0; i < 2; i++) {
+        player.time = (1089.5f + i * 0.5f) / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        places[i] = Vector3Transform(NodePosition(model->pose, body->torso), CutscenePose_CharacterTransform(&player, (uint32_t)ryo));
+    }
+    float jump = Vector3Distance(places[0], places[1]);
+    CHECK(jump < 0.2f, "%s: Ryo jumps %.3f at the end of his turn", what, jump);
+    Test_Info("%s: turn mirrored within %.4f, Ryo moves %.3f at its end", what, worst, jump);
+    CutscenePlayer_Close(&player);
+}
+
 // The dog DOG_ of the cutscene 5 of scene/03/dxms walks: the program plays on it DOG_DOG_WALK3_LP (PlayMotion 0xEA05, of
 // the MOTN of xmas.pks) at 0.4 times its speed, without any motion command; its model DG1_M has no shoulders
 static void CheckWalkingDog(const TestContext* context) {
@@ -1550,6 +1648,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckHawk(context);
     CheckKitten(context);
     CheckPedals(context);
+    CheckMirroredTurn(context);
     CheckWalkingDog(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);

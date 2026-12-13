@@ -101,6 +101,8 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
     for (uint32_t i = 0; i < player->motionCount; i++) {
         if (player->motions[i].valid)
             MOTN_FreeMotion(&player->motions[i].motion);
+        if (player->motions[i].hasMirrored)
+            MOTN_FreeMotion(&player->motions[i].mirrored);
     }
     free(player->motions);
     for (uint32_t i = 0; player->characterModels != NULL && i < player->sequence.characterCount; i++)

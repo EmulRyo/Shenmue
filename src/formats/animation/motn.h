@@ -57,6 +57,8 @@ typedef struct {
     MOTN_Kind       kind;
     uint32_t        frames;     // Last frame: the keys go from 0 to frames
     uint32_t        type;       // Character type of the keyframe and raw motions
+    bool            mirrored;   // Played by the game as seen in a mirror, unless a command of a cutscene plays it (its
+                                // channels are those of the file; see MT5Pose_ReadMotion)
     uint32_t        channelCount;
     MOTN_Channel*   channels;   // Empty if the layout of the motion is not known
     MOTN_Key*       keys;

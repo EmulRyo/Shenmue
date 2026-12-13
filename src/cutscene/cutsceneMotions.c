@@ -221,6 +221,22 @@ static void AddMotion(CutscenePlayer* player, uint32_t id, uint32_t last) {
     }
 }
 
+// The decoded motion with an ID, NULL if none
+static CutscenePlayer_Motion* FindMotion(CutscenePlayer* player, uint32_t id) {
+    for (uint32_t i = 0; i < player->motionCount; i++) {
+        if (player->motions[i].id == id)
+            return player->motions[i].valid ? &player->motions[i] : NULL;
+    }
+    return NULL;
+}
+
+// Whether a motion command plays its motion mirrored, left and right swapped: bit 0 of its last argument (code at
+// 0x0C1547F6 of 1ST_READ.BIN). Only the one at the frame 1072 of the cutscene 5 of scene/03/dxms: Ryo, who has looked
+// both ways, turns to his right with AKI_AKI_WALK090_L
+static bool IsMirrored(const AUTH_Command* command) {
+    return (Arg(command, 4) & 1) != 0;
+}
+
 // Decodes the motions of the motion commands, and the sampled motions that the program plays on the characters
 // (ObjectMotion) and the motions of the banks that it plays on them (PlayMotion) or on a part of their body
 // (PartMotion). Several banks can have the same ID (e.g. 0x1001 in m_01114.bin and m_0114.bin of scene/01/yq14): the
@@ -234,8 +250,12 @@ bool CutsceneMotions_Load(CutscenePlayer* player) {
         return false;
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
         const AUTH_Command* command = &sequence->commands[i];
-        if (command->opcode == AUTH_COMMAND_MOTION)
-            AddMotion(player, Arg(command, 1), LastPlayedFrame(player, Arg(command, 1)));
+        if (command->opcode != AUTH_COMMAND_MOTION)
+            continue;
+        AddMotion(player, Arg(command, 1), LastPlayedFrame(player, Arg(command, 1)));
+        CutscenePlayer_Motion* motion = FindMotion(player, Arg(command, 1));
+        if (IsMirrored(command) && motion != NULL && !motion->hasMirrored)
+            motion->hasMirrored = MT5Pose_Mirror(&motion->motion, &motion->mirrored);
     }
     for (uint32_t i = 0; i < program->objectMotionCount; i++) {
         if (program->objectMotions[i].motion != 0)
@@ -249,13 +269,26 @@ bool CutsceneMotions_Load(CutscenePlayer* player) {
         if (program->partMotions[i].motion != 0)
             AddMotion(player, program->partMotions[i].motion, 0);
     }
+    for (uint32_t i = 0; i < player->motionCount; i++) {
+        CutscenePlayer_Motion* motion = &player->motions[i];
+        if (motion->valid && motion->motion.mirrored && !motion->hasMirrored)
+            motion->hasMirrored = MT5Pose_Mirror(&motion->motion, &motion->mirrored);
+    }
     return true;
 }
 
 const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id) {
-    for (uint32_t i = 0; i < player->motionCount; i++) {
-        if (player->motions[i].id == id)
-            return player->motions[i].valid ? &player->motions[i].motion : NULL;
-    }
-    return NULL;
+    const CutscenePlayer_Motion* motion = FindMotion(player, id);
+    if (motion == NULL)
+        return NULL;
+    return motion->motion.mirrored && motion->hasMirrored ? &motion->mirrored : &motion->motion;
+}
+
+// The commands ignore the attributes of the motion (code at 0x0C10D5EE of 1ST_READ.BIN): the walk 0x2DF of Ryo, which is
+// mirrored for the programs, isn't in the cutscenes
+const MOTN_Motion* CutsceneMotions_FindOfCommand(CutscenePlayer* player, const AUTH_Command* command) {
+    const CutscenePlayer_Motion* motion = FindMotion(player, Arg(command, 1));
+    if (motion == NULL)
+        return NULL;
+    return IsMirrored(command) && motion->hasMirrored ? &motion->mirrored : &motion->motion;
 }

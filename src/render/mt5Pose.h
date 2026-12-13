@@ -37,6 +37,13 @@ bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body);
 bool MT5Pose_CanPose(const MOTN_Motion* motion);
 // Position of the hips at a frame of a motion that can pose a body, in the space of the character (0 if it has none)
 Vector3 MT5Pose_HipsPosition(const MOTN_Motion* motion, float frame);
+// The motion of a person seen in a mirror, as the game plays it when asked to (e.g. AKI_AKI_WALK090_L, a turn to the left,
+// as one to the right). Returns false if it isn't the motion of a person or there is no memory. Free it with
+// MOTN_FreeMotion
+bool MT5Pose_Mirror(const MOTN_Motion* motion, MOTN_Motion* mirrored);
+// As MOTN_ReadMotion, with the motions that the game plays mirrored (MOTN_Motion.mirrored) already so: AKI_AKI_WALK090_R
+// has the data of AKI_AKI_WALK090_L
+bool MT5Pose_ReadMotion(const MOTN_Bank* bank, uint32_t index, MOTN_Motion* motion);
 // World matrix of each node of the body (mesh->nodeCount of them) at a frame of the motion. Returns false if the motion
 // can't pose it
 bool MT5Pose_Compute(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame, Matrix* world);

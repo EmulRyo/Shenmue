@@ -485,7 +485,7 @@ static bool AddAnimations(cJSON* root, cJSON* accessors, cJSON* views, MT5Export
     bool success = true;
     for (uint32_t m = 0; m < motions->bank->count && success; m++) {
         MOTN_Motion motion;
-        if (!MOTN_ReadMotion(motions->bank, m, &motion))
+        if (!MT5Pose_ReadMotion(motions->bank, m, &motion))
             continue;
         if (!MT5Pose_CanPose(&motion)) {
             MOTN_FreeMotion(&motion);

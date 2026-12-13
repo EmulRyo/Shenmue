@@ -263,7 +263,7 @@ static void SelectMotion(int index) {
     if (g_view.decoded)
         MOTN_FreeMotion(&g_view.motion);
     g_view.selected = index;
-    g_view.decoded = index >= 0 && MOTN_ReadMotion(&g_view.bank, (uint32_t)index, &g_view.motion);
+    g_view.decoded = index >= 0 && MT5Pose_ReadMotion(&g_view.bank, (uint32_t)index, &g_view.motion);
     g_view.frame = 0.0f;
     g_view.playing = true;
     g_view.centered = false;
@@ -570,6 +570,8 @@ static void DrawProperties(Rectangle bounds) {
             Properties_Int(properties, "Character type", motion->type);
         Properties_Int(properties, "Frames", motion->frames);
         Properties_Text(properties, "Duration", TextFormat("%.2f s", motion->frames / MOTN_FRAME_RATE));
+        if (motion->mirrored)
+            Properties_Text(properties, "Mirrored", "Left and right swapped");
         Properties_Text(properties, "Frame", TextFormat("%.1f", g_view.frame));
         if (motion->kind != MOTN_SAMPLED) {
             Properties_Int(properties, "Channels", motion->channelCount);

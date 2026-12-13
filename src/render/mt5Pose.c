@@ -317,6 +317,99 @@ Vector3 MT5Pose_HipsPosition(const MOTN_Motion* motion, float frame) {
     return FindBoneSet(motion) != NULL ? BoneValue(motion, MT5POSE_BONE_ROOT, true, frame, NULL) : Vector3Zero();
 }
 
+// Changes the angles of the rotation of a bone seen in a mirror: each one by its sign, plus an offset in turns
+typedef struct {
+    float   signs[3];
+    float   offsets[3];
+} Mirroring;
+
+// The rules of the game (table at 0x0C2A24EC of 1ST_READ.BIN and code at 0x0C103DF8): each bone of its skeletons has the
+// number of one of them, by the axis of the bone on the side of the body
+static const Mirroring g_mirrorUpright = { { 1.0f, -1.0f, -1.0f }, { 0.0f, 0.0f, 0.0f } };     // Hips and feet
+static const Mirroring g_mirrorTrunk = { { -1.0f, -1.0f, -1.0f }, { 0.0f, -0.5f, 0.0f } };     // Pelvis and torso
+static const Mirroring g_mirrorHead = { { -1.0f, -1.0f, 1.0f }, { -0.5f, 0.0f, 0.0f } };
+static const Mirroring g_mirrorLimb = { { -1.0f, -1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };        // Thighs, arms and hands
+
+// The same bone of the other side of the body, and the rule of its rotation (NULL: it stays as it is)
+static uint8_t MirrorBone(const BoneSet* set, uint8_t bone, const Mirroring** rule) {
+    *rule = NULL;
+    if (bone == MT5POSE_BONE_ROOT)
+        *rule = &g_mirrorUpright;
+    else if (bone == set->pelvis || bone == set->torso)
+        *rule = &g_mirrorTrunk;
+    else if (bone == set->head)
+        *rule = &g_mirrorHead;
+    for (int side = 0; side < 2; side++) {
+        for (int i = 0; i < 3; i++) {
+            if (bone == set->legs[side][i]) {
+                *rule = i == 2 ? &g_mirrorUpright : &g_mirrorLimb;
+                return set->legs[1 - side][i];
+            }
+        }
+        for (int i = 0; i < 4; i++) {
+            if (bone == set->arms[side][i]) {
+                *rule = &g_mirrorLimb;
+                return set->arms[1 - side][i];
+            }
+        }
+        if (bone == set->knees[side])
+            return set->knees[1 - side];
+        if (bone == set->elbows[side])
+            return set->elbows[1 - side];
+    }
+    return bone;
+}
+
+// The bones of the two sides change places, and the positions go to the other side of the body (-X)
+bool MT5Pose_Mirror(const MOTN_Motion* motion, MOTN_Motion* mirrored) {
+    const BoneSet* set = FindBoneSet(motion);
+    if (set != &g_human && set != &g_other)
+        return false;
+    uint32_t keyCount = 0;
+    for (uint32_t i = 0; i < motion->channelCount; i++)
+        keyCount += motion->channels[i].keyCount;
+    *mirrored = *motion;
+    mirrored->channels = malloc((motion->channelCount + 1) * sizeof(MOTN_Channel));
+    mirrored->keys = malloc((keyCount + 1) * sizeof(MOTN_Key));
+    if (mirrored->channels == NULL || mirrored->keys == NULL) {
+        MOTN_FreeMotion(mirrored);
+        return false;
+    }
+    MOTN_Key* keys = mirrored->keys;
+    for (uint32_t i = 0; i < motion->channelCount; i++) {
+        const MOTN_Channel* channel = &motion->channels[i];
+        const Mirroring* rule;
+        mirrored->channels[i] = *channel;
+        mirrored->channels[i].bone = MirrorBone(set, channel->bone, &rule);
+        mirrored->channels[i].keys = keys;
+        float sign = 1.0f, offset = 0.0f;
+        if (channel->axis <= MOTN_POSITION_Z)
+            sign = channel->axis == MOTN_POSITION_X ? -1.0f : 1.0f;
+        else if (rule != NULL) {
+            sign = rule->signs[channel->axis - MOTN_ROTATION_X];
+            offset = rule->offsets[channel->axis - MOTN_ROTATION_X];
+        }
+        for (uint32_t k = 0; k < channel->keyCount; k++, keys++) {
+            *keys = channel->keys[k];
+            keys->value = sign * keys->value + offset;
+            keys->in *= sign;
+            keys->out *= sign;
+        }
+    }
+    return true;
+}
+
+bool MT5Pose_ReadMotion(const MOTN_Bank* bank, uint32_t index, MOTN_Motion* motion) {
+    if (!MOTN_ReadMotion(bank, index, motion))
+        return false;
+    MOTN_Motion mirrored;
+    if (motion->mirrored && MT5Pose_Mirror(motion, &mirrored)) {
+        MOTN_FreeMotion(motion);
+        *motion = mirrored;
+    }
+    return true;
+}
+
 // Rotation of a bone, or the given one if the motion doesn't have it
 static Matrix BoneRotationOr(const MOTN_Motion* motion, uint32_t bone, float frame, Matrix rest) {
     bool found;

@@ -141,6 +141,8 @@ typedef struct {
     bool            valid;      // Found and decoded
     const char*     name;       // In its bank, NULL if not found
     MOTN_Motion     motion;
+    bool            hasMirrored; // A command plays it mirrored, or the programs do (motion.mirrored)
+    MOTN_Motion     mirrored;
 } CutscenePlayer_Motion;
 
 // The model of a character: the file of the Image of the character with its ID in the CHRT scripts of the folder of the
@@ -281,7 +283,10 @@ bool CutscenePlayer_LoadMapSequence(const char* filepath, const SD_Reference* re
 // cutsceneMotions.c: the MOTN banks and the motions that the commands play
 void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, const char* package);
 bool CutsceneMotions_Load(CutscenePlayer* player);    // Returns false on memory error
-const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id); // NULL if it wasn't found or decoded
+// A motion as the programs play it, mirrored if its attributes say so. NULL if it wasn't found or decoded
+const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id);
+// The motion of a motion command, mirrored only if the command asks for it. NULL if it wasn't found or decoded
+const MOTN_Motion* CutsceneMotions_FindOfCommand(CutscenePlayer* player, const AUTH_Command* command);
 
 // cutsceneModels.c: the models of the characters of the cutscene, and of the characters placed by the program. Return false
 // on memory error

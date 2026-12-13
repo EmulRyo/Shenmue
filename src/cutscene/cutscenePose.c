@@ -331,7 +331,7 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
     model->clothPosed = false;
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
-    const MOTN_Motion* motion = command != NULL ? CutsceneMotions_Find(player, Arg(command, 1)) : NULL;
+    const MOTN_Motion* motion = command != NULL ? CutsceneMotions_FindOfCommand(player, command) : NULL;
     float frame = 0.0f;
     Vector3 worldShift = Vector3Zero(), shift = Vector3Zero();
     if (motion != NULL) {
@@ -350,7 +350,7 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         // Ryo in the cutscenes 4 and 5 of scene/03/dxms: 1.6 cm more and 1 cm less): what the jump misses is spread over
         // the repeat before it, instead of a step of the hips at the jump. Not done by the game
         if (next != NULL && Arg(next, 1) == Arg(command, 1) && Arg(next, 2) == Arg(command, 2) &&
-            Arg(next, 3) == Arg(command, 3) && next->frame > command->frame &&
+            Arg(next, 3) == Arg(command, 3) && Arg(next, 4) == Arg(command, 4) && next->frame > command->frame &&
             (float)next->frame == (float)command->frame + last - first + 1.0f && last + 1.0f <= (float)motion->frames) {
             float boundary = (float)next->frame / AUTH_FRAME_RATE;
             Vector3 going = Vector3Transform(MT5Pose_HipsPosition(motion, last + 1.0f),
