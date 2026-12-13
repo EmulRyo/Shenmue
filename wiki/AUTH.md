@@ -53,7 +53,7 @@ The timeline of the cutscene. All offsets in this section are relative to the st
 | 0x10   | 4    | uint32 | `unknown`  | Always 1                                       |
 | 0x14   | —    | —      | commands   | Command stream, up to the end marker           |
 
-The stream is a list of 32-bit words. A word `0` is a **wait**: the next word is the frame at which the following commands run (the frames only grow). A wait to frame `0xFFFFFFFF` ends the stream, at the end of the chunk. The commands before the first wait run at frame 0, and several commands can follow the same wait.
+The stream is a list of 32-bit words. A word `0` is a **wait**: the next word is the frame at which the following commands run (the frames only grow). A wait to frame `0xFFFFFFFF` ends the stream, at the end of the chunk. The commands before the first wait run at frame 0 (in the game at the first frame drawn, 1: it counts up the frame before it runs the commands, `0x0C155598`, so the first turn of a motion of 35 frames repeated without a pause ends at 36, then at 71, 106..., e.g. the bicycles of `scene/03/dxms`), and several commands can follow the same wait.
 
 Any other word is a command header followed by its arguments:
 

@@ -1165,6 +1165,48 @@ static void CheckKitten(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The pedals of the bicycles of scene/03/dxms (the node 1 of CHA1 and CHA2) turn with the feet of their riders, who
+// repeat a turn of 35 frames: the program reads the frame of their motion (MotionFrame) to put the pedals back at their
+// start each time that it starts again. In the cutscene 2, it stops them at the frame 211 to follow another rider
+static void CheckPedals(const TestContext* context) {
+    static const struct { int32_t cutscene; const char* bicycle; const char* rider; } bicycles[] = {
+        { 1, "CHA1", "ETB1" }, { 2, "CHA1", "ETB1" }, { 3, "CHA1", "ETB4" }, { 4, "CHA1", "ETB2" }, { 4, "CHA2", "ETB5" },
+    };
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/dxms/mapinfo.bin", context->content);
+    for (int b = 0; b < (int)(sizeof(bicycles) / sizeof(bicycles[0])); b++) {
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        bool ran;
+        if (!CutscenePlayer_LoadMapCutscene(path, bicycles[b].cutscene, &sequence) ||
+            !CutscenePlayer_Open(&player, &sequence, path, bicycles[b].cutscene, NULL, NULL, NULL, NULL, &ran)) {
+            CHECK(false, "dxms cutscene %d: opened", bicycles[b].cutscene);
+            continue;
+        }
+        uint32_t bicycle, rider, turns = 0;
+        memcpy(&bicycle, bicycles[b].bicycle, sizeof(bicycle));
+        memcpy(&rider, bicycles[b].rider, sizeof(rider));
+        for (uint32_t i = 0; i < player.sequence.commandCount; i++) {
+            const AUTH_Command* command = &player.sequence.commands[i];
+            if (command->opcode != AUTH_COMMAND_MOTION || Arg(command, 0) != rider || command->frame == 0)
+                continue;
+            for (uint32_t k = 0; k < 35 && command->frame + k < player.sequence.duration; k++) {
+                if (bicycles[b].cutscene == 2 && command->frame + k == 211)
+                    continue;
+                SCNCutscene_Transform transform = { 0 };
+                bool moved = SCNCutscene_NodeAt(&player.program, bicycle, 1, command->frame + k - SCNCUTSCENE_PROGRAM_DELAY,
+                    &transform);
+                CHECK(moved && transform.rotation[0] == -1875 * (int32_t)k, "dxms cutscene %d: pedals of %s at %d at the frame %u, "
+                    "expected %d", bicycles[b].cutscene, bicycles[b].bicycle, transform.rotation[0], command->frame + k,
+                    -1875 * (int32_t)k);
+            }
+            turns++;
+        }
+        CHECK(turns > 8, "dxms cutscene %d: %u turns of the pedals of %s", bicycles[b].cutscene, turns, bicycles[b].bicycle);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The dog DOG_ of the cutscene 5 of scene/03/dxms walks: the program plays on it DOG_DOG_WALK3_LP (PlayMotion 0xEA05, of
 // the MOTN of xmas.pks) at 0.4 times its speed, without any motion command; its model DG1_M has no shoulders
 static void CheckWalkingDog(const TestContext* context) {
@@ -1507,6 +1549,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckOp00(context);
     CheckHawk(context);
     CheckKitten(context);
+    CheckPedals(context);
     CheckWalkingDog(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);

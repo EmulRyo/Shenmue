@@ -51,7 +51,8 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
     bool* moved = malloc(mesh->nodeCount * sizeof(bool));
     if (moved == NULL)
         return false;
-    float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), whole = floorf(frame), t = frame - whole;
+    float frame = fmaxf(player->time * AUTH_FRAME_RATE + 0.001f - SCNCUTSCENE_PROGRAM_DELAY, 0.0f), whole = floorf(frame);
+    float t = frame - whole;
     bool any = false;
     // The parents are before their children
     for (uint32_t i = 0; i < mesh->nodeCount; i++) {
@@ -68,7 +69,10 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
             ProgramNode(player, character, node, (uint32_t)whole, &a);
             ProgramNode(player, character, node, (uint32_t)whole + 1, &b);
             for (int v = 0; v < 3; v++) {
-                float rotation = (a.rotation[v] + (float)(b.rotation[v] - a.rotation[v]) * t) * 360.0f / 65536.0f;
+                // By the shortest way: a program puts back to 0 a node after a whole turn (e.g. the pedals of the
+                // bicycles of scene/03/dxms)
+                int16_t turn = (int16_t)(uint16_t)((uint32_t)b.rotation[v] - (uint32_t)a.rotation[v]);
+                float rotation = (a.rotation[v] + (float)turn * t) * 360.0f / 65536.0f;
                 float position = Lerp(a.position[v], b.position[v], t), scale = Lerp(a.scale[v], b.scale[v], t);
                 (&posed.rotation.x)[v] = rotation;
                 (&posed.position.x)[v] = position;

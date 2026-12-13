@@ -493,10 +493,23 @@ typedef struct {
                                     // most SCNCUTSCENE_NEXT_FRAMES after its end, -1 if none
 } SCNCutscene;
 
+// The frame of the cutscene drawn when the program has run its frame 0: the game runs the program, then counts up the
+// frame of the cutscene, runs its commands and poses its characters (0x0C155598 of 1ST_READ.BIN). E.g. the frame 920 of
+// the program of the cutscene 5 of scene/03/dxms, which shows a hand, is the frame 921 of its camera, that of the cut
+#define SCNCUTSCENE_PROGRAM_DELAY 1
+
 #define SCNCUTSCENE_NEXT_FRAMES 600 // Run after the end of a cutscene to find the next one
 
 // The cutscenes of a program played one after the other (an opaque cache of their runs)
 typedef struct SCNCutscene_Chain SCNCutscene_Chain;
+
+// A motion command of the AUTH file, with its arguments
+typedef struct {
+    uint32_t    frame;
+    uint32_t    character;
+    uint32_t    first;      // Frames of the motion, counted from 1
+    uint32_t    last;
+} SCNCutscene_MotionCommand;
 
 // What the cutscene tells of the game when the program plays it
 typedef struct {
@@ -517,6 +530,9 @@ typedef struct {
                                     // map1 of scene/01/d000 in its cutscene 2); NULL if not known
     SCNCutscene_Chain*  chain;     // The cutscenes played before carry their state into it, NULL for none
     bool                next;       // Find the cutscene played after it (SCNCutscene.next)
+    uint32_t            motionCount; // The motion commands of the AUTH file, in order: the program asks for the frame of
+                                    // the motions (MotionFrame, e.g. to turn the pedals of the bicycles with the feet)
+    const SCNCutscene_MotionCommand* motions;
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node

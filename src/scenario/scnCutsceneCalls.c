@@ -544,6 +544,39 @@ static void PlayMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     c->ok &= GROWARRAY_PUSH(cutscene->playMotions, cutscene->playMotionCount, 8, motion);
 }
 
+// MotionFrame: the frame of the motion that the cutscene plays on a character. At each frame, the game poses the
+// character at the frame of its motion, then moves it to the next one, up to the last one (code at 0x0C10DB04 and
+// 0x0C093274 of 1ST_READ.BIN): the program, run before, reads the frame that it is about to draw, or the last one again
+// when the next command is about to run. E.g. the bicycles of scene/03/dxms, whose riders play the frames 1 to 35 every
+// 35 frames: the program reads 34 twice in each turn, and puts the pedals back at their start the second time, when the
+// motion starts again. The program counts a frame less than the cutscene (SCNCUTSCENE_PROGRAM_DELAY), and the commands
+// of the frame 0 run at the frame 1. Not known for the motions that the program plays
+static void MotionFrameCall(const Context* c, uint32_t frame, const VM_Call* call, VM_Answer* answer) {
+    if (c->scene == NULL || call->count < 1 || !VM_Known(call, 0))
+        return;
+    const SCNCutscene_MotionCommand* command = NULL;
+    uint32_t start = 0;
+    for (uint32_t i = 0; i < c->scene->motionCount; i++) {
+        const SCNCutscene_MotionCommand* motion = &c->scene->motions[i];
+        uint32_t at = motion->frame > 0 ? motion->frame : 1;
+        if (motion->character == call->values[0] && at < frame + SCNCUTSCENE_PROGRAM_DELAY) {
+            command = motion;
+            start = at;
+        }
+    }
+    if (command == NULL || command->first == 0 || command->last < command->first)
+        return;
+    for (uint32_t i = 0; i < c->cutscene->playMotionCount; i++) {
+        const SCNCutscene_PlayMotion* played = &c->cutscene->playMotions[i];
+        if (played->character == command->character && played->motion != 0 && played->frame >= command->frame)
+            return;
+    }
+    uint32_t current = command->first - 1 + (frame + SCNCUTSCENE_PROGRAM_DELAY - start), last = command->last - 1;
+    float value = (float)(current < last ? current : last);
+    *answer = (VM_Answer) { .known = true };
+    memcpy(&answer->value, &value, sizeof(value));
+}
+
 // A call that plays a motion on a part of the body of a character (PartMotion) or that stops it (PartMotionStop), with
 // the character, the motion and the bone known. False if it doesn't tell them
 bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part) {
@@ -1155,6 +1188,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_PLAY_MOTION:
     case SCNGAME_MOTION_SPEED:
         PlayMotionCall(c, frame, call);
+        break;
+    case SCNGAME_MOTION_FRAME:
+        MotionFrameCall(c, frame, call, answer);
         break;
     case SCNGAME_PART_MOTION:
     case SCNGAME_PART_MOTION_STOP: {

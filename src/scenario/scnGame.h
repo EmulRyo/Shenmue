@@ -21,6 +21,7 @@
 #define SCNGAME_CHARACTER_SCALE     0x027   // (character, &scale)
 #define SCNGAME_PLAY_MOTION         0x028   // (character, motion, float, float, float, speed, flags): a motion of the
                                             // MOTN banks (e.g. 0xEA05, the walk of the dog DOG_ of scene/03/dxms)
+#define SCNGAME_MOTION_FRAME        0x02B   // (character): the frame (float) of the motion that the character plays
 #define SCNGAME_SCREEN_FADE         0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
 #define SCNGAME_MAP_CHANGE          0x030   // (kind, map, point): Ryo goes to the map (e.g. 'MFSY'), at the point of arrival
 #define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
