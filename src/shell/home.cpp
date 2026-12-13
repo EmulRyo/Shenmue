@@ -660,6 +660,11 @@ static void Picture(ImDrawList* draw, int tab, uint32_t index, const CatalogItem
         Ui::Color(ImVec4(1.0f, 1.0f, 1.0f, 0.95f * alpha)));
 }
 
+// The color of the title of an item: dimmed for a cutscene without dialogue, whose title isn't a line of it
+static const ImVec4& TitleColor(const CatalogItem& item) {
+    return item.cutscene != nullptr && item.subtitle[0] == '\0' ? Ui::theme.muted : Ui::theme.text;
+}
+
 // A card of the grid. Returns true when it is clicked, and sets open when it is double-clicked
 static bool Card(const CatalogItem& item, uint32_t index, int tab, ImVec2 size, bool selected, bool* open) {
     bool clicked = ImGui::InvisibleButton("card", size);
@@ -679,7 +684,7 @@ static bool Card(const CatalogItem& item, uint32_t index, int tab, ImVec2 size, 
         draw->AddRect(min, imageMax, Ui::Color(ImVec4(1.0f, 1.0f, 1.0f, 0.18f * hover)), rounding, 0, 1.0f);
     float y = imageMax.y + S(8.0f);
     Ui::TextCut(draw, Ui::fontBold, 14.0f, ImVec2(min.x + S(2.0f), y), size.x - S(4.0f),
-        Ui::Color(Ui::Mix(Ui::theme.text, Ui::theme.accent, on)), item.title);
+        Ui::Color(Ui::Mix(TitleColor(item), Ui::theme.accent, on)), item.title);
     // The detail (the characters of a cutscene) cut with "..." so that the note (its duration) always shows at the end
     char note[64];
     std::snprintf(note, sizeof(note), "%s%s", item.detail[0] != '\0' && item.note[0] != '\0' ? "  \xC2\xB7  " : "", item.note);
@@ -849,7 +854,7 @@ static bool Details(int tab, ImVec2 position, ImVec2 size) {
             ImGui::Dummy(ImVec2(width, max.y - min.y + S(12.0f)));
         }
         min = ImGui::GetCursorScreenPos();
-        Ui::TextCut(draw, Ui::fontBold, 20.0f, min, width, Ui::Color(Ui::theme.text), item.title);
+        Ui::TextCut(draw, Ui::fontBold, 20.0f, min, width, Ui::Color(TitleColor(item)), item.title);
         Ui::TextCut(draw, Ui::fontText, 13.0f, ImVec2(min.x, min.y + S(27.0f)), width, Ui::Color(Ui::theme.muted), item.group);
         ImGui::Dummy(ImVec2(width, S(54.0f)));
 
@@ -1031,7 +1036,9 @@ static HomeRequest Open(int tab, int64_t index, ImVec2 display) {
             return HOME_NONE;
         std::snprintf(g_home.pending.entry, sizeof(g_home.pending.entry), "%s", g_home.entries + (size_t)g_home.entry * AFS_NAME_SIZE);
     }
-    std::snprintf(g_home.loading, sizeof(g_home.loading), "Loading %s...", item.archive ? g_home.pending.entry : item.title);
+    // A cutscene without dialogue by its characters
+    const char* name = item.cutscene != nullptr && item.subtitle[0] == '\0' ? item.detail : item.title;
+    std::snprintf(g_home.loading, sizeof(g_home.loading), "Loading %s...", item.archive ? g_home.pending.entry : name);
     Loading(display);
     return HOME_OPEN;
 }

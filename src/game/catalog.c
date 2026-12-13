@@ -210,8 +210,25 @@ static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i
     return loaded;
 }
 
-// Adds the IDs of a list (separated by spaces) that a list doesn't have yet
-static void AddIds(char* ids, size_t size, const char* more) {
+// A character of a cutscene is shown: those with a name in the database, which leaves out the objects and the extras. Two
+// objects have the ID of a person: one of the house in JOMO and the light of a motorbike in MBQC
+static bool IsShown(const GameDB_Cutscene* cutscene, const char* id, size_t length) {
+    static const struct { const char* map; const char* id; } objects[] = { { "JOMO", "HANA" }, { "MBQC", "YUJI" } };
+    char name[CATALOG_ID_SIZE];
+    if (length == 0 || length >= sizeof(name))
+        return false;
+    memcpy(name, id, length);
+    name[length] = '\0';
+    for (size_t i = 0; i < sizeof(objects) / sizeof(objects[0]); i++) {
+        if (CompareNoCase(cutscene->map, objects[i].map) == 0 && CompareNoCase(name, objects[i].id) == 0)
+            return false;
+    }
+    return GameDB_CharacterName(name) != NULL;
+}
+
+// Adds the IDs of the characters shown of a cutscene that a list (separated by spaces) doesn't have yet
+static void AddCharacterIds(char* ids, size_t size, const GameDB_Cutscene* cutscene) {
+    const char* more = cutscene->characters;
     while (*more != '\0') {
         size_t length = strcspn(more, " ");
         bool found = false;
@@ -223,7 +240,7 @@ static void AddIds(char* ids, size_t size, const char* more) {
                 id++;
         }
         size_t used = strlen(ids);
-        if (!found && length > 0 && used + length + 2 < size)
+        if (!found && used + length + 2 < size && IsShown(cutscene, more, length))
             snprintf(ids + used, size - used, "%s%.*s", used > 0 ? " " : "", (int)length, more);
         more += length;
         while (*more == ' ')
@@ -266,7 +283,7 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
             walk[c] = i + 1;
             shown[c] = true;
             duration += cutscenes[c].duration;
-            AddIds(ids, sizeof(ids), cutscenes[c].characters);
+            AddCharacterIds(ids, sizeof(ids), &cutscenes[c]);
             if (subtitle[0] == '\0')
                 subtitle = cutscenes[c].subtitle;
             size_t used = strlen(numbers);
@@ -304,15 +321,9 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
         item.chainCount = chainCount;
         char names[256], text[320];
         CharacterNames(ids, names, sizeof(names));
-        if (subtitle[0] != '\0') {
-            snprintf(text, sizeof(text), "\"%s\"", subtitle);
-            item.title = KeepText(text);
-            item.detail = KeepText(names[0] != '\0' ? names : "No characters");
-        }
-        else {
-            item.title = KeepText(names[0] != '\0' ? names : "No characters");
-            item.detail = "No dialogue";
-        }
+        snprintf(text, sizeof(text), "\"%s\"", subtitle);
+        item.title = subtitle[0] != '\0' ? KeepText(text) : "No dialogue";
+        item.detail = KeepText(names[0] != '\0' ? names : "No characters");
         unsigned seconds = (duration + 15) / 30;
         snprintf(text, sizeof(text), "%u:%02u", seconds / 60, seconds % 60);
         item.note = KeepText(text);

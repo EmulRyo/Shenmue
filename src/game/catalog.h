@@ -23,8 +23,8 @@ typedef enum {
 typedef struct {
     const char* group;      // Title of its group
     int         rank;       // Of its group: the groups are sorted by rank, then by title
-    const char* title;
-    const char* detail;     // e.g. the ID of a map, empty if none
+    const char* title;      // For a cutscene, its subtitle between quotes, or "No dialogue"
+    const char* detail;     // e.g. the ID of a map, or the names of the characters of a cutscene; empty if none
     const char* note;       // e.g. the discs of a map, empty if none
     const char* path;       // The file it opens: for a map, its mapinfo.bin of the first scene that has it; for a
                             // character, the folder of the first scene that has its model (e.g. .../scene/01)
@@ -34,7 +34,7 @@ typedef struct {
     const char* folder;     // For a cutscene loaded by the program, its package; empty otherwise
     const GameDB_Cutscene* cutscene; // For a cutscene, NULL otherwise: the first of those that the program plays one
                                      // after the other (GameDB_Cutscene.next), which are a single item
-    const char* characters; // For a cutscene, the IDs of the characters of all of them, separated by spaces
+    const char* characters; // For a cutscene, the IDs of the characters of all of them with a name, separated by spaces
     const char* subtitle;   // For a cutscene, the first line of their subtitles, empty if none
     const char* chain;      // For a cutscene, their numbers (or files), separated by commas
     uint32_t    chainCount; // For a cutscene, how many

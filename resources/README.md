@@ -34,7 +34,7 @@ Maps of Shenmue I, from the [Shenmue-Mods Knowledgebase](https://github.com/Shen
 
 Characters of Shenmue I. Tab-separated, with a header row.
 
-The rows up to Yutaka Koizumi come from the [Shenmue-Mods Knowledgebase](https://github.com/Shenmue-Mods/Knowledgebase) (`Shenmue_I/Characters_Names_IDs_Models.md`), with three errors fixed from the game files (`SYM` → `ISYM`, `JME_` → `JME_L`, `OGM_` → `OGM_L`). The rows after it are the characters of `scene/0N/stream/humans.idx` missing from that page; its vehicles and objects (cars, doors...) are left out. Those whose files contain the ID or the own voices of a named character are versions of it and have its name; the passers-by have the English translation of their role in `jpname` (`Worker`, `Young woman`...); the others have no name.
+The rows up to Yutaka Koizumi come from the [Shenmue-Mods Knowledgebase](https://github.com/Shenmue-Mods/Knowledgebase) (`Shenmue_I/Characters_Names_IDs_Models.md`), with three errors fixed from the game files (`SYM` → `ISYM`, `JME_` → `JME_L`, `OGM_` → `OGM_L`). The rows after it are the characters of `scene/0N/stream/humans.idx` missing from that page; its vehicles and objects (cars, doors...) are left out. Those whose files contain the ID or the own voices of a named character are versions of it and have its name; the passers-by have the English translation of their role in `jpname` (`Worker`, `Young woman`...); the others have no name. The last six have no package there, only models in some maps and cutscenes: `AKI2`, `AKID`, `AKI_` and `LUV2` are other IDs of Ryo, `DOG_` and `HAWK` are animals.
 
 | Column   | Description |
 |----------|-------------|
