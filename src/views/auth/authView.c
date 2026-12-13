@@ -640,18 +640,28 @@ static void SeekCommand(int direction) {
     }
 }
 
-// The slot of the table of cutscenes of the map that its program plays after this one, -1 if none
-static int NextCutscene(void) {
-    return g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
+// The SCEX chunk of the map has a cutscene in a slot
+static bool HasMapCutscene(const MapScene* map, int slot) {
+    return (uint32_t)slot < map->file.cutsceneCount && map->cutscenes[slot].valid;
 }
 
 // The AUTH file that the program loads in the slot of the next cutscene, when the SCEX chunk has none there (e.g.
 // seqdata3.bin of BIKE after seqdata2.bin in scene/03/TERY), NULL else
 static const SD_Reference* NextSequence(int next) {
     MapScene* map = MAPINFOView_Scene();
-    if (next < 0 || map == NULL || ((uint32_t)next < map->file.cutsceneCount && map->cutscenes[next].valid))
+    if (next < 0 || map == NULL || HasMapCutscene(map, next))
         return NULL;
     return CutsceneProgram_SlotSequence(&map->program, (uint32_t)next);
+}
+
+// The slot of the table of cutscenes of the map that its program plays after this one, -1 if none or if the cutscene of
+// the slot isn't known (e.g. the slot 1 of scene/03/MEND, where the program loads several files)
+static int NextCutscene(void) {
+    int next = g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
+    MapScene* map = MAPINFOView_Scene();
+    if (next >= 0 && map != NULL && !HasMapCutscene(map, next) && NextSequence(next) == NULL)
+        return -1;
+    return next;
 }
 
 // The motion file of a cutscene that the program loads (MapProgram_SequenceMotionBank), empty if none
@@ -719,11 +729,16 @@ static void OpenNext(bool carry) {
     if (sequence != NULL) {
         char motionBank[1024];
         SequenceMotionBank(sequence, motionBank, sizeof(motionBank));
-        if (!AUTHView_OpenMapSequence(path, sequence, motionBank[0] != '\0' ? motionBank : NULL))
+        if (!AUTHView_OpenMapSequence(path, sequence, motionBank[0] != '\0' ? motionBank : NULL)) {
             Log_Error("[AUTHView_Open]: Failed to load the cutscene %s of %s\n", sequence->name, sequence->folder);
+            // This one ends here, instead of trying again at every frame
+            g_auth.playing = false;
+        }
     }
-    else if (!AUTHView_OpenMapCutscene(path, (uint32_t)next))
+    else if (!AUTHView_OpenMapCutscene(path, (uint32_t)next)) {
         Log_Error("[AUTHView_Open]: Failed to load the cutscene %d\n", next);
+        g_auth.playing = false;
+    }
 }
 
 static void TogglePlay(void) {
