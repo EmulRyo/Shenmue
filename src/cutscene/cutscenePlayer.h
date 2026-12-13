@@ -300,6 +300,9 @@ void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, con
 bool CutsceneMotions_Load(CutscenePlayer* player);    // Returns false on memory error
 // A motion as the programs play it, mirrored if its attributes say so. NULL if it wasn't found or decoded
 const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id);
+// The motion of a part of the body, mirrored if either the call or its attributes ask for it, not both. NULL if it wasn't
+// found or decoded
+const MOTN_Motion* CutsceneMotions_FindOfPart(CutscenePlayer* player, const SCNCutscene_PartMotion* part);
 // The motion of a motion command, mirrored only if the command asks for it. NULL if it wasn't found or decoded
 const MOTN_Motion* CutsceneMotions_FindOfCommand(CutscenePlayer* player, const AUTH_Command* command);
 

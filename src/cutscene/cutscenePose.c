@@ -290,7 +290,7 @@ static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Re
         fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), &current);
     if (part == NULL)
         return false;
-    const MOTN_Motion* motion = CutsceneMotions_Find(player, part->motion);
+    const MOTN_Motion* motion = CutsceneMotions_FindOfPart(player, part);
     if (motion == NULL || !MT5Pose_CanPose(motion))
         return false;
     float frames = (float)motion->frames;

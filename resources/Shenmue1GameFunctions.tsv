@@ -160,7 +160,7 @@ id	handler	arguments	name	description	character
 09E	0x0C1669FC				
 09F	0x0C156582	1			
 0A0	0x0C157566				
-0A1	0x0C166A00	5	PartMotion	Plays a motion on a part of the body of the character of ID argument 0, over the motion of the body, through its motion module (0x0C10D700): argument 1 is the motion ID (stored at MOTM+0x72), argument 2 the first frame (float), argument 3 the ID of the bone of the skeleton from which the bones take that motion (MOTM+0x74, e.g. 13, the shoulder of the +Z side, for the arm of Ryo holding the strap of his bag in scene/03/dxms), argument 4 a flag. Nothing if the same motion already plays there	yes
+0A1	0x0C166A00	5	PartMotion	Plays a motion on a part of the body of the character of ID argument 0, over the motion of the body, through its motion module (0x0C10D700): argument 1 is the motion ID (stored at MOTM+0x72), argument 2 the first frame (float), argument 3 the ID of the bone of the skeleton from which the bones take that motion (MOTM+0x74, e.g. 13, the shoulder of the +Z side, for the arm of Ryo holding the strap of his bag in scene/03/dxms), argument 4 1 to play the motion mirrored, left and right swapped (0x0C10D7F6; as it is if its attributes already mirror it). Nothing if the same motion already plays there	yes
 0A2	0x0C166A68	1	PartMotionStop	Stops the motion that PartMotion (0x0A1) plays on a part of the body of the character of ID argument 0, blending back to the motion of the body (0x0C10DA66)	yes
 0A3	0x0C16879C				
 0A4	0x0C1687A0				

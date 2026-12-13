@@ -582,7 +582,7 @@ static void MotionFrameCall(const Context* c, uint32_t frame, const VM_Call* cal
 bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part) {
     if (call->count < 1 || !VM_Known(call, 0))
         return false;
-    *part = (SCNCutscene_PartMotion) { frame, call->address, call->values[0], 0, 0, 0.0f, 0, false };
+    *part = (SCNCutscene_PartMotion) { frame, call->address, call->values[0], 0, 0, 0.0f, false, 0, false };
     if (call->id == SCNGAME_PART_MOTION_STOP)
         return true;
     if (call->count < 4 || !VM_Known(call, 1) || !VM_Known(call, 3) || call->values[1] == 0)
@@ -591,6 +591,7 @@ bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutsce
     part->bone = call->values[3] & 0xFFFF;
     float first = VM_Known(call, 2) ? Bytes_FloatFromBits(call->values[2]) : 0.0f;
     part->first = isfinite(first) && first > 0.0f ? first : 0.0f;
+    part->mirrored = call->count > 4 && VM_Known(call, 4) && call->values[4] != 0;
     return true;
 }
 
@@ -603,7 +604,7 @@ void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part)
             last = &cutscene->partMotions[i];
     }
     if (part->motion != 0 && last != NULL && last->motion == part->motion && last->bone == part->bone &&
-        last->first == part->first)
+        last->first == part->first && last->mirrored == part->mirrored)
         return;
     c->ok &= GROWARRAY_PUSH(cutscene->partMotions, cutscene->partMotionCount, 8, *part);
 }

@@ -181,7 +181,8 @@ static void CarryPartCall(Context* c, Carry* carry, const SCNCutscene_PartMotion
     }
     if (found >= 0) {
         const SCNCutscene_PartMotion* playing = &c->poolParts[carry->parts[found]];
-        if (playing->motion == call->motion && playing->bone == call->bone && playing->first == call->first)
+        if (playing->motion == call->motion && playing->bone == call->bone && playing->first == call->first &&
+            playing->mirrored == call->mirrored)
             return;
     }
     int slot = found >= 0 ? found : empty;

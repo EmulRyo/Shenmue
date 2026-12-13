@@ -409,6 +409,7 @@ typedef struct {
     uint32_t    motion;     // 0: stopped
     uint32_t    bone;       // ID of the bone of the skeleton of the game (e.g. 13, the shoulder of the +Z side)
     float       first;      // First frame of the motion
+    bool        mirrored;   // Left and right swapped (or not, if the attributes of the motion already swap them)
     uint32_t    before;     // Carried: the frames from the call to the start of the cutscene
     bool        carried;    // Played before the cutscene, at the frame 0
 } SCNCutscene_PartMotion;

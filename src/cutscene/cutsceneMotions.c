@@ -266,8 +266,13 @@ bool CutsceneMotions_Load(CutscenePlayer* player) {
             AddMotion(player, program->playMotions[i].motion, 0);
     }
     for (uint32_t i = 0; i < program->partMotionCount; i++) {
-        if (program->partMotions[i].motion != 0)
-            AddMotion(player, program->partMotions[i].motion, 0);
+        const SCNCutscene_PartMotion* part = &program->partMotions[i];
+        if (part->motion == 0)
+            continue;
+        AddMotion(player, part->motion, 0);
+        CutscenePlayer_Motion* motion = FindMotion(player, part->motion);
+        if (part->mirrored && motion != NULL && !motion->hasMirrored)
+            motion->hasMirrored = MT5Pose_Mirror(&motion->motion, &motion->mirrored);
     }
     for (uint32_t i = 0; i < player->motionCount; i++) {
         CutscenePlayer_Motion* motion = &player->motions[i];
@@ -282,6 +287,15 @@ const MOTN_Motion* CutsceneMotions_Find(CutscenePlayer* player, uint32_t id) {
     if (motion == NULL)
         return NULL;
     return motion->motion.mirrored && motion->hasMirrored ? &motion->mirrored : &motion->motion;
+}
+
+// The flag of the call turns over what the attributes say (code at 0x0C10D7F6 of 1ST_READ.BIN): before the cutscene of the
+// bus of scene/03/mend, the motion 657, the left hand on the shoulder, is played on the right arm, with the bag of Ryo
+const MOTN_Motion* CutsceneMotions_FindOfPart(CutscenePlayer* player, const SCNCutscene_PartMotion* part) {
+    const CutscenePlayer_Motion* motion = FindMotion(player, part->motion);
+    if (motion == NULL)
+        return NULL;
+    return motion->motion.mirrored != part->mirrored && motion->hasMirrored ? &motion->mirrored : &motion->motion;
 }
 
 // The commands ignore the attributes of the motion (code at 0x0C10D5EE of 1ST_READ.BIN): the walk 0x2DF of Ryo, which is

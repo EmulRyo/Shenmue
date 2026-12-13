@@ -1211,6 +1211,37 @@ static Vector3 NodePosition(const Matrix* pose, int32_t node) {
     return (Vector3) { pose[node].m12, pose[node].m13, pose[node].m14 };
 }
 
+// When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
+// motion 657 of the left arm mirrored on the right one (PartMotion, last argument)
+static void CheckMirroredPart(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/mend/mapinfo.bin", context->content);
+    const char* what = "mend seqdataB.bin of BUSAUTH";
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!OpenProgramSequence(path, "seqdatab.bin", "BUSAUTH", what, &sequence, &player, &ran))
+        return;
+    int32_t ryo = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "AKIR") == 0 && player.characterModels[c].model >= 0)
+            ryo = (int32_t)c;
+    }
+    const CutscenePlayer_Model* model = ryo >= 0 ? &player.models[player.characterModels[ryo].model] : NULL;
+    CHECK(model != NULL && model->body, "%s: Ryo", what);
+    if (model != NULL && model->body) {
+        player.time = 108.0f / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        float shoulder = NodePosition(model->pose, model->bodyNodes.arms[1][1]).y;
+        float right = NodePosition(model->pose, model->bodyNodes.arms[1][3]).y;
+        float left = NodePosition(model->pose, model->bodyNodes.arms[0][3]).y;
+        CHECK(fabsf(right - shoulder) < 0.2f && left < shoulder - 0.4f, "%s: hands at %.3f and %.3f, shoulder at %.3f", what,
+            left, right, shoulder);
+        Test_Info("%s: right hand at %.3f, left one at %.3f, shoulder at %.3f", what, right, left, shoulder);
+    }
+    CutscenePlayer_Close(&player);
+}
+
 // At the end of the cutscene 5 of scene/03/dxms, Ryo turns to his right with the turn to the left AKI_AKI_WALK090_L
 // mirrored (last argument of the command at the frame 1072), and goes on walking from where it leaves him at 1090
 static void CheckMirroredTurn(const TestContext* context) {
@@ -1700,6 +1731,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckKitten(context);
     CheckPedals(context);
     CheckMirroredTurn(context);
+    CheckMirroredPart(context);
     CheckWalkingDog(context);
     CheckImages(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
