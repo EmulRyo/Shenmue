@@ -45,6 +45,8 @@
                                             // fingers of the hands of the body
 #define SCNGAME_MOTION_BANK         0x084   // (NN, folder ID, file): loads a motion file of scene/NN/<folder> (e.g.
                                             // "M_01SKI.BIN")
+#define SCNGAME_CHARACTER_IMAGE     0x08F   // (character, image, frames): the model, a DefImage of the CHRT scripts (0
+                                            // none)
 #define SCNGAME_EYELIDS             0x094   // (character, mode, frames, lock)
 #define SCNGAME_MAP_DISPLAY         0x098   // (slot, 1 / 0): shows or hides a MAP model
 #define SCNGAME_EYES                0x099   // (character, mode, &point or frames, frames)

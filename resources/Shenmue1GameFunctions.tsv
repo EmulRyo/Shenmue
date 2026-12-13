@@ -142,7 +142,7 @@ id	handler	arguments	name	description	character
 08C	0x0C1657F2	2			yes
 08D	0x0C16581A				yes
 08E	0x0C165866				
-08F	0x0C173ED4	3			yes
+08F	0x0C173ED4	3	CharacterImage	Changes the model of the character of ID argument 0: the image (DefImage of the CHRT scripts) whose name argument 1 points to, with the number of images of an animated one in argument 2 (0: a single model); with argument 1 at 0, removes its model. E.g. ('ETC1', "ETCS", 0): Santa Claus at Christmas in DXMS	yes
 090	0x0C1585A4	1	GetParent	Returns the parent of the character of ID argument 0, as Parent (0x043) sets it: the entry (0 to 31) of the table of the map, else the ID of the parent character, else -1	yes
 091	0x0C158710	2			yes
 092	0x0C174036				

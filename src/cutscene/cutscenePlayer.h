@@ -156,7 +156,20 @@ typedef struct {
                                 // shown by the program only while the thunder is heard)
     bool            mirrored;   // Reflected by the mirror of the map: without the NOTMIRRORED flag of its script
     const char*     source;     // Script where the character was found, NULL if none
+    char            image[SCNCUTSCENE_NAME_SIZE]; // Set by the program (CharacterImage), empty for that of its script
 } CutscenePlayer_CharacterModel;
+
+// Another model of a character, which the program changes during the cutscene (CharacterImage, e.g. the hawk HAWK of
+// scene/01/op02, KAKU for some frames), with what goes on its body. Exchanged with those of the character when the image
+// of the current frame is this one (CutsceneModels_Update): it then keeps the ones they replace
+typedef struct {
+    uint32_t        character;  // Index in the characters of the AUTH file
+    char            image[SCNCUTSCENE_NAME_SIZE]; // Empty for that of its script
+    int             model;
+    CutscenePlayer_Face face;
+    CutscenePlayer_Hands hands;
+    CutscenePlayer_Cloth cloth;
+} CutscenePlayer_Look;
 
 // A character that the AUTH file doesn't declare, placed by the program of the map before or while the cutscene plays
 // (SetPosition and SetAngle, e.g. the phone books TBK1 and TBK2 of the cutscene of scene/01/d000/auth.pks, or the
@@ -210,6 +223,8 @@ typedef struct CutscenePlayer {
     uint32_t        handMotionCount;
     HMOT_File*      handMotions; // The HMOT files of the folder of the map
     bool            handMotionsLoaded;
+    uint32_t        lookCount;
+    CutscenePlayer_Look*  looks;      // The models that the program changes, but the ones of the current frame
     IPAC_FileList*  humanFiles; // Of each character: the files of its PKF/PKS pair in stream/humans if it isn't extracted
     MT5Render_Instance* instances; // Of the characters drawn with their model, filled before drawing them
     SCNCutscene     program;    // What the program of the map does with the cutscene (a cutscene of the table of a map)
@@ -292,6 +307,10 @@ const MOTN_Motion* CutsceneMotions_FindOfCommand(CutscenePlayer* player, const A
 // on memory error
 bool CutsceneModels_LoadCharacters(CutscenePlayer* player);
 bool CutsceneModels_LoadPlaced(CutscenePlayer* player);
+// Gives the characters the models that the program sets them at the current frame (CharacterImage). To be called when the
+// time changes, before posing them
+void CutsceneModels_Update(CutscenePlayer* player);
+void CutsceneModels_FreeLooks(CutscenePlayer* player);
 // The model of a character of the scene folder (e.g. .../scene/01) as the cutscenes find it: in the script of its PKF/PKS
 // pair (stream/humans/FUKU.pkf, or the same files of stream/humans.afs), whose files are loaded into files (to be freed
 // with IPAC_FreeFiles), or in the models of the scene. packed is the file if it is one of files, NULL if path is a file.
@@ -314,9 +333,10 @@ MT5Render_Model* CutsceneFaces_Pose(CutscenePlayer* player, uint32_t character, 
 uint32_t CutsceneFaces_Jaw(CutscenePlayer* player, uint32_t character, const MT5Mesh_Replaced** replaced, uint32_t count);
 
 // cutsceneHands.c: the detailed hands of the characters, shown and posed by the calls of the program of the map. Load is
-// called after the model of the body of the character is loaded (body: its file, packed: the file if it is packed).
+// called after the model of the body of the character is loaded (body: its file, packed: the file if it is packed) with
+// the model of the Hand command of its script (empty if none), used if there are no hands with the name of the body.
 // Returns false if the character has no detailed hands
-bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* body, const IPAC_File* packed);
+bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* hand, const char* body, const IPAC_File* packed);
 void CutsceneHands_Free(CutscenePlayer* player, uint32_t character);
 void CutsceneHands_FreeMotions(CutscenePlayer* player);
 // The nodes of the body hidden at the current frame: those of the face (faceHidden, NULL if none) and the hands that the

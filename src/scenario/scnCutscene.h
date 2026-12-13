@@ -413,6 +413,16 @@ typedef struct {
     bool        carried;    // Played before the cutscene, at the frame 0
 } SCNCutscene_PartMotion;
 
+// A call that changes the model of a character (CharacterImage), e.g. ETC1 of scene/03/dxms, the image ETCS (Santa Claus)
+// instead of its ETC1 on the days of Christmas
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    char        name[SCNCUTSCENE_NAME_SIZE]; // DefImage of the CHRT scripts
+    bool        carried;    // Changed before the cutscene, at the frame 0
+} SCNCutscene_Image;
+
 // A call that plays a sampled motion on a character (ObjectMotion), with its arguments known
 typedef struct {
     uint32_t    frame;
@@ -477,6 +487,8 @@ typedef struct {
     SCNCutscene_PlayMotion* playMotions; // In the order of the calls
     uint32_t            partMotionCount;
     SCNCutscene_PartMotion* partMotions; // In the order of the calls
+    uint32_t            imageCount;
+    SCNCutscene_Image*  images;     // In the order of the calls
     uint32_t            sourceCount;
     SCNCutscene_Source* sources;    // In the order of the calls (those before the cutscene at the frame 0)
     uint32_t            screenCount;
@@ -601,6 +613,8 @@ void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCut
 // the motion)
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
     float* current);
+// The last call that changes the model of the character up to a frame (included), NULL if none
+const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed
 bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, uint32_t frame, SCNMap_State* state);
 // Whether the program shows the MAP model of a slot at a frame, and its opacity: returns false if it doesn't change

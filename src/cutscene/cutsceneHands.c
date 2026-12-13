@@ -89,7 +89,7 @@ static bool LoadHand(CutscenePlayer_Hand* hand, const char* path, const MT5_Mode
     return true;
 }
 
-bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* body, const IPAC_File* packed) {
+bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* hand, const char* body, const IPAC_File* packed) {
     CutscenePlayer_Model* model = &player->models[player->characterModels[character].model];
     CutscenePlayer_Hands* result = &player->hands[character];
     if (!model->body || body == NULL || strlen(GetFileName(body)) < 3 || player->sceneFolder[0] == '\0')
@@ -97,6 +97,11 @@ bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* 
     char name[4], path[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(name, sizeof(name), "%.3s", TextToLower(GetFileName(body)));
     snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
+    if (!FS_FileExists(path) && strlen(hand) >= 3) {
+        // e.g. Ryo without shoes (YKC_M), with the hands YKB_TL and YKB_TR
+        snprintf(name, sizeof(name), "%.3s", TextToLower(hand));
+        snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
+    }
     if (!FS_FileExists(path) || !HM_Load(path, &result->skin))
         return false;
     MT5_Model source;

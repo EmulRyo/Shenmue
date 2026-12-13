@@ -77,6 +77,8 @@ typedef struct {
     SCNCutscene_Attach* poolAttaches;
     uint32_t            poolPartCount;
     SCNCutscene_PartMotion* poolParts;
+    uint32_t            poolImageCount;
+    SCNCutscene_Image*  poolImages;
     uint32_t            poolSourceCount;
     SCNCutscene_Source* poolSources;
     bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
@@ -86,8 +88,8 @@ typedef struct {
 
 // What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
 // the cutscenes played), the last music and volume commands, the bank of each slot, the last calls for each hand, the
-// characters attached to another one, the motions played on a part of their body and the sources of the ambient sound.
-// The calls are in the pools of the context (their before: the clock at the call)
+// characters attached to another one, the motions played on a part of their body, the models changed and the sources of
+// the ambient sound. The calls are in the pools of the context (their before: the clock at the call)
 #define CARRY_OFFSET    0x1800
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
@@ -95,6 +97,7 @@ typedef struct {
 #define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
 #define CARRY_ATTACHES  8
 #define CARRY_PARTS     4
+#define CARRY_IMAGES    16
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -116,6 +119,7 @@ typedef struct {
     CarryHand   hands[CARRY_HANDS];
     int32_t     attaches[CARRY_ATTACHES]; // Index in the pool of the Attach of each attached character, -1 if none
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
+    int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
 } Carry;
 
@@ -131,6 +135,8 @@ bool CutsceneCalls_ReadAttach(uint32_t frame, const VM_Call* call, VM_Memory* me
 void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach);
 bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part);
 void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part);
+bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image);
+void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image);
 void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory);
 void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound);
 void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank);

@@ -1353,6 +1353,57 @@ static void CheckWalkingDog(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The models that the programs give to the characters (CharacterImage): the hawk of the cutscene 1 of scene/01/op02 is
+// KAKU from the frame 152 to 281, and the man ETC1 of the cutscene 1 of scene/03/dxms Santa Claus at Christmas
+static void CheckImages(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* character;
+        WEATHER_Date date;
+        uint32_t    frame;
+        const char* model;
+    } images[] = {
+        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 100, "TAK02M7G" },
+        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 200, "TAK02M8G" },
+        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 300, "TAK02M7G" },
+        { "03/dxms", "ETC1", { 1986, 12, 3, 0, 0 }, 0, "SCA_L" },
+        { "03/dxms", "ETC1", { 1986, 12, 20, 0, 0 }, 0, "SNT_L" },
+    };
+    for (uint32_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/scene/%s/mapinfo.bin", context->content, images[i].map);
+        MAPINFO_File file;
+        MapScene_Options options = { .date = true, .hour = 1 };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            CHECK(false, "%s: map loaded", images[i].map);
+            continue;
+        }
+        MapSceneDate_Set(&scene, images[i].date);
+        WaitDate();
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        bool ran;
+        if (!CutscenePlayer_LoadMapCutscene(path, 1, &sequence) ||
+            !CutscenePlayer_Open(&player, &sequence, path, 1, NULL, NULL, NULL, &scene, &ran)) {
+            CHECK(false, "%s: cutscene 1 opened", images[i].map);
+            MapScene_Free(&scene);
+            continue;
+        }
+        player.time = images[i].frame / AUTH_FRAME_RATE;
+        CutsceneModels_Update(&player);
+        const char* model = "";
+        for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+            if (strcmp(player.sequence.characters[c].id, images[i].character) == 0 && player.characterModels[c].model >= 0)
+                model = GetFileNameWithoutExt(player.models[player.characterModels[c].model].path);
+        }
+        CHECK(Text_EqualsIgnoreCase(model, images[i].model), "%s, frame %u, %d December: %s is %s, expected %s", images[i].map,
+            images[i].frame, images[i].date.day, images[i].character, model, images[i].model);
+        CutscenePlayer_Close(&player);
+        MapScene_Free(&scene);
+    }
+}
+
 static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
     float values[3] = { 0 };
     *found = false;
@@ -1650,6 +1701,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckPedals(context);
     CheckMirroredTurn(context);
     CheckWalkingDog(context);
+    CheckImages(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

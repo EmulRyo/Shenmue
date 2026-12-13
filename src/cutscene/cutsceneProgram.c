@@ -206,6 +206,11 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file,
         if (ok && program->found && program->previous >= 0)
             Log_Info("[AUTHView_Open]: played after the cutscene %d (%u frames of cutscenes before)\n", program->previous,
                 program->carriedFrames);
+        for (uint32_t i = 0; ok && i < program->imageCount; i++) {
+            const SCNCutscene_Image* image = &program->images[i];
+            Log_Info("[AUTHView_Open]: the program changes the model of %s to %s at the frame %u%s\n", IDText(image->character),
+                image->name, image->frame, image->carried ? " (before the cutscene)" : "");
+        }
         if (ok && program->found && program->next >= 0)
             Log_Info("[AUTHView_Open]: the cutscene %d is played next\n", program->next);
         else if (ok)

@@ -608,6 +608,27 @@ void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part)
     c->ok &= GROWARRAY_PUSH(cutscene->partMotions, cutscene->partMotionCount, 8, *part);
 }
 
+// A call that changes the model of a character (CharacterImage): its image, a string of the data of the program. False if
+// the call doesn't tell them, or only removes the model (0), as the programs do just before setting another one
+bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image) {
+    if (call->count < 2 || !VM_Known(call, 0) || !VM_Known(call, 1))
+        return false;
+    *image = (SCNCutscene_Image) { .frame = frame, .address = call->address, .character = call->values[0] };
+    return ProgramString(c->program, call, 1, image->name, sizeof(image->name));
+}
+
+// Of the calls for a character at a frame only the last one is kept
+void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
+    SCNCutscene* cutscene = c->cutscene;
+    for (uint32_t i = cutscene->imageCount; i > 0 && cutscene->images[i - 1].frame == image->frame; i--) {
+        if (cutscene->images[i - 1].character == image->character) {
+            cutscene->images[i - 1] = *image;
+            return;
+        }
+    }
+    c->ok &= GROWARRAY_PUSH(cutscene->images, cutscene->imageCount, 8, *image);
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -1197,6 +1218,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         SCNCutscene_PartMotion part;
         if (CutsceneCalls_ReadPartMotion(frame, call, &part))
             CutsceneCalls_AddPartMotion(c, &part);
+        break;
+    }
+    case SCNGAME_CHARACTER_IMAGE: {
+        SCNCutscene_Image image;
+        if (CutsceneCalls_ReadImage(c, frame, call, &image))
+            CutsceneCalls_AddImage(c, &image);
         break;
     }
     case SCNGAME_SCREEN_FADE:

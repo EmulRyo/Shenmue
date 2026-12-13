@@ -109,6 +109,7 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
         free((char*)player->characterModels[i].source);
     for (uint32_t i = 0; player->humanFiles != NULL && i < player->sequence.characterCount; i++)
         IPAC_FreeFiles(&player->humanFiles[i]);
+    CutsceneModels_FreeLooks(player);
     for (uint32_t i = 0; player->faces != NULL && i < player->sequence.characterCount; i++)
         CutsceneFaces_Free(player, i);
     free(player->faces);

@@ -37,22 +37,26 @@ static const int32_t g_mouthPoses[] = { 0, 3, 2, 5, 4, 1 };
 
 // The face that the game gives to some bodies, by the first three letters of their model (code at 0x0C0BBB60)
 static const char* g_faceOfBody[][2] = {
-    { "YKC", "YKB" }, { "YKE", "YKB" }, { "YKF", "YKD" }, { "FUB", "FUK" }, { "FUD", "FUC" },
+    { "YKB", "YKB" }, { "YKC", "YKB" }, { "YKE", "YKB" }, { "YKD", "YKD" }, { "YKF", "YKD" },
+    { "FUK", "FUK" }, { "FUB", "FUK" }, { "FUC", "FUC" }, { "FUD", "FUC" },
 };
 
-// Face model of a character: its Face command, or the face of the first three letters of its body, in the face folder
-// of the scene. Returns false if there is none
+// Face model of a character: the one that the game gives to its body (also when the program changes it, whatever the
+// script says), its Face command, or the face of the first three letters of its body, in the face folder of the scene.
+// Returns false if there is none
 static bool FacePath(CutscenePlayer* player, const char* face, const char* body, char* path, size_t size) {
     char name[16] = { 0 };
-    if (face != NULL && face[0] != '\0')
-        snprintf(name, sizeof(name), "%.3s", face);
-    else if (body != NULL && strlen(GetFileName(body)) >= 3) {
+    if (body != NULL && strlen(GetFileName(body)) >= 3)
         snprintf(name, sizeof(name), "%.3s", GetFileName(body));
-        for (size_t i = 0; i < sizeof(g_faceOfBody) / sizeof(g_faceOfBody[0]); i++) {
-            if (Text_EqualsIgnoreCase(name, g_faceOfBody[i][0]))
-                snprintf(name, sizeof(name), "%s", g_faceOfBody[i][1]);
-        }
+    const char* ofBody = NULL;
+    for (size_t i = 0; i < sizeof(g_faceOfBody) / sizeof(g_faceOfBody[0]); i++) {
+        if (Text_EqualsIgnoreCase(name, g_faceOfBody[i][0]))
+            ofBody = g_faceOfBody[i][1];
     }
+    if (ofBody != NULL)
+        snprintf(name, sizeof(name), "%s", ofBody);
+    else if (face != NULL && face[0] != '\0')
+        snprintf(name, sizeof(name), "%.3s", face);
     if (name[0] == '\0' || player->sceneFolder[0] == '\0')
         return false;
     snprintf(path, size, "%s/%s/%s_f.mt5", player->sceneFolder, CUTSCENEFACES_FOLDER, TextToLower(name));
@@ -580,6 +584,7 @@ static void SimulateEyelids(CutscenePlayer* player) {
     uint32_t random = CUTSCENEFACES_RANDOM_SEED;
     for (uint32_t c = 0; c < count; c++) {
         CutscenePlayer_Face* face = &player->faces[c];
+        free(face->eyelidFrames);   // Simulated again when the program changes a model
         face->eyelidFrames = face->loaded ? malloc(frames * sizeof(float)) : NULL;
         if (face->eyelidFrames != NULL)
             EyelidsCall(&states[c], SCNCUTSCENE_EYELIDS_AUTO, 0, 1, &random);

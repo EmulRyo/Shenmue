@@ -1139,6 +1139,7 @@ static void DrawCharacterLabels(Camera3D camera, Rectangle area, Font font, floa
 
 static void DrawScene(Rectangle area, Font font, float fontSize) {
     DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
+    CutsceneModels_Update(&g_auth.player);
     Camera3D camera;
     Rectangle view = area;
     bool map = ShowsMap();

@@ -142,8 +142,11 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
         }
         else if (CHRT_IsCommand(child, "Object"))
             object = true;
-        else if (CHRT_IsCommand(child, "Hand"))
+        else if (CHRT_IsCommand(child, "Hand")) {
             hand = true;
+            if (child->argCount > 0 && child->args[0].type == CHRT_ARG_STRING)
+                snprintf(character->hand, sizeof(character->hand), "%s", child->args[0].string);
+        }
         else if (CHRT_IsCommand(child, "Flags")) {
             character->flags = true;
             for (uint32_t i = 0; i < child->argCount; i++) {
