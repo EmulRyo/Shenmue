@@ -176,6 +176,10 @@ bool ShellModel_IsScene(void) {
     return Views_IsScene();
 }
 
+bool ShellModel_HasSound(void) {
+    return Views_HasSound();
+}
+
 bool ShellModel_HasList(void) {
     return Views_HasList();
 }

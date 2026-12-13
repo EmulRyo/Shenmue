@@ -27,6 +27,7 @@ extern "C" {
 #include "app/recentFiles.h"
 #include "app/settings.h"
 #include "app/tadBatch.h"
+#include "audio/audioOutput.h"
 #include "core/frameTime.h"
 #include "ui/input.h"
 #include "ui/toolbar.h"
@@ -42,6 +43,7 @@ static const float MARGIN = 12.0f;
 static const float LIST_WIDTH = 296.0f, DETAILS_WIDTH = 360.0f, OPTIONS_WIDTH = 256.0f;
 static const float BAR_HEIGHT = 56.0f, TIMELINE_HEIGHT = 100.0f;
 static const float IDLE_SECONDS = 2.5f;     // Without moving the mouse, for the panels to leave a cutscene
+static const float VOLUME_MIN = 0.01f;       // Below it, muted
 static const int COVER_WIDTH = 640, COVER_HEIGHT = 360;
 // The smallest window, in logical pixels: the tabs of the home screen beside its panel of details
 static const int MIN_WIDTH = 1000, MIN_HEIGHT = 640;
@@ -73,6 +75,9 @@ static struct {
     bool        positionBar;    // The playback bar shows the position of what the view plays
     bool        barTimeline;    // And the button of its timeline
     bool        barSeekable;
+    bool        barSound;       // And that of the volume
+    bool        volume;         // Its bar is open
+    float       volumeBefore;   // When it started to be dragged
     uint32_t    barFrame, barDuration; // Its last ones
     float       barRate;
     int         playing;        // Index of the cutscene shown, -1 if none
@@ -93,7 +98,9 @@ static struct {
     int     x, y, width, height; // Of the window when it isn't maximized, with its frame. Without width if it is unknown
     bool    maximized;
     bool    fps;                // Shown over the scene
-} g_kept = { 0, 0.0f, true, true, false, false };
+    float   volume;             // 0 to 1, never 0: that is muted, which keeps the volume to return to
+    bool    muted;
+} g_kept = { 0, 0.0f, true, true, false, false, 0, 0, 0, 0, false, false, 1.0f, false };
 
 bool Shell_Init(void) {
     GLFWwindow* window = glfwGetCurrentContext();
@@ -126,6 +133,8 @@ void Shell_BindSettings(void) {
     Settings_BindBool("ui.timeline", &g_kept.timeline);
     Settings_BindBool("ui.frames", &g_kept.frames);
     Settings_BindBool("ui.fps", &g_kept.fps);
+    Settings_BindFloat("audio.volume", &g_kept.volume, VOLUME_MIN, 1.0f);
+    Settings_BindBool("audio.muted", &g_kept.muted);
     Settings_BindInt("window.x", &g_kept.x, -far, far);
     Settings_BindInt("window.y", &g_kept.y, -far, far);
     Settings_BindInt("window.width", &g_kept.width, 0, far);
@@ -648,7 +657,7 @@ static void SettingsPanel(ImVec2 display) {
     ImGui::Dummy(ImVec2(0.0f, S(12.0f)));
 
     Ui::Heading("Options");
-    if (Ui::Button("restore", GLYPH_RESTORE, "Restore defaults", S(180.0f), "Appearance, panels, and the options of all the views"))
+    if (Ui::Button("restore", GLYPH_RESTORE, "Restore defaults", S(180.0f), "Appearance, panels, volume, and the options of all the views"))
         Settings_RestoreDefaults();
     ImGui::EndGroup();
     height = std::ceil(ImGui::GetItemRectSize().y);
@@ -674,14 +683,53 @@ static float BarPadding() {
     return S(BAR_HEIGHT * 0.5f - 20.0f);
 }
 
+// Of the actions at the start of the bar, with the volume after them
+static float BarStartWidth() {
+    return Actions::PlaybackWidth() + (g_shell.barSound ? S(BAR_BUTTON) : 0.0f);
+}
+
 // Of the switches at the end of the bar, with the one of the timeline
 static float BarEndWidth() {
     return Actions::PlaybackEndWidth() + (g_shell.positionBar && g_shell.barTimeline ? S(BAR_BUTTON) : 0.0f);
 }
 
+// The bar of the volume, over its button (at min and max) while the mouse is on either of them or between them. top: of the
+// row of the button
+static void VolumePanel(ImVec2 min, ImVec2 max, float top, bool hovered, ImTextureID blurred) {
+    ImVec2 size(S(44.0f), S(150.0f));
+    ImVec2 position(std::floor((min.x + max.x - size.x) * 0.5f), std::floor(top - S(6.0f) - size.y));
+    ImVec2 corner(position.x + size.x, max.y);
+    g_shell.volume = hovered || (g_shell.volume && ImGui::IsMouseHoveringRect(position, corner, false));
+    float shown = Ui::Animate(9, g_shell.volume ? 1.0f : 0.0f);
+    if (shown <= 0.0f)
+        return;
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * shown);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    Ui::BeginPanel("volume", position, size, blurred, S(12.0f));
+    ImGui::PopStyleVar();
+    // Over the timeline
+    ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+    float value = g_kept.muted ? 0.0f : g_kept.volume;
+    ImGui::SetCursorPos(ImVec2((size.x - S(20.0f)) * 0.5f, S(34.0f)));
+    bool dragged = Ui::VerticalBar("bar", &value, size.y - S(50.0f));
+    if (ImGui::IsItemActivated())
+        g_shell.volumeBefore = g_kept.volume;
+    if (dragged) {
+        g_shell.volume = true;
+        g_kept.muted = value < VOLUME_MIN;
+        g_kept.volume = g_kept.muted ? g_shell.volumeBefore : value;
+    }
+    char text[8];
+    std::snprintf(text, sizeof(text), "%.0f%%", value * 100.0f);
+    Ui::TextCentered(ImGui::GetWindowDrawList(), Ui::fontText, 12.0f, ImVec2(position.x + size.x * 0.5f, position.y + S(17.0f)),
+        Ui::Color(Ui::theme.text), text);
+    Ui::EndPanel();
+    ImGui::PopStyleVar();
+}
+
 // The width of the bar in the room that it has: the actions, and the position of what the view plays
 static float PlaybackBarWidth(float room) {
-    float end = BarEndWidth(), width = BarPadding() * 2.0f + Actions::PlaybackWidth() + (end > 0.0f ? end + S(BAR_GAP) : 0.0f);
+    float end = BarEndWidth(), width = BarPadding() * 2.0f + BarStartWidth() + (end > 0.0f ? end + S(BAR_GAP) : 0.0f);
     return std::floor(ImMin(g_shell.positionBar ? ImMax(S(720.0f), width + S(360.0f)) : width, room));
 }
 
@@ -697,6 +745,18 @@ static void PlaybackBar(ImVec2 position, ImVec2 size, ImTextureID blurred, float
     float end = size.x - padding - BarEndWidth();
     ImGui::SetCursorPos(ImVec2(size.x - padding - Actions::PlaybackEndWidth(), top));
     Actions::PlaybackEnd(row);
+    ImVec2 volumeMin, volumeMax;
+    bool volumeHovered = false;
+    if (g_shell.barSound) {
+        const char* icon = g_kept.muted ? GLYPH_MUTED : g_kept.volume < 0.5f ? GLYPH_VOLUME_LOW : GLYPH_VOLUME;
+        ImGui::SetCursorPos(ImVec2(padding + Actions::PlaybackWidth(), top + (row - S(BAR_BUTTON)) * 0.5f));
+        // Without tooltip: its bar opens there
+        if (Ui::IconButton("volume", icon, ImVec2(S(BAR_BUTTON), S(BAR_BUTTON)), nullptr))
+            g_kept.muted = !g_kept.muted;
+        volumeHovered = ImGui::IsItemHovered();
+        volumeMin = ImGui::GetItemRectMin();
+        volumeMax = ImGui::GetItemRectMax();
+    }
 
     uint32_t frame, duration;
     ShellModel_Position now;
@@ -720,7 +780,7 @@ static void PlaybackBar(ImVec2 position, ImVec2 size, ImTextureID blurred, float
         FormatFrame(total, sizeof(total), duration);
         ImVec2 text = Ui::TextSize(Ui::fontText, 13.0f, "00:00");
         float y = std::floor(top + (row - text.y) * 0.5f);
-        float x = padding + Actions::PlaybackWidth() + S(10.0f);
+        float x = padding + BarStartWidth() + S(10.0f);
         end -= S(8.0f);
         ImDrawList* draw = ImGui::GetWindowDrawList();
         Ui::Text(draw, Ui::fontText, 13.0f, ImVec2(position.x + x, position.y + y), Ui::Color(Ui::theme.text), now);
@@ -757,6 +817,8 @@ static void PlaybackBar(ImVec2 position, ImVec2 size, ImTextureID blurred, float
             ShellModel_Seek((uint32_t)(fraction * duration + 0.5f), seeking);
     }
     Ui::EndPanel();
+    if (g_shell.barSound)
+        VolumePanel(volumeMin, volumeMax, position.y + top, volumeHovered, blurred);
 }
 
 static void Shortcuts(void) {
@@ -843,8 +905,10 @@ static void Panels(ImVec2 display, bool map, bool scene, ImTextureID blurred) {
 
     float margin = S(MARGIN), top = S(TITLE_HEIGHT) + S(4.0f);
     bool hasOptions = Actions::HasOptions(), hasBar = Actions::HasPlayback();
-    if (hasBar)
+    if (hasBar) {
         g_shell.positionBar = position;
+        g_shell.barSound = ShellModel_HasSound();
+    }
     bool details = !map || g_shell.tab == TAB_DETAILS;
     bool hasList = ShellModel_HasList();
     float left = Ui::Animate(1, hasList && g_kept.left && awake ? 1.0f : 0.0f, 0.28f);
@@ -939,6 +1003,8 @@ void Shell_Draw(void) {
             g_shell.command = request == HOME_OPEN ? COMMAND_HOME_OPEN : request == HOME_CHOOSE_GAME ? COMMAND_GAME : COMMAND_OPEN;
     }
     SettingsPanel(display);
+    // Squared, as the ear hears the levels
+    AudioOutput_SetVolume(g_kept.muted ? 0.0f : g_kept.volume * g_kept.volume);
 
     // The scene, under the interface; alone in the whole window for a thumbnail of the headless mode
     bool bare = Headless_Bare();

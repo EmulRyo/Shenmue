@@ -175,6 +175,7 @@ const View XWMView_View = {
     .name = "XWM",
     .formatCount = 1,
     .formats = g_formats,
+    .sound = true,
     .close = XWMView_Close,
     .isOpen = XWMView_IsOpen,
     .draw = XWMView_Draw,

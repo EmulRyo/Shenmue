@@ -8,13 +8,25 @@
 #define OUTPUT_CENTRE_GAIN  (1.0f / 0.6875f)
 
 static AudioLimiter* g_limiter;
+static volatile float g_volume = 1.0f;
+static float g_level = 1.0f;    // The volume at the end of the last buffer, only of the audio thread
 
 // The mix of everything that sounds, in the audio thread
 static void Process(void* buffer, unsigned int frames) {
     float* samples = buffer;
-    for (uint32_t i = 0; i < frames * 2; i++)
-        samples[i] *= OUTPUT_CENTRE_GAIN;
-    AudioLimiter_Process(g_limiter, samples, frames);
+    if (g_limiter != NULL) {
+        for (uint32_t i = 0; i < frames * 2; i++)
+            samples[i] *= OUTPUT_CENTRE_GAIN;
+        AudioLimiter_Process(g_limiter, samples, frames);
+    }
+    // The volume changes along the buffer, so it doesn't click
+    float start = g_level, change = g_volume - start;
+    for (uint32_t i = 0; i < frames; i++) {
+        float level = start + change * (i + 1) / frames;
+        samples[i * 2] *= level;
+        samples[i * 2 + 1] *= level;
+    }
+    g_level = start + change;
 }
 
 void AudioOutput_Open(void) {
@@ -25,16 +37,20 @@ void AudioOutput_Open(void) {
         return;
     // The rate of the device is set in CMakeLists.txt
     g_limiter = AudioLimiter_Create(AUDIO_OUTPUT_RATE);
-    if (g_limiter != NULL)
-        AttachAudioMixedProcessor(Process);
+    g_level = g_volume;
+    AttachAudioMixedProcessor(Process);
 }
 
 void AudioOutput_Close(void) {
     if (!IsAudioDeviceReady())
         return;
-    if (g_limiter != NULL)
-        DetachAudioMixedProcessor(Process);
+    DetachAudioMixedProcessor(Process);
     CloseAudioDevice();
-    AudioLimiter_Destroy(g_limiter);
+    if (g_limiter != NULL)
+        AudioLimiter_Destroy(g_limiter);
     g_limiter = NULL;
+}
+
+void AudioOutput_SetVolume(float volume) {
+    g_volume = volume;
 }

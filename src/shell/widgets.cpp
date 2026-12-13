@@ -524,26 +524,49 @@ void Filter(const char* id, char* text, int size, const char* hint, float width,
     ImGui::PopID();
 }
 
-bool SeekBar(const char* id, float* value, float width) {
-    float height = S(20.0f);
+static bool Bar(const char* id, float* value, float length, bool vertical) {
+    float thickness = S(20.0f);
     ImGui::PushID(id);
-    ImGui::InvisibleButton("bar", ImVec2(width, height));
+    ImGui::InvisibleButton("bar", vertical ? ImVec2(thickness, length) : ImVec2(length, thickness));
     ImGuiID key = ImGui::GetItemID();
     bool active = ImGui::IsItemActive();
     float hover = Animate(key, active || ImGui::IsItemHovered() ? 1.0f : 0.0f);
     float press = Animate(key + 1, active ? 1.0f : 0.0f, 0.08f);
-    ImVec2 min = ImGui::GetItemRectMin();
+    ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax(), mouse = ImGui::GetIO().MousePos;
     if (active)
-        *value = ImClamp((ImGui::GetIO().MousePos.x - min.x) / width, 0.0f, 1.0f);
+        *value = ImClamp((vertical ? max.y - mouse.y : mouse.x - min.x) / length, 0.0f, 1.0f);
     ImDrawList* draw = ImGui::GetWindowDrawList();
-    float y = min.y + height * 0.5f, half = S(2.0f) + S(1.0f) * hover;
-    float x = min.x + width * ImClamp(*value, 0.0f, 1.0f);
-    draw->AddRectFilled(ImVec2(min.x, y - half), ImVec2(min.x + width, y + half), White(0.18f), half);
-    if (x - min.x > half)
-        draw->AddRectFilled(ImVec2(min.x, y - half), ImVec2(x, y + half), Color(theme.accent), half);
-    draw->AddCircleFilled(ImVec2(x, y), S(4.0f) + S(3.0f) * hover + S(1.0f) * press, Color(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), 32);
+    float half = S(2.0f) + S(1.0f) * hover, filled = length * ImClamp(*value, 0.0f, 1.0f);
+    // The track, the part of it up to the value, and where this ends
+    ImVec2 start, end, fillStart, fillEnd, knob;
+    if (vertical) {
+        float x = min.x + thickness * 0.5f;
+        start = ImVec2(x - half, min.y);
+        end = fillEnd = ImVec2(x + half, max.y);
+        fillStart = ImVec2(x - half, max.y - filled);
+        knob = ImVec2(x, max.y - filled);
+    }
+    else {
+        float y = min.y + thickness * 0.5f;
+        start = fillStart = ImVec2(min.x, y - half);
+        end = ImVec2(max.x, y + half);
+        fillEnd = ImVec2(min.x + filled, y + half);
+        knob = ImVec2(min.x + filled, y);
+    }
+    draw->AddRectFilled(start, end, White(0.18f), half);
+    if (filled > half)
+        draw->AddRectFilled(fillStart, fillEnd, Color(theme.accent), half);
+    draw->AddCircleFilled(knob, S(4.0f) + S(3.0f) * hover + S(1.0f) * press, Color(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), 32);
     ImGui::PopID();
     return active;
+}
+
+bool SeekBar(const char* id, float* value, float width) {
+    return Bar(id, value, width, false);
+}
+
+bool VerticalBar(const char* id, float* value, float height) {
+    return Bar(id, value, height, true);
 }
 
 bool Row(const char* id, const char* title, const char* detail, const char* note, bool selected, float height) {

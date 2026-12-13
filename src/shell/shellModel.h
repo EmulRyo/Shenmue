@@ -32,6 +32,8 @@ const void*             ShellModel_OpenView(void);
 // The open view has a scene (a map, a cutscene, a model, motions, an image): it takes all the window, and the panels are
 // over it
 bool                    ShellModel_IsScene(void);
+// It plays sound
+bool                    ShellModel_HasSound(void);
 // It has lists for the panel at the left
 bool                    ShellModel_HasList(void);
 bool                    ShellModel_IsCutscene(void);

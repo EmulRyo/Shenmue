@@ -1540,6 +1540,7 @@ const View AUTHView_View = {
     .formatCount = 1,
     .formats = g_formats,
     .scene = true,
+    .sound = true,
     .close = AUTHView_Close,
     .isOpen = AUTHView_IsOpen,
     .draw = AUTHView_Draw,

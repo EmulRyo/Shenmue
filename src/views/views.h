@@ -52,6 +52,7 @@ struct View {
     const ViewFormat*   formats;
     bool                scene;  // It shows a scene or an image, which takes the whole window under the panels (see
                                 // Views_Draw)
+    bool                sound;  // It plays sound: the playback bar has the volume
     void    (*close)(void);
     bool    (*isOpen)(void);
     void    (*draw)(Rectangle area);
@@ -84,6 +85,8 @@ void Views_CloseAll(void);
 void Views_Draw(Rectangle area);
 // The open view has a scene
 bool Views_IsScene(void);
+// The open view plays sound
+bool Views_HasSound(void);
 // The open view has lists to draw with Views_DrawList
 bool Views_HasList(void);
 // The playback of the open view, false if none

@@ -32,6 +32,9 @@ namespace Ui {
 #define GLYPH_FOLDER    u8"\uE0D7"
 #define GLYPH_COLLAPSED u8"\uE06F"
 #define GLYPH_EXPANDED  u8"\uE06D"
+#define GLYPH_VOLUME_LOW u8"\uE1AA"
+#define GLYPH_VOLUME    u8"\uE1AB"
+#define GLYPH_MUTED     u8"\uE1AC"
 
 struct Theme {
     ImVec4  accent;
@@ -98,6 +101,8 @@ void Tooltip(const char* text);
 void TooltipAt(ImVec2 min, ImVec2 max, const char* text);
 // A bar of a fraction (0 to 1) over the given width, in pixels. Returns true while it is dragged, with the new one in value
 bool SeekBar(const char* id, float* value, float width);
+// The same over the given height, with 0 at the bottom
+bool VerticalBar(const char* id, float* value, float height);
 // A row of a list. The highlight of the selected one is drawn by the list
 bool Row(const char* id, const char* title, const char* detail, const char* note, bool selected, float height);
 bool Swatch(const char* id, const ImVec4& color, bool selected);

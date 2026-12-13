@@ -493,6 +493,7 @@ const View SNDView_View = {
     .name = "SND",
     .formatCount = 1,
     .formats = g_formats,
+    .sound = true,
     .close = SNDView_Close,
     .isOpen = SNDView_IsOpen,
     .draw = SNDView_Draw,

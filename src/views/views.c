@@ -92,6 +92,11 @@ bool Views_IsScene(void) {
     return view != NULL && view->scene;
 }
 
+bool Views_HasSound(void) {
+    const View* view = OpenView();
+    return view != NULL && view->sound;
+}
+
 bool Views_HasList(void) {
     const View* view = OpenView();
     return view != NULL && view->list != NULL && (view->hasList == NULL || view->hasList());
