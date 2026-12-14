@@ -92,8 +92,8 @@ int main(int argc, char** argv) {
     bool headless = script != NULL || pipe != NULL;
 
     // Headless, the window is hidden and the frames are drawn as fast as possible. If not, it is shown once it is where it
-    // was the last time
-    unsigned int flags = FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_HIDDEN;
+    // was the last time. Without samples: the views are drawn in the scene buffer, which has them (render/sceneBuffer.h)
+    unsigned int flags = FLAG_WINDOW_RESIZABLE | FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_HIDDEN;
     if (!headless)
         flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);

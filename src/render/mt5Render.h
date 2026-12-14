@@ -33,13 +33,6 @@ typedef struct {
     int         fogLoc;
     int         fogColorLoc;
     Material    material;
-    Shader      restoreShader;  // Writes back the depth saved before drawing a faded instance
-    int         originLoc;
-    Material    restoreMaterial;
-    unsigned int savedDepth;    // Texture of the depth of the viewport, 0 if none
-    int         savedWidth;
-    int         savedHeight;
-    int         savedOrigin[2];
 } MT5Render;
 
 // Fog over the models drawn: linear with the logarithm of the depth from nearDistance to farDistance, times density, at

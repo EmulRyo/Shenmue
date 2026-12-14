@@ -4,6 +4,7 @@
 #include <string.h>
 #include <raylib.h>
 #include "app/gameDB.h"
+#include "render/sceneBuffer.h"
 #include "views/auth/authView.h"
 #include "views/mapinfo/mapinfoView.h"
 #include "views/views.h"
@@ -244,14 +245,18 @@ bool ShellModel_DrawView(const ShellModel_Insets* insets) {
     const float gap = 8.0f;
     float top = fmaxf(insets->title, insets->bottom) + gap, side = fmaxf(insets->left, insets->right) + gap;
     Views_SetFreeArea((Rectangle) { side, top, area.width - 2.0f * side, area.height - 2.0f * top });
+    if (OpenView() == NULL)
+        return false;
+    SceneBuffer_Begin((Color) { 28, 28, 28, 255 }); // The background of the window
     // The others in a panel like those around it
-    if (!scene && OpenView() != NULL && area.width > 0.0f && area.height > 0.0f) {
+    if (!scene && area.width > 0.0f && area.height > 0.0f) {
         const float padding = 12.0f;
         Views_DrawPanel(area);
         area = (Rectangle) { area.x + padding, area.y + padding, area.width - 2.0f * padding, area.height - 2.0f * padding };
     }
     Views_Draw(area);
-    return OpenView() != NULL;
+    SceneBuffer_End();
+    return true;
 }
 
 void ShellModel_LookAtCharacter(uint32_t index) {

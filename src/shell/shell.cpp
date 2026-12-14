@@ -29,6 +29,7 @@ extern "C" {
 #include "app/tadBatch.h"
 #include "audio/audioOutput.h"
 #include "core/frameTime.h"
+#include "render/sceneBuffer.h"
 #include "ui/input.h"
 #include "ui/toolbar.h"
 #include "ui/tooltip.h"
@@ -165,6 +166,7 @@ void Shell_Shutdown(void) {
     Home_Wait();
     Home_Unload();
     Glass_Unload();
+    SceneBuffer_Unload();
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

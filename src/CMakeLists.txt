@@ -196,6 +196,8 @@ set(SRC_ENGINE
     src/render/mt5Render.h
     src/render/scene3D.c
     src/render/scene3D.h
+    src/render/sceneBuffer.c
+    src/render/sceneBuffer.h
     src/render/skyRender.c
     src/render/skyRender.h
     src/render/waterRender.c

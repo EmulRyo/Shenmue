@@ -4,6 +4,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "core/frameTime.h"
+#include "render/sceneBuffer.h"
 #include "ui/freeCamera.h"
 #include "ui/input.h"
 #include "ui/input.h"
@@ -246,12 +247,8 @@ void FreeCamera_Viewport(Rectangle area) {
 void FreeCamera_BeginCamera3D(Camera3D camera, Rectangle area, double nearPlane, double farPlane) {
     BeginMode3D(camera);
     FreeCamera_Viewport(area);
-    rlMatrixMode(RL_PROJECTION);
-    rlLoadIdentity();
-    double top = nearPlane * tan(camera.fovy * 0.5 * DEG2RAD);
-    double right = top * area.width / area.height;
-    rlFrustum(-right, right, -top, top, nearPlane, farPlane);
-    rlMatrixMode(RL_MODELVIEW);
+    double top = tan(camera.fovy * 0.5 * DEG2RAD);
+    SceneBuffer_Begin3D(top * area.width / area.height, top, nearPlane, farPlane);
 }
 
 Camera3D FreeCamera_Begin3D(const FreeCamera* camera, Rectangle area) {
@@ -269,5 +266,6 @@ Camera3D FreeCamera_Begin3D(const FreeCamera* camera, Rectangle area) {
 
 void FreeCamera_End3D(void) {
     EndMode3D();
+    SceneBuffer_End3D();
     rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
 }

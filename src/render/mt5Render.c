@@ -15,22 +15,7 @@
 #include "formats/model/mt5.h"
 #include "render/mt5Mesh.h"
 #include "render/mt5Render.h"
-
-// OpenGL 1.1 functions that rlgl doesn't wrap, exported by the OpenGL library of every platform
-#if defined(_WIN32)
-#define MT5RENDER_GLAPI __stdcall
-#else
-#define MT5RENDER_GLAPI
-#endif
-#define MT5RENDER_GL_LEQUAL     0x0203
-#define MT5RENDER_GL_ALWAYS     0x0207
-#define MT5RENDER_GL_VIEWPORT   0x0BA2
-#define MT5RENDER_GL_TEXTURE_2D 0x0DE1
-void MT5RENDER_GLAPI glDepthFunc(unsigned int func);
-void MT5RENDER_GLAPI glGetIntegerv(unsigned int name, int* data);
-void MT5RENDER_GLAPI glBindTexture(unsigned int target, unsigned int texture);
-void MT5RENDER_GLAPI glCopyTexSubImage2D(unsigned int target, int level, int xOffset, int yOffset, int x, int y, int width,
-    int height);
+#include "render/sceneBuffer.h"
 
 typedef struct {
     float       depth;
@@ -124,17 +109,6 @@ static const char* g_fragmentShader =
     "    finalColor = vec4(rgb, alpha);\n"
     "}\n";
 
-// Writes back the depth saved before drawing a faded instance (texture1, the depth of the viewport from its origin)
-static const char* g_restoreShader =
-    "#version 330\n"
-    "uniform sampler2D texture1;\n"
-    "uniform ivec2 origin;\n"
-    "out vec4 finalColor;\n"
-    "void main() {\n"
-    "    gl_FragDepth = texelFetch(texture1, ivec2(gl_FragCoord.xy) - origin, 0).r;\n"
-    "    finalColor = vec4(0.0);\n"
-    "}\n";
-
 void MT5Render_Init(MT5Render* render) {
     render->shader = LoadShaderFromMemory(g_vertexShader, g_fragmentShader);
     render->lightDirLoc = GetShaderLocation(render->shader, "lightDir");
@@ -155,23 +129,12 @@ void MT5Render_Init(MT5Render* render) {
     render->fogColorLoc = GetShaderLocation(render->shader, "fogColor");
     render->material = LoadMaterialDefault();
     render->material.shader = render->shader;
-    render->restoreShader = LoadShaderFromMemory(g_vertexShader, g_restoreShader);
-    render->restoreShader.locs[SHADER_LOC_MAP_SPECULAR] = GetShaderLocation(render->restoreShader, "texture1");
-    render->originLoc = GetShaderLocation(render->restoreShader, "origin");
-    render->restoreMaterial = LoadMaterialDefault();
-    render->restoreMaterial.shader = render->restoreShader;
     MT5Render_SetFog(render, NULL);
 }
 
 void MT5Render_Free(MT5Render* render) {
     if (render->shader.id > 0 && render->shader.id != rlGetShaderIdDefault())
         UnloadShader(render->shader);
-    if (render->restoreShader.id > 0 && render->restoreShader.id != rlGetShaderIdDefault())
-        UnloadShader(render->restoreShader);
-    if (render->savedDepth > 0)
-        rlUnloadTexture(render->savedDepth);
-    if (render->restoreMaterial.maps != NULL)
-        MemFree(render->restoreMaterial.maps);
     if (render->material.maps != NULL)
         MemFree(render->material.maps); // UnloadMaterial would also unload the shader and the textures
     memset(render, 0, sizeof(*render));
@@ -278,6 +241,34 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
     return true;
 }
 
+// Whether the coordinates of a group, u (0) or v (1), stay half a texel inside of the texture: it never shows the opposite
+// edge, that the bilinear filter only reaches from nearer
+static bool IsInsideTexture(const Mesh* mesh, int coordinate, int size) {
+    float margin = 0.5f / size;
+    for (int i = 0; i < mesh->vertexCount; i++) {
+        float value = mesh->texcoords[i * 2 + coordinate];
+        if (value < margin || value > 1.0f - margin)
+            return false;
+    }
+    return true;
+}
+
+// The game has no mipmaps for most of its textures: theirs, made here, would mix the opposite edges of a repeated texture
+// in triangles that avoid them (e.g. the band of the door of Tomato in Dobuita, beside the transparent edge of its
+// texture). Clamped, the texture itself looks the same
+static void ClampInsideGroups(MT5Render_Model* model) {
+    for (uint32_t i = 0; i < model->mesh.groupCount; i++) {
+        MT5Mesh_Group* group = &model->mesh.groups[i];
+        if (group->texture >= model->textureCount || model->textures[group->texture].id == 0)
+            continue;
+        const Texture* texture = &model->textures[group->texture];
+        if (IsInsideTexture(&group->mesh, 0, texture->width))
+            group->uvFlags |= MT5_UV_CLAMP_U;
+        if (IsInsideTexture(&group->mesh, 1, texture->height))
+            group->uvFlags |= MT5_UV_CLAMP_V;
+    }
+}
+
 static bool Build(MT5_Model* source, const char* filepath, const IPAC_FileList* packedFiles, const MT5_Node* external,
     MT5Render_Model* model) {
     model->nodeCount = source->nodeCount;
@@ -288,6 +279,7 @@ static bool Build(MT5_Model* source, const char* filepath, const IPAC_FileList* 
         MT5Render_FreeModel(model);
         return false;
     }
+    ClampInsideGroups(model);
     return true;
 }
 
@@ -569,48 +561,6 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
     DrawSortedTranslucent(render, model, transform, frame, camera, 3);
 }
 
-// Copies the depth of the viewport, to write it back after drawing a faded instance. Returns false if it can't
-static bool SaveDepth(MT5Render* render) {
-    int viewport[4];
-    glGetIntegerv(MT5RENDER_GL_VIEWPORT, viewport);
-    if (viewport[2] <= 0 || viewport[3] <= 0)
-        return false;
-    if (render->savedDepth == 0 || render->savedWidth != viewport[2] || render->savedHeight != viewport[3]) {
-        if (render->savedDepth > 0)
-            rlUnloadTexture(render->savedDepth);
-        render->savedDepth = rlLoadTextureDepth(viewport[2], viewport[3], false);
-        render->savedWidth = viewport[2];
-        render->savedHeight = viewport[3];
-        if (render->savedDepth == 0)
-            return false;
-    }
-    glBindTexture(MT5RENDER_GL_TEXTURE_2D, render->savedDepth);
-    glCopyTexSubImage2D(MT5RENDER_GL_TEXTURE_2D, 0, 0, 0, viewport[0], viewport[1], viewport[2], viewport[3]);
-    glBindTexture(MT5RENDER_GL_TEXTURE_2D, 0);
-    render->savedOrigin[0] = viewport[0];
-    render->savedOrigin[1] = viewport[1];
-    return true;
-}
-
-// Writes back the saved depth over all the pixels of the instance, without color
-static void RestoreDepth(MT5Render* render, const MT5Render_Instance* instance) {
-    const MT5Mesh* mesh = &instance->model->mesh;
-    rlDrawRenderBatchActive();
-    rlColorMask(false, false, false, false);
-    glDepthFunc(MT5RENDER_GL_ALWAYS);
-    SetShaderValue(render->restoreShader, render->originLoc, render->savedOrigin, SHADER_UNIFORM_IVEC2);
-    render->restoreMaterial.maps[MATERIAL_MAP_SPECULAR].texture = (Texture) { render->savedDepth, render->savedWidth,
-        render->savedHeight, 1, 0 };
-    for (uint32_t i = 0; i < mesh->groupCount; i++) {
-        const MT5Mesh_Group* group = &mesh->groups[i];
-        if (group->frame < 0 || (uint32_t)group->frame == instance->frame)
-            DrawMesh(group->mesh, render->restoreMaterial, instance->transform);
-    }
-    rlDrawRenderBatchActive();
-    glDepthFunc(MT5RENDER_GL_LEQUAL);
-    rlColorMask(true, true, true, true);
-}
-
 // A faded instance, blended as a whole over what is drawn, as the game fades the characters and the models of the map
 // (CharacterOpacity, MapModelOpacity): only its nearest surface is seen through, not the faces behind it (e.g. the
 // back of the hair of Ryo through his face, or the walls of the room behind the front ones, in the cutscene of
@@ -624,7 +574,7 @@ static void DrawFaded(MT5Render* render, const MT5Render_Instance* instance, Cam
     SetShaderValue(render->shader, render->opacityLoc, &opacity, SHADER_UNIFORM_FLOAT);
     const MT5Mesh* mesh = &instance->model->mesh;
     rlDrawRenderBatchActive();
-    bool saved = SaveDepth(render);
+    bool saved = SceneBuffer_SaveDepth();
     rlColorMask(false, false, false, false);
     for (uint32_t i = 0; i < mesh->groupCount; i++) {
         uint8_t type = mesh->groups[i].listType;
@@ -642,7 +592,7 @@ static void DrawFaded(MT5Render* render, const MT5Render_Instance* instance, Cam
     rlEnableDepthMask();
     DrawSortedTranslucent(render, instance->model, instance->transform, instance->frame, camera, 6);
     if (saved)
-        RestoreDepth(render, instance);
+        SceneBuffer_RestoreDepth();
 }
 
 // The lights of an instance, or from the camera: of its lights, the MT5RENDER_LIGHTS nearest ones whose range reaches its
@@ -722,7 +672,7 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
 }
 
 // The planes of the clip space of the matrix that DrawMesh uses, taken to model space: the sphere is out of the view if
-// it is entirely behind one of them
+// it is entirely behind one of them. With the reversed depth of the scene buffer the one of the far plane isn't reached
 bool MT5Render_InView(const MT5Render_Model* model, Matrix transform) {
     Matrix clip = MatrixMultiply(MatrixMultiply(transform, MatrixMultiply(rlGetMatrixTransform(), rlGetMatrixModelview())),
         rlGetMatrixProjection());
