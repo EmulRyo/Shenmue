@@ -632,7 +632,7 @@ static void SettingsPanel(ImVec2 display) {
 
     Ui::Heading("Appearance");
     Ui::Toggle("Glass", &Ui::theme.glass, "Blur the scene behind the panels");
-    Ui::Toggle("Frame rate", &g_kept.fps, "Show the frames per second and the longest frame over the scene");
+    Ui::Toggle("Frame rate", &g_kept.fps, "Show the frames per second, and the average and the longest frame, over the scene");
     float opacity = g_kept.opacity * 100.0f;
     if (Ui::Slider("Opacity", &opacity, 20.0f, 95.0f, "%.0f %%"))
         g_kept.opacity = opacity / 100.0f;
@@ -875,17 +875,23 @@ static void UpdateActions(void) {
     Input_SetBlocked(blocked);
 }
 
-// The frames per second and the longest frame of the last half second, over the scene with their right top corner at corner
+// The frames per second, and the average and the longest frame, of the last half second, over the scene with their right top corner at corner
 static void Fps(ImVec2 corner) {
-    static float elapsed = 0.0f, longest = 0.0f, shown = 0.0f;
+    static float elapsed = 0.0f, longest = 0.0f, shownAverage = 0.0f, shownLongest = 0.0f;
+    static int frames = 0;
     float frame = GetFrameTime();
     longest = ImMax(longest, frame);
     elapsed += frame;
+    frames++;
     if (elapsed >= 0.5f) {
-        shown = longest;
+        shownAverage = elapsed / (float)frames;
+        shownLongest = longest;
         elapsed = longest = 0.0f;
+        frames = 0;
     }
-    const char* text = TextFormat("%d fps  \xC2\xB7  %.1f ms", GetFPS(), shown * 1000.0f);
+    // Of the same frames as the average, not those of GetFPS, so that they agree
+    float fps = shownAverage > 0.0f ? 1.0f / shownAverage : 0.0f;
+    const char* text = TextFormat("%.0f fps  \xC2\xB7  %.1f ms (max %.1f)", fps, shownAverage * 1000.0f, shownLongest * 1000.0f);
     ImVec2 size = Ui::TextSize(Ui::fontText, 13.0f, text);
     ImVec2 position(std::floor(corner.x - size.x - S(6.0f)), std::floor(corner.y + S(4.0f)));
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
