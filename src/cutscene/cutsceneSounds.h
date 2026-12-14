@@ -8,22 +8,23 @@
 #include "scenario/scnCutscene.h"
 
 // Sounds of an AUTH cutscene, played with the timeline. The voice clips are the xWMA clips of the voice AFS files of the
-// scene (extracted or not), in English or else in Japanese. The sound commands play an effect sequence of the SND bank
-// of the sound folder of the scene that the program of the map of the cutscene loads with it (see LoadProgramBank): the
-// low 16 bits of their sound ID are the ID of the group of the sequence, the high 16 bits its index in the group, and
-// the events of the sequence start or stop effects of the effect program. The sound commands that the program of the map
-// runs with the cutscene (SoundCommand, 0x06C, see scnCutscene.h) play the sequences of the same bank, and its music
-// commands the music of the banks of the slots (cutsceneMusic.h)
+// scene (extracted or not), in English or else in Japanese. The sound commands play an effect sequence of the SND banks
+// of the sound folder of the scene that the program of the map has in its slots at their frame, or else, when they aren't
+// known, of the one that it loads with the cutscene (see LoadProgramBank): the low 16 bits of their sound ID are the ID
+// of the group of the sequence, the high 16 bits its index in the group, and the events of the sequence start or stop
+// effects of the effect program. The sound commands that the program of the map runs with the cutscene (SoundCommand,
+// 0x06C, see scnCutscene.h) play the sequences of the same banks, and its music commands the music of the banks of the
+// slots (cutsceneMusic.h)
 
 typedef struct {
     uint32_t    voices;         // Voice commands with a clip
     uint32_t    lipSyncs;       // Voice commands with the shapes of the mouth (lip-sync record of the clip)
     uint32_t    voiceCommands;
     uint32_t    effects;        // Sound commands with an effect
-    uint32_t    effectCommands;
+    uint32_t    effectCommands; // Without those with no sound (the sound ID 0xFFFFFFFF)
     uint32_t    programEffects; // Sound commands of the program of the map with an effect
     uint32_t    programCommands;
-    char        bank[64];       // File name of the SND bank of the effects, empty if none was found
+    char        bank[128];      // File names of the SND banks of the effects, empty if none was found
 } CutsceneSounds_Info;
 
 // Finds and decodes the sounds of the commands of a cutscene of a scene folder (e.g. .../scene/01, with / separators),

@@ -560,30 +560,6 @@ bool MAPINFO_ChunkValue(const MAPINFO_File* file, const char* id, uint32_t* valu
     return true;
 }
 
-// Null-terminated string of the data of the SH-4 scene program loaded by the instruction at pc, if it is a
-// mov.l @(disp,PC),Rn whose literal is the offset of a string from the start of the data (3 or more printable
-// characters). NULL if none
-static const char* ProgramString(const uint8_t* scn, uint32_t size, uint32_t dataStart, uint32_t pc) {
-    uint16_t op = Bytes_ReadU16(scn + pc);
-    if ((op >> 12) != 0xD)
-        return NULL;
-    uint32_t address = (pc & ~3u) + 4 + (op & 0xFFu) * 4;
-    if (address + 4 > dataStart)
-        return NULL;
-    uint32_t value = Bytes_ReadU32(scn + address);
-    if (value >= size - dataStart)
-        return NULL;
-    const uint8_t* start = scn + dataStart + value;
-    if (value > 0 && isprint(start[-1]))
-        return NULL;
-    uint32_t length = 0;
-    while (dataStart + value + length < size && isprint(start[length]))
-        length++;
-    if (length < 3 || dataStart + value + length >= size || start[length] != '\0')
-        return NULL;
-    return (const char*)start;
-}
-
 static bool EqualsNoCase(const char* a, const char* b) {
     while (*a != '\0' && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
         a++;
@@ -595,6 +571,31 @@ static bool EqualsNoCase(const char* a, const char* b) {
 static bool IsBankName(const char* name) {
     size_t length = strlen(name);
     return length > 4 && EqualsNoCase(name + length - 4, ".snd");
+}
+
+// Null-terminated string of the data of the SH-4 scene program loaded by the instruction at pc, if it is a
+// mov.l @(disp,PC),Rn whose literal is the offset of a string from the start of the data (3 or more printable
+// characters). NULL if none. The name of a bank can come right after a float, whose last byte can be printable (0x3F before
+// "a1_tatt3.snd" in scene/01/tatq)
+static const char* ProgramString(const uint8_t* scn, uint32_t size, uint32_t dataStart, uint32_t pc) {
+    uint16_t op = Bytes_ReadU16(scn + pc);
+    if ((op >> 12) != 0xD)
+        return NULL;
+    uint32_t address = (pc & ~3u) + 4 + (op & 0xFFu) * 4;
+    if (address + 4 > dataStart)
+        return NULL;
+    uint32_t value = Bytes_ReadU32(scn + address);
+    if (value >= size - dataStart)
+        return NULL;
+    const uint8_t* start = scn + dataStart + value;
+    uint32_t length = 0;
+    while (dataStart + value + length < size && isprint(start[length]))
+        length++;
+    if (length < 3 || dataStart + value + length >= size || start[length] != '\0')
+        return NULL;
+    if (value > 0 && isprint(start[-1]) && (!IsBankName((const char*)start) || isalnum(start[-1]) || start[-1] == '_'))
+        return NULL;
+    return (const char*)start;
 }
 
 // The names of banks among the strings of a bytecode program: each "<letters, digits or _>.snd", ended by a 0 (the

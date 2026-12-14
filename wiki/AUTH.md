@@ -116,6 +116,8 @@ The frames of args 2 and 3 are frames of the motion (30 per second), counted fro
 
 **5 — Voice clip.** The sound name is a path in a `SOUND` folder (e.g. `.../01TEL/SOUND/01TELA001.aiff`), whose file name is the name of the [xWMA](XWM) clip in the [IDX](IDX) of a voice [AFS](AFS) of the same scene (`scene/0N/stream/pc/eng/` and `.../jap/`). The name of the AFS is the name of the clip without its last 4 characters (the speaker letter and the number), which is not always the name of the folder: `01TELA001` is in `01tel.afs`, `01JUCEAA005` in `01jucea.afs`, and the clips of the `01YAMA` folder (`E1020B001`…) in `e1020.afs`. The two voices of `scene/01/yq14`, `/AUTH01/01114/SOUND/01201014166.aiff` (Ryo) and `01201014167.aiff` (Tony), have names that are in no [IDX](IDX): the archive of their folder, `a01114.afs` (also named `A01114` in the data of the program of the map), holds two clips, `A01114A001` and `A01114B001`, in the same order. None of their lengths is the one of the command (2.64 s and 0.75 s; `A001` 1.21 s and `B001` 0.88 s in English, 1.77 s and 0.60 s in Japanese).
 
+Some voices have no clip in any voice archive, in English nor in Japanese: `01m046000038` (Guizhang, at the frame 275 of `chaiauth/SEQDATA3` of `scene/03/mend`), `01GARA001` (`SEQDATA2` of `scene/01/yd8s`) and the ten `A01123…` of the cutscene 0 of `scene/02/gmct`.
+
 | Arg | Type    | Description                                                         |
 |----:|---------|---------------------------------------------------------------------|
 | 0   | char[4] | Character that speaks                                               |
@@ -172,6 +174,14 @@ With these banks, every sound command with a sound ID of the 33 files of these P
 The cutscenes of the [SCEX chunk](MAPINFO) have no PKS to look for. The sound commands of the cutscene 0 of `scene/01/d000` (Ryo's steps, `RYOASHIKONKURI_1` and `_2`) play the group `0x0FA9`, the same group as the cutscenes of `yq14`, which only `n1014_4.snd` has among the SND files of the game (5 sequences: sequence N starts effect N). No bank of the SNDD chunk of the map has it: `n1014_4.snd` is loaded by a function of the program that also loads `bgm067.snd`, `e1senqte.snd` and `qtebat.snd` (a QTE with the sailors Smith Bradley and Tony Abrams, the characters of the cutscene).
 
 The program of the map also plays sequences of the bank of a cutscene while it plays (see [Code run with the cutscenes](MAPINFO#code-run-with-the-cutscenes)): in `scene/01/d000`, the sequences 27 to 30 of `a1_busno.snd` (`0x1B04A9` to `0x1E04A9`) start and stop the effects 27 and 28 with the cutscenes of `buss`.
+
+Most banks have the group `0x04A9`, so having the sequences of a cutscene doesn't tell its bank, but the length of the 9-argument commands does: it is that of the sample of the effect plus 0.498 s in 1,730 of 1,930 commands played with the bank that the program has in its slots, and only in a few with any other bank. By these lengths:
+
+- `scene/02/dski`: the two cutscenes with Mitsui were made for `s1_sekai.snd` (7 of the 8 sounds of the first one), in the `sound` folder of the scene 02, but no program names it.
+- `scene/02/ju00`: the program has `a1_neko1.snd` loaded for `cata2/seqdata3.bin`, which was made for `a1_neko4.snd` (46 of its 47 commands), only in the `sound` folder of the scene 01 and named by no program.
+- `scene/03/jomo`: no SND file has the sounds of the cutscenes 38 and 39 (Fuku-san at the door, `01ROO`): only their steps are found, in many banks. The programs of `jomo` name two banks that are in no scene, `a1_houou.snd` and `a1_oresu.snd`.
+
+A few commands play a sequence past the end of the group of their bank, so they have no sound: 2 in the cutscene 15 of `scene/02/jomo` (sequences 6 and 7 of `a1_butu.snd`, which has 6), 8 in `scene/02/ms08/ms08.pks` (over the 27 of `a1_chide.snd`), 1 in `mizumark.pks` (21 of `a1_mad.snd`) and 1 in `bokomark.pks` (28 of `a1_mkb.snd`) of `scene/03/mfsy`.
 
 The sound commands of the cutscenes of the `SCEX` chunk of the [MAPINFO](MAPINFO) files use the same kind of banks. The program of the file loads the bank with the name of the map or of the AFS of the voices in `jomo` (the three discs), `msbs` and `ydma` (e.g. `a1_fukan.snd`, `a1_gakri.snd`, `a1_busno.snd`), and in some cutscenes of `scene/01/op00` (`a1_tkine.snd`, `a1_unasa.snd`). For the other cutscenes of `op00` and those of `scene/01/op02` and `scene/03/dxms`, no function of the program loads a bank with those names, and a single bank of the `SNDD` chunk of the file has the groups of their sound commands: `a1_prolg.snd`, `a1_opni.snd` and `a1_crido.snd`; with them, every sound command of these three files has an effect sequence (409 commands).
 

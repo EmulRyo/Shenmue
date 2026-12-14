@@ -25,11 +25,13 @@
 #define CUTSCENESOUNDS_PROGRAM_BANKS 16     // Banks and names of the cutscene compared in the program of the map
 #define CUTSCENESOUNDS_ALL_BANKS    128     // Banks loaded by the whole program of a map (77 at most)
 #define CUTSCENESOUNDS_SEQUENCE_EVENTS 16   // Events read of an effect sequence
+#define CUTSCENESOUNDS_TAIL         0.498f  // Seconds that the length of a sound command adds to its sample
+#define CUTSCENESOUNDS_TAIL_ERROR   0.02f
 #define CUTSCENESOUNDS_JUMP         0.25f   // Seconds: a bigger step of the time is a jump
 
 // A voice clip or an effect, played by one or more commands
 typedef struct {
-    char    key[CUTSCENESOUNDS_NAME_SIZE];  // Clip name, or "#<effect>"
+    char    key[CUTSCENESOUNDS_NAME_SIZE];  // Clip name, or "<bank>#<effect>"
     Sound   sound;
     bool    paused;
 } AUTHSound;
@@ -505,53 +507,221 @@ static uint32_t CutsceneKeys(const AUTH_Sequence* sequence, const char* name, ch
     return count;
 }
 
-// Loads, among some banks of the sound folder of the scene, the one with a sequence for the most sound commands of the
-// cutscene and of the program (the group with the ID of the low 16 bits of their sound ID); it has to have more than any
-// other one. Returns false if there is none
-static bool LoadBestBank(const AUTH_Sequence* sequence, const char* sceneFolder, const char* const* names, uint32_t nameCount,
-    const char* source, SND_Bank* bank, char* name, size_t size) {
-    int bestScore = 0, secondScore = 0;
-    bool found = false;
+// A bank loaded by the program of the map in a slot
+typedef struct {
+    const char* name;
+    bool        valid;
+    SND_Bank    bank;
+} SlotBank;
+
+// The banks of the slots, and the bank of each sound command, NULL if none has its sequence: those of the cutscene, then
+// those of the program
+typedef struct {
+    uint32_t            bankCount;
+    SlotBank*           banks;      // Of each bank of the program, not valid if it isn't found or is the same as another
+    const SlotBank**    commands;
+    bool*               silent;     // Of each command, without a sequence in the bank of the slots that plays others
+} SlotBanks;
+
+static void FreeSlotBanks(SlotBanks* slots) {
+    for (uint32_t i = 0; slots->banks != NULL && i < slots->bankCount; i++) {
+        if (slots->banks[i].valid)
+            SND_Free(&slots->banks[i].bank);
+    }
+    free(slots->banks);
+    free(slots->commands);
+    free(slots->silent);
+    memset(slots, 0, sizeof(*slots));
+}
+
+// The bank of a sound command given at a frame: the one with its sequence in the slots at that frame. NULL if none
+static const SlotBank* SlotBankAt(const SlotBanks* slots, uint32_t frame, uint32_t id) {
+    const SlotBank* loaded[SCNCUTSCENE_SOUND_SLOTS] = { NULL };
+    for (uint32_t i = 0; i < slots->bankCount; i++) {
+        const SCNCutscene_Bank* bank = &g_sounds.program->banks[i];
+        if (bank->frame > frame || bank->slot >= SCNCUTSCENE_SOUND_SLOTS)
+            continue;
+        loaded[bank->slot] = NULL;
+        for (uint32_t b = 0; b < slots->bankCount && loaded[bank->slot] == NULL; b++) {
+            if (slots->banks[b].valid && Path_Equals(slots->banks[b].name, bank->name))
+                loaded[bank->slot] = &slots->banks[b];
+        }
+    }
+    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS; s++) {
+        if (loaded[s] != NULL && ProgramSequence(&loaded[s]->bank, id) != NULL)
+            return loaded[s];
+    }
+    return NULL;
+}
+
+// Loads the banks that the program loads in the slots before and during the cutscene, and finds in them those of the
+// sound commands. Returns false if there is no memory
+static bool LoadSlotBanks(const AUTH_Sequence* sequence, const char* sceneFolder, SlotBanks* slots) {
+    const SCNCutscene* program = g_sounds.program;
+    memset(slots, 0, sizeof(*slots));
+    slots->bankCount = program != NULL ? program->bankCount : 0;
+    slots->banks = calloc(slots->bankCount + 1, sizeof(SlotBank));
+    slots->commands = calloc(sequence->commandCount + g_sounds.programCount + 1, sizeof(SlotBank*));
+    slots->silent = calloc(sequence->commandCount + g_sounds.programCount + 1, sizeof(bool));
+    if (slots->banks == NULL || slots->commands == NULL || slots->silent == NULL) {
+        FreeSlotBanks(slots);
+        return false;
+    }
+    for (uint32_t i = 0; i < slots->bankCount; i++) {
+        SlotBank* bank = &slots->banks[i];
+        bank->name = program->banks[i].name;
+        bool known = program->banks[i].slot >= SCNCUTSCENE_SOUND_SLOTS;
+        for (uint32_t b = 0; b < i && !known; b++)
+            known = Path_Equals(slots->banks[b].name, bank->name);
+        char path[CUTSCENESOUNDS_PATH_SIZE];
+        bank->valid = !known && CutsceneSounds_BankPath(sceneFolder, bank->name, path, sizeof(path)) && SND_Load(path, &bank->bank);
+    }
+    for (uint32_t i = 0; i < sequence->commandCount; i++) {
+        const AUTH_Command* command = &sequence->commands[i];
+        if (command->opcode == AUTH_COMMAND_SOUND && command->argCount >= 2)
+            slots->commands[i] = SlotBankAt(slots, command->frame, Arg(command, 1));
+    }
+    for (uint32_t i = 0; i < g_sounds.programCount; i++)
+        slots->commands[sequence->commandCount + i] = SlotBankAt(slots, program->sounds[i].frame, program->sounds[i].command);
+    // The commands of the cutscene of the group of others that have a bank, without a sequence in it: the bank of the group
+    // is known, so they play nothing (e.g. the sequences 6 and 7 of a1_butu.snd, which has 6, in the cutscene 15 of
+    // scene/02/jomo)
+    for (uint32_t i = 0; i < sequence->commandCount; i++) {
+        uint16_t group, otherGroup;
+        uint32_t index, otherIndex;
+        if (slots->commands[i] != NULL || !CommandSequence(&sequence->commands[i], &group, &index))
+            continue;
+        for (uint32_t k = 0; k < sequence->commandCount && !slots->silent[i]; k++)
+            slots->silent[i] = slots->commands[k] != NULL && CommandSequence(&sequence->commands[k], &otherGroup, &otherIndex) &&
+                otherGroup == group;
+    }
+    return true;
+}
+
+// Whether the length of a sound command (argument 8, only with 9 arguments) is that of the sample that it starts in a
+// bank, 0.498 s longer. It tells the bank that the cutscene was made for: it is so in nine of ten commands of the
+// cutscenes whose bank is known, and only in a few with any other bank
+static bool IsLengthOf(const SND_Bank* bank, const SND_Sequence* effects, const AUTH_Command* command) {
+    uint8_t runningStatus = 0;
+    SND_Event event;
+    if (SND_ReadEvent(bank, effects->offset + 1, true, &runningStatus, &event) == 0 || (event.status & 0xF0) != 0xD0)
+        return false;
+    const SND_Split* split = EffectSplit(bank, event.data[0]);
+    if (split == NULL || bank->samples[split->sample].sampleRate == 0)
+        return false;
+    uint32_t bits = Arg(command, 8);
+    float length;
+    memcpy(&length, &bits, sizeof(length));
+    const SND_Sample* sample = &bank->samples[split->sample];
+    return fabsf(length - (float)sample->frameCount / sample->sampleRate - CUTSCENESOUNDS_TAIL) < CUTSCENESOUNDS_TAIL_ERROR;
+}
+
+// How well a bank fits the sound commands without a bank in the slots
+typedef struct {
+    uint32_t    commands;   // With a sequence in the bank
+    uint32_t    lengths;    // Different sounds with the length of its sample
+} BankScore;
+
+// Whether a sound command without a bank in the slots is the first one of its sound: the steps, repeated and the same in
+// many banks, count once
+static bool IsFirstOfSound(const AUTH_Sequence* sequence, const SlotBanks* slots, uint32_t command) {
+    for (uint32_t i = 0; i < command; i++) {
+        if (sequence->commands[i].opcode == AUTH_COMMAND_SOUND && slots->commands[i] == NULL && !slots->silent[i] &&
+            sequence->commands[i].argCount >= 9 && Arg(&sequence->commands[i], 1) == Arg(&sequence->commands[command], 1))
+            return false;
+    }
+    return true;
+}
+
+static BankScore ScoreBank(const AUTH_Sequence* sequence, const SlotBanks* slots, const SND_Bank* bank) {
+    BankScore score = { 0 };
+    for (uint32_t i = 0; i < sequence->commandCount; i++) {
+        const SND_Sequence* effects = slots->commands[i] == NULL && !slots->silent[i] ?
+            CommandSoundSequence(bank, &sequence->commands[i]) : NULL;
+        score.commands += effects != NULL;
+        score.lengths += effects != NULL && IsFirstOfSound(sequence, slots, i) && IsLengthOf(bank, effects, &sequence->commands[i]);
+    }
+    for (uint32_t i = 0; i < g_sounds.programCount; i++)
+        score.commands += slots->commands[sequence->commandCount + i] == NULL && !slots->silent[sequence->commandCount + i] &&
+            ProgramSequence(bank, g_sounds.program->sounds[i].command) != NULL;
+    return score;
+}
+
+static bool IsBetter(BankScore a, BankScore b, bool sure) {
+    return sure && a.lengths != b.lengths ? a.lengths > b.lengths : a.commands > b.commands;
+}
+
+// The different sounds of the commands without a bank in the slots that have a length
+static uint32_t CountLengths(const AUTH_Sequence* sequence, const SlotBanks* slots) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < sequence->commandCount; i++) {
+        uint16_t group;
+        uint32_t index;
+        uint32_t bits = Arg(&sequence->commands[i], 8);
+        float length;
+        memcpy(&length, &bits, sizeof(length));
+        count += slots->commands[i] == NULL && !slots->silent[i] && CommandSequence(&sequence->commands[i], &group, &index) &&
+            sequence->commands[i].argCount >= 9 && length > 0.0f && IsFirstOfSound(sequence, slots, i);
+    }
+    return count;
+}
+
+// A bank chosen by its score
+typedef struct {
+    bool        found;
+    SND_Bank    bank;
+    char        name[CUTSCENESOUNDS_NAME_SIZE];
+} BestBank;
+
+// Loads, among some banks of the sound folder of the scene, the one that fits best the sound commands of the cutscene and
+// of the program without a bank in the slots: the one with a sequence for the most of them, or with sure, the one with the
+// samples of the lengths of the most sounds, if they are more than half. It has to have more than any other one. Returns
+// false if there is none
+static bool LoadBestBank(const AUTH_Sequence* sequence, const SlotBanks* slots, const char* sceneFolder, const char* const* names,
+    uint32_t nameCount, const char* source, bool sure, BestBank* best) {
+    BankScore bestScore = { 0 }, secondScore = { 0 };
+    memset(best, 0, sizeof(*best));
     for (uint32_t n = 0; n < nameCount; n++) {
         char path[CUTSCENESOUNDS_PATH_SIZE];
         SND_Bank candidate;
         if (!CutsceneSounds_BankPath(sceneFolder, names[n], path, sizeof(path)) || !SND_Load(path, &candidate))
             continue;
-        int score = 0;
-        for (uint32_t i = 0; i < sequence->commandCount; i++)
-            score += CommandSoundSequence(&candidate, &sequence->commands[i]) != NULL;
-        for (uint32_t i = 0; i < g_sounds.programCount; i++)
-            score += ProgramSequence(&candidate, g_sounds.program->sounds[i].command) != NULL;
-        if (score > bestScore) {
+        BankScore score = ScoreBank(sequence, slots, &candidate);
+        if (IsBetter(score, bestScore, sure)) {
             secondScore = bestScore;
             bestScore = score;
-            if (found)
-                SND_Free(bank);
-            *bank = candidate;
-            found = true;
-            snprintf(name, size, "%s", names[n]);
+            if (best->found)
+                SND_Free(&best->bank);
+            best->bank = candidate;
+            best->found = true;
+            snprintf(best->name, sizeof(best->name), "%s", names[n]);
         }
         else {
-            secondScore = score > secondScore ? score : secondScore;
+            if (IsBetter(score, secondScore, sure))
+                secondScore = score;
             SND_Free(&candidate);
         }
     }
-    Log_Info("[CutsceneSounds_Load]: %u banks loaded by %s: %s, %d commands with a sequence (%d in the next bank)\n",
-        nameCount, source, found ? name : "none", bestScore, secondScore);
-    if (found && bestScore <= secondScore) {
-        SND_Free(bank);
-        found = false;
+    uint32_t lengths = CountLengths(sequence, slots);
+    Log_Info("[CutsceneSounds_Load]: %u banks of %s: %s, %u commands with a sequence (%u in the next bank), %u of %u lengths "
+        "(%u in the next bank)\n", nameCount, source, best->found ? best->name : "none", bestScore.commands, secondScore.commands,
+        bestScore.lengths, lengths, secondScore.lengths);
+    if (best->found && (!IsBetter(bestScore, secondScore, sure) || (sure && bestScore.lengths * 2 <= lengths))) {
+        SND_Free(&best->bank);
+        best->found = false;
     }
-    return found;
+    return best->found;
 }
 
-// Loads the bank of the sounds of the cutscene (see LoadBestBank): among the banks loaded by the functions of the program
-// of its map (its mapinfo.bin) that also load the name of the cutscene or of the AFS of its voices, or else among the
-// banks of the SNDD chunk of the map (e.g. a1_prolg.snd for the cutscenes of scene/01/op00), or else among all the banks
-// loaded by the program (e.g. n1014_4.snd, loaded with qtebat.snd, for the cutscene 0 of the SCEX chunk of
-// scene/01/d000, whose name is the map). Returns false if there is none
-static bool LoadProgramBank(const AUTH_Sequence* sequence, const char* sceneFolder, const char* mapinfo, const char* cutscene,
-    SND_Bank* bank, char* name, size_t size) {
+// Loads the bank of the sounds of the cutscene without a bank in the slots (see LoadBestBank): among the banks loaded by
+// the functions of the program of its map (its mapinfo.bin) that also load the name of the cutscene or of the AFS of its
+// voices, or else among the banks of the SNDD chunk of the map (e.g. a1_prolg.snd for the cutscenes of scene/01/op00), or
+// else among all the banks loaded by the program (e.g. n1014_4.snd, loaded with qtebat.snd, for the cutscene 0 of the SCEX
+// chunk of scene/01/d000, whose name is the map), or else in the whole sound folder of the scene (s1_sekai.snd, that no
+// program names, for the cutscenes of scene/02/dski). The first one with the samples of the lengths of the commands is
+// taken, or else the first one with their sequences, but for the last list. Returns false if there is none
+static bool LoadProgramBank(const AUTH_Sequence* sequence, const SlotBanks* slots, const char* sceneFolder, const char* mapinfo,
+    const char* cutscene, BestBank* best) {
     char keys[CUTSCENESOUNDS_PROGRAM_BANKS][CUTSCENESOUNDS_NAME_SIZE];
     const char* keyPointers[CUTSCENESOUNDS_PROGRAM_BANKS];
     uint32_t keyCount = CutsceneKeys(sequence, cutscene, keys, CUTSCENESOUNDS_PROGRAM_BANKS);
@@ -562,21 +732,41 @@ static bool LoadProgramBank(const AUTH_Sequence* sequence, const char* sceneFold
         Log_Warning("[CutsceneSounds_Load]: The bank of the sounds isn't known: no mapinfo.bin of the map\n");
         return false;
     }
-    const char* names[CUTSCENESOUNDS_ALL_BANKS];
-    uint32_t nameCount = MAPINFO_ProgramBanks(&map, keyPointers, keyCount, names, CUTSCENESOUNDS_PROGRAM_BANKS);
-    char source[CUTSCENESOUNDS_NAME_SIZE + 32];
-    snprintf(source, sizeof(source), "the program of the map with %s", keys[0]);
-    bool found = nameCount > 0 && LoadBestBank(sequence, sceneFolder, names, nameCount, source, bank, name, size);
-    if (!found && nameCount == 0) {
-        for (uint32_t i = 0; i < map.bankCount && nameCount < CUTSCENESOUNDS_PROGRAM_BANKS; i++) {
-            if (strcmp(map.banks[i].name, "FREE") != 0)
-                names[nameCount++] = map.banks[i].name;
+    bool found = false;
+    // First the bank that the lengths tell, if the commands have them
+    for (int sure = CountLengths(sequence, slots) > 0; sure >= 0 && !found; sure--) {
+        const char* names[CUTSCENESOUNDS_ALL_BANKS];
+        uint32_t nameCount = MAPINFO_ProgramBanks(&map, keyPointers, keyCount, names, CUTSCENESOUNDS_PROGRAM_BANKS);
+        char source[CUTSCENESOUNDS_NAME_SIZE + 32];
+        snprintf(source, sizeof(source), "the program of the map with %s", keys[0]);
+        found = nameCount > 0 && LoadBestBank(sequence, slots, sceneFolder, names, nameCount, source, sure, best);
+        if (!found && (nameCount == 0 || sure)) {
+            nameCount = 0;
+            for (uint32_t i = 0; i < map.bankCount && nameCount < CUTSCENESOUNDS_PROGRAM_BANKS; i++) {
+                if (strcmp(map.banks[i].name, "FREE") != 0)
+                    names[nameCount++] = map.banks[i].name;
+            }
+            found = LoadBestBank(sequence, slots, sceneFolder, names, nameCount, "the SNDD chunk", sure, best);
         }
-        found = LoadBestBank(sequence, sceneFolder, names, nameCount, "the SNDD chunk", bank, name, size);
-    }
-    if (!found) {
-        nameCount = MAPINFO_ProgramBanks(&map, NULL, 0, names, CUTSCENESOUNDS_ALL_BANKS);
-        found = LoadBestBank(sequence, sceneFolder, names, nameCount, "the program of the map", bank, name, size);
+        if (!found) {
+            nameCount = MAPINFO_ProgramBanks(&map, NULL, 0, names, CUTSCENESOUNDS_ALL_BANKS);
+            found = LoadBestBank(sequence, slots, sceneFolder, names, nameCount, "the program of the map", sure, best);
+        }
+        if (!found && sure) {
+            char folder[CUTSCENESOUNDS_PATH_SIZE];
+            snprintf(folder, sizeof(folder), "%s/sound", sceneFolder);
+            FilePathList files = { 0 };
+            if (FS_DirectoryExists(folder))
+                files = FS_ListFilesEx(folder, ".snd", false);
+            const char** fileNames = calloc(files.count + 1, sizeof(char*));
+            for (unsigned int i = 0; fileNames != NULL && i < files.count; i++) {
+                Path_ToSlashes(files.paths[i]);
+                fileNames[i] = Path_LastComponent(files.paths[i]);
+            }
+            found = fileNames != NULL && LoadBestBank(sequence, slots, sceneFolder, fileNames, files.count, "the sound folder", sure, best);
+            free(fileNames);
+            FS_FreeList(files);
+        }
     }
     MAPINFO_Free(&map);
     return found;
@@ -593,14 +783,14 @@ static bool AddCue(float time, int sound, float volume) {
 }
 
 // Sound of an effect of the effect program, uploaded the first time. -1 if the bank doesn't have it
-static int EffectSound(const SND_Bank* bank, int effect, float* level) {
+static int EffectSound(const SND_Bank* bank, const char* name, int effect, float* level) {
     const SND_Split* split = EffectSplit(bank, effect);
     if (split == NULL)
         return -1;
     // The level of the split, in steps of 3 dB from 15
     *level = split->level != SND_UNSET ? powf(10.0f, -3.0f * (15 - (split->level & 15)) / 20.0f) : 1.0f;
     char key[CUTSCENESOUNDS_NAME_SIZE];
-    snprintf(key, sizeof(key), "#%d", effect);
+    snprintf(key, sizeof(key), "%.32s#%d", name, effect);
     int sound = FindSound(key);
     if (sound < 0) {
         const SND_Sample* sample = &bank->samples[split->sample];
@@ -610,8 +800,9 @@ static int EffectSound(const SND_Bank* bank, int effect, float* level) {
 }
 
 // Adds the cues of the events of an effect sequence played at a time: each event Dx starts an effect of the effect
-// program with a volume (0 stops it), after the delays of the events before it. Returns the first sound, -1 if none
-static int AddSequenceCues(const SND_Bank* bank, const SND_Sequence* sequence, float time) {
+// program with a volume (0 stops it), after the delays of the events before it. name: that of the bank. Returns the first
+// sound, -1 if none
+static int AddSequenceCues(const SND_Bank* bank, const char* name, const SND_Sequence* sequence, float time) {
     uint8_t runningStatus = 0;
     uint32_t pos = sequence->offset + 1; // After the header byte
     int first = -1;
@@ -622,7 +813,7 @@ static int AddSequenceCues(const SND_Bank* bank, const SND_Sequence* sequence, f
             break;
         if ((event.status & 0xF0) == 0xD0) {
             float level;
-            int sound = EffectSound(bank, event.data[0], &level);
+            int sound = EffectSound(bank, name, event.data[0], &level);
             if (sound >= 0 && AddCue(time, sound, level * event.data[1] / 127.0f) && first < 0 && event.data[1] > 0)
                 first = sound;
         }
@@ -631,35 +822,74 @@ static int AddSequenceCues(const SND_Bank* bank, const SND_Sequence* sequence, f
     return first;
 }
 
+// Adds the name of a bank to those of the effects, once
+static void AddBankName(const char* name) {
+    char* names = g_sounds.info.bank;
+    size_t size = sizeof(g_sounds.info.bank), length = strlen(names);
+    if (strstr(names, name) == NULL)
+        snprintf(names + length, size - length, "%s%s", length > 0 ? ", " : "", name);
+}
+
+// Whether a sound command of the program plays an effect sequence: the operations 0xA9 and 0xAB
+static bool IsEffectCommand(uint32_t command) {
+    return (command & 0xFF) == 0xA9 || (command & 0xFF) == 0xAB;
+}
+
 static void LoadEffects(const AUTH_Sequence* sequence, const char* sceneFolder, const char* mapinfo, const char* name) {
     bool any = false;
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
         uint16_t group;
         uint32_t index;
-        g_sounds.info.effectCommands += sequence->commands[i].opcode == AUTH_COMMAND_SOUND;
-        any |= CommandSequence(&sequence->commands[i], &group, &index);
+        bool plays = CommandSequence(&sequence->commands[i], &group, &index);
+        g_sounds.info.effectCommands += plays;
+        any |= plays;
     }
     g_sounds.info.programCommands = g_sounds.programCount;
     any |= g_sounds.programCount > 0;
-    SND_Bank bank;
-    if (!any || mapinfo == NULL || !LoadProgramBank(sequence, sceneFolder, mapinfo, name, &bank, g_sounds.info.bank, sizeof(g_sounds.info.bank)))
+    SlotBanks slots;
+    if (!any || !LoadSlotBanks(sequence, sceneFolder, &slots))
         return;
+    // The banks of the slots are those of the game; the others are only guessed, when the program doesn't tell them
+    bool missing = false;
+    for (uint32_t i = 0; i < sequence->commandCount + g_sounds.programCount; i++) {
+        const SlotBank* bank = slots.commands[i];
+        if (bank != NULL)
+            AddBankName(bank->name);
+        else if (i < sequence->commandCount) {
+            uint16_t group;
+            uint32_t index;
+            missing |= !slots.silent[i] && CommandSequence(&sequence->commands[i], &group, &index);
+        }
+        else
+            missing |= !slots.silent[i] && IsEffectCommand(g_sounds.program->sounds[i - sequence->commandCount].command);
+    }
+    BestBank best = { 0 };
+    SlotBank guessed = { 0 };
+    if (missing && mapinfo != NULL && LoadProgramBank(sequence, &slots, sceneFolder, mapinfo, name, &best)) {
+        guessed = (SlotBank) { best.name, true, best.bank };
+        AddBankName(best.name);
+    }
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
-        const SND_Sequence* effects = CommandSoundSequence(&bank, &sequence->commands[i]);
+        const SlotBank* bank = slots.commands[i] != NULL ? slots.commands[i] : &guessed;
+        const SND_Sequence* effects = bank->valid && !slots.silent[i] ? CommandSoundSequence(&bank->bank, &sequence->commands[i]) : NULL;
         if (effects == NULL)
             continue;
-        int sound = AddSequenceCues(&bank, effects, sequence->commands[i].frame / AUTH_FRAME_RATE);
+        int sound = AddSequenceCues(&bank->bank, bank->name, effects, sequence->commands[i].frame / AUTH_FRAME_RATE);
         g_sounds.commandSounds[i] = sound;
         g_sounds.info.effects += sound >= 0;
     }
     for (uint32_t i = 0; i < g_sounds.programCount; i++) {
         const SCNCutscene_Sound* command = &g_sounds.program->sounds[i];
-        const SND_Sequence* effects = !command->carried ? ProgramSequence(&bank, command->command) : NULL;
-        int sound = effects != NULL ? AddSequenceCues(&bank, effects, command->frame / AUTH_FRAME_RATE) : -1;
+        const SlotBank* bank = slots.commands[sequence->commandCount + i] != NULL ? slots.commands[sequence->commandCount + i] : &guessed;
+        const SND_Sequence* effects = bank->valid && !command->carried && !slots.silent[sequence->commandCount + i] ?
+            ProgramSequence(&bank->bank, command->command) : NULL;
+        int sound = effects != NULL ? AddSequenceCues(&bank->bank, bank->name, effects, command->frame / AUTH_FRAME_RATE) : -1;
         g_sounds.programSounds[i] = sound;
         g_sounds.info.programEffects += sound >= 0;
     }
-    SND_Free(&bank);
+    if (guessed.valid)
+        SND_Free(&guessed.bank);
+    FreeSlotBanks(&slots);
 }
 
 static int CompareCues(const void* a, const void* b) {

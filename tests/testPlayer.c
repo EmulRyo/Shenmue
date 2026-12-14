@@ -378,10 +378,51 @@ static void CheckSlotFiles(const TestContext* context) {
             CHECK(!placed || (translation[0] == 0.0f && translation[2] == 0.0f), "mend: %s of %s, the MAP model %d at its place (%g %g)",
                 files[n].name, files[n].folder, slot, translation[0], translation[2]);
         }
+        // Several banks loaded by the program have the sequences of the effects of seqdata3.bin: they are those of the
+        // bank in the slots at its start
+        if (n == 0) {
+            CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, package, &player.sequence, &player.program);
+            CutsceneSounds_Info info;
+            CutsceneSounds_GetInfo(&info);
+            if (IsAudioDeviceReady())
+                CHECK(info.effects == 28 && strcmp(info.bank, "a1_saib.snd") == 0, "mend: %s of %s, %u of %u effects in %s",
+                    files[n].name, files[n].folder, info.effects, info.effectCommands, info.bank);
+            CutsceneSounds_Free();
+        }
         CutscenePlayer_Close(&player);
     }
     SD_FreeData(&program);
     MAPINFO_Free(&file);
+}
+
+// The banks of the effects of cutscenes of the SCEX chunk that only the lengths of the sound commands tell, without what
+// the program does: several banks have their sequences, or (s1_sekai.snd) no program names the bank
+static void CheckEffectBanks(const TestContext* context) {
+    static const struct {
+        const char* scene;
+        const char* map;
+        uint32_t    cutscene;
+        const char* bank;   // Empty if no bank has its sounds
+    } cutscenes[] = { { "01", "tatq", 0, "a1_tatt3.snd" }, { "02", "dski", 0, "s1_sekai.snd" }, { "03", "jomo", 8, "a1_kawak.snd" },
+        { "03", "jomo", 21, "a1_kawat.snd" }, { "03", "jomo", 38, "" }, { "03", "ydma", 1, "a1_tabid.snd" } };
+    for (size_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]) && IsAudioDeviceReady(); n++) {
+        char sceneFolder[1024], path[1024];
+        snprintf(sceneFolder, sizeof(sceneFolder), "%s/scene/%s", context->content, cutscenes[n].scene);
+        snprintf(path, sizeof(path), "%s/%s/mapinfo.bin", sceneFolder, cutscenes[n].map);
+        AUTH_Sequence sequence;
+        if (!CutscenePlayer_LoadMapCutscene(path, cutscenes[n].cutscene, &sequence)) {
+            CHECK(false, "%s cutscene %u: loaded for its effects", cutscenes[n].map, cutscenes[n].cutscene);
+            continue;
+        }
+        CutsceneSounds_Load(sceneFolder, path, cutscenes[n].map, &sequence, NULL);
+        CutsceneSounds_Info info;
+        CutsceneSounds_GetInfo(&info);
+        CHECK(strcmp(info.bank, cutscenes[n].bank) == 0 && info.effects == (info.bank[0] != '\0' ? info.effectCommands : 0),
+            "%s cutscene %u: %u of %u effects in \"%s\", expected \"%s\"", cutscenes[n].map, cutscenes[n].cutscene, info.effects,
+            info.effectCommands, info.bank, cutscenes[n].bank);
+        CutsceneSounds_Free();
+        AUTH_Free(&sequence);
+    }
 }
 
 // Lan Di (SORY, kok_m.mt5) in a cutscene of scene/01/op00: his braid (14 nodes 0x78), the nodes 0x79 and his sleeves
@@ -1803,6 +1844,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckChains(context);
     CheckSubtitles(context);
     CheckSlotFiles(context);
+    CheckEffectBanks(context);
     CheckJaws(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
