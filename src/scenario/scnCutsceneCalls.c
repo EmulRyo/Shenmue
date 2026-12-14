@@ -17,6 +17,7 @@ enum {
     PATH_NOT_LOADED,
     PATH_FILE,          // The file
     PATH_OTHER,         // Another file, or a file not known
+    PATH_REPLACED,      // Another file of the same name, over the file
 };
 
 // The characters of the memory of the game
@@ -212,7 +213,8 @@ static void CharacterCall(Context* c, VM_Memory* memory, const VM_Call* call, bo
 bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* path) {
     const Context* c = context;
     return call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] == c->slot && path[0] != PATH_OTHER &&
-        (!c->waitFirst || path[1] != 0);
+        (!c->waitFirst || path[1] != 0) && (c->loadFirst ? path[0] == PATH_FILE || (c->replaced && path[0] == PATH_REPLACED) :
+        path[0] != PATH_REPLACED);
 }
 
 // The intro of scene/01/op00 can be skipped: a thread asks Cutscene(-10) every frame (1 when the player presses the
@@ -313,6 +315,41 @@ static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* m
     c->ok &= GROWARRAY_PUSH(cutscene->mapCalls, cutscene->mapCallCount, 32, mapCall);
 }
 
+// The last folder of a path, without the slash at its end
+static void LastFolder(const char* path, char* name, size_t size) {
+    size_t end = strlen(path);
+    while (end > 0 && (path[end - 1] == '/' || path[end - 1] == '\\'))
+        end--;
+    size_t start = end;
+    while (start > 0 && path[start - 1] != '/' && path[start - 1] != '\\')
+        start--;
+    snprintf(name, size, "%.*s", (int)(end - start), path + start);
+}
+
+static bool SameName(const char* a, const char* b) {
+    while (*a != '\0' && toupper((unsigned char)*a) == toupper((unsigned char)*b)) {
+        a++;
+        b++;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+bool CutsceneCalls_IsFile(const char* loaded, const char* loadedFolder, const char* file, const char* folder) {
+    if (!SameName(loaded, file) || folder == NULL || loadedFolder == NULL)
+        return SameName(loaded, file);
+    char name[64], expected[64];
+    LastFolder(loadedFolder, name, sizeof(name));
+    LastFolder(folder, expected, sizeof(expected));
+    return SameName(name, expected);
+}
+
+bool CutsceneCalls_LoadsFile(const BC_Program* program, const VM_Call* call, const char* file, const char* folder) {
+    char loaded[64], path[64];
+    return VM_Known(call, 2) && VM_DataString(program, call->values[2], loaded, sizeof(loaded)) &&
+        CutsceneCalls_IsFile(loaded, VM_Known(call, 3) && VM_DataString(program, call->values[3], path, sizeof(path)) ? path : NULL,
+            file, folder);
+}
+
 void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory, VM_Answer* answer) {
     Context* c = context;
     if (yielded)
@@ -327,7 +364,9 @@ void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint
         SetsDisplay(memory, call);
     if (c->file != NULL && call->id == SCNGAME_SEQUENCE && VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == 0 &&
         call->values[1] == c->slot)
-        path[0] = VM_Known(call, 2) && VM_IsDataString(c->program, call->values[2], c->file) ? PATH_FILE : PATH_OTHER;
+        path[0] = CutsceneCalls_LoadsFile(c->program, call, c->file, c->folder) ? PATH_FILE :
+            (path[0] == PATH_FILE || path[0] == PATH_REPLACED) && CutsceneCalls_LoadsFile(c->program, call, c->file, NULL) ?
+            PATH_REPLACED : PATH_OTHER;
 }
 
 static void AddNode(Context* c, const SCNCutscene_Node* node) {

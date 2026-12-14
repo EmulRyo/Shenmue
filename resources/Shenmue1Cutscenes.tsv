@@ -248,8 +248,8 @@ MFSY	03	seqdata8.bin	M0W4		920		SYZU AKIR	Whilst ya' step forward...
 MFSY	03	seqdata2.bin	M0W4		1300		SYZU AKIR	No, thanks, I'll pass.
 MFSY	03	seqdata3.bin	M0W4		690		SYZU AKIR	Hmmm...look at that.
 MFSY	03	seqdata4.bin	M0W4		330		SYZU AKIR	No, I think I'm all right.
-MFSY	03	seqdata5.bin	M0W4	6	420		SYZU AKIR	No, I think I'm all right.
-MFSY	03	seqdata6.bin	M0W4	7	580		SYZU AKIR	Sorry.
+MFSY	03	seqdata5.bin	M0W4	6	420	8	SYZU AKIR	No, I think I'm all right.
+MFSY	03	seqdata6.bin	M0W4	7	580	8	SYZU AKIR	Sorry.
 MFSY	03	seqdata7.bin	M0W4	8	2507		AKIR SYZU	Perhaps we'll meet again.
 MFSY	03	seqdata0.bin	BAT_MBQC		1560		AKIR BTK_ BTH_ CHRL BTA_	How are the Mad Angels and Chi You Men connected?
 M3FB	03	seqdata1.bin	M3FB	0	1590	1	FORK BAKO DOR1 DOR3 DOR2 AKIR HARY JONZ	Hey look! It's schoolboy!
@@ -287,7 +287,7 @@ MSBS	03	0			1150	1	KATA SAYA IWAO AKIR
 MSBS	03	1			325		BUS_ AKI2 BUSS	
 YDMA	03	0			2328	1	ABAG AKIR FUKU INE_	Ryo-san!
 YDMA	03	1			831	0	AKIR	
-JU00	03	seqdata0.bin	CATA3	0	1157		AKIR MEGM CATM	Oh! Hi, Ryo.
+JU00	03	seqdata0.bin	CATA3	0	1157	1	AKIR MEGM CATM	Oh! Hi, Ryo.
 JU00	03	seqdata1.bin	CATA3	1	870		DRUG HRSK CATM AKIR MEGM	Nozomi.
 NBIK	03	0			933	1	AKIR SUJI HIKA HRSK BIKE	Thanks, for saving me.
 NBIK	03	1			385	2	BIKE SUJI HIKA AKIR HRSK	

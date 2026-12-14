@@ -140,7 +140,7 @@ static void CheckOp00Cutscenes(const BC_Program* program, const SCNMap_Setup* se
     }
     SCNCutscene_Scene scene = { 0 };
     scene.map = setup;
-    scene.chain = SCNCutscene_NewChain(program, setup, frames, mapinfo->cutsceneCount);
+    scene.chain = SCNCutscene_NewChain(program, setup, frames, NULL, mapinfo->cutsceneCount);
     SCNCutscene cutscene;
     SCNMap_State state;
     // The order of the cutscenes, as the program plays them without skip: 0 to 4, 18, 19, 5 to 13, 22, 23, 14 to 17, 20,

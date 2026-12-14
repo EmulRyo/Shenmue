@@ -37,7 +37,7 @@ bool CutscenePlayer_LoadMapSequence(const char* filepath, const SD_Reference* re
 }
 
 bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const char* file, const char* motionBank, MapScene* map) {
+    const SD_Reference* file, const char* motionBank, MapScene* map) {
     memset(player, 0, sizeof(*player));
     snprintf(player->path, sizeof(player->path), "%s", filepath);
     player->sequence = *sequence;
@@ -85,7 +85,7 @@ bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package) {
 }
 
 bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const char* package, const char* file, const char* motionBank, MapScene* map, bool* ran) {
+    const char* package, const SD_Reference* file, const char* motionBank, MapScene* map, bool* ran) {
     bool ok = CutscenePlayer_Prepare(player, sequence, filepath, cutscene, file, motionBank, map) &&
         CutscenePlayer_Finish(player, package);
     *ran = ok && player->ran;

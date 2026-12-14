@@ -278,15 +278,15 @@ static inline bool HasMovement(const AUTH_Character* character) {
 // file, or a mapinfo.bin with its number in the table of cutscenes of the map, else -1): its motions (with the MOTN files
 // of package, the PKS of the cutscene or a scene folder, NULL for the folder of the file, and those of motionBank, the
 // file that the program of the map loads for it, NULL if none), the models of its characters, and the run of the
-// program of the map (file: the AUTH file of a cutscene that the program loads, NULL for one of the SCEX chunk) at the
+// program of the map (file: the load, SD_SEQUENCE, of a cutscene that the program loads, NULL for one of the SCEX chunk) at the
 // date of map (NULL if none). ran: the program ran. Returns false on memory error, with the player closed
 bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const char* package, const char* file, const char* motionBank, MapScene* map, bool* ran);
+    const char* package, const SD_Reference* file, const char* motionBank, MapScene* map, bool* ran);
 // The same in two steps: CutscenePlayer_Prepare, which can run on another thread (no drawing nor audio), runs the
 // program of the map (player->ran); CutscenePlayer_Finish, on the thread of the window, loads the motions and the
 // models. Both return false on memory error, with the player closed
 bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const char* file, const char* motionBank, MapScene* map);
+    const SD_Reference* file, const char* motionBank, MapScene* map);
 bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package);
 void CutscenePlayer_Close(CutscenePlayer* player);
 // The sequence of a cutscene of the SCEX chunk of a mapinfo.bin, and of one that the program of the map loads (with the
@@ -376,7 +376,7 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // for a cutscene of the SCEX chunk), after those that the program plays before it, with the state of the map at the date
 // of map (NULL if none). ran: false if there is no program (no map, or the cutscene isn't of its table). Returns false
 // on memory error
-bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const char* file, MapScene* map, bool* ran);
+bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map, bool* ran);
 // The AUTH file that the program of a map loads in a slot of the table of cutscenes (SD_SEQUENCE of data) when it loads
 // only that one there (e.g. seqdata3.bin of BIKE in the slot 1 of scene/03/TERY), NULL if none or several. The slots of
 // the SCEX chunk play its cutscenes, the others this file

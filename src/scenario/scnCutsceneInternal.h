@@ -56,6 +56,9 @@ typedef struct {
     const SCNCutscene_Scene* scene; // NULL if not known
     SCNCutscene*        cutscene;
     bool                waitFirst;  // The call is captured after the first wait of its path
+    const char*         folder;     // Of the file (SCNCutscene_Scene.folder), NULL if not known
+    bool                loadFirst;  // The call is captured only after the path has loaded the file in the slot
+    bool                replaced;   // With loadFirst: also if the path has then loaded one of the same name of another folder
     uint32_t            setterCount;
     Setter*             setters;
     bool                ok;
@@ -98,6 +101,7 @@ typedef struct {
 #define CARRY_ATTACHES  8
 #define CARRY_PARTS     4
 #define CARRY_IMAGES    16
+#define CARRY_SLOTS     256     // Of the table of cutscenes
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -121,12 +125,20 @@ typedef struct {
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
     int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
+    uint32_t    otherFiles[CARRY_SLOTS / 32]; // Bit s: the path has loaded in the slot s another file than the one of the
+                                        // chain
 } Carry;
 
 _Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
 _Static_assert(CARRY_OFFSET + sizeof(Carry) <= VM_GAME_SIZE, "the carried state in the memory of the game");
 
 // scnCutsceneCalls.c: the characters in the memory of the game, and the calls recorded
+// A call that loads an AUTH file in a slot (SCNGAME_SEQUENCE) loads that one: its name, and its folder if it is known
+// (folder not NULL) and the call gives it (only its last folder: scene/02/ms08 loads the same files from MS08 and from
+// SCENE/02/MS08)
+bool CutsceneCalls_LoadsFile(const BC_Program* program, const VM_Call* call, const char* file, const char* folder);
+// The same of the strings of the call (loadedFolder: NULL if not known)
+bool CutsceneCalls_IsFile(const char* loaded, const char* loadedFolder, const char* file, const char* folder);
 uint32_t CutsceneCalls_ReadWord(VM_Memory* memory, uint32_t address, bool* known);
 void CutsceneCalls_WriteWord(VM_Memory* memory, uint32_t address, uint32_t value, bool known);
 uint32_t CutsceneCalls_CharacterEntry(VM_Memory* memory, uint32_t character, bool create);

@@ -332,6 +332,58 @@ static bool SameShape(const ClothShape* a, const ClothShape* b) {
     return true;
 }
 
+// The cutscenes of the fight with Chai (CHAIAUTH of scene/03/mend): the program plays the slots 0 to 10 in the fight
+// before them, filled with the files of M0W0, not with those of the ending that it loads in the same slots later. That
+// of the slot 5 moves the MAP models 78.5 m away, which isn't carried to them (Ryo was inside a container in seqdata0.bin).
+// The cutscene of NZOM is another seqdata0.bin of the slot 0, played by another function of the program
+static void CheckSlotFiles(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/mend/mapinfo.bin", context->content);
+    MAPINFO_File file;
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
+        Test_Info("No scene/03/mend/mapinfo.bin");
+        return;
+    }
+    SD_Data program = { 0 };
+    CHECK(MapProgram_Read(path, &file, &program), "mend: program read");
+    static const struct {
+        const char* name;
+        const char* folder;
+        uint32_t    address;    // Of the call that plays it
+    } files[] = { { "seqdata3.bin", "CHAIAUTH", 0x1702 }, { "seqdata0.bin", "CHAIAUTH", 0x3816 }, { "seqdata4.bin", "CHAIAUTH", 0x1B15 },
+        { "seqdata0.bin", "NZOM", 0x43B0 } };
+    for (int n = 0; n < 4; n++) {
+        const SD_Reference* reference = NULL;
+        for (uint32_t i = 0; i < program.count && reference == NULL; i++) {
+            if (program.references[i].kind == SD_SEQUENCE && strcmp(program.references[i].name, files[n].name) == 0 &&
+                strcmp(program.references[i].folder, files[n].folder) == 0)
+                reference = &program.references[i];
+        }
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        char package[SD_NAME_SIZE];
+        bool ran;
+        if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+            !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+            CHECK(false, "mend: %s of %s opened", files[n].name, files[n].folder);
+            continue;
+        }
+        SCNMap_State state;
+        bool found = player.hasMapSetup && player.program.found && SCNCutscene_MapAt(&player.program, &player.mapSetup, 100, &state);
+        CHECK(found && player.program.address == files[n].address, "mend: %s of %s played by the program at 0x%X (expected 0x%X)",
+            files[n].name, files[n].folder, player.program.address, files[n].address);
+        for (int slot = 0; found && slot < 8; slot++) {
+            float translation[3] = { 0 }, angle = 0.0f;
+            bool placed = SCNMap_SlotPlace(&state, slot, translation, &angle);
+            CHECK(!placed || (translation[0] == 0.0f && translation[2] == 0.0f), "mend: %s of %s, the MAP model %d at its place (%g %g)",
+                files[n].name, files[n].folder, slot, translation[0], translation[2]);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    SD_FreeData(&program);
+    MAPINFO_Free(&file);
+}
+
 // Lan Di (SORY, kok_m.mt5) in a cutscene of scene/01/op00: his braid (14 nodes 0x78), the nodes 0x79 and his sleeves
 // (0x81) and his robe (the panels 0xFFB8 and 0xFFB9) move with his body as the game simulates them; the robe stays
 // mostly outside the spheres of his legs, a seek gives what the playing gives, and the characters without these nodes
@@ -778,7 +830,7 @@ static void CheckSkirt(const TestContext* context) {
         if (reference->kind != SD_SEQUENCE || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
             continue;
         bool hasBank = MapProgram_SequenceMotionBank(path, &data, reference, motionBank, sizeof(motionBank));
-        if (!CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference->name,
+        if (!CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference,
             hasBank ? motionBank : NULL, NULL, &ran))
             continue;
         for (uint32_t c = 0; c < player.sequence.characterCount && nozomi < 0; c++) {
@@ -1109,7 +1161,7 @@ static bool OpenProgramSequence(const char* path, const char* name, const char* 
         return false;
     }
     bool hasBank = MapProgram_SequenceMotionBank(path, &data, reference, motionBank, sizeof(motionBank));
-    bool opened = CutscenePlayer_Open(player, sequence, path, reference->number, package, reference->name,
+    bool opened = CutscenePlayer_Open(player, sequence, path, reference->number, package, reference,
         hasBank ? motionBank : NULL, NULL, ran);
     SD_FreeData(&data);
     CHECK(opened, "%s: opened", what);
@@ -1750,6 +1802,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckBraids(context);
     CheckChains(context);
     CheckSubtitles(context);
+    CheckSlotFiles(context);
     CheckJaws(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)

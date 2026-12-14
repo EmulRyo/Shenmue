@@ -283,7 +283,7 @@ static void PrepareNext(void* arg) {
     g_next.package[0] = '\0';
     if (player != NULL && (!(reference != NULL ? CutscenePlayer_LoadMapSequence(g_next.path, reference, &sequence, g_next.package) :
         CutscenePlayer_LoadMapCutscene(g_next.path, (uint32_t)g_next.cutscene, &sequence)) ||
-        !CutscenePlayer_Prepare(player, &sequence, g_next.path, g_next.cutscene, reference != NULL ? reference->name : NULL,
+        !CutscenePlayer_Prepare(player, &sequence, g_next.path, g_next.cutscene, reference,
             reference != NULL && g_next.motionBank[0] != '\0' ? g_next.motionBank : NULL, g_next.map))) {
         free(player);
         player = NULL;
@@ -387,8 +387,8 @@ static bool Show(const char* package, const char* soundMapinfo, CutsceneSounds_L
 
 // soundMapinfo: the mapinfo.bin whose program loads the banks of the sounds and of the music, NULL for that of the map
 // (another map for a cutscene that it loads in a slot played by the map, MapProgram_SequenceMapinfo)
-static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package, const char* file,
-    const char* motionBank, const char* soundMapinfo) {
+static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package,
+    const SD_Reference* file, const char* motionBank, const char* soundMapinfo) {
     AUTHView_Close();
     if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene())) {
         Log_Error("[AUTHView_Open]: Memory error\n");
@@ -413,7 +413,7 @@ bool AUTHView_OpenMapSequence(const char* filepath, const SD_Reference* sequence
     char package[SD_NAME_SIZE], soundMapinfo[1024];
     MapProgram_SequenceMapinfo(filepath, sequence, soundMapinfo, sizeof(soundMapinfo));
     if (!CutscenePlayer_LoadMapSequence(filepath, sequence, &loaded, package) ||
-        !Start(&loaded, filepath, sequence->number, package, sequence->name, motionBank, soundMapinfo))
+        !Start(&loaded, filepath, sequence->number, package, sequence, motionBank, soundMapinfo))
         return false;
     g_auth.sequence = sequence;
     return true;

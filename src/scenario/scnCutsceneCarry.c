@@ -9,6 +9,7 @@ struct SCNCutscene_Chain {
     const BC_Program*   program;
     const SCNMap_Setup* map;
     const uint32_t*     frames;
+    const SD_Reference* const* files;
     uint32_t            slotCount;
     uint8_t*            states;     // CHAIN_*
     SCNCutscene*        cutscenes;
@@ -16,11 +17,11 @@ struct SCNCutscene_Chain {
 };
 
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
-    uint32_t slotCount) {
+    const SD_Reference* const* files, uint32_t slotCount) {
     SCNCutscene_Chain* chain = calloc(1, sizeof(SCNCutscene_Chain));
     if (chain == NULL)
         return NULL;
-    *chain = (SCNCutscene_Chain) { program, map, frames, slotCount, calloc(slotCount + 1, 1),
+    *chain = (SCNCutscene_Chain) { program, map, frames, files, slotCount, calloc(slotCount + 1, 1),
         calloc(slotCount + 1, sizeof(SCNCutscene)), true };
     if (chain->states == NULL || chain->cutscenes == NULL) {
         SCNCutscene_FreeChain(chain);
@@ -239,11 +240,13 @@ static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* 
 // What a cutscene played before leaves: its calls change the carried state, the state of the map and the characters,
 // and its frames pass
 static void PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
-    const SCNCutscene* played = ChainCutscene(c->scene->chain, slot);
     Carry carry;
     CutsceneCarry_Load(memory, NULL, &carry);
+    // The slot has another file on this path: what the chain knows of the slot is of another cutscene
+    bool other = slot < CARRY_SLOTS && (carry.otherFiles[slot / 32] & (1u << (slot % 32)));
+    const SCNCutscene* played = other ? NULL : ChainCutscene(c->scene->chain, slot);
     carry.previous = (int32_t)slot;
-    uint32_t frames = slot < c->scene->chain->slotCount ? c->scene->chain->frames[slot] : 0;
+    uint32_t frames = !other && slot < c->scene->chain->slotCount ? c->scene->chain->frames[slot] : 0;
     for (uint32_t i = 0; played != NULL && i < played->handCount; i++) {
         if (!played->hands[i].carried)
             CarryHandCall(c, &carry, &played->hands[i], carry.clock + played->hands[i].frame);
@@ -340,6 +343,21 @@ void CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory) {
         if (VM_Known(call, 0) && call->values[0] != c->slot && call->values[0] < c->scene->chain->slotCount)
             PlayedBefore(c, call->values[0], memory);
         return;
+    case SCNGAME_SEQUENCE: {
+        // The file loaded in a slot
+        const SCNCutscene_Chain* chain = c->scene->chain;
+        if (chain->files == NULL || !VM_Known(call, 0) || call->values[0] != 0 || !VM_Known(call, 1) ||
+            call->values[1] >= chain->slotCount || call->values[1] >= CARRY_SLOTS)
+            return;
+        uint32_t slot = call->values[1], bit = 1u << (slot % 32);
+        const SD_Reference* file = chain->files[slot];
+        bool same = file != NULL && CutsceneCalls_LoadsFile(c->program, call, file->name, file->folder);
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        carry.otherFiles[slot / 32] = same ? carry.otherFiles[slot / 32] & ~bit : carry.otherFiles[slot / 32] | bit;
+        StoreCarry(memory, &carry);
+        return;
+    }
     case SCNGAME_HAND:
     case SCNGAME_HAND_MOTION:
     case SCNGAME_HAND_POSE:

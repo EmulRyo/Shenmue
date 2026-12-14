@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "scenario/scnBytecode.h"
+#include "scenario/scnData.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnMap.h"
 #include "scenario/scnVm.h"
@@ -546,6 +547,9 @@ typedef struct {
     uint32_t            motionCount; // The motion commands of the AUTH file, in order: the program asks for the frame of
                                     // the motions (MotionFrame, e.g. to turn the pedals of the bicycles with the feet)
     const SCNCutscene_MotionCommand* motions;
+    const char*         folder;     // With the file of the cutscene: the folder that the program gives with it, usually its
+                                    // package (two files of a slot can have the same name, e.g. seqdata0.bin of CHAIAUTH
+                                    // and of NZOM in scene/03/mend), NULL if not known
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node
@@ -562,11 +566,14 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene);
 void SCNCutscene_Free(SCNCutscene* cutscene);
 // A chain of the cutscenes of a program: frames[slot] the frames of the AUTH file of each slot of the table (0 if not
-// known: the cutscene isn't carried), map as SCNCutscene_Scene.map. The program, the map and frames are used until it is
-// freed. The earlier cutscenes are run once, when a path plays them, without what their AUTH file tells of the game
-// (Ryo's position, its characters). NULL on memory error
+// known: the cutscene isn't carried), files[slot] its load (SD_SEQUENCE) if the program loads it there, NULL if the map has
+// it (its SCEX chunk); files can be NULL. A cutscene played after the path loads another file in its slot isn't carried (e.g.
+// the fight of scene/03/MEND loads 11 of M0W0 in the slots of the ending, whose slot 5 moves the map). map as
+// SCNCutscene_Scene.map. The program, the map, frames and files are used until it is freed. The earlier
+// cutscenes are run once, when a path plays them, without what their AUTH file tells of the game (Ryo's position, its
+// characters). NULL on memory error
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
-    uint32_t slotCount);
+    const SD_Reference* const* files, uint32_t slotCount);
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain);
 // The program moves nodes of the character
 bool SCNCutscene_MovesCharacter(const SCNCutscene* cutscene, uint32_t character);

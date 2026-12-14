@@ -2,6 +2,7 @@
 
 #define SCNCUTSCENE_MAX_STARTS  16      // Functions from which the emulation looks for the call that plays the slot
 #define SCNCUTSCENE_MAX_CALLERS 8       // Functions tried at each level up
+#define SCNCUTSCENE_LOAD_CALLS  64      // Calls seen up from one that plays the slot, to find what is loaded in it
 #define SCNCUTSCENE_MAX_WAITS   64      // Of a path of the capture
 #define SCNCUTSCENE_MAX_SETTERS 8       // Functions run to know where a character is
 #define SCNCUTSCENE_SETTER_STEPS 100000 // Of each one
@@ -122,15 +123,19 @@ static bool IsThread(const BC_Program* program, uint32_t function) {
     return false;
 }
 
+// A call to a function of the program, or that starts it as a thread
+static bool CallsFunction(const SH4_Call* call, uint32_t function) {
+    return (call->kind == SH4_CALL_LOCAL && call->target == function) ||
+        (call->kind == SH4_CALL_GAME && call->id == SCNGAME_START_THREAD && call->argumentCount >= 1 &&
+        call->arguments[0].kind == SH4_VALUE_CONSTANT && call->arguments[0].value == function);
+}
+
 // The functions (indexes) that call a function of the program, or start it as a thread. Up to max
 static uint32_t Callers(const BC_Program* program, uint32_t function, uint32_t* callers, uint32_t max) {
     uint32_t count = 0;
     for (uint32_t c = 0; c < program->callCount && count < max; c++) {
         const SH4_Call* call = &program->calls[c];
-        bool calls = call->kind == SH4_CALL_LOCAL && call->target == function;
-        bool starts = call->kind == SH4_CALL_GAME && call->id == SCNGAME_START_THREAD && call->argumentCount >= 1 &&
-            call->arguments[0].kind == SH4_VALUE_CONSTANT && call->arguments[0].value == function;
-        int caller = calls || starts ? BC_FunctionAt(program, call->address) : -1;
+        int caller = CallsFunction(call, function) ? BC_FunctionAt(program, call->address) : -1;
         bool seen = caller < 0 || program->functions[caller] == function;
         for (uint32_t i = 0; i < count && !seen; i++)
             seen = callers[i] == (uint32_t)caller;
@@ -138,6 +143,83 @@ static uint32_t Callers(const BC_Program* program, uint32_t function, uint32_t* 
             callers[count++] = (uint32_t)caller;
     }
     return count;
+}
+
+// What a call or a function loads in the slot of the cutscene, with a constant slot
+typedef enum {
+    LOADS_NONE,
+    LOADS_OTHER,        // Other files, or files not known
+    LOADS_FILE,         // The file of the cutscene, also with others
+} Loaded;
+
+static Loaded LoadedBy(const Context* c, const SH4_Call* call) {
+    if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_SEQUENCE || call->argumentCount < 2 ||
+        call->arguments[0].kind != SH4_VALUE_CONSTANT || call->arguments[0].value != 0 ||
+        call->arguments[1].kind != SH4_VALUE_CONSTANT || call->arguments[1].value != c->slot)
+        return LOADS_NONE;
+    const char* strings[2] = { NULL, NULL };
+    for (uint32_t s = 0; s < 2 && s + 2 < call->argumentCount; s++) {
+        if (call->arguments[s + 2].kind == SH4_VALUE_DATA)
+            strings[s] = BC_DataString(c->program, call->arguments[s + 2].value);
+    }
+    return strings[0] != NULL && CutsceneCalls_IsFile(strings[0], strings[1], c->file, c->folder) ? LOADS_FILE : LOADS_OTHER;
+}
+
+// By the calls of a function (index)
+static Loaded LoadedIn(const Context* c, uint32_t function) {
+    const BC_Program* program = c->program;
+    Loaded loaded = LOADS_NONE;
+    for (uint32_t i = 0; i < program->callCount && loaded != LOADS_FILE; i++) {
+        Loaded own = BC_FunctionAt(program, program->calls[i].address) == (int)function ? LoadedBy(c, &program->calls[i]) : LOADS_NONE;
+        loaded = own > loaded ? own : loaded;
+    }
+    return loaded;
+}
+
+// What is in the slot at an address of a function (index), by the last load before it: of the function or of those that it
+// calls
+static Loaded LoadedBefore(const Context* c, uint32_t function, uint32_t address) {
+    const BC_Program* program = c->program;
+    Loaded loaded = LOADS_NONE;
+    for (uint32_t i = 0; i < program->callCount && program->calls[i].address < address; i++) {
+        const SH4_Call* call = &program->calls[i];
+        if (BC_FunctionAt(program, call->address) != (int)function)
+            continue;
+        int callee = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
+        Loaded own = callee >= 0 ? LoadedIn(c, (uint32_t)callee) : LoadedBy(c, call);
+        loaded = own != LOADS_NONE ? own : loaded;
+    }
+    return loaded;
+}
+
+// What is in the slot at a call of the program: what its function loads before it, else what the functions that call its
+// function load before doing it, level by level up to the nearest ones that load something
+static Loaded LoadedAt(const Context* c, const SH4_Call* call) {
+    const BC_Program* program = c->program;
+    uint32_t calls[SCNCUTSCENE_LOAD_CALLS] = { (uint32_t)(call - program->calls) };
+    uint32_t count = 1;
+    for (uint32_t first = 0, end = 1; first < end; first = end, end = count) {
+        Loaded loaded = LOADS_NONE;
+        for (uint32_t i = first; i < end; i++) {
+            uint32_t address = program->calls[calls[i]].address;
+            int function = BC_FunctionAt(program, address);
+            Loaded own = function >= 0 ? LoadedBefore(c, (uint32_t)function, address) : LOADS_NONE;
+            loaded = own > loaded ? own : loaded;
+        }
+        if (loaded != LOADS_NONE)
+            return loaded;
+        for (uint32_t i = first; i < end; i++) {
+            int function = BC_FunctionAt(program, program->calls[calls[i]].address);
+            for (uint32_t j = 0; j < program->callCount && function >= 0 && count < SCNCUTSCENE_LOAD_CALLS; j++) {
+                bool seen = !CallsFunction(&program->calls[j], program->functions[function]);
+                for (uint32_t k = 0; k < count && !seen; k++)
+                    seen = calls[k] == j;
+                if (!seen)
+                    calls[count++] = j;
+            }
+        }
+    }
+    return LOADS_NONE;
 }
 
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
@@ -148,6 +230,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     Context context = { .program = program, .slot = slot, .file = file, .frames = frames, .scene = scene,
         .cutscene = cutscene, .ok = true };
     context.map = scene != NULL ? scene->map : NULL;
+    context.folder = scene != NULL ? scene->folder : NULL;
     uint32_t* parameters = SCNGoal_SlotParameters(program);
     uint32_t* distances = parameters != NULL ? SCNGoal_Distances(program, parameters, slot) : NULL;
     if (distances == NULL) {
@@ -160,13 +243,33 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     context.fromEntry = false;
     int start = snapshot != NULL ? BC_FunctionAt(program, program->scn->header.entry) : -1;
     context.startMap = snapshot == NULL && scene != NULL && scene->mapStart != NULL;
-    // From the functions that give the slot as a constant to a call that plays it, when the emulation from the entry
-    // point doesn't get to it (a call deep in the loops of the map, e.g. the cutscene 16 of scene/01/d000, played by
-    // func(16) when Ryo takes the bus)
+    // When the emulation from the entry point doesn't get to it: from the functions that load the file in the slot, on a
+    // path that loads it (the program can play the slot with other files in other functions, e.g. seqdata0.bin of NZOM in
+    // scene/03/mend, after those of BUSAUTH and CHAIAUTH). Then with the file of the same name of another folder loaded
+    // over it (scene/03/mbqc loads seqdata0.bin of its folder, then that of BAT_MBQC, and plays it)
+    for (int pass = 0; pass < 2 && file != NULL && snapshot == NULL; pass++) {
+        context.loadFirst = true;
+        context.replaced = pass == 1;
+        for (uint32_t f = 0, tried = 0; f < program->functionCount && snapshot == NULL && context.ok &&
+            tried < SCNCUTSCENE_MAX_STARTS; f++) {
+            if (LoadedIn(&context, f) != LOADS_FILE)
+                continue;
+            tried++;
+            snapshot = VM_CaptureFrom(program, program->functions[f], &environment);
+            start = (int)f;
+        }
+    }
+    if (snapshot == NULL)
+        context.loadFirst = context.replaced = false;
+    // Else from the functions that give the slot as a constant to a call that plays it (a call deep in the loops of the
+    // map, e.g. the cutscene 16 of scene/01/d000, played by func(16) when Ryo takes the bus)
     int last = -1;
     for (uint32_t c = 0, tried = 0; c < program->callCount && snapshot == NULL && context.ok; c++) {
         int function = BC_FunctionAt(program, program->calls[c].address);
         if (function < 0 || function == last || !SCNGoal_PlaysSlot(program, &program->calls[c], parameters, slot))
+            continue;
+        // Not one that plays another file in the slot
+        if (file != NULL && LoadedAt(&context, &program->calls[c]) == LOADS_OTHER)
             continue;
         last = function;    // The calls are sorted by address: those of a function follow each other
         snapshot = VM_CaptureFrom(program, program->functions[function], &environment);
