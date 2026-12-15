@@ -3,18 +3,18 @@
 
 #include <stdbool.h>
 #include <raylib.h>
+#include "game/waterWaves.h"
 #include "scenario/scnDisplay.h"
 
 // Drawing of the surface of water that a program creates with the module 0x163 (scnDisplay.h, e.g. the pond of the
-// garden of scene/01/op00, the sea of the harbor of scene/03/ma00): flat tiles of the side of its model, a grid of 17
-// by 17 points spaced by its scale (trsea025.mt6 and grid025.bin by 0.25, TRSEA4.MT6 by 4), the first one centered on
-// its position and the others around it as the program gives them, with its texture (e.g. trlake1.pvr, translucent)
-// on each tile, tinted by the red, green and blue of its color, and moved slowly. The game makes waves on the grid and
-// draws textures that it generates every frame: not done here
+// garden of scene/01/op00, the sea of the harbor of scene/03/ma00): tiles of its model, a grid of 17 by 17 points
+// spaced by its scale (trsea025.mt6 and grid025.bin by 0.25, TRSEA4.MT6 by 4), the first one centered on its position
+// and the others around it as the program gives them, with its texture (e.g. trlake1.pvr) on each tile, moved slowly.
+// The points of every tile take the heights and the colors of the waves (waterWaves.h)
 
 #define WATERRENDER_TILES   64      // At most around the first tile, along each direction
 #define WATERRENDER_POINTS  17      // Per side of the grid of a tile
-#define WATERRENDER_SCROLL  0.0004f // Of the texture, in tiles per frame of the game (1/30 s)
+#define WATERRENDER_FOAM_REPEAT 4   // The texture of the foam across the tile (+0x48 and +0x4C of the water)
 
 typedef struct {
     Texture     texture;            // id 0 if none
@@ -25,7 +25,12 @@ typedef struct {
 void WaterRender_Free(WaterRender* render);
 // Loads the texture, unless it is the one loaded. Returns false if it can't be loaded
 bool WaterRender_Load(WaterRender* render, const char* path);
-// Draws the surface in a 3D mode, after the opaque models, at a frame of the game
-void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, float frame);
+// Draws the surface in a 3D mode, after the opaque models, with the points of its waves at a frame of the game
+void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid, float frame);
+// Draws the foam over the tile at the position of the surface (render: its texture, e.g. SIRANAMI.PVR), on its waves,
+// white with the alpha of the points of its grid (SCNMap_FoamAlpha), in two layers that slide from the operation 401
+// (updates: the frames since it, counting its own)
+void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
+    const uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS], float updates);
 
 #endif

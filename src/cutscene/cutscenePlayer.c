@@ -2,6 +2,7 @@
 #include "core/log.h"
 #include "core/path.h"
 #include "cutscene/cutscenePlayer.h"
+#include "scenario/scnGame.h"
 
 bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence) {
     char name[CUTSCENEPLAYER_PATH_SIZE + 16];
@@ -141,8 +142,47 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
         MOTN_Free(&player->banks[i]);
     free(player->banks);
     SCNCutscene_Free(&player->program);
+    Particles_Free(&player->particles);
     if (player->hasMapSetup)
         SCNMap_FreeSetup(&player->mapSetup);
     MapFiles_Free(&player->mapFiles);
     memset(player, 0, sizeof(*player));
+}
+
+// The program creates emitters of particles, before the cutscene or during it
+static bool HasEmitters(const SCNCutscene* program) {
+    for (int e = 0; e < SCNMAP_EMITTERS; e++) {
+        if (program->mapStart.emitters[e].present)
+            return true;
+    }
+    for (uint32_t i = 0; i < program->mapCallCount; i++) {
+        if (program->mapCalls[i].id == SCNGAME_PARTICLE_SPRAY)
+            return true;
+    }
+    return false;
+}
+
+const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_State** state) {
+    const SCNCutscene* program = &player->program;
+    if (!player->hasMapSetup || !program->mapFollowed || !HasEmitters(program))
+        return NULL;
+    int32_t frame = (int32_t)CutscenePlayer_Frame(player);
+    if (!player->particlesReady || player->particles.frame > frame) {
+        if (player->particlesReady)
+            Particles_Reset(&player->particles);
+        else
+            Particles_Init(&player->particles);
+        player->particlesReady = true;
+        player->particleState = program->mapStart;
+        player->particleCall = 0;
+    }
+    // Each frame: the calls of the program at it, then the particles move (the game runs the programs before drawing)
+    while (player->particles.frame < frame) {
+        int32_t next = player->particles.frame + 1;
+        while (player->particleCall < program->mapCallCount && program->mapCalls[player->particleCall].frame <= next)
+            SCNMap_Apply(&player->mapSetup, &player->particleState, &program->mapCalls[player->particleCall++]);
+        Particles_Step(&player->particles, &player->particleState);
+    }
+    *state = &player->particleState;
+    return &player->particles;
 }

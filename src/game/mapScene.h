@@ -251,6 +251,9 @@ typedef struct {
     bool    (*mapModelSlot)(const char* package, const char* model, int* slot);
     // The fog instead of the one of the map (present false: none), NULL to keep it
     const MAPINFO_Fog* fog;
+    // The surfaces of water (SCNMAP_WATERS, those present and not hidden are drawn) instead of the one of the map at its
+    // date, NULL to keep it
+    const SCNMap_Water* waters;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
     // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the

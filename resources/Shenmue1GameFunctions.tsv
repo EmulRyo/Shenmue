@@ -275,7 +275,7 @@ id	handler	arguments	name	description	character
 111	0x0C1578FE				
 112	0x0C164EF4	3			
 113	0x0C1656AC	4	FaceExpression	Expression of the face of the character of ID argument 0: argument 1 (0 to 11) selects the poses 6 x expression of its TALK set, reached in argument 3 frames. Argument 2 is the pose of the mouth within the expression (-1 rest), kept by the CLIP module of the character while it does not speak. The command 4 of the AUTH files runs the same code	yes
-114	0x0C160438	2-4, 6, 9			
+114	0x0C160438	2-4, 6, 9	ParticleSpray	The emitters of particles of the second table of the library of Particles (0x100): 16 of 0x68 bytes at 0x0C2040A0, the particles of 0x40 bytes moved by the library at 0x0C1CB6C0, the operation in argument 0: 10 creates one hidden (&position, &spread, count, rate, flags (mode of the particles in bits 8-11), floor, texture width and height or 0), returning its index; 1 shows it, 2 hides it, 3 deletes it, 6 its velocity and its random part (&velocity, &random), 7 its rate (chance per frame that a dead particle is born), 8 the size of the particles, 11 their color (alpha, R, G, B). The splash of Chai falling into the sea of scene/03/mend
 115	0x0C158CFE	1			
 116	0x0C15791A	1, 2	Interaction	*Probably* the places of the map where the player can act (Free Quest), the operation in argument 0: 0 starts with the table pointed by argument 1, -1 returns the ID of the place the player acts on, or -1 (e.g. 'TEL0' a telephone, 'GCH0' to 'GCH5' the capsule machines in D000), 2 ends it (and gives back the button guide, 0x143), 3 returns another result (0 to 8 in D000), 4 and 5 set two values, 6 returns a value
 117	0x0C1565D8	1-6, 9, 10			yes

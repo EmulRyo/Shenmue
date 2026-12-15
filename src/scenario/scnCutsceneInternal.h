@@ -93,7 +93,7 @@ typedef struct {
 // the cutscenes played), the last music and volume commands, the bank of each slot, the last calls for each hand, the
 // characters attached to another one, the motions played on a part of their body, the models changed and the sources of
 // the ambient sound. The calls are in the pools of the context (their before: the clock at the call)
-#define CARRY_OFFSET    0x1800
+#define CARRY_OFFSET    0x1900
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
 #define CARRY_SOUNDS    24

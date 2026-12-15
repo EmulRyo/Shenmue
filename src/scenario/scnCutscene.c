@@ -232,7 +232,16 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     context.map = scene != NULL ? scene->map : NULL;
     context.folder = scene != NULL ? scene->folder : NULL;
     uint32_t* parameters = SCNGoal_SlotParameters(program);
-    uint32_t* distances = parameters != NULL ? SCNGoal_Distances(program, parameters, slot) : NULL;
+    // With the file: the calls that play the slot after a load of another file aren't on the way (the fight of
+    // scene/03/mend plays the slots 2 and 3 with files of M0W0, where the emulation from the entry point got lost before
+    // the calls that play seqdata5.bin and seqdata6.bin of CHAIAUTH)
+    bool* skipped = parameters != NULL && file != NULL ? calloc(program->callCount + 1, sizeof(bool)) : NULL;
+    for (uint32_t c = 0; skipped != NULL && c < program->callCount; c++)
+        skipped[c] = SCNGoal_PlaysSlot(program, &program->calls[c], parameters, slot) &&
+            LoadedAt(&context, &program->calls[c]) == LOADS_OTHER;
+    uint32_t* distances = parameters != NULL && (file == NULL || skipped != NULL) ?
+        SCNGoal_Distances(program, parameters, slot, skipped) : NULL;
+    free(skipped);
     if (distances == NULL) {
         free(parameters);
         return false;

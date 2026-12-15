@@ -182,6 +182,10 @@ set(SRC_ENGINE
     src/game/mapSceneDate.c
     src/game/mapSceneDraw.c
     src/game/mapSceneModels.c
+    src/game/particles.c
+    src/game/particles.h
+    src/game/waterWaves.c
+    src/game/waterWaves.h
     src/render/bounds.h
     src/render/clothSim.c
     src/render/clothSim.h
@@ -196,6 +200,8 @@ set(SRC_ENGINE
     src/render/mt5Render.h
     src/render/scene3D.c
     src/render/scene3D.h
+    src/render/particlesRender.c
+    src/render/particlesRender.h
     src/render/sceneBuffer.c
     src/render/sceneBuffer.h
     src/render/skyRender.c

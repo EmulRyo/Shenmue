@@ -76,6 +76,7 @@
 #define SCNGAME_LIGHT_GROUP         0x10F   // (group)
 #define SCNGAME_EXPRESSION          0x113   // (character, expression, mouth (pose within the expression, -1 rest),
                                             // frames)
+#define SCNGAME_PARTICLE_SPRAY      0x114   // (operation, ...): the emitters of particles (scnMap.h)
 #define SCNGAME_FOG_SET             0x128   // (set): applies a set of the FOG chunk (scnSky.h)
 #define SCNGAME_CHARACTER_OPACITY   0x13A   // (character, opacity)
 #define SCNGAME_PACKAGE             0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of

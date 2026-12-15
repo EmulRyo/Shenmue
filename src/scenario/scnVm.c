@@ -82,12 +82,14 @@ typedef struct {
     uint8_t*    game;           // Memory of the game, shared by the threads
 } Timeline;
 
-// A thread to run: its function and arguments, and the variables when it was started
+// A thread to run: its function and arguments, and the variables and the memory of the game when it was started (game
+// NULL: 0 and unknown)
 typedef struct {
     uint32_t    function;
     uint32_t    count;
     Value       arguments[VM_MAX_ARGUMENTS];
     uint8_t*    variables;
+    uint8_t*    game;
 } Root;
 
 #define VM_SPARE_STATES 64
@@ -618,11 +620,14 @@ static void AddCall(Machine* machine, const VM_Call* call) {
     machine->callTable[i] = ++result->callCount;
 }
 
-// A thread started by the program, once per function and arguments (with the variables of the first start)
-static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables) {
+// A thread started by the program, once per function and arguments (with the variables and the memory of the game of the
+// first start: the memory of the game is shared by the threads of the game, e.g. the state of the map, which the thread
+// of the QTE battle of scene/03/mend that plays seqdata1.bin of CHAIAUTH finds as the program left it; game NULL if unused)
+static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables,
+    const uint8_t* game) {
     if (machine->rootCount == VM_MAX_THREADS)
         return;
-    Root root = { function, count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS, { { 0 } }, NULL };
+    Root root = { function, count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS, { { 0 } }, NULL, NULL };
     for (uint32_t i = 0; i < root.count; i++)
         root.arguments[i] = arguments[i].known ? arguments[i] : g_unknown;
     uint64_t hash = Hash(0xCBF29CE484222325ULL, &root.function, sizeof(root.function));
@@ -634,11 +639,16 @@ static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const V
             return;
     }
     root.variables = malloc(machine->variableSize * 2 + 1);
-    if (root.variables == NULL) {
+    root.game = game != NULL ? malloc(VM_GAME_SIZE * 2) : NULL;
+    if (root.variables == NULL || (game != NULL && root.game == NULL)) {
+        free(root.variables);
+        free(root.game);
         machine->ok = false;
         return;
     }
     memcpy(root.variables, variables, machine->variableSize * 2);
+    if (game != NULL)
+        memcpy(root.game, game, VM_GAME_SIZE * 2);
     machine->rootHashes[machine->rootCount] = hash;
     machine->roots[machine->rootCount++] = root;
 }
@@ -814,7 +824,8 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
         arguments[0].value >= VM_PROGRAM_BASE + program->scn->header.codeStart &&
         arguments[0].value < VM_PROGRAM_BASE + program->codeEnd) {
         uint32_t threadArguments = arguments[1].value < call.count - 2 ? arguments[1].value : call.count - 2;
-        AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state->variables);
+        AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state->variables,
+            state->gameUsed ? state->game : NULL);
         uint32_t handle = VM_THREAD_HANDLE | call.address;
         if (state->startedCount < VM_STARTED_THREADS) {
             Started* started = &state->started[state->startedCount++];
@@ -1141,6 +1152,10 @@ static void RunThread(Machine* machine, const Root* root) {
     State* state = NewThread(machine, root->function, root->count, root->arguments, root->variables);
     if (state == NULL)
         return;
+    if (root->game != NULL) {
+        memcpy(state->game, root->game, VM_GAME_SIZE * 2);
+        state->gameUsed = true;
+    }
     machine->steps = 0;
     machine->seenCount = 0;
     if (machine->seen != NULL)
@@ -1210,7 +1225,7 @@ static bool Run(const BC_Program* program, uint32_t function, const VM_Environme
                 FreeState(first);
             }
         }
-        AddRoot(&machine, function, 0, NULL, variables);
+        AddRoot(&machine, function, 0, NULL, variables, NULL);
     }
     for (uint32_t r = 0; r < machine.rootCount && machine.ok && !machine.stop && result->steps < maxTotal; r++) {
         machine.thread = r;
@@ -1218,8 +1233,10 @@ static bool Run(const BC_Program* program, uint32_t function, const VM_Environme
         result->threads++;
     }
     result->skipped = machine.rootCount - result->threads;
-    for (uint32_t r = 0; r < machine.rootCount; r++)
+    for (uint32_t r = 0; r < machine.rootCount; r++) {
         free(machine.roots[r].variables);
+        free(machine.roots[r].game);
+    }
     if (result->callCount > 0)
         qsort(result->calls, result->callCount, sizeof(VM_Call), CompareCalls);
     while (machine.workCount > 0)

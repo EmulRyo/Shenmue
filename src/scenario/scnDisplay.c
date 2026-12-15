@@ -241,8 +241,8 @@ static void Water(Context* c, const VM_Call* call, const VM_Memory* memory) {
         if (!VM_ReadMemory(memory, call->values[1], sizeof(bytes), bytes, &known) || known != 0xFFF)
             return;
         char folder[SCNDISPLAY_WATER_NAME], name[SCNDISPLAY_WATER_NAME];
-        *water = (SCNDisplay_Water) { true, { 0 }, "", "", Bytes_FloatFromBits(call->values[6]), { 16.0f, 16.0f }, { 0 },
-            { 255, 255, 255, 255 } };
+        SCNMap_WaterDefaults(water);
+        water->scale = Bytes_FloatFromBits(call->values[6]);
         for (int v = 0; v < 3; v++)
             water->position[v] = Bytes_FloatFromBits(WordAt(bytes + v * 4));
         VM_DataString(c->program, call->values[2], folder, sizeof(folder));
@@ -251,14 +251,13 @@ static void Water(Context* c, const VM_Call* call, const VM_Memory* memory) {
         VM_DataString(c->program, call->values[4], folder, sizeof(folder));
         VM_DataString(c->program, call->values[5], name, sizeof(name));
         snprintf(water->model, sizeof(water->model), "%s/%s", folder, name);
-    } else if (call->values[0] == SCNDISPLAY_WATER_TILES && water->present && call->count >= 8 && (call->known & 0xFC) == 0xFC) {
-        for (int i = 0; i < 2; i++)
-            water->spacing[i] = Bytes_FloatFromBits(call->values[2 + i]);
-        for (int i = 0; i < 4; i++)
-            water->tiles[i] = (int32_t)call->values[4 + i];
-    } else if (call->values[0] == SCNDISPLAY_WATER_COLOR && water->present && call->count >= 6 && (call->known & 0x3C) == 0x3C) {
-        for (int i = 0; i < 4; i++)
-            water->color[i] = (uint8_t)call->values[2 + i];
+    } else if (call->values[0] == SCNMAP_WATER_SPEED_FILE && water->present && call->count >= 4 && (call->known & 0xC) == 0xC) {
+        char folder[SCNDISPLAY_WATER_NAME], name[SCNDISPLAY_WATER_NAME];
+        VM_DataString(c->program, call->values[2], folder, sizeof(folder));
+        VM_DataString(c->program, call->values[3], name, sizeof(name));
+        snprintf(water->speedFile, sizeof(water->speedFile), "%s/%s", folder, name);
+    } else if (water->present) {
+        SCNMap_WaterOperation(water, call->values, call->count, call->known);
     }
 }
 

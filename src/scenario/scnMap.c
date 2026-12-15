@@ -512,6 +512,7 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_SKY_WEATHER:
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
+    case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY:
         return true;
     default:
         return false;
@@ -894,6 +895,307 @@ static void WeatherAreaCall(SCNMap_State* state, const SCNMap_Call* call) {
     }
 }
 
+// The handle of the surface of water created by a call to Water
+static uint32_t WaterHandle(uint32_t address) {
+    return 0x8D000000u | (address & 0x00FFFFFFu);
+}
+
+// Water (0x163): the surfaces created, shown, hidden, deleted, their tiles, their color, their waves, their light and
+// their foam. The others (e.g. the grid of 17, the heights of 18) don't change what is drawn here
+static void WaterCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == SCNMAP_WATER_CREATE) {
+        if ((call->pointedKnown & 7) != 7 || !Known(call, 6) || call->texture[0] == '\0' || call->model[0] == '\0')
+            return;
+        // Created again by the same call (a cutscene played before, applied again over its path): replaced
+        uint32_t handle = WaterHandle(call->address);
+        int slot = -1;
+        for (int w = 0; w < SCNMAP_WATERS; w++) {
+            if (state->waters[w].present && state->waters[w].handle == handle) {
+                slot = w;
+                break;
+            }
+            if (slot < 0 && !state->waters[w].present)
+                slot = w;
+        }
+        if (slot < 0)
+            return;
+        SCNMap_Water* water = &state->waters[slot];
+        SCNMap_WaterDefaults(water);
+        water->scale = Bytes_FloatFromBits(call->values[6]);
+        water->handle = handle;
+        for (int v = 0; v < 3; v++)
+            water->position[v] = Bytes_FloatFromBits(call->pointed[v]);
+        snprintf(water->texture, sizeof(water->texture), "%s", call->texture);
+        snprintf(water->model, sizeof(water->model), "%s", call->model);
+        return;
+    }
+    SCNMap_Water* water = NULL;
+    for (int w = 0; w < SCNMAP_WATERS && Known(call, 1) && water == NULL; w++) {
+        if (state->waters[w].present && state->waters[w].handle == call->values[1])
+            water = &state->waters[w];
+    }
+    if (water == NULL)
+        return;
+    switch (call->values[0]) {
+    case SCNMAP_WATER_SHOW:
+    case SCNMAP_WATER_HIDE:
+        water->hidden = call->values[0] == SCNMAP_WATER_HIDE;
+        break;
+    case SCNMAP_WATER_DELETE:
+        *water = (SCNMap_Water) { 0 };
+        break;
+    case SCNMAP_WATER_SPEED_FILE:
+        if (call->texture[0] != '\0')
+            snprintf(water->speedFile, sizeof(water->speedFile), "%s", call->texture);
+        break;
+    case SCNMAP_WATER_FOAM:
+        if (call->texture[0] != '\0') {
+            snprintf(water->foam, sizeof(water->foam), "%s", call->texture);
+            water->foamShown = 0;
+        }
+        break;
+    case SCNMAP_WATER_FOAM_START:
+        water->foamShown = 1;
+        water->foamFrame = call->frame;
+        break;
+    case SCNMAP_WATER_FOAM_STOP:
+    case SCNMAP_WATER_FOAM_FREE:
+        water->foamShown = 0;
+        break;
+    default:
+        SCNMap_WaterOperation(water, call->values, call->count, call->known);
+        break;
+    }
+}
+
+void SCNMap_WaterDefaults(SCNMap_Water* water) {
+    *water = (SCNMap_Water) { .present = true, .spacing = { 16.0f, 16.0f }, .color = { 255, 255, 255, 255 },
+        .shift = { 0, 10 }, .waves = { 0.3f, 2.76f }, .speeds = { -0.06f, -0.06f } };
+}
+
+void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t count, uint32_t known) {
+    // The values from the third one that the operation needs, all known
+    static const struct { uint32_t operation, values; } s_needs[] = {
+        { SCNMAP_WATER_TILES, 6 }, { SCNMAP_WATER_LIGHT, 3 }, { SCNMAP_WATER_ANGLE, 1 }, { SCNMAP_WATER_WAVES, 2 },
+        { SCNMAP_WATER_SPEEDS, 2 }, { SCNMAP_WATER_SHIFT, 2 }, { SCNMAP_WATER_REPEAT, 2 }, { SCNMAP_WATER_LIGHTING, 2 },
+        { SCNMAP_WATER_COLOR, 4 },
+    };
+    uint32_t needed = 0;
+    for (uint32_t i = 0; i < sizeof(s_needs) / sizeof(s_needs[0]) && count > 0 && (known & 1); i++) {
+        if (s_needs[i].operation == values[0])
+            needed = s_needs[i].values;
+    }
+    uint32_t mask = ((1u << needed) - 1u) << 2;
+    if (needed == 0 || count < 2 + needed || (known & mask) != mask)
+        return;
+    switch (values[0]) {
+    case SCNMAP_WATER_TILES:
+        for (int i = 0; i < 2; i++)
+            water->spacing[i] = Bytes_FloatFromBits(values[2 + i]);
+        for (int i = 0; i < 4; i++)
+            water->tiles[i] = (int32_t)values[4 + i];
+        break;
+    case SCNMAP_WATER_LIGHT:
+        for (int i = 0; i < 3; i++)
+            water->light[i] = Bytes_FloatFromBits(values[2 + i]);
+        water->lit = 1;
+        break;
+    case SCNMAP_WATER_ANGLE:
+        water->angle = (uint16_t)values[2];
+        break;
+    // The second value of the amplitudes is kept 10 times bigger (0x0C18A5C2), as the default one
+    case SCNMAP_WATER_WAVES:
+        water->waves[0] = Bytes_FloatFromBits(values[2]);
+        water->waves[1] = Bytes_FloatFromBits(values[3]) * 10.0f;
+        break;
+    case SCNMAP_WATER_SPEEDS:
+        for (int i = 0; i < 2; i++)
+            water->speeds[i] = Bytes_FloatFromBits(values[2 + i]);
+        break;
+    case SCNMAP_WATER_SHIFT:
+    case SCNMAP_WATER_REPEAT: {
+        int16_t* pair = values[0] == SCNMAP_WATER_SHIFT ? water->shift : water->repeat;
+        pair[0] = (int16_t)values[2];
+        pair[1] = (int16_t)values[3];
+        break;
+    }
+    // The type 3 (another bit) isn't a lighting
+    case SCNMAP_WATER_LIGHTING: {
+        uint8_t bit = values[2] == 1 ? SCNMAP_WATER_LIGHTING_1 : values[2] == 2 ? SCNMAP_WATER_LIGHTING_2 : 0;
+        if (values[3] == 1)
+            water->lighting |= bit;
+        else if (values[3] == 2)
+            water->lighting &= (uint8_t)~bit;
+        else if (values[3] == 3)
+            water->lighting ^= bit;
+        break;
+    }
+    case SCNMAP_WATER_COLOR:
+        for (int i = 0; i < 4; i++)
+            water->color[i] = (uint8_t)values[2 + i];
+        break;
+    default:
+        break;
+    }
+}
+
+// The phases of a point of the grid of the foam: the function that the game gives it
+typedef enum {
+    FOAM_START,     // 0x0C18BEF0: its top and its speed by its distance
+    FOAM_RISE,      // 0x0C18BEA0
+    FOAM_TURN,      // 0x0C18BE12: how it falls by its distance
+    FOAM_FALL,      // 0x0C18BDF2: every frame
+    FOAM_FALL_SLOW, // 0x0C18BDCA: every other frame (an even count of the updates, 0x0C227064)
+    FOAM_REST,      // 0x0C18BDC4
+} FoamPhase;
+
+#define FOAM_FRAMES     400     // Updates after which every point rests
+
+bool SCNMap_FoamAlpha(const SCNMap_Water* water, int32_t frame, uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS]) {
+    if (!water->present || !water->foamShown || water->foam[0] == '\0')
+        return false;
+    // Updated at the frame of the operation 401 and at each one after it; started before the cutscene: at rest
+    int64_t updates = water->foamFrame == INT32_MIN ? FOAM_FRAMES : (int64_t)frame - water->foamFrame + 1;
+    updates = updates < 0 ? 0 : updates > FOAM_FRAMES ? FOAM_FRAMES : updates;
+    const int half = SCNMAP_FOAM_POINTS / 2;
+    for (int i = 0; i < SCNMAP_FOAM_POINTS; i++) {
+        for (int j = 0; j < SCNMAP_FOAM_POINTS; j++) {
+            float x = (float)(i - half) * water->scale, z = (float)(j - half) * water->scale, d2 = x * x + z * z;
+            int value = SCNMAP_FOAM_REST, speed = 1, top = SCNMAP_FOAM_REST;
+            FoamPhase phase = FOAM_START;
+            for (int64_t u = 0; u < updates && phase != FOAM_REST; u++) {
+                switch (phase) {
+                case FOAM_START:
+                    // The tops and the speeds by the square of the distance (0x0C18BFF0 to 0x0C18C004)
+                    if (d2 < 2.0f) { top = 128; speed = 7; }
+                    else if (d2 < 4.0f) { top = 107; speed = 6; }
+                    else if (d2 < 8.0f) { top = 50; speed = 4; }
+                    else if (d2 < 12.0f) { top = 30; speed = 3; }
+                    else if (d2 < 19.0f) { top = 16; speed = 2; }
+                    else if (d2 < 42.0f) { top = 5; speed = 1; }
+                    phase = FOAM_RISE;
+                    break;
+                case FOAM_RISE:
+                    if (top >= value + speed)
+                        value += speed;
+                    else
+                        phase = FOAM_TURN;
+                    break;
+                case FOAM_TURN:
+                    speed = 1;
+                    phase = d2 < 4.0f ? FOAM_FALL : d2 < 19.0f ? FOAM_FALL_SLOW : FOAM_REST;
+                    break;
+                case FOAM_FALL_SLOW:
+                    if ((u & 1) != 0)
+                        break;
+                    // Fall through
+                case FOAM_FALL:
+                    if (value - speed < SCNMAP_FOAM_REST) {
+                        value = SCNMAP_FOAM_REST;
+                        phase = FOAM_REST;
+                    } else
+                        value -= speed;
+                    break;
+                default:
+                    break;
+                }
+            }
+            alpha[j * SCNMAP_FOAM_POINTS + i] = (uint8_t)(phase == FOAM_REST ? SCNMAP_FOAM_REST : value);
+        }
+    }
+    return true;
+}
+
+// The handle of the emitter of particles created by a call to Particles (the game returns its index)
+static uint32_t EmitterHandle(uint32_t address) {
+    return 0x8E000000u | (address & 0x00FFFFFFu);
+}
+
+// A vector of 3 floats read from the words pointed by an argument (SCNMap_ReadCall), if known
+static bool PointedVector(const SCNMap_Call* call, uint32_t first, float vector[3]) {
+    if (((call->mirrorKnown >> first) & 7) != 7)
+        return false;
+    for (int v = 0; v < 3; v++)
+        vector[v] = Bytes_FloatFromBits(call->mirror[first + v]);
+    return true;
+}
+
+// ParticleSpray (0x114): the emitters created (0x0C0B8D94, hidden by it), shown, hidden, deleted, and their velocity, rate,
+// size and color
+static void ParticlesCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == SCNMAP_PARTICLES_CREATE) {
+        float position[3], spread[3];
+        if (call->count < 7 || (call->known & 0x78) != 0x78 || !PointedVector(call, 0, position) ||
+            !PointedVector(call, 3, spread))
+            return;
+        uint32_t handle = EmitterHandle(call->address);
+        int slot = -1;
+        for (int e = 0; e < SCNMAP_EMITTERS; e++) {
+            if (state->emitters[e].present && state->emitters[e].handle == handle) {
+                slot = e;
+                break;
+            }
+            if (slot < 0 && !state->emitters[e].present)
+                slot = e;
+        }
+        if (slot < 0)
+            return;
+        SCNMap_Emitter* emitter = &state->emitters[slot];
+        // The velocity, its random part and the size given by the game (0x0C26C958, 0x0C26C964, 0x0C0B8F14)
+        *emitter = (SCNMap_Emitter) { .velocity = { 0.001f, 0.1f, 0.001f }, .velocityRandom = { 0.001f, 0.001f, 0.001f },
+            .rate = Bytes_FloatFromBits(call->values[4]), .size = 0.02f, .floor = Bytes_FloatFromBits(call->values[6]),
+            .handle = handle, .count = (uint16_t)(call->values[3] < 0xFFFF ? call->values[3] : 0xFFFF),
+            .color = { 255, 255, 255, 255 }, .mode = (uint8_t)((call->values[5] >> 8) & 0xF), .present = 1, .hidden = 1 };
+        memcpy(emitter->position, position, sizeof(position));
+        memcpy(emitter->spread, spread, sizeof(spread));
+        return;
+    }
+    SCNMap_Emitter* emitter = NULL;
+    for (int e = 0; e < SCNMAP_EMITTERS && Known(call, 1) && emitter == NULL; e++) {
+        if (state->emitters[e].present && state->emitters[e].handle == call->values[1])
+            emitter = &state->emitters[e];
+    }
+    if (emitter == NULL)
+        return;
+    switch (call->values[0]) {
+    case SCNMAP_PARTICLES_SHOW:
+    case SCNMAP_PARTICLES_HIDE:
+        emitter->hidden = call->values[0] == SCNMAP_PARTICLES_HIDE;
+        break;
+    case SCNMAP_PARTICLES_DELETE:
+        *emitter = (SCNMap_Emitter) { 0 };
+        break;
+    case SCNMAP_PARTICLES_VELOCITY: {
+        float velocity[3], random[3];
+        if (PointedVector(call, 0, velocity) && PointedVector(call, 3, random)) {
+            memcpy(emitter->velocity, velocity, sizeof(velocity));
+            memcpy(emitter->velocityRandom, random, sizeof(random));
+        }
+        break;
+    }
+    case SCNMAP_PARTICLES_RATE:
+        if (Known(call, 2))
+            emitter->rate = Bytes_FloatFromBits(call->values[2]);
+        break;
+    case SCNMAP_PARTICLES_SIZE:
+        if (Known(call, 2))
+            emitter->size = Bytes_FloatFromBits(call->values[2]);
+        break;
+    case SCNMAP_PARTICLES_COLOR:
+        if (call->count >= 6 && (call->known & 0x3C) == 0x3C) {
+            for (int i = 0; i < 4; i++)
+                emitter->color[i] = (uint8_t)call->values[2 + i];
+        }
+        break;
+    default:
+        break;
+    }
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -995,6 +1297,12 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
     case SCNGAME_MIRROR:
         MirrorCall(state, call);
         break;
+    case SCNGAME_WATER:
+        WaterCall(state, call);
+        break;
+    case SCNGAME_PARTICLE_SPRAY:
+        ParticlesCall(state, call);
+        break;
     default:
         break;
     }
@@ -1095,6 +1403,36 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
     case SCNGAME_MIRROR:
         ReadMirror(call, memory, out);
         break;
+    case SCNGAME_WATER:
+        if (known0 && call->values[0] == SCNMAP_WATER_CREATE && call->count >= 7 && (call->known & 0x3C) == 0x3C) {
+            ReadPointed(call, 1, memory, out);
+            char folder[SCNMAP_WATER_NAME], name[SCNMAP_WATER_NAME];
+            VM_DataString(program, call->values[2], folder, sizeof(folder));
+            VM_DataString(program, call->values[3], name, sizeof(name));
+            snprintf(out->texture, sizeof(out->texture), "%s/%s", folder, name);
+            VM_DataString(program, call->values[4], folder, sizeof(folder));
+            VM_DataString(program, call->values[5], name, sizeof(name));
+            snprintf(out->model, sizeof(out->model), "%s/%s", folder, name);
+        }
+        // The texture of the foam, the file of the speeds of the waves: their folder and their name
+        if (known0 && (call->values[0] == SCNMAP_WATER_FOAM || call->values[0] == SCNMAP_WATER_SPEED_FILE) &&
+            call->count >= 4 && (call->known & 0xC) == 0xC) {
+            char folder[SCNMAP_WATER_NAME], name[SCNMAP_WATER_NAME];
+            VM_DataString(program, call->values[2], folder, sizeof(folder));
+            VM_DataString(program, call->values[3], name, sizeof(name));
+            snprintf(out->texture, sizeof(out->texture), "%s/%s", folder, name);
+        }
+        break;
+    case SCNGAME_PARTICLE_SPRAY:
+        // The two vectors of the creation (position, spread) and of the velocity (velocity, random part)
+        if (known0 && (call->values[0] == SCNMAP_PARTICLES_CREATE || call->values[0] == SCNMAP_PARTICLES_VELOCITY)) {
+            uint32_t first = call->values[0] == SCNMAP_PARTICLES_CREATE ? 1 : 2;
+            for (uint32_t v = 0; v < 2; v++) {
+                if (first + v < call->count && (call->known & (1u << (first + v))) && call->values[first + v] != 0)
+                    ReadMirrorWords(call, first + v, memory, v * 3, 3, out);
+            }
+        }
+        break;
     default:
         break;
     }
@@ -1105,6 +1443,15 @@ bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
     if (call->id == SCNGAME_WEATHER_AREA && call->count > 0 && (call->known & 1) &&
         (call->values[0] == 1 || call->values[0] == 6 || call->values[0] == 8)) {
         *answer = (VM_Answer) { .known = true, .value = AreaHandle(call->address) };
+        return true;
+    }
+    if (call->id == SCNGAME_WATER && call->count > 0 && (call->known & 1) && call->values[0] == SCNMAP_WATER_CREATE) {
+        *answer = (VM_Answer) { .known = true, .value = WaterHandle(call->address) };
+        return true;
+    }
+    if (call->id == SCNGAME_PARTICLE_SPRAY && call->count > 0 && (call->known & 1) &&
+        call->values[0] == SCNMAP_PARTICLES_CREATE) {
+        *answer = (VM_Answer) { .known = true, .value = EmitterHandle(call->address) };
         return true;
     }
     if (call->id != SCNGAME_PACKAGE || call->count < 4 || (call->known & 0xB) != 0xB || call->values[0] != 1 ||

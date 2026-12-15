@@ -33,6 +33,7 @@
 #include "game/mapFiles.h"
 #include "game/mapProgram.h"
 #include "game/mapScene.h"
+#include "game/particles.h"
 #include "render/clothSim.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
@@ -237,6 +238,12 @@ typedef struct CutscenePlayer {
     Matrix*         detached;
     bool*           detachedKnown;
     CutsceneSubtitles subtitles; // The last one drawn
+    // The particles of the emitters of the program (ParticleSpray, 0x114), moved from the frame 0 to their frame with the
+    // state of the map at each frame (CutscenePlayer_Particles)
+    Particles       particles;
+    SCNMap_State    particleState;  // At the frame of the particles
+    uint32_t        particleCall;   // The next call of the program (mapCalls) to apply to it
+    bool            particlesReady;
     // Set by the user of the player: the character is already in its pose at the time (the view poses those it draws),
     // NULL if none is
     bool            (*characterDrawn)(void* context, uint32_t character);
@@ -289,6 +296,10 @@ bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequenc
     const SD_Reference* file, const char* motionBank, MapScene* map);
 bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package);
 void CutscenePlayer_Close(CutscenePlayer* player);
+// The particles of the emitters of the program at the frame of the player, and the state of the map that they were moved
+// with up to it (its emitters say which are drawn); NULL if the program creates none. Moved from where they were, or from
+// the frame 0 again for an earlier frame (the particles of the emitters shown before the cutscene aren't there)
+const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_State** state);
 // The sequence of a cutscene of the SCEX chunk of a mapinfo.bin, and of one that the program of the map loads (with the
 // package that the player takes its motions from). Return false if it can't be loaded
 bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence);

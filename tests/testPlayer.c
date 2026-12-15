@@ -23,6 +23,8 @@
 #include "game/mapDate.h"
 #include "game/mapProgram.h"
 #include "game/mapScene.h"
+#include "game/waterWaves.h"
+#include "core/file.h"
 #include "test.h"
 
 // The playing of the cutscenes (cutscene/cutscenePlayer.h) and the maps at a date (game/mapScene.h) as the views show
@@ -249,6 +251,35 @@ static void CheckOp00(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The pond of the garden of scene/01/op00 in its cutscene 1: the surface of water that the program creates (Water,
+// 0x163), as the state of the map at the cutscene has it
+static void CheckPond(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 1, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 1, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "op00: cutscene 1 opened");
+        return;
+    }
+    SCNMap_State state;
+    bool pond = false;
+    if (player.hasMapSetup && player.program.found && SCNCutscene_MapAt(&player.program, &player.mapSetup, 60, &state)) {
+        for (int w = 0; w < SCNMAP_WATERS; w++) {
+            const SCNMap_Water* water = &state.waters[w];
+            pond |= water->present && !water->hidden && strstr(water->texture, "trlake") != NULL;
+            if (water->present)
+                Test_Info("op00 pond: repeat %d %d, shift %d %d, angle 0x%X, waves %g %g, speeds %g %g, lit %u", water->repeat[0],
+                    water->repeat[1], water->shift[0], water->shift[1], water->angle, water->waves[0], water->waves[1],
+                    water->speeds[0], water->speeds[1], water->lit);
+        }
+    }
+    CHECK(pond, "op00 cutscene 1: the pond shown");
+    CutscenePlayer_Close(&player);
+}
+
 // The hawk of the cutscene 0 of scene/01/op02 beats its wings: the program plays the sampled motion 0xE002 of M_TORI on
 // it in a loop (ObjectMotion), the AUTH file has no motion
 static void CheckHawk(const TestContext* context) {
@@ -332,10 +363,144 @@ static bool SameShape(const ClothShape* a, const ClothShape* b) {
     return true;
 }
 
+// The sea of scene/03/mend (SEA3.PVR) is shown in a state of the map
+static bool SeaShown(const SCNMap_State* state) {
+    for (int w = 0; w < SCNMAP_WATERS; w++) {
+        if (state->waters[w].present && !state->waters[w].hidden && strstr(state->waters[w].texture, "SEA3.PVR") != NULL)
+            return true;
+    }
+    return false;
+}
+
+// The living particles of the emitters shown at the frame of the player, their highest point and their center
+static uint32_t LivingParticles(CutscenePlayer* player, uint32_t frame, float* top, float center[3]) {
+    player->time = (float)frame / AUTH_FRAME_RATE;
+    const SCNMap_State* state = NULL;
+    const Particles* particles = CutscenePlayer_Particles(player, &state);
+    uint32_t living = 0;
+    *top = -INFINITY;
+    center[0] = center[1] = center[2] = 0.0f;
+    for (int e = 0; particles != NULL && e < SCNMAP_EMITTERS; e++) {
+        const Particles_System* system = &particles->systems[e];
+        if (!state->emitters[e].present || state->emitters[e].hidden || system->handle != state->emitters[e].handle)
+            continue;
+        for (uint32_t i = 0; i < system->count; i++) {
+            const Particle* particle = &system->particles[i];
+            if (particle->state != PARTICLE_ALIVE)
+                continue;
+            living++;
+            *top = fmaxf(*top, particle->position[1]);
+            for (int v = 0; v < 3; v++)
+                center[v] += particle->position[v];
+        }
+    }
+    for (int v = 0; v < 3 && living > 0; v++)
+        center[v] /= (float)living;
+    return living;
+}
+
+// The splash of Chai falling into the sea in seqdata4.bin of CHAIAUTH (ParticleSpray, 0x114): the program shows the emitter
+// at the frame 5 and gives it a rate for 8 frames, the drops rise and fall into the sea; the second emitter bursts 18
+// frames later
+// The waves of the sea of scene/03/mend: the amplitudes (Water 13), the speeds of TRWTBL1.BIN (15), the light (11). Its
+// points rise and fall by tenths of a meter, change from a frame to the next, are lit by the light and the luminance of
+// the ambient color without shine (lighting 0), and the same at a frame computed after the one before or alone
+static void CheckSeaWaves(const TestContext* context, const SCNMap_Water* sea) {
+    CHECK(fabsf(sea->waves[0] - 0.0902f) < 1e-4f && fabsf(sea->waves[1] - 1.96f) < 1e-3f && strstr(sea->speedFile, "TRWTBL1") != NULL &&
+        sea->lit && sea->lighting == 0, "mend sea: waves %g %g, speeds of \"%s\", lit %u, lighting %u", sea->waves[0],
+        sea->waves[1], sea->speedFile, sea->lit, sea->lighting);
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/%s", context->content, sea->speedFile);
+    size_t size = 0;
+    uint8_t* data = File_LoadToMemoryEx(path, &size);
+    float speeds[128];
+    CHECK(data != NULL && size == sizeof(speeds), "mend sea: %s of %u bytes", path, (unsigned)size);
+    if (data == NULL || size != sizeof(speeds)) {
+        free(data);
+        return;
+    }
+    memcpy(speeds, data, sizeof(speeds));
+    free(data);
+    static WaterWaves waves, alone;
+    static WaterWaves_Grid grid, next, single;
+    const float ambient[3] = { 0.2f, 0.3f, 0.4f };
+    WaterWaves_Init(&waves, sea, speeds);
+    alone = waves;
+    WaterWaves_Compute(&waves, sea, 99, ambient, &grid);
+    WaterWaves_Compute(&waves, sea, 100, ambient, &next);
+    WaterWaves_Compute(&alone, sea, 100, ambient, &single);
+    float low = 0.0f, high = 0.0f, moved = 0.0f, apart = 0.0f;
+    uint8_t dark = 255, bright = 0;
+    for (int p = 0; p < WATERWAVES_POINTS; p++) {
+        low = fminf(low, next.height[p]);
+        high = fmaxf(high, next.height[p]);
+        moved = fmaxf(moved, fabsf(next.height[p] - grid.height[p]));
+        apart = fmaxf(apart, fabsf(next.height[p] - single.height[p]));
+        dark = next.color[p][1] < dark ? next.color[p][1] : dark;
+        bright = next.color[p][1] > bright ? next.color[p][1] : bright;
+    }
+    Test_Info("mend sea waves: heights %g to %g, moved up to %g in a frame, green %u to %u, apart %g", low, high, moved,
+        dark, bright, apart);
+    CHECK(low < -0.05f && high > 0.05f && high - low < 2.0f && moved > 0.001f, "mend sea: the waves rise and move");
+    CHECK(dark < bright && bright <= 255 && !next.hasOffset, "mend sea: the points lit apart, without shine");
+    CHECK(apart < 0.01f, "mend sea: the same heights at a frame alone (%g apart)", apart);
+    // The edges repeat each other
+    CHECK(next.height[16] == next.height[0] && next.height[16 * WATERWAVES_SIDE] == next.height[0], "mend sea: edges repeated");
+}
+
+static void CheckSplash(const TestContext* context, CutscenePlayer* player) {
+    float top, center[3];
+    uint32_t before = LivingParticles(player, 3, &top, center);
+    CHECK(before == 0, "mend splash: %u particles before the fall", before);
+    uint32_t rising = LivingParticles(player, 14, &top, center);
+    Test_Info("mend splash: frame 14, %u particles up to %g around %g %g %g", rising, top, center[0], center[1], center[2]);
+    CHECK(rising > 100 && top > center[1], "mend splash: %u particles at the frame 14", rising);
+    // Moved again from the frame 0 for an earlier frame: the same
+    float top2, center2[3];
+    LivingParticles(player, 40, &top2, center2);
+    uint32_t again = LivingParticles(player, 14, &top2, center2);
+    CHECK(again == rising && top2 == top, "mend splash: the frame 14 again, %u particles up to %g", again, top2);
+    uint32_t after = LivingParticles(player, 90, &top, center);
+    CHECK(after == 0, "mend splash: %u particles left at the frame 90", after);
+    // The foam of the sea (Water 401, 8 frames after the splash): it rises at the center of the tile, where Chai falls,
+    // then falls back to the alpha of the rest
+    uint8_t alpha[3][SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS];
+    const uint32_t frames[3] = { 10, 40, 400 };
+    const int middle = (SCNMAP_FOAM_POINTS / 2) * (SCNMAP_FOAM_POINTS + 1);
+    for (int f = 0; f < 3; f++) {
+        SCNMap_State state;
+        bool foam = false;
+        if (SCNCutscene_MapAt(&player->program, &player->mapSetup, frames[f], &state)) {
+            for (int w = 0; w < SCNMAP_WATERS && !foam; w++) {
+                foam = SCNMap_FoamAlpha(&state.waters[w], (int32_t)frames[f], alpha[f]);
+                // The coordinates of the texture of the sea: 8 times across the tile (Water 21), sliding by -1/256
+                // along U every frame (Water 16), the tile turned a quarter (Water 12)
+                const SCNMap_Water* sea = &state.waters[w];
+                if (foam && f == 1) {
+                    CHECK(sea->repeat[0] == 8 && sea->repeat[1] == 8 && sea->shift[0] == -1 && sea->shift[1] == 0 &&
+                        sea->angle == 0x4000, "mend sea: repeat %d %d, shift %d %d, angle 0x%X", sea->repeat[0],
+                        sea->repeat[1], sea->shift[0], sea->shift[1], sea->angle);
+                    CheckSeaWaves(context, sea);
+                }
+            }
+        }
+        CHECK(foam == (f > 0), "mend foam: %s at the frame %u", f > 0 ? "shown" : "not shown", frames[f]);
+        if (!foam)
+            memset(alpha[f], 0, sizeof(alpha[f]));
+    }
+    Test_Info("mend foam: at the center %u at the frame 40, %u at the frame 400, %u at a corner", alpha[1][middle],
+        alpha[2][middle], alpha[1][0]);
+    CHECK(alpha[1][middle] > 100 && alpha[1][0] == SCNMAP_FOAM_REST &&
+        alpha[2][middle] == SCNMAP_FOAM_REST, "mend foam: rises at the center, then rests");
+}
+
 // The cutscenes of the fight with Chai (CHAIAUTH of scene/03/mend): the program plays the slots 0 to 10 in the fight
 // before them, filled with the files of M0W0, not with those of the ending that it loads in the same slots later. That
 // of the slot 5 moves the MAP models 78.5 m away, which isn't carried to them (Ryo was inside a container in seqdata0.bin).
-// The cutscene of NZOM is another seqdata0.bin of the slot 0, played by another function of the program
+// The cutscene of NZOM is another seqdata0.bin of the slot 0, played by another function of the program. The emulation
+// from the entry point got lost in the fight, where the slots 2 and 3 have files of M0W0, before seqdata5.bin and
+// seqdata6.bin; seqdata1.bin is played by a thread of the QTE battle, which didn't get the state of the map
+// (the harbor). The three showed only the sky
 static void CheckSlotFiles(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/03/mend/mapinfo.bin", context->content);
@@ -351,8 +516,9 @@ static void CheckSlotFiles(const TestContext* context) {
         const char* folder;
         uint32_t    address;    // Of the call that plays it
     } files[] = { { "seqdata3.bin", "CHAIAUTH", 0x1702 }, { "seqdata0.bin", "CHAIAUTH", 0x3816 }, { "seqdata4.bin", "CHAIAUTH", 0x1B15 },
-        { "seqdata0.bin", "NZOM", 0x43B0 } };
-    for (int n = 0; n < 4; n++) {
+        { "seqdata0.bin", "NZOM", 0x43B0 }, { "seqdata1.bin", "CHAIAUTH", 0x1386D }, { "seqdata5.bin", "CHAIAUTH", 0x3F4F },
+        { "seqdata6.bin", "CHAIAUTH", 0x40AF } };
+    for (int n = 0; n < 7; n++) {
         const SD_Reference* reference = NULL;
         for (uint32_t i = 0; i < program.count && reference == NULL; i++) {
             if (program.references[i].kind == SD_SEQUENCE && strcmp(program.references[i].name, files[n].name) == 0 &&
@@ -372,6 +538,22 @@ static void CheckSlotFiles(const TestContext* context) {
         bool found = player.hasMapSetup && player.program.found && SCNCutscene_MapAt(&player.program, &player.mapSetup, 100, &state);
         CHECK(found && player.program.address == files[n].address, "mend: %s of %s played by the program at 0x%X (expected 0x%X)",
             files[n].name, files[n].folder, player.program.address, files[n].address);
+        // The sea of the harbor (Water, 0x163), created on the way to the fight, after the first frame of the map. The
+        // program of seqdata4.bin hides it from the frame 39 to the frame 121
+        if (found && strcmp(files[n].folder, "CHAIAUTH") == 0) {
+            bool hides = strcmp(files[n].name, "seqdata4.bin") == 0;
+            CHECK(SeaShown(&state) == !hides, "mend: %s of %s, the sea %s at the frame 100", files[n].name, files[n].folder,
+                hides ? "hidden" : "shown");
+            SCNMap_State later;
+            CHECK(!hides || (SCNCutscene_MapAt(&player.program, &player.mapSetup, 130, &later) && SeaShown(&later)),
+                "mend: %s of %s, the sea shown at the frame 130", files[n].name, files[n].folder);
+        }
+        // The harbor (or the shrine of NZOM): its MAP models loaded and shown
+        CHECK(!found || (state.slotPackages[0] < SCNMAP_SLOT_UNKNOWN && (state.shown & state.displaySet & 1) != 0),
+            "mend: %s of %s, the MAP model 0 loaded (package %u) and shown (%08X of %08X)", files[n].name, files[n].folder,
+            state.slotPackages[0], state.shown, state.displaySet);
+        if (found && strcmp(files[n].name, "seqdata4.bin") == 0)
+            CheckSplash(context, &player);
         for (int slot = 0; found && slot < 8; slot++) {
             float translation[3] = { 0 }, angle = 0.0f;
             bool placed = SCNMap_SlotPlace(&state, slot, translation, &angle);
@@ -1820,6 +2002,7 @@ void Test_CutscenePlayer(const TestContext* context) {
         return;
     }
     CheckOp00(context);
+    CheckPond(context);
     CheckHawk(context);
     CheckKitten(context);
     CheckPedals(context);

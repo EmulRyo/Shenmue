@@ -32,6 +32,9 @@
 //   it; Weather (0x176) makes the levels follow the date (operation 1) or overrides one (13); RainSnow (0x179) sets the
 //   levels, the colors, the sizes and the velocities of the particles, and the volumes without particles; SkyWeather
 //   (0x175) operation 15 stops or lets the module give the colors of its tables of the hours to the particles
+// - The surfaces of water of Water (0x163, SCNMap_Water), e.g. the sea of the harbor of scene/03/mend, created on the
+//   way to the fight with Chai
+// - The emitters of particles of ParticleSpray (0x114, SCNMap_Emitter), e.g. the splash of Chai falling into that sea
 
 #define SCNMAP_SLOTS            32
 #define SCNMAP_SCROLL_SLOTS     3
@@ -106,6 +109,124 @@ typedef struct {
     uint8_t     pad;
     uint32_t    disabled[SCNMAP_VOLUME_ENTRIES / 32]; // Bit e: entry e disabled (operation 42 / 47 with 0)
 } SCNMap_VolumeTable;
+
+#define SCNMAP_WATERS           2       // Surfaces of water (0x163), at most: the table of the game has 2 (0x0C227030)
+#define SCNMAP_WATER_NAME       32
+
+// A surface of water of the module Water (0x163, handler 0x0C160B5C, its operations at 0x0C18A410 to 0x0C18D600): the
+// operation 0 creates it (&position, folder, texture, folder, model, scale of its grid of 17 x 17 points, flags), drawn
+// as a single tile of its model centered on the position unless 10 gives the spacing of the tiles and how many are drawn
+// around it (handle, spacing X, spacing Z, after X, before X, after Z, before Z), 24 gives its color (handle, ?, R, G,
+// B); *probably* 1 shows it and 2 hides it (the sea SEA2 of scene/03/mend is hidden right after it is created, the map
+// gives 1 to SEA3 right after creating it), and 3 deletes it (before the program leaves the place).
+// The coordinates of the texture: the points of the model (17 x 17, TRSEA4.MT6) have none; 21 (handle, a, b) gives
+// them (0x0C1C9CE0) in 1/256 of the texture, 16 a units per column and 16 b per row, so the texture repeats a and b
+// times across the tile; 16 (handle, u, v) adds u and v to them every frame (0x0C1CB1E0, from 0 and 10); 12 (handle,
+// angle) turns the tile around Y.
+// The waves (0x0C1C9800 to 0x0C1CB630): the heights of the 17 x 17 points of a tile are the real part of the inverse
+// Fourier transform (16 x 16, then repeated at the edges) of 8 x 8 waves, each with an amplitude, two phases and two
+// speeds. 13 (handle, a, b) gives the amplitudes (0x0C1C9880 and 0x0C1C9930: 100 a / sqrt(i^2 + j^2)^(5 b), 0 for the
+// first), 0.3 and 0.276 when the water is created; 14 (handle, s, t) the speeds of all of them (-0.06 and -0.06), 15
+// (handle, folder, name) reads them from a file instead (TRWTBL1.BIN: 64 pairs of floats). The phases start at random
+// (0x0C1CA6E0) and advance by the speeds every frame. Each point then takes a color (0x0C1CA7F0) from the normal of the
+// grid there and the light: 11 (handle, x, y, z) gives the direction of the light (flag 0x04000000), and 22 (handle,
+// type, action) sets (1), clears (2) or toggles (3) the type 1 (0x08000000) or 2 (0x02000000) of lighting.
+// The foam (0x0C18C09E to 0x0C18C1AC): 400 loads its texture (handle, folder, name, folder and name of the model of
+// the grid), 401 starts it (handle; e.g. where Chai falls into the sea of scene/03/mend), 402 stops it, 403 frees it.
+// Started, the 17 x 17 points of the grid of the tile at the position (spaced by the scale) take an alpha that rises
+// then falls by their distance to the position (SCNMap_FoamAlpha), drawn as the alpha of the foam over the water
+#define SCNMAP_WATER_CREATE     0
+#define SCNMAP_WATER_SHOW       1
+#define SCNMAP_WATER_HIDE       2
+#define SCNMAP_WATER_DELETE     3
+#define SCNMAP_WATER_TILES      10
+#define SCNMAP_WATER_LIGHT      11
+#define SCNMAP_WATER_ANGLE      12
+#define SCNMAP_WATER_WAVES      13
+#define SCNMAP_WATER_SPEEDS     14
+#define SCNMAP_WATER_SPEED_FILE 15
+#define SCNMAP_WATER_SHIFT      16
+#define SCNMAP_WATER_REPEAT     21
+#define SCNMAP_WATER_LIGHTING   22
+#define SCNMAP_WATER_COLOR      24
+#define SCNMAP_WATER_LIGHTING_1 1       // The bits of lighting: the type 1 of the operation 22, then the type 2
+#define SCNMAP_WATER_LIGHTING_2 2
+#define SCNMAP_WATER_FOAM       400
+#define SCNMAP_WATER_FOAM_START 401
+#define SCNMAP_WATER_FOAM_STOP  402
+#define SCNMAP_WATER_FOAM_FREE  403
+#define SCNMAP_FOAM_POINTS      17      // Per side of the grid of the foam
+#define SCNMAP_FOAM_REST        5       // The alpha of the points before and after their rise
+typedef struct {
+    bool        present;
+    float       position[3];
+    char        texture[SCNMAP_WATER_NAME]; // e.g. "model/object/trlake1.pvr"
+    char        model[SCNMAP_WATER_NAME];   // e.g. "model/object/trsea025.mt6"
+    float       scale;
+    float       spacing[2]; // Between the tiles along X and Z: 16 if not given
+    int32_t     tiles[4];   // Tiles drawn after and before the one at the position along X, then along Z: 0 if
+                            // not given (a single tile, as the pond of scene/01/op00)
+    uint8_t     color[4];   // ?, R, G, B (255, 169, 190, 125 for the pond of scene/01/op00, 0 then the color of the
+                            // sea for the harbor); 255 if not given
+    uint32_t    handle;     // Returned to the program (SCNMap_Answer), 0 if not known
+    uint8_t     hidden;     // By the operation 2
+    uint8_t     foamShown;  // The foam started by the operation 401, stopped by 402 and 403
+    uint8_t     pad[2];
+    char        foam[SCNMAP_WATER_NAME];    // The texture of the foam given by the operation 400 (e.g.
+                                            // "model/object/SIRANAMI.PVR"), "" if none
+    int32_t     foamFrame;  // Of the operation 401 that started it (INT32_MIN: before the cutscene)
+    int16_t     repeat[2];  // Of the texture across a tile, along U then V (the operation 21): 0 if not given (the
+                            // points of the model have no coordinates of texture: all take the same texel)
+    int16_t     shift[2];   // Of the coordinates of the texture every frame along U then V, in 1/256 of the texture
+                            // (the operation 16): (0, 10) if not given
+    uint16_t    angle;      // The tile turned around Y (the operation 12, 0x10000 a turn)
+    uint8_t     lit;        // The direction of the light is given (the operation 11)
+    uint8_t     lighting;   // SCNMAP_WATER_LIGHTING_1 and _2 (the operation 22)
+    float       light[3];   // The direction of the light (from it), if lit
+    float       waves[2];   // a and 10 b of the amplitudes of the waves (the operation 13): 0.3 and 2.76 if not given
+    float       speeds[2];  // Of the two phases of all the waves (the operation 14): -0.06 and -0.06 if not given
+    char        speedFile[SCNMAP_WATER_NAME]; // The file of the speeds of each wave (the operation 15, e.g.
+                                              // "model/object/TRWTBL1.BIN"), "" if none
+} SCNMap_Water;
+
+// A surface of water as the operation 0 creates it, before the other operations
+void SCNMap_WaterDefaults(SCNMap_Water* water);
+// Applies an operation that changes a value of the surface (10 to 24, not the files), of the values of its call
+// (values[0] the operation, values[1] the handle) of which those of the bits of known are known
+void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t count, uint32_t known);
+
+#define SCNMAP_EMITTERS         4       // Emitters of particles (0x114) followed, at most: the game has 16
+// The emitters of particles of ParticleSpray (0x114, handler 0x0C160438, records of 0x68 bytes at 0x0C2040A0): the operation
+// 10 creates one hidden (&position, &spread, count, rate, flags, floor, texture width, height), 1 shows it, 2 hides it, 3
+// deletes it, 6 gives its velocity and the random part of it (&velocity, &random), 7 its rate, 8 the size of its
+// particles, 11 their color (alpha, R, G, B). The particles themselves (game/particles.h) move every frame while the
+// emitter is shown
+#define SCNMAP_PARTICLES_SHOW       1
+#define SCNMAP_PARTICLES_HIDE       2
+#define SCNMAP_PARTICLES_DELETE     3
+#define SCNMAP_PARTICLES_VELOCITY   6
+#define SCNMAP_PARTICLES_RATE       7
+#define SCNMAP_PARTICLES_SIZE       8
+#define SCNMAP_PARTICLES_CREATE     10
+#define SCNMAP_PARTICLES_COLOR      11
+
+typedef struct {
+    float       position[3];        // Where the particles are born: the position plus a random part of the spread
+    float       spread[3];
+    float       velocity[3];        // Their velocity when born, plus a random part of the second vector: (0.001, 0.1,
+    float       velocityRandom[3];  // 0.001) and 0.001 if not given. In the mode 2 the X of the velocity is the radius
+                                    // of a ring around the position and its Z the speed away from it
+    float       rate;               // Chance per frame that a dead particle is born again
+    float       size;               // Of the side of the square of a particle: 0.02 if not given
+    float       floor;              // The particles die below this height (the mode 2)
+    uint32_t    handle;             // Returned to the program (SCNMap_Answer)
+    uint16_t    count;              // Particles
+    uint8_t     color[4];           // Alpha, R, G, B of the particles: 255 if not given
+    uint8_t     mode;               // Bits 8 to 11 of the flags: how the particles move (2: a ring that falls)
+    uint8_t     present;
+    uint8_t     hidden;             // Created hidden, shown by the operation 1: the particles move only when shown
+    uint8_t     pad;
+} SCNMap_Emitter;
 
 #define SCNMAP_AREAS            6       // Objects of the particles created by the program (0x178 1, 6 and 8), at most
 
@@ -224,6 +345,10 @@ typedef struct {
     uint8_t     pad4[2];
     float       mirrorPlane[6];                 // A point of the plane and its normal
     int32_t     mirrorAngles[3];                // Around X, Y and Z, 0x10000 per turn
+    // Water (0x163)
+    SCNMap_Water waters[SCNMAP_WATERS];
+    // ParticleSpray (0x114)
+    SCNMap_Emitter emitters[SCNMAP_EMITTERS];
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -239,9 +364,13 @@ typedef struct {
     uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
     uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog
     uint16_t    mirrorKnown;                    // Bit i: mirror[i] is known
-    uint32_t    mirror[9];                      // Of Mirror: the 6 floats of the plane, then the 3 angles
+    uint32_t    mirror[9];                      // Of Mirror: the 6 floats of the plane, then the 3 angles. Of
+                                                // ParticleSpray 10 and 6: the two vectors pointed (position and spread,
+                                                // velocity and its random part)
     char        name[SCNMAP_NAME_SIZE];         // The package (lower case, e.g. "op99#026", "map0") or the file (e.g.
                                                 // "SCROLL07.SPR")
+    char        texture[SCNMAP_WATER_NAME];     // Water (0x163) 0: its texture and its model, folder and name; its
+    char        model[SCNMAP_WATER_NAME];       // position in pointed
 } SCNMap_Call;
 
 // The slots that the chunk MAPD of a mapinfo.bin hides at the start of the map, after its models are loaded (0x0C130FC4,
@@ -289,8 +418,8 @@ int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model)
 bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame, SCNMap_Call* out);
 // The answer of the game that the emulation knows: Package (1, 0, ?, AFS) opens an AFS file and returns a handle that
 // the program gives back to the operation 8, here the address of the name of the AFS; WeatherArea (1 / 6 / 8) creates
-// an object of the particles that the program deletes with 7, here a handle made of the address of the call. Returns
-// false if none
+// an object of the particles that the program deletes with 7, Water (0) a surface of water and ParticleSpray (10) an emitter
+// that the program gives to their other operations, here handles made of the address of the call. Returns false if none
 bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer);
 // The state in the memory of the game of a path (that at the start of the map if it isn't set: returns false), and its
 // update
@@ -304,5 +433,11 @@ bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_C
 void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state);
 // The state kept in a snapshot (that at the start of the map if it isn't set: returns false)
 bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
+// The alpha of the foam of a surface of water at each point of its grid (SCNMAP_FOAM_POINTS along X, then along Z) at a
+// frame, as the game moves it every frame from the operation 401 (0x0C18BEF0 and after): each point rises from 5 by a
+// speed to a top, 128 by 7 at the position, 107 by 6 within 2, 50 by 4 within 2.83, 30 by 3 within 3.46, 16 by 2
+// within 4.36 (squares of the distance below 2, 4, 8, 12 and 19), else 5 by 1; then falls by 1 to 5 every frame within
+// 2, every other frame within 4.36, else at once. False if the foam isn't shown
+bool SCNMap_FoamAlpha(const SCNMap_Water* water, int32_t frame, uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS]);
 
 #endif

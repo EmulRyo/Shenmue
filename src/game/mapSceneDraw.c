@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include "core/file.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "game/lineWalk.h"
@@ -14,7 +16,10 @@ static SkyRender g_skyRender;   // The sky drawn, kept from a map to the next (i
 static SkyRender g_fadeRender;  // The sky that appears in a crossfade
 static bool g_skyRenderInit;
 static WeatherRender g_weatherRender;   // The particles of the rain and the snow, kept from a map to the next
-static WaterRender g_waterRender;       // The surface of water of the program
+static WaterRender g_waterRenders[SCNMAP_WATERS]; // The surfaces of water of the program
+static WaterRender g_foamRenders[SCNMAP_WATERS];  // Their foam
+static WaterWaves g_waves[SCNMAP_WATERS];           // Their waves
+static SCNMap_Water g_wavesOf[SCNMAP_WATERS];       // The surface whose waves they are
 static LineWalk g_walks[SCNDISPLAY_WALKS];          // Of the characters that follow a path, by path of the display
 static SCNDisplay_Walk g_walkPaths[SCNDISPLAY_WALKS]; // Their path, to start again when it changes
 static bool g_weatherRenderInit;
@@ -51,16 +56,50 @@ static void WalkInstance(const MapCharacter* character, float frame, MT5Render_I
         instance->center = Vector3Transform(instance->model->mesh.center, instance->transform);
 }
 
-// The surface of water of the program, if any
-static void DrawWater(MapScene* scene, float frame) {
+// The waves of a surface at a frame, made again for another surface or other waves (with its file of speeds)
+static void ComputeWaves(uint32_t w, const SCNMap_Water* water, const char* content, int32_t frame, const float ambient[3],
+    WaterWaves_Grid* grid) {
+    SCNMap_Water* of = &g_wavesOf[w];
+    if (!of->present || of->handle != water->handle || of->scale != water->scale || strcmp(of->speedFile, water->speedFile) != 0 ||
+        memcmp(of->waves, water->waves, sizeof(of->waves)) != 0 || memcmp(of->speeds, water->speeds, sizeof(of->speeds)) != 0) {
+        *of = *water;
+        float speeds[WATERWAVES_COUNT * WATERWAVES_COUNT * 2];
+        size_t size = 0;
+        uint8_t* data = water->speedFile[0] != '\0' ? File_LoadToMemoryEx(TextFormat("%s/%s", content, water->speedFile), &size) : NULL;
+        if (data != NULL && size >= sizeof(speeds))
+            memcpy(speeds, data, sizeof(speeds));
+        else if (water->speedFile[0] != '\0')
+            Log_Warning("The speeds of the waves %s can't be read\n", water->speedFile);
+        WaterWaves_Init(&g_waves[w], water, data != NULL && size >= sizeof(speeds) ? speeds : NULL);
+        free(data);
+    }
+    WaterWaves_Compute(&g_waves[w], water, frame, ambient, grid);
+}
+
+// The surfaces of water of the program: those of another view (a cutscene), else the one of the map at its date, lit by
+// an ambient color (NULL: white)
+static void DrawWater(MapScene* scene, float frame, const MapScene_Changes* changes, const float ambient[3]) {
     const SCNDisplay* display = MapDate_Display();
-    if (display == NULL || !display->water.present)
-        return;
+    const SCNMap_Water* waters = changes != NULL && changes->waters != NULL ? changes->waters :
+        display != NULL ? &display->water : NULL;
+    uint32_t count = changes != NULL && changes->waters != NULL ? SCNMAP_WATERS : 1;
     char content[1024];
-    if (!MapProgram_ContentFolder(scene->filename, content, sizeof(content)) ||
-        !WaterRender_Load(&g_waterRender, TextFormat("%s/%s", content, display->water.texture)))
+    if (waters == NULL || !MapProgram_ContentFolder(scene->filename, content, sizeof(content)))
         return;
-    WaterRender_Draw(&g_waterRender, &display->water, frame);
+    for (uint32_t w = 0; w < count; w++) {
+        if (!waters[w].present || waters[w].hidden ||
+            !WaterRender_Load(&g_waterRenders[w], TextFormat("%s/%s", content, waters[w].texture)))
+            continue;
+        static WaterWaves_Grid s_grid;
+        ComputeWaves(w, &waters[w], content, (int32_t)floorf(frame), ambient, &s_grid);
+        WaterRender_Draw(&g_waterRenders[w], &waters[w], &s_grid, frame);
+        // The foam started by the program (e.g. where Chai falls into the sea of scene/03/mend)
+        uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS];
+        if (SCNMap_FoamAlpha(&waters[w], (int32_t)frame, alpha) &&
+            WaterRender_Load(&g_foamRenders[w], TextFormat("%s/%s", content, waters[w].foam)))
+            WaterRender_DrawFoam(&g_foamRenders[w], &waters[w], &s_grid, alpha,
+                waters[w].foamFrame == INT32_MIN ? frame : frame - (float)waters[w].foamFrame + 1.0f);
+    }
 }
 
 // The visible instances: the models of the map, the doors and the characters (only the visible ones have an instance),
@@ -178,7 +217,7 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     if (count > 0)
         MT5Render_DrawInstances(&scene->render, scene->visibleInstances, count, camera);
     if (MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1))
-        DrawWater(scene, frame);
+        DrawWater(scene, frame, changes, lighting != NULL ? lighting->ambient : NULL);
 }
 
 uint32_t MapScene_LightCount(MapScene* scene) {

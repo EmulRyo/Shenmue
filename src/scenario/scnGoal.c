@@ -81,9 +81,9 @@ static bool GivesConstants(const SH4_Call* call) {
 // other cutscenes: func(23) of the other vending machine of scene/01/d000 to the function that plays its cutscenes, the
 // cutscene 22 with func(22)), else 0
 static int CallGoal(const BC_Program* program, const SH4_Call* call, const uint32_t* parameters, const bool* reaches,
-    const bool* strong, uint32_t slot) {
+    const bool* strong, uint32_t slot, const bool* skipped) {
     if (SCNGoal_PlaysSlot(program, call, parameters, slot))
-        return 2;
+        return skipped != NULL && skipped[call - program->calls] ? 0 : 2;
     int callee = CalledFunction(program, call);
     if (callee < 0 || !reaches[callee])
         return 0;
@@ -240,7 +240,7 @@ static void GoBack(const FunctionGraph* graph, const uint32_t* costs, Heap* heap
 // event of the other machine, which gives it other slots); in the other ones, to their return, which goes back to the
 // way. A call to a function of the program counts the instructions from its start to its
 // nearest return. NULL on memory error
-uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameters, uint32_t slot) {
+uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameters, uint32_t slot, const bool* skipped) {
     uint32_t functionCount = program->functionCount, size = program->codeEnd;
     bool* reaches = calloc(functionCount + 1, sizeof(bool));
     bool* strong = calloc(functionCount + 1, sizeof(bool));  // Have a call of goal 2
@@ -254,7 +254,7 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
     // The functions that get to the call: those that play the slot, then those that call or start one of them
     for (uint32_t c = 0; ok && c < program->callCount; c++) {
         int function = BC_FunctionAt(program, program->calls[c].address);
-        if (function >= 0 && CallGoal(program, &program->calls[c], parameters, reaches, NULL, slot) == 2)
+        if (function >= 0 && CallGoal(program, &program->calls[c], parameters, reaches, NULL, slot, skipped) == 2)
             reaches[function] = true;
     }
     for (bool changed = ok; changed;) {
@@ -272,7 +272,8 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
         changed = false;
         for (uint32_t c = 0; c < program->callCount; c++) {
             int function = BC_FunctionAt(program, program->calls[c].address);
-            if (function >= 0 && !strong[function] && CallGoal(program, &program->calls[c], parameters, reaches, strong, slot) == 2) {
+            if (function >= 0 && !strong[function] && CallGoal(program, &program->calls[c], parameters, reaches, strong, slot,
+                skipped) == 2) {
                 strong[function] = true;
                 changed = true;
             }
@@ -281,7 +282,7 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
     for (uint32_t c = 0; ok && c < program->callCount; c++) {
         const SH4_Call* call = &program->calls[c];
         if (call->address < size)
-            goals[call->address] = (uint8_t)CallGoal(program, call, parameters, reaches, strong, slot);
+            goals[call->address] = (uint8_t)CallGoal(program, call, parameters, reaches, strong, slot, skipped);
     }
     // In the functions whose parameter is the slot (e.g. func(slot) of scene/01/d000, that plays the cutscenes 16 and
     // 17 of the bus), the calls that pass it on: to Cutscene, or to another such function

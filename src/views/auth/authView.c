@@ -27,6 +27,7 @@
 #include "ui/freeCamera.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
+#include "render/particlesRender.h"
 #include "render/scene3D.h"
 #include "ui/properties.h"
 #include "shell/shellUi.h"
@@ -1194,7 +1195,11 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     g_mapChanges.lighting = CutsceneLighting();
     g_mapChanges.frame = g_auth.player.time * AUTH_FRAME_RATE;
     if (map) {
+        // The water as the program leaves it (e.g. the sea of the harbor of scene/03/mend, created on the way to the fight
+        // with Chai, after the first frame of the map)
+        g_mapChanges.waters = hasState ? mapState.waters : NULL;
         MapScene_DrawMap(MAPINFOView_Scene(), camera, &g_mapChanges);
+        g_mapChanges.waters = NULL;
         // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
         static float lastTime = -1.0f;
         float frames = lastTime < 0.0f ? 0.0f : (g_auth.player.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
@@ -1212,6 +1217,11 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         DrawCameraGizmo(ScreenAspect(area));
     }
     DrawCharacters(camera, hasState ? &mapState : NULL);
+    // The particles of the program (e.g. the splash of Chai falling into the sea of scene/03/mend), over the characters
+    const SCNMap_State* particleState = NULL;
+    const Particles* particles = map ? CutscenePlayer_Particles(&g_auth.player, &particleState) : NULL;
+    if (particles != NULL)
+        ParticlesRender_Draw(particles, particleState, camera);
     FreeCamera_End3D();
     // The color the program puts over the screen (Fade), seen with the camera of the cutscene
     uint8_t color[4];
