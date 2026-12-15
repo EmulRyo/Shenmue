@@ -234,17 +234,21 @@ Matrix MapSceneModels_DoorTransform(const MAPINFO_Door* door) {
     return MatrixMultiply(transform, MatrixTranslate(door->position[0], door->position[1], door->position[2]));
 }
 
-// Whether the game loads a MAP model of the folder of the map: without the chunks MAPE (a table of the models) and MAPT
-// (the packages MPKnn), it loads MAP.MT5 in the slot 0 and MAP01.MT5 to MAPnn.MT5 in the slots 1 to nn, nn being the
-// value of the chunk MAPR (at most 31). True if not known: without MAPR, or with a negative MAPR, for which it loads
-// none but the maps have models loaded otherwise (map.mt5 and map01.mt5 of scene/0N/jhd0)
+// Whether the game loads a MAP model of the folder of the map: with the chunk MAPT it loads the packages MPKnn instead
+// (the MAP.MT5 of scene/02/mfsy differs from that of MPK00); else, without the chunk MAPE (a table of the models), it
+// loads MAP.MT5 in the slot 0 and MAP01.MT5 to MAPnn.MT5 in the slots 1 to nn, nn being the value of the chunk MAPR (at
+// most 31), none with a negative MAPR (scene/0N/jhd0, whose program loads them from its package JHD0). True if not known:
+// with MAPE, or without MAPR
 static bool IsLoadedMapModel(MapScene* scene, const MapFile* file, int slot) {
     const MAPINFO_File* mapinfo = &scene->file;
     uint32_t count;
-    if (file->package[0] != '\0' || slot < 0 || MAPINFO_FindChunk(mapinfo, "MAPE") != NULL ||
-        MAPINFO_FindChunk(mapinfo, "MAPT") != NULL || !MAPINFO_ChunkValue(mapinfo, "MAPR", &count) || (int32_t)count < 0)
+    if (file->package[0] != '\0' || slot < 0 || MAPINFO_FindChunk(mapinfo, "MAPE") != NULL)
         return true;
-    return slot <= ((int32_t)count < 31 ? (int32_t)count : 31);
+    if (MAPINFO_FindChunk(mapinfo, "MAPT") != NULL)
+        return false;
+    if (!MAPINFO_ChunkValue(mapinfo, "MAPR", &count))
+        return true;
+    return (int32_t)count >= 0 && slot <= ((int32_t)count < 31 ? (int32_t)count : 31);
 }
 
 // The instances of the models of the map, of the doors at their placements and of the shown characters in the map. The

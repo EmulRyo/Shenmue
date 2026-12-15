@@ -207,6 +207,8 @@ static void CharacterProperties(Properties* properties, uint32_t index) {
     // A shown package can have it hidden by a character with its ID of a previous package
     Properties_Text(properties, "Shown", character->shown ? "yes" : character->package >= 0 && !g_map.scene.packages[character->package].shown ?
         "no, its package is hidden" : "no, another package has its ID");
+    if (MapSceneDate_IsPackageUnloaded(&g_map.scene, index))
+        Properties_Text(properties, "At the date", "hidden: the program doesn't load its package at the start");
     const char* shop = MapSceneDate_CharacterText(&g_map.scene, index);
     if (shop != NULL)
         Properties_Text(properties, character->shutter ? "Shutter of a shop" : "Inside of a shop", shop);

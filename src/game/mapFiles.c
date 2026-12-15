@@ -125,8 +125,11 @@ bool MapFiles_Load(const char* folder, const char* extensions, MapFiles* files) 
         const IPAC_File* packed = &files->packed.files[i];
         char name[IPAC_FILENAME_SIZE];
         snprintf(name, sizeof(name), "%s", GetFileNameWithoutExt(packed->filename));
+        // A MAP model of a package is kept beside the file of its name: the game may load either (e.g. the MAP.MT5 and
+        // MAP01.MT5 of the folder of scene/01/jhd0 differ from those of its package JHD0, the ones loaded)
         bool onDisk = false;
-        for (uint32_t d = 0; d < diskCount && !onDisk; d++)
+        bool mapModel = strcmp(packed->type, "MAPM") == 0 || strcmp(packed->type, "MAPD") == 0;
+        for (uint32_t d = 0; d < diskCount && !onDisk && !mapModel; d++)
             onDisk = files->files[d].package[0] == '\0' && Text_EqualsIgnoreCase(GetFileNameWithoutExt(files->files[d].name), name);
         if (onDisk || !IsFileExtension(packed->filename, extensions))
             continue;

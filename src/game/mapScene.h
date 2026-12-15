@@ -44,6 +44,8 @@ typedef struct {
     int                 variantOf;      // Previous package with one of its character IDs, -1 if none
     bool                shown;          // Its characters are shown; at first, those of the packages that aren't variants
     bool                expanded;       // In the tree; collapsed at first
+    bool                byProgram;      // The program loads it (e.g. mpm1 of scene/01/jhd0, for a cutscene at 19:00):
+                                        // its characters are hidden at a date when it doesn't
 } MapPackage;
 
 // A character of the CHRD chunk or of a CHRT script of a package of the map. The displayed ones (positioned in the scene,
@@ -215,6 +217,9 @@ const char* MapSceneDate_DoorText(MapScene* scene, uint32_t door);
 // A shutter or the inside of a shop (MapCharacter.shop) that the hour of the date hides: the shutter while the shop is
 // open, the inside while it is closed. Without the date, the shops are open
 bool MapSceneDate_IsCharacterHidden(MapScene* scene, uint32_t character);
+// The character is of a package that the program loads, but not at the start of the map at the date: only later, for
+// an event (e.g. mpm1 of scene/01/jhd0 at 19:00, hihy for a cutscene)
+bool MapSceneDate_IsPackageUnloaded(MapScene* scene, uint32_t character);
 // The hours of the shop of a character and whether the hour shows it, NULL if it isn't one
 const char* MapSceneDate_CharacterText(MapScene* scene, uint32_t character);
 const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model);

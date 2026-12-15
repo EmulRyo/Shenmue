@@ -36,6 +36,8 @@ void MapSceneDate_FindVariants(MapScene* scene) {
         const char* package = scene->mapModelPackages[i];
         scene->mapModelVariants[i] = package[0] != '\0' && MapScene_ProgramCount(scene, SD_PACKAGE, -1, package) > 0;
     }
+    for (uint32_t p = 0; p < scene->packageCount; p++)
+        scene->packages[p].byProgram = MapScene_ProgramCount(scene, SD_PACKAGE, -1, scene->packages[p].name) > 0;
 }
 
 static void RequestDate(MapScene* scene) {
@@ -271,7 +273,18 @@ static bool ShopOpen(MapScene* scene, const CYCLEMAN_Shop* shop) {
     return !scene->options->date || CYCLEMAN_ShopOpen(shop, date->hour * 60 + date->minute);
 }
 
+static const SCNDisplay* DateDisplay(MapScene* scene);
+
+bool MapSceneDate_IsPackageUnloaded(MapScene* scene, uint32_t character) {
+    const SCNDisplay* display = DateDisplay(scene);
+    int package = character < scene->characterCount ? scene->characters[character].package : -1;
+    return display != NULL && package >= 0 && scene->packages[package].byProgram &&
+        !SCNDisplay_Loads(display, scene->packages[package].name);
+}
+
 bool MapSceneDate_IsCharacterHidden(MapScene* scene, uint32_t character) {
+    if (MapSceneDate_IsPackageUnloaded(scene, character))
+        return true;
     const CYCLEMAN_Shop* shop = CharacterShop(scene, character);
     return shop != NULL && ShopOpen(scene, shop) == scene->characters[character].shutter;
 }
