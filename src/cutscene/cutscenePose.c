@@ -576,6 +576,34 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
     return true;
 }
 
+// Where a character detached at a frame is at a later one: where it was attached at that frame, moved by the calls that
+// place it from that frame (as the game, which writes the position and the angles in the world into an attached character
+// at each frame, and only stops at the Detach), e.g. the letter FUTO placed then detached from the hand of Ryo at the
+// frame 1758 of seqdata4.bin of CHAIAUTH in scene/03/mend
+static bool DetachedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const SCNCutscene_Attach* attach,
+    uint32_t detached, uint32_t frame, Matrix* transform) {
+    if (!AttachedTransform(player, attach, detached, transform))
+        return false;
+    Matrix m = *transform;
+    float position[3] = { m.m12, m.m13, m.m14 };
+    // Angles around X, then Y, then Z (Scene3D_PlaceTransform) of the rotation, without the scale
+    float scale[3] = { Vector3Length((Vector3) { m.m0, m.m1, m.m2 }), Vector3Length((Vector3) { m.m4, m.m5, m.m6 }),
+        Vector3Length((Vector3) { m.m8, m.m9, m.m10 }) };
+    float sinY = scale[0] > 0.0f ? -m.m2 / scale[0] : 0.0f;
+    sinY = sinY < -1.0f ? -1.0f : sinY > 1.0f ? 1.0f : sinY;
+    float angle[3] = { atan2f(m.m6 / scale[1], m.m10 / scale[2]) * RAD2DEG, asinf(sinY) * RAD2DEG,
+        atan2f(m.m1, m.m0) * RAD2DEG };
+    int moved = SCNCutscene_PlaceFrom(&player->program, placed->idValue, detached, frame, position, angle);
+    if (moved == SCNCUTSCENE_PLACED_POSITION) {
+        transform->m12 = position[0];
+        transform->m13 = position[1];
+        transform->m14 = position[2];
+    } else if (moved != 0) {
+        *transform = MatrixMultiply(MatrixScale(scale[0], scale[1], scale[2]), Scene3D_PlaceTransform(0.0f, angle, position));
+    }
+    return true;
+}
+
 // The transform of a character placed or attached by the program at the current frame: attached, where it is attached
 // to; detached, where it was when it was detached; else where the calls place it, or where its script places it if the
 // program only moves its nodes. Returns false if it isn't drawn yet
@@ -587,7 +615,7 @@ bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_
     const SCNCutscene_Attach* before = attach != NULL && attach->frame > 0 ?
         SCNCutscene_AttachAt(&player->program, placed->idValue, attach->frame - 1) : NULL;
     if (before != NULL && before->parent != 0)
-        return AttachedTransform(player, before, attach->frame, transform);
+        return DetachedTransform(player, placed, before, attach->frame, frame, transform);
     float position[3], angle[3];
     if (!PlacedAt(player, placed, frame, position, angle) && !SCNCutscene_MovesCharacter(&player->program, placed->idValue))
         return false;

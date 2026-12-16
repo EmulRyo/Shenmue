@@ -59,7 +59,10 @@
 //                 one (the node whose ID has node in its low 16 bits; the character itself if it has none), at a position
 //                 (3 floats) and angles (3 integers, 0x10000 = 360°) relative to it: the can CAN1 in the hand (node 18)
 //                 of Ryo, then of YKHI, and the letter MALS in the hand of Ryo in the cutscene 22 of scene/01/d000
-//   Detach        (0x01B): (character) detaches it: it stays where it was
+//   Detach        (0x01B): (character) detaches it: it stays where it was (while attached, the game writes each frame
+//                 the position and the angles in the world into the character, 0x0C0BE4D6; Detach only stops it), so the
+//                 SetPosition and SetAngle from the frame of the Detach move it from there (e.g. the letter FUTO put away
+//                 from the hand of Ryo at the frame 1758 of seqdata4.bin of CHAIAUTH in scene/03/mend)
 //   CharacterOpacity (0x13A): (character, opacity) the opacity of a character (a float, 1 opaque, 0 invisible: the float
 //                 at 0x48 of the character): the characters of the map that fade out and those of the vision that fade
 //                 in (the stars HOSI to 0.8, the constellations SEZ1 and SEZ2 to 0.3) in the cutscene of seqdata0.bin of
@@ -582,6 +585,12 @@ bool SCNCutscene_PlacesCharacter(const SCNCutscene* cutscene, uint32_t character
 // Applies to the position and the angles (in degrees) of a character the calls that place it up to a frame (included).
 // Returns false if none places it
 bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float position[3], float angle[3]);
+// The same for the calls from a frame (included) up to another one. Returns what they place: SCNCUTSCENE_PLACED_POSITION,
+// SCNCUTSCENE_PLACED_ANGLE, or 0 if none places it
+#define SCNCUTSCENE_PLACED_POSITION 1
+#define SCNCUTSCENE_PLACED_ANGLE    2
+int SCNCutscene_PlaceFrom(const SCNCutscene* cutscene, uint32_t character, uint32_t first, uint32_t frame, float position[3],
+    float angle[3]);
 // The program shows, hides, wakes or puts to sleep the character
 bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t character);
 // Whether the character is drawn at a frame (included) by the calls up to it: shown by the last CharacterDisplay. Asleep

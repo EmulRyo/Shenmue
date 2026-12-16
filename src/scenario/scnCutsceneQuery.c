@@ -308,12 +308,17 @@ bool SCNCutscene_PlacesCharacter(const SCNCutscene* cutscene, uint32_t character
 }
 
 bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float position[3], float angle[3]) {
-    bool placed = false;
+    return SCNCutscene_PlaceFrom(cutscene, character, 0, frame, position, angle) != 0;
+}
+
+int SCNCutscene_PlaceFrom(const SCNCutscene* cutscene, uint32_t character, uint32_t first, uint32_t frame, float position[3],
+    float angle[3]) {
+    int placed = 0;
     for (uint32_t i = 0; i < cutscene->placeCount && cutscene->places[i].frame <= frame; i++) {
         const SCNCutscene_Place* p = &cutscene->places[i];
-        if (p->character != character)
+        if (p->character != character || p->frame < first)
             continue;
-        placed = true;
+        placed |= p->angle ? SCNCUTSCENE_PLACED_ANGLE : SCNCUTSCENE_PLACED_POSITION;
         bool add = (p->flags & SCNCUTSCENE_PLACE_ADD) != 0;
         for (int v = 0; v < 3; v++) {
             if (!(p->known & (1 << v)))
