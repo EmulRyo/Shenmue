@@ -494,6 +494,123 @@ static void CheckSplash(const TestContext* context, CutscenePlayer* player) {
         alpha[2][middle] == SCNMAP_FOAM_REST, "mend foam: rises at the center, then rests");
 }
 
+// In seqdata7.bin of ENDAUTH the ship is a character of the cutscene, which sails 70 m: the emitter goes every frame to its
+// place at that frame plus the offset of a funnel (-4, 16.5, 0 or 5.7, 16.2, -0.7), where the newest puffs are born
+static void CheckSmokeShip(const char* path, const SD_Data* program) {
+    const SD_Reference* reference = NULL;
+    for (uint32_t i = 0; i < program->count && reference == NULL; i++) {
+        if (program->references[i].kind == SD_SEQUENCE && strcmp(program->references[i].name, "seqdata7.bin") == 0 &&
+            strcmp(program->references[i].folder, "ENDAUTH") == 0)
+            reference = &program->references[i];
+    }
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    char package[SD_NAME_SIZE];
+    bool ran;
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+        !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+        CHECK(false, "mend smoke: seqdata7.bin of ENDAUTH opened");
+        return;
+    }
+    int ship = -1;
+    for (uint32_t i = 0; i < player.sequence.characterCount && ship < 0; i++) {
+        if (player.sequence.characters[i].idValue == 0x50494853)   // 'SHIP'
+            ship = (int)i;
+    }
+    uint32_t frame = player.sequence.duration * 2 / 3;
+    float top, center[3];
+    LivingParticles(&player, frame, &top, center);
+    const SCNMap_State* state = NULL;
+    const Particles* particles = CutscenePlayer_Particles(&player, &state);
+    static const float offsets[2][3] = { { -4.0f, 16.5f, 0.0f }, { 5.7f, 16.2f, -0.7f } };
+    Vector3 place = ship >= 0 ? CutscenePose_CurvePosition(&player, (uint32_t)ship, frame) : (Vector3) { 0 };
+    Vector3 start = ship >= 0 ? CutscenePose_CurvePosition(&player, (uint32_t)ship, 0) : (Vector3) { 0 };
+    uint32_t newest = 0, near = 0;
+    for (int e = 0; particles != NULL && e < SCNMAP_EMITTERS; e++) {
+        if (!state->emitters[e].smoke)
+            continue;
+        for (uint32_t i = 0; i < particles->systems[e].count; i++) {
+            const Particle* puff = &particles->systems[e].particles[i];
+            if (puff->state != PARTICLE_ALIVE || puff->scale > state->emitters[e].startScale + 4.0f * state->emitters[e].growth)
+                continue;
+            newest++;
+            for (int f = 0; f < 2; f++) {
+                float dx = puff->position[0] - place.x - offsets[f][0], dz = puff->position[2] - place.z - offsets[f][2];
+                if (sqrtf(dx * dx + dz * dz) < 1.0f && fabsf(puff->position[1] - place.y - offsets[f][1]) < 1.0f)
+                    near++;
+            }
+        }
+    }
+    Test_Info("mend smoke: seqdata7.bin, ship from %g %g %g to %g %g %g at the frame %u, %u newest puffs, %u at the funnels",
+        start.x, start.y, start.z, place.x, place.y, place.z, frame, newest, near);
+    CHECK(ship >= 0 && newest > 0 && near == newest && Vector3Distance(start, place) > 1.0f,
+        "mend smoke: the newest puffs at the funnels of the ship that sails (%u of %u)", near, newest);
+    CutscenePlayer_Close(&player);
+}
+
+// The smoke of the funnels of the ship that leaves the harbor in seqdataT.bin of ENDAUTH (Smoke, 0x100): the program
+// creates the emitter and shows it before the cutscene, with puffs of 10 x 7.29 that grow by 0.0047 and fade by 0.7745.
+// They rise above the emitter, at most at the alpha 128. A thread started before the cutscene puts the emitter every
+// frame over one funnel then over the other, from the position of the ship: two columns of smoke
+static void CheckSmoke(const char* path, const SD_Data* program) {
+    const SD_Reference* reference = NULL;
+    for (uint32_t i = 0; i < program->count && reference == NULL; i++) {
+        if (program->references[i].kind == SD_SEQUENCE && strcmp(program->references[i].name, "seqdataT.bin") == 0 &&
+            strcmp(program->references[i].folder, "ENDAUTH") == 0)
+            reference = &program->references[i];
+    }
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    char package[SD_NAME_SIZE];
+    bool ran;
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+        !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+        CHECK(false, "mend smoke: seqdataT.bin of ENDAUTH opened");
+        return;
+    }
+    const SCNMap_Emitter* emitter = NULL;
+    for (int e = 0; e < SCNMAP_EMITTERS && emitter == NULL; e++) {
+        if (player.program.mapStart.emitters[e].present && player.program.mapStart.emitters[e].smoke)
+            emitter = &player.program.mapStart.emitters[e];
+    }
+    CHECK(emitter != NULL && !emitter->hidden && emitter->count == 180 && emitter->size == 10.0f &&
+        fabsf(emitter->growth - 0.0047f) < 1e-4f && fabsf(emitter->fade - 0.7745f) < 1e-4f && emitter->color[1] == 0x17,
+        "mend smoke: the emitter shown at the start (count %u, size %g, growth %g, fade %g)", emitter ? emitter->count : 0,
+        emitter ? emitter->size : 0.0f, emitter ? emitter->growth : 0.0f, emitter ? emitter->fade : 0.0f);
+    float top, center[3];
+    uint32_t living = LivingParticles(&player, 300, &top, center);
+    // The thread of the program moves the emitter every frame to one funnel then to the other: puffs over both
+    uint32_t funnels[2] = { 0 };
+    const SCNMap_State* placed = NULL;
+    const Particles* puffs = CutscenePlayer_Particles(&player, &placed);
+    for (int e = 0; puffs != NULL && e < SCNMAP_EMITTERS; e++) {
+        for (uint32_t i = 0; i < puffs->systems[e].count; i++) {
+            const Particle* puff = &puffs->systems[e].particles[i];
+            if (puff->state == PARTICLE_ALIVE && puff->position[1] < 25.0f)
+                funnels[puff->position[0] < 100.0f ? 0 : 1]++;
+        }
+    }
+    CHECK(funnels[0] > 5 && funnels[1] > 5, "mend smoke: puffs over the two funnels (%u, %u)", funnels[0], funnels[1]);
+    Test_Info("mend smoke: frame 300, %u puffs up to %g around %g %g %g", living, top, center[0], center[1], center[2]);
+    if (emitter != NULL)
+        Test_Info("mend smoke: emitter at %g %g %g, spread %g %g %g, velocity %g %g %g", emitter->position[0], emitter->position[1],
+            emitter->position[2], emitter->spread[0], emitter->spread[1], emitter->spread[2], emitter->velocity[0],
+            emitter->velocity[1], emitter->velocity[2]);
+    CHECK(emitter != NULL && living > 20 && top > emitter->position[1] + 1.0f, "mend smoke: %u puffs at the frame 300", living);
+    const SCNMap_State* state = NULL;
+    const Particles* particles = CutscenePlayer_Particles(&player, &state);
+    uint8_t highest = 0;
+    for (int e = 0; particles != NULL && e < SCNMAP_EMITTERS; e++) {
+        for (uint32_t i = 0; i < particles->systems[e].count; i++) {
+            if (particles->systems[e].particles[i].state == PARTICLE_ALIVE && particles->systems[e].particles[i].alpha > highest)
+                highest = particles->systems[e].particles[i].alpha;
+        }
+    }
+    CHECK(highest > 0 && highest <= 128, "mend smoke: alpha of the puffs up to %u", highest);
+    CutscenePlayer_Close(&player);
+    CheckSmokeShip(path, program);
+}
+
 // The cutscenes of the fight with Chai (CHAIAUTH of scene/03/mend): the program plays the slots 0 to 10 in the fight
 // before them, filled with the files of M0W0, not with those of the ending that it loads in the same slots later. That
 // of the slot 5 moves the MAP models 78.5 m away, which isn't carried to them (Ryo was inside a container in seqdata0.bin).
@@ -573,6 +690,7 @@ static void CheckSlotFiles(const TestContext* context) {
         }
         CutscenePlayer_Close(&player);
     }
+    CheckSmoke(path, &program);
     SD_FreeData(&program);
     MAPINFO_Free(&file);
 }

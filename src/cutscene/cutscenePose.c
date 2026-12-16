@@ -454,6 +454,10 @@ Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index) {
     return CurveTransform(player, index, player->time + 0.001f / AUTH_FRAME_RATE);
 }
 
+Vector3 CutscenePose_CurvePosition(CutscenePlayer* player, uint32_t index, uint32_t frame) {
+    return CurvePoint(&player->sequence.characters[index].curves[AUTH_CHARACTER_X], (frame + 0.001f) / AUTH_FRAME_RATE);
+}
+
 // Where the curves of a character place it at a time
 static Matrix CurveTransform(CutscenePlayer* player, uint32_t index, float time) {
     const AUTH_Character* character = &player->sequence.characters[index];

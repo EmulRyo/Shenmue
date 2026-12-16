@@ -114,9 +114,11 @@
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
-// the map), then changed by the calls during the cutscene. The other threads of the program before the cutscene aren't
-// followed. The variables of the program are 0 at the start of the map, as the game clears its area (e.g. var_4 of
-// scene/01/op00, the lighting set last, which func_2F29 tests before it sets the fog, the colors of the background and
+// the map), then changed by the calls during the cutscene. Of the other threads of the program before the cutscene, only
+// those that the function calling the one of the call started run during it, from their start (e.g. the one of
+// scene/03/mend that puts the emitter of the smoke over a funnel of the ship then over the other, every frame). The
+// variables of the program are 0 at the start of the map, as the game clears its area (e.g. var_4 of scene/01/op00,
+// the lighting set last, which func_2F29 tests before it sets the fog, the colors of the background and
 // the lights of the snowy morning of the cutscene 0)
 // The packages of the characters: a function of the program that loads a package (0x13C (0, 0, folder, name)) named by
 // one of its parameters until the character named by another one exists (0x166 (1, character)), called with the values

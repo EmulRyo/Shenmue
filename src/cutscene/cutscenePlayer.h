@@ -381,6 +381,7 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index); // The po
 void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index);
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index); // World matrices of the nodes of the model of a character in its pose
 Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index);
+Vector3 CutscenePose_CurvePosition(CutscenePlayer* player, uint32_t index, uint32_t frame); // Of its curves at a frame
 float CutscenePose_CharacterHeight(CutscenePlayer* player, uint32_t index);
 bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame);
 bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform);

@@ -213,6 +213,21 @@ void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t
 #define SCNMAP_PARTICLES_SIZE       8
 #define SCNMAP_PARTICLES_CREATE     10
 #define SCNMAP_PARTICLES_COLOR      11
+// Smoke (0x100, handler 0x0C15FF40) drives the same library (records of 0x68 bytes at 0x0C20400C) with other numbers:
+// 0 creates one hidden (&position, &spread, count, rate, flags, type) and returns its index, 1 shows it, 2 hides it, 3
+// deletes it, 5 its position and its spread (&position, &spread), 6 its velocity (as ParticleSpray 6), 7 its rate, 8
+// the width and the height of the puffs, 9 their color (alpha, R, G), 10 their scale when born, 11 their growth (0 to
+// 255), 12 their fade (0 to 255), 16 the phase of the texture. The type 0 is the one followed: the funnels of the ship
+// that leaves the harbor of scene/03/mend, where a thread of the program moves the emitter every frame, from one funnel
+// to the other, at the position of the ship plus their offset
+#define SCNMAP_SMOKE_CREATE         0
+#define SCNMAP_SMOKE_PLACE          5
+#define SCNMAP_SMOKE_SIZE           8
+#define SCNMAP_SMOKE_COLOR          9
+#define SCNMAP_SMOKE_SCALE          10
+#define SCNMAP_SMOKE_GROWTH         11
+#define SCNMAP_SMOKE_FADE           12
+#define SCNMAP_SMOKE_PHASE          16
 
 typedef struct {
     float       position[3];        // Where the particles are born: the position plus a random part of the spread
@@ -229,7 +244,19 @@ typedef struct {
     uint8_t     mode;               // Bits 8 to 11 of the flags: how the particles move (2: a ring that falls)
     uint8_t     present;
     uint8_t     hidden;             // Created hidden, shown by the operation 1: the particles move only when shown
-    uint8_t     pad;
+    uint8_t     smoke;              // Created by Smoke (0x100): puffs that rise, turn, grow and fade (game/particles.h)
+    // Smoke: the height of a puff (size is its width), its scale when born, what it grows by each frame, and the fade
+    // (its alpha is at most 128 times 1 - fade times the scale, and it dies at 0). cloud and contrast are the
+    // operations 11 and 12 (0 to 255) that shape the texture of the puffs too, phase the operation 16
+    float       height;
+    float       startScale;
+    float       growth;
+    float       fade;
+    float       phase;
+    uint32_t    follows;            // The ID of a character of the cutscene: position is then from its position
+    uint8_t     cloud;
+    uint8_t     contrast;
+    uint8_t     pad[2];
 } SCNMap_Emitter;
 
 #define SCNMAP_AREAS            6       // Objects of the particles created by the program (0x178 1, 6 and 8), at most
@@ -379,7 +406,7 @@ typedef struct {
                                                 // "SCROLL07.SPR")
     char        texture[SCNMAP_WATER_NAME];     // Water (0x163) 0: its texture and its model, folder and name; its
     char        model[SCNMAP_WATER_NAME];       // position in pointed
-    uint32_t    follows;                        // Water 5 and 12: the ID of the character of the cutscene whose
+    uint32_t    follows;                        // Water 5 and 12, Smoke 5: the ID of the character of the cutscene whose
                                                 // position or angle (GetPosition, GetAngle) the program gives, 0 if
                                                 // none or known
 } SCNMap_Call;

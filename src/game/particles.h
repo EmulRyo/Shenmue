@@ -19,9 +19,15 @@
 //   frame; in the modes 1 and 2 its scale (1 at the start, never reset) shrinks by 0.01 above 0.1, then by 0.001
 //   above 0.001.
 // The angle of the ring comes from another generator of the game: here one of its own
+// The puffs of Smoke (0x100, SCNMap_Emitter.smoke) are born the same way, then (0x0C0B61F4) take the scale of their
+// emitter, a random angle and the alpha of its color. Each frame (0x0C0B6134) they move by their velocity without
+// falling, turn by 80 / 0x10000 of a turn and grow by the growth of the emitter; their alpha rises by 6 until it reaches
+// 128 times 1 - fade times the scale, then (0x0C0B60BE) follows it down, and they die when it is below 0
 
 #define PARTICLES_MAX       4096        // Of an emitter
 #define PARTICLES_GRAVITY   0.005f      // Taken from the vertical velocity each frame (0x0C0B8B9C)
+#define PARTICLES_SPIN      80          // Of a puff of smoke each frame, in 0x10000 per turn (0x0C0B61F4)
+#define PARTICLES_TURN      65536.0f
 
 typedef enum {
     PARTICLE_DEAD,
@@ -34,6 +40,10 @@ typedef struct {
     float       velocity[3];
     float       scale;      // Of the size of the emitter
     uint8_t     state;      // Particle_State
+    // A puff of smoke: its alpha, whether it fades, and its angle (in 0x10000 per turn)
+    uint8_t     alpha;
+    uint8_t     fading;
+    uint16_t    angle;
 } Particle;
 
 typedef struct {

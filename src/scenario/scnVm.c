@@ -23,6 +23,7 @@ typedef struct {
     uint32_t    count;
     Value       arguments[VM_MAX_ARGUMENTS];
     uint32_t    handle;     // Answered by StartThread (VM_THREAD_HANDLE)
+    uint32_t    fp;         // Of the function that started it
 } Started;
 
 static const Value g_unknown = { 0, false };
@@ -54,6 +55,9 @@ typedef struct {
     uint32_t    waits;          // Yields on the path (VM_Environment.maxWaits)
     uint32_t    startedCount;   // Threads started by the path since its last yield (run without time)
     Started     started[VM_STARTED_THREADS];
+    // Threads started by the functions of the path that haven't returned yet, and not killed by it (run without time)
+    uint32_t    livingCount;
+    Started     living[VM_STARTED_THREADS];
 } State;
 
 typedef enum {
@@ -222,6 +226,19 @@ static State* NewState(Machine* machine) {
     return AllocState(machine, true);
 }
 
+// Forgets the living threads killed (by their handle) or started by a function that returns (its fp and the functions
+// that it called)
+static void DropLiving(State* state, uint32_t handle, uint32_t fp) {
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < state->livingCount; i++) {
+        const Started* started = &state->living[i];
+        if ((handle != 0 && started->handle == handle) || (fp != 0 && started->fp <= fp))
+            continue;
+        state->living[kept++] = *started;
+    }
+    state->livingCount = kept;
+}
+
 static State* CopyState(Machine* machine, const State* source) {
     State* state = AllocState(machine, false);
     if (state == NULL)
@@ -238,6 +255,8 @@ static State* CopyState(Machine* machine, const State* source) {
     state->waits = source->waits;
     state->startedCount = source->startedCount;
     memcpy(state->started, source->started, source->startedCount * sizeof(Started));
+    state->livingCount = source->livingCount;
+    memcpy(state->living, source->living, source->livingCount * sizeof(Started));
     memcpy(state->variables, source->variables, machine->variableSize * 2);
     state->variables[machine->variableSize * 2] = 0;
     state->gameUsed = source->gameUsed;
@@ -827,16 +846,18 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
         AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state->variables,
             state->gameUsed ? state->game : NULL);
         uint32_t handle = VM_THREAD_HANDLE | call.address;
-        if (state->startedCount < VM_STARTED_THREADS) {
-            Started* started = &state->started[state->startedCount++];
-            started->function = arguments[0].value - VM_PROGRAM_BASE;
-            started->count = threadArguments;
-            memcpy(started->arguments, arguments + 2, threadArguments * sizeof(Value));
-            started->handle = handle;
-        }
+        Started started = { .function = arguments[0].value - VM_PROGRAM_BASE, .count = threadArguments, .handle = handle,
+            .fp = state->fp };
+        memcpy(started.arguments, arguments + 2, threadArguments * sizeof(Value));
+        if (state->startedCount < VM_STARTED_THREADS)
+            state->started[state->startedCount++] = started;
+        if (state->livingCount < VM_STARTED_THREADS)
+            state->living[state->livingCount++] = started;
         Value answer = Answer(machine, state, &call);
         return answer.known ? answer : Known(handle);
     }
+    if (call.id == SCNGAME_KILL_THREAD && call.count >= 1 && arguments[0].known)
+        DropLiving(state, arguments[0].value, 0);
     return Answer(machine, state, &call);
 }
 
@@ -1036,6 +1057,7 @@ static void RunPath(Machine* machine, State* state) {
             ok = RunOperator(machine, state, ins.byte);
             break;
         case BC_RET: {
+            DropLiving(state, 0, state->fp);
             state->sp = state->fp;
             Value fp = Pop(machine, state);
             Value pc = Pop(machine, state);
@@ -1386,6 +1408,24 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     // From the call: the threads that the path started since its last wait run with it, as they would have
     for (uint32_t i = 0; function < 0 && i < snapshot->state->startedCount && timeline.count < VM_TIMED_THREADS; i++) {
         const Started* started = &snapshot->state->started[i];
+        State* thread = NewThread(&machine, started->function, started->count, started->arguments, NULL);
+        if (thread == NULL)
+            break;
+        thread->wake = 0;
+        timeline.handles[timeline.count] = started->handle;
+        timeline.threads[timeline.count++] = thread;
+    }
+    // The threads started before by the function that called the one of the call, still running (e.g. the thread of
+    // scene/03/mend that moves the emitter of the smoke between the funnels of the ship): they go on during the
+    // cutscene, here from their start. Those of the functions further up (the loops of the map, its characters) aren't
+    Value caller = Load(&machine, first, Known(snapshot->state->fp), 4);
+    for (uint32_t i = 0; caller.known && i < snapshot->state->livingCount && timeline.count < VM_TIMED_THREADS; i++) {
+        const Started* started = &snapshot->state->living[i];
+        bool running = started->fp != caller.value;
+        for (uint32_t t = 1; t < timeline.count && !running; t++)
+            running = timeline.handles[t] == started->handle;
+        if (running)
+            continue;
         State* thread = NewThread(&machine, started->function, started->count, started->arguments, NULL);
         if (thread == NULL)
             break;

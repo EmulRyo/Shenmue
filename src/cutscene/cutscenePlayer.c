@@ -156,7 +156,7 @@ static bool HasEmitters(const SCNCutscene* program) {
             return true;
     }
     for (uint32_t i = 0; i < program->mapCallCount; i++) {
-        if (program->mapCalls[i].id == SCNGAME_PARTICLE_SPRAY)
+        if (program->mapCalls[i].id == SCNGAME_PARTICLE_SPRAY || program->mapCalls[i].id == SCNGAME_SMOKE)
             return true;
     }
     return false;
@@ -181,7 +181,27 @@ const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_S
         int32_t next = player->particles.frame + 1;
         while (player->particleCall < program->mapCallCount && program->mapCalls[player->particleCall].frame <= next)
             SCNMap_Apply(&player->mapSetup, &player->particleState, &program->mapCalls[player->particleCall++]);
+        // The emitters placed by the program at a character of the cutscene: at its place at that frame plus the offset
+        float offsets[SCNMAP_EMITTERS][3];
+        for (int e = 0; e < SCNMAP_EMITTERS; e++) {
+            SCNMap_Emitter* emitter = &player->particleState.emitters[e];
+            memcpy(offsets[e], emitter->position, sizeof(offsets[e]));
+            int index = -1;
+            for (uint32_t i = 0; i < player->sequence.characterCount && index < 0 && emitter->present &&
+                emitter->follows != 0; i++) {
+                if (player->sequence.characters[i].idValue == emitter->follows)
+                    index = (int)i;
+            }
+            if (index < 0)
+                continue;
+            Vector3 place = CutscenePose_CurvePosition(player, (uint32_t)index, (uint32_t)next);
+            emitter->position[0] += place.x;
+            emitter->position[1] += place.y;
+            emitter->position[2] += place.z;
+        }
         Particles_Step(&player->particles, &player->particleState);
+        for (int e = 0; e < SCNMAP_EMITTERS; e++)
+            memcpy(player->particleState.emitters[e].position, offsets[e], sizeof(offsets[e]));
     }
     *state = &player->particleState;
     return &player->particles;

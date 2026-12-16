@@ -527,7 +527,7 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_SKY_WEATHER:
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
-    case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY:
+    case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
         return true;
     default:
         return false;
@@ -1226,6 +1226,117 @@ static void ParticlesCall(SCNMap_State* state, const SCNMap_Call* call) {
     }
 }
 
+// Smoke (0x100): the emitters of the type 0 created (0x0C0B7838, hidden), with the velocity, the size, the scale, the
+// growth and the fade given by the game (0x0C26C928, 0x0C26C934, 0x0C0B797C to 0x0C0B798C); then the operations of
+// ParticleSpray with other numbers, and those of the puffs (0x0C0B5B44 to 0x0C0B6014)
+static void SmokeCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    if (call->values[0] == SCNMAP_SMOKE_CREATE) {
+        float position[3], spread[3];
+        if (call->count < 7 || (call->known & 0x58) != 0x58 || call->values[6] != 0 || !PointedVector(call, 0, position) ||
+            !PointedVector(call, 3, spread))
+            return;
+        uint32_t handle = EmitterHandle(call->address);
+        int slot = -1;
+        for (int e = 0; e < SCNMAP_EMITTERS; e++) {
+            if (state->emitters[e].present && state->emitters[e].handle == handle) {
+                slot = e;
+                break;
+            }
+            if (slot < 0 && !state->emitters[e].present)
+                slot = e;
+        }
+        if (slot < 0)
+            return;
+        SCNMap_Emitter* emitter = &state->emitters[slot];
+        *emitter = (SCNMap_Emitter) { .velocity = { 0.0f, 0.008f, 0.0f }, .velocityRandom = { 0.013f, 0.004f, 0.013f },
+            .rate = Bytes_FloatFromBits(call->values[4]), .size = 3.0f, .height = 3.0f, .startScale = 0.1f,
+            .growth = Bytes_FloatFromBits(0x3BC5E49Au), .fade = 1.2f, .cloud = 128, .contrast = 128, .handle = handle,
+            .count = (uint16_t)(call->values[3] < 0xFFFF ? call->values[3] : 0xFFFF), .color = { 255, 255, 255, 255 },
+            .smoke = 1, .present = 1, .hidden = 1 };
+        memcpy(emitter->position, position, sizeof(position));
+        memcpy(emitter->spread, spread, sizeof(spread));
+        return;
+    }
+    SCNMap_Emitter* emitter = NULL;
+    for (int e = 0; e < SCNMAP_EMITTERS && Known(call, 1) && emitter == NULL; e++) {
+        if (state->emitters[e].present && state->emitters[e].smoke && state->emitters[e].handle == call->values[1])
+            emitter = &state->emitters[e];
+    }
+    if (emitter == NULL)
+        return;
+    bool known2 = call->count > 2 && Known(call, 2);
+    float value = Bytes_FloatFromBits(call->values[2]);
+    uint8_t byte = (uint8_t)(call->values[2] < 255 ? call->values[2] : 255);
+    switch (call->values[0]) {
+    case SCNMAP_PARTICLES_SHOW:
+    case SCNMAP_PARTICLES_HIDE:
+        emitter->hidden = call->values[0] == SCNMAP_PARTICLES_HIDE;
+        break;
+    case SCNMAP_PARTICLES_DELETE:
+        *emitter = (SCNMap_Emitter) { 0 };
+        break;
+    case SCNMAP_PARTICLES_VELOCITY: {
+        float velocity[3], random[3];
+        if (PointedVector(call, 0, velocity) && PointedVector(call, 3, random)) {
+            memcpy(emitter->velocity, velocity, sizeof(velocity));
+            memcpy(emitter->velocityRandom, random, sizeof(random));
+        }
+        break;
+    }
+    case SCNMAP_SMOKE_PLACE: {
+        float position[3], spread[3];
+        if (PointedVector(call, 0, position) && PointedVector(call, 3, spread)) {
+            memcpy(emitter->position, position, sizeof(position));
+            memcpy(emitter->spread, spread, sizeof(spread));
+            emitter->follows = call->follows;
+        }
+        break;
+    }
+    case SCNMAP_PARTICLES_RATE:
+        if (known2)
+            emitter->rate = value;
+        break;
+    case SCNMAP_SMOKE_SIZE:
+        if (known2 && call->count > 3 && Known(call, 3)) {
+            emitter->size = value;
+            emitter->height = Bytes_FloatFromBits(call->values[3]);
+        }
+        break;
+    // Alpha, R and G: the blue is not given (a word of the stack of the game), taken as the green
+    case SCNMAP_SMOKE_COLOR:
+        if (call->count >= 5 && (call->known & 0x1C) == 0x1C) {
+            for (int i = 0; i < 3; i++)
+                emitter->color[i] = (uint8_t)call->values[2 + i];
+            emitter->color[3] = emitter->color[2];
+        }
+        break;
+    case SCNMAP_SMOKE_SCALE:
+        if (known2)
+            emitter->startScale = value;
+        break;
+    case SCNMAP_SMOKE_GROWTH:
+        if (known2) {
+            emitter->cloud = byte;
+            emitter->growth = (float)call->values[2] / 255.0f * 0.02f - 0.004f;
+        }
+        break;
+    case SCNMAP_SMOKE_FADE:
+        if (known2) {
+            emitter->contrast = byte;
+            emitter->fade = (float)call->values[2] / 255.0f + 0.7f;
+        }
+        break;
+    case SCNMAP_SMOKE_PHASE:
+        if (known2)
+            emitter->phase = value;
+        break;
+    default:
+        break;
+    }
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -1344,6 +1455,9 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         break;
     case SCNGAME_PARTICLE_SPRAY:
         ParticlesCall(state, call);
+        break;
+    case SCNGAME_SMOKE:
+        SmokeCall(state, call);
         break;
     default:
         break;
@@ -1477,15 +1591,19 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         }
         break;
     case SCNGAME_PARTICLE_SPRAY:
+    case SCNGAME_SMOKE: {
         // The two vectors of the creation (position, spread) and of the velocity (velocity, random part)
-        if (known0 && (call->values[0] == SCNMAP_PARTICLES_CREATE || call->values[0] == SCNMAP_PARTICLES_VELOCITY)) {
-            uint32_t first = call->values[0] == SCNMAP_PARTICLES_CREATE ? 1 : 2;
+        uint32_t create = call->id == SCNGAME_SMOKE ? SCNMAP_SMOKE_CREATE : SCNMAP_PARTICLES_CREATE;
+        if (known0 && (call->values[0] == create || call->values[0] == SCNMAP_PARTICLES_VELOCITY ||
+            (call->id == SCNGAME_SMOKE && call->values[0] == SCNMAP_SMOKE_PLACE))) {
+            uint32_t first = call->values[0] == create ? 1 : 2;
             for (uint32_t v = 0; v < 2; v++) {
                 if (first + v < call->count && (call->known & (1u << (first + v))) && call->values[first + v] != 0)
                     ReadMirrorWords(call, first + v, memory, v * 3, 3, out);
             }
         }
         break;
+    }
     default:
         break;
     }
@@ -1502,8 +1620,8 @@ bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
         *answer = (VM_Answer) { .known = true, .value = WaterHandle(call->address) };
         return true;
     }
-    if (call->id == SCNGAME_PARTICLE_SPRAY && call->count > 0 && (call->known & 1) &&
-        call->values[0] == SCNMAP_PARTICLES_CREATE) {
+    if (((call->id == SCNGAME_PARTICLE_SPRAY && call->values[0] == SCNMAP_PARTICLES_CREATE) ||
+        (call->id == SCNGAME_SMOKE && call->values[0] == SCNMAP_SMOKE_CREATE)) && call->count > 0 && (call->known & 1)) {
         *answer = (VM_Answer) { .known = true, .value = EmitterHandle(call->address) };
         return true;
     }

@@ -56,6 +56,15 @@ static void Birth(Particles* particles, const SCNMap_Emitter* emitter, Particle*
 // The function of the mode, the first frame of the life (0x0C0B8AFE, 0x0C0B8B08, 0x0C0B8B12, 0x0C0B8B8C)
 static void Start(Particles* particles, const SCNMap_Emitter* emitter, Particle* particle) {
     particle->state = PARTICLE_ALIVE;
+    // A puff of smoke (0x0C0B61F4): the angle from another generator of the game, here the one of the rings
+    if (emitter->smoke) {
+        particles->angleSeed = particles->angleSeed * 1103515245u + 12345u;
+        particle->angle = (uint16_t)(particles->angleSeed >> 16);
+        particle->scale = emitter->startScale;
+        particle->alpha = emitter->color[0];
+        particle->fading = 0;
+        return;
+    }
     if (emitter->mode != 2)
         return;
     // A ring: the X of the velocity its radius, the Z the speed away from the position, at a random angle
@@ -66,6 +75,30 @@ static void Start(Particles* particles, const SCNMap_Emitter* emitter, Particle*
     particle->position[2] += radius * c;
     particle->velocity[0] = speed * s;
     particle->velocity[2] = speed * c;
+}
+
+// A puff of smoke: 0x0C0B6134 while its alpha rises, then 0x0C0B60BE
+static void MoveSmoke(const SCNMap_Emitter* emitter, Particle* particle) {
+    for (int v = 0; v < 3; v++)
+        particle->position[v] += particle->velocity[v];
+    particle->angle = (uint16_t)(particle->angle + PARTICLES_SPIN);
+    particle->scale += emitter->growth;
+    float left = 1.0f - emitter->fade * particle->scale;
+    if (particle->fading) {
+        if (left < 0.0f)
+            particle->state = PARTICLE_DEAD;
+        else
+            particle->alpha = (uint8_t)(left * 128.0f);
+        return;
+    }
+    int alpha = particle->alpha + 6;
+    float limit = left * 128.0f;
+    if (limit > (float)alpha)
+        particle->alpha = (uint8_t)alpha;
+    else {
+        particle->alpha = (uint8_t)(int)limit;
+        particle->fading = 1;
+    }
 }
 
 // 0x0C0B8A1A (the modes 1 and 2) and 0x0C0B89CC (0, without shrinking). The mode 3 (0x0C0B8A96) is moved as the mode 1
@@ -116,7 +149,10 @@ void Particles_Step(Particles* particles, const SCNMap_State* state) {
                 Start(particles, emitter, particle);
                 break;
             default:
-                Move(emitter, particle);
+                if (emitter->smoke)
+                    MoveSmoke(emitter, particle);
+                else
+                    Move(emitter, particle);
                 break;
             }
         }

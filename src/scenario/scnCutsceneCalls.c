@@ -154,11 +154,15 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
         return;
     uint32_t character = call->values[0];
     if (timed && IsSceneCharacter(c, character)) {
-        // Kept for the Water that the program puts where the character is (MapCall)
+        // Kept for the Water and the Smoke that the program puts where the character is (MapCall). The position is
+        // given as 0, so that what the program adds to it is known
         if (angle)
             c->angleRead = character;
-        else
+        else {
             c->positionRead = (NodeRead) { call->values[argument], character, call->values[1] };
+            memset(answer->bytes, 0, 12);
+            answer->knownBytes = 0xFFF;
+        }
         return;
     }
     uint32_t entry = CutsceneCalls_CharacterEntry(memory, character, false);
@@ -320,14 +324,24 @@ static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* m
     // The position and the angle of a character of the cutscene that the program reads and gives to Water, which the
     // emulation doesn't know: the view takes them from the character
     if (mapCall.id == SCNGAME_WATER && (mapCall.known & 1) && mapCall.count >= 3) {
-        if (mapCall.values[0] == SCNMAP_WATER_POSITION && (mapCall.known & 4) && (mapCall.pointedKnown & 5) != 5 &&
-            c->positionRead.character != 0 && c->positionRead.address == mapCall.values[2])
+        if (mapCall.values[0] == SCNMAP_WATER_POSITION && (mapCall.known & 4) && c->positionRead.character != 0 &&
+            c->positionRead.address == mapCall.values[2])
             mapCall.follows = c->positionRead.character;
         else if (mapCall.values[0] == SCNMAP_WATER_ANGLE && !(mapCall.known & 4))
             mapCall.follows = c->angleRead;
         if (mapCall.values[0] == SCNMAP_WATER_ANGLE)
             c->angleRead = 0;
     }
+    // The same for the place of an emitter of Smoke: the position read (0 here) plus what the program adds to it, e.g.
+    // the funnels of the ship of scene/03/mend
+    if (mapCall.id == SCNGAME_SMOKE && (mapCall.known & 5) == 5 && mapCall.count >= 4 &&
+        mapCall.values[0] == SCNMAP_SMOKE_PLACE && c->positionRead.character != 0 &&
+        c->positionRead.address == mapCall.values[2])
+        mapCall.follows = c->positionRead.character;
+    // Used once: a later vector of constants at the same address isn't the character's
+    if (mapCall.follows != 0 && mapCall.follows == c->positionRead.character && mapCall.values[0] ==
+        (mapCall.id == SCNGAME_WATER ? SCNMAP_WATER_POSITION : SCNMAP_SMOKE_PLACE))
+        c->positionRead = (NodeRead) { 0 };
     SCNCutscene* cutscene = c->cutscene;
     c->ok &= GROWARRAY_PUSH(cutscene->mapCalls, cutscene->mapCallCount, 32, mapCall);
 }
