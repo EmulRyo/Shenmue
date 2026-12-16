@@ -131,13 +131,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         lighting = changes->lighting;
         mapLighting = lighting;
     }
-    else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT)) {
-        MT5Render_Lighting* airLighting = &scene->airLighting;
-        Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
-        *airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
-            { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
-        lighting = airLighting;
-    }
+    else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT))
+        lighting = MapScene_AirLighting(scene);
     else if (scene->options->lights && scene->renderLights != NULL && !MapScene_IsOutdoorGroup(scene, 0)) {
         scene->lighting.lightCount = MapScene_GroupLights(scene, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
         scene->lighting.lights = scene->renderLights;
@@ -222,6 +217,18 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
 
 uint32_t MapScene_LightCount(MapScene* scene) {
     return scene != NULL ? scene->file.lightCount : 0;
+}
+
+// The light that the weather module sets at the date, every frame, over the one of the group of lights (the ambient light
+// and the intensity of the light 0, shown with the direction and the color of its tables). NULL if it doesn't set it
+const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene) {
+    SCNSky_Air air = { 0 };
+    if (scene == NULL || (scene->sky.air & SCNSKY_AIR_LIGHT) == 0 || !MapSceneDate_Air(scene, &air))
+        return NULL;
+    Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
+    scene->airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
+        { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
+    return &scene->airLighting;
 }
 
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group) {

@@ -569,6 +569,11 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     }
     if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return NULL;
+    // The weather module sets its light over the one of the group at every frame (e.g. the day of the harbor of
+    // scene/03/mend, whose groups are of the night)
+    const MT5Render_Lighting* air = MapScene_AirLighting(MAPINFOView_Scene());
+    if (air != NULL)
+        return air;
     MT5Render_Lighting* lighting = &g_lights.lighting;
     lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);
     lighting->lights = g_lights.lights;

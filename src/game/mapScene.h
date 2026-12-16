@@ -266,6 +266,7 @@ uint32_t MapScene_LightCount(MapScene* scene);
 // Whether a group of lights of the open map lights an exterior, which the game also lights by the hour and the weather
 // (not known, so not lit by its lights)
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group);
+const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene);
 // The switched-on lights of a group of lights of the open map (its LGHT chunk of that number) as the scene has them (they
 // can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Returns their
 // number
