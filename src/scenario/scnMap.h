@@ -241,7 +241,8 @@ typedef struct {
 } SCNMap_Area;
 
 // A package of the folder of a map with MAP models, as the programs name it (the PKF/PKS files, or the pair of entries
-// of an AFS file named <AFS>#<index of the PKF>, e.g. "op99#026"), in lower case
+// of an AFS file named <AFS>#<index of the PKF>, e.g. "op99#026"), in lower case. The PKF/PKS files of the folder
+// without MAP models nor scrolls follow the others, so that the state tells whether they are loaded
 typedef struct {
     char        name[SCNMAP_NAME_SIZE];
     uint32_t    modelCount;
@@ -405,6 +406,8 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
 void SCNMap_Advance(SCNMap_State* state, int32_t frame);
 // The alpha (0 to 1) of the scroll that appears in a crossfade at a frame (the game adds 255 / frames to it every frame)
 float SCNMap_FadeAlpha(const SCNMap_State* state, int32_t frame);
+// Whether a package of the setup (name compared ignoring the case) is loaded in a state: false if the setup hasn't it
+bool SCNMap_IsPackageKnown(const SCNMap_Setup* setup, const SCNMap_State* state, const char* name, bool* loaded);
 // The slot of a MAP model of a package of the setup, -1 if it isn't loaded
 int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int package, const char* model);
 // The place that MapModelPosition gives to a slot (state NULL: none): its translation and its angle around Y in radians

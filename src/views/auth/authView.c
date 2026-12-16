@@ -511,8 +511,14 @@ static bool MapModelSlot(const char* package, const char* model, int* slot) {
     return true;
 }
 
+// Whether a package of the map is loaded, as the state of the map at the current frame has it
+static bool PackageLoaded(const char* package, bool* loaded) {
+    SCNMap_State state;
+    return AUTHView_MapState(&state) && SCNMap_IsPackageKnown(&g_auth.player.mapSetup, &state, package, loaded);
+}
+
 static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
-    .mapModelSlot = MapModelSlot };
+    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded };
 
 bool AUTHView_MapState(SCNMap_State* state) {
     return g_auth.player.hasMapSetup && g_auth.player.program.found &&

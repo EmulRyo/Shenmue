@@ -211,6 +211,20 @@ static int FolderSceneModel(MapScene* scene, const char* folder, const char* nam
 
 // A character is shown if its package is (the CHRD chunk always is) and no character shown before has its ID: the
 // first shown package with an ID wins. The instances of the characters are those of the shown ones with their model
+bool MapSceneModels_HasInstance(MapScene* scene, uint32_t character, bool* leftToCutscene) {
+    const MapCharacter* c = &scene->characters[character];
+    *leftToCutscene = false;
+    if (c->model < 0)
+        return false;
+    if (c->shown && MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)character))
+        return true;
+    // A package that the program loads, hidden as a variant of another one or not loaded at the date
+    const MapPackage* package = c->package >= 0 ? &scene->packages[c->package] : NULL;
+    *leftToCutscene = scene->visibleHidesDate && package != NULL && package->byProgram &&
+        (!package->shown || MapSceneDate_IsPackageUnloaded(scene, character));
+    return *leftToCutscene;
+}
+
 void MapSceneModels_ShowCharacters(MapScene* scene) {
     scene->instanceCount = scene->characterInstances;
     scene->modelledCharacters = 0;
@@ -221,9 +235,10 @@ void MapSceneModels_ShowCharacters(MapScene* scene) {
             const MapCharacter* previous = &scene->characters[c];
             character->shown = !previous->shown || previous->script == character->script || strcmp(previous->info.id, character->info.id) != 0;
         }
-        if (character->shown && character->model >= 0 && MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)i)) {
+        bool leftToCutscene;
+        if (MapSceneModels_HasInstance(scene, i, &leftToCutscene)) {
             AddInstance(scene, (uint32_t)character->model, CharacterTransform(&character->info, &scene->models[character->model]));
-            scene->modelledCharacters++;
+            scene->modelledCharacters += !leftToCutscene;
         }
     }
 }

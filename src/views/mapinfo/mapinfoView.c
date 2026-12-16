@@ -98,11 +98,11 @@ static void SyncDateEyes(void) {
         bool hidden = MapSceneDate_IsCharacterHidden(&g_map.scene, i);
         if (hidden != g_map.dateHiddenItems[item]) {
             g_map.dateHiddenItems[item] = hidden;
-            changed |= g_map.visibleItems[item] != !hidden;
+            changed = true;
             g_map.visibleItems[item] = !hidden;
         }
     }
-    // The instances of the characters are those of the visible ones
+    // The instances of the characters are those of the visible ones, and of those that a cutscene can show
     if (changed)
         MapSceneModels_ShowCharacters(&g_map.scene);
 }

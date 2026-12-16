@@ -80,7 +80,8 @@ bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*model
     package->models = count > 0 ? malloc(count * sizeof(*package->models)) : NULL;
     if (count > 0 && package->models == NULL)
         return false;
-    memcpy(package->models, models, count * sizeof(*package->models));
+    if (count > 0)
+        memcpy(package->models, models, count * sizeof(*package->models));
     package->modelCount = count;
     package->hiddenModels = hidden;
     for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++)
@@ -226,11 +227,13 @@ static void AddFileContents(const char* path, PackageContents* contents) {
     free(data);
 }
 
-// The packages of the PKF/PKS files of the folder: each name once, its PKF then its PKS
-static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
+// The packages of the PKF/PKS files of the folder: each name once, its PKF then its PKS. Those without MAP models nor
+// scrolls are kept in empty (at most SCNMAP_PACKAGES), *emptyCount of them
+static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup, char (*empty)[SCNMAP_NAME_SIZE], uint32_t* emptyCount) {
     FilePathList files = FS_ListFilesEx(folder, ".pkf;.pks", false);
     PackageContents* contents = malloc(sizeof(PackageContents));
     bool ok = contents != NULL;
+    *emptyCount = 0;
     for (unsigned int i = 0; i < files.count && ok; i++) {
         char name[SCNMAP_NAME_SIZE];
         Path_BaseName(files.paths[i], name, sizeof(name));
@@ -251,6 +254,8 @@ static bool AddFolderPackages(const char* folder, SCNMap_Setup* setup) {
         AddFileContents(path, contents);
         if (HasContents(contents))
             ok = AddContents(setup, name, contents);
+        else if (*emptyCount < SCNMAP_PACKAGES)
+            snprintf(empty[(*emptyCount)++], SCNMAP_NAME_SIZE, "%s", name);
     }
     free(contents);
     FS_FreeList(files);
@@ -375,8 +380,18 @@ bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const B
     SCNMap_SetupFromMapinfo(file, setup);
     char folder[1200];
     Path_Directory(mapinfoPath, folder, sizeof(folder));
-    if (!AddFolderPackages(folder, setup) || !AddArchivePackages(folder, setup) ||
-        !AddProgramPackages(mapinfoPath, program, setup)) {
+    char (*empty)[SCNMAP_NAME_SIZE] = malloc(SCNMAP_PACKAGES * SCNMAP_NAME_SIZE);
+    uint32_t emptyCount = 0;
+    bool ok = empty != NULL && AddFolderPackages(folder, setup, empty, &emptyCount) && AddArchivePackages(folder, setup) &&
+        AddProgramPackages(mapinfoPath, program, setup);
+    // The packages of the folder without MAP models nor scrolls, after the others and as many as there is room for: the
+    // state knows whether they are loaded (e.g. MODELS of scene/03/mend, whose CHRT script has the gangway TRAP)
+    for (uint32_t i = 0; ok && i < emptyCount && setup->packageCount < SCNMAP_PACKAGES; i++) {
+        if (SCNMap_FindPackage(setup, empty[i]) < 0)
+            ok = SCNMap_AddPackage(setup, empty[i], NULL, 0, 0, NULL);
+    }
+    free(empty);
+    if (!ok) {
         SCNMap_FreeSetup(setup);
         return false;
     }
@@ -1306,6 +1321,14 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
     default:
         break;
     }
+}
+
+bool SCNMap_IsPackageKnown(const SCNMap_Setup* setup, const SCNMap_State* state, const char* name, bool* loaded) {
+    int package = SCNMap_FindPackage(setup, name);
+    if (package < 0)
+        return false;
+    *loaded = IsLoaded(state, package);
+    return true;
 }
 
 int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int package, const char* model) {

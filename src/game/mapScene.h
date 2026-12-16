@@ -179,7 +179,13 @@ bool MapScene_Load(MapScene* scene, const char* filepath, const MAPINFO_File* fi
 void MapScene_Free(MapScene* scene);
 const char* MapSceneModels_PackageName(MapScene* scene, int package);
 Vector3 MapSceneModels_CharacterPosition(const CHRT_Character* character);
+// Gives an instance to the shown characters with a model that are visible, and, in a view that hides what the map hides
+// at the date (visibleHidesDate), to those of a package that the program loads, hidden as a variant of another package
+// or not loaded at the date: those are left to the changes of a cutscene (packageLoaded)
 void MapSceneModels_ShowCharacters(MapScene* scene);
+// The character has an instance (MapSceneModels_ShowCharacters); *leftToCutscene: drawn only if a cutscene loads its
+// package
+bool MapSceneModels_HasInstance(MapScene* scene, uint32_t character, bool* leftToCutscene);
 Matrix MapSceneModels_DoorTransform(const MAPINFO_Door* door);
 void MapSceneModels_Load(MapScene* scene, const char* folder);
 
@@ -249,6 +255,10 @@ typedef struct {
     // extension, e.g. "OMADO"), as the packages loaded by the program give them: false if not known (the slot of the
     // view is kept, and its display at the date); slot -1 if the model isn't loaded (not drawn)
     bool    (*mapModelSlot)(const char* package, const char* model, int* slot);
+    // Whether a package of the map (e.g. "models") is loaded at the frame, as the program loads it: false if not known.
+    // The characters of a package that the map doesn't load at its date are drawn only if it is (e.g. the gangway TRAP
+    // of MODELS in scene/03/mend, loaded by the program for the fight with Chai)
+    bool    (*packageLoaded)(const char* package, bool* loaded);
     // The fog instead of the one of the map (present false: none), NULL to keep it
     const MAPINFO_Fog* fog;
     // The surfaces of water (SCNMAP_WATERS, those present and not hidden are drawn) instead of the one of the map at its

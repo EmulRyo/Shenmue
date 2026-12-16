@@ -104,6 +104,26 @@ static void DrawWater(MapScene* scene, float frame, const MapScene_Changes* chan
 
 // The visible instances: the models of the map, the doors and the characters (only the visible ones have an instance),
 // with the changes of another view if it isn't NULL
+// A character left to the cutscene (MapSceneModels_HasInstance) whose package the program of the cutscene has loaded
+static bool PackageLoadedBy(MapScene* scene, const MapScene_Changes* changes, uint32_t character) {
+    bool loaded = false;
+    return changes != NULL && changes->packageLoaded != NULL &&
+        changes->packageLoaded(scene->packages[scene->characters[character].package].name, &loaded) && loaded;
+}
+
+// A character left to the cutscene is drawn if its package is loaded, and no character with its ID is drawn before it
+static bool CutsceneLoads(MapScene* scene, const MapScene_Changes* changes, uint32_t character) {
+    if (!PackageLoadedBy(scene, changes, character))
+        return false;
+    for (uint32_t c = 0; c < character; c++) {
+        bool left;
+        if (strcmp(scene->characters[c].info.id, scene->characters[character].info.id) == 0 &&
+            MapSceneModels_HasInstance(scene, c, &left) && (!left || PackageLoadedBy(scene, changes, c)))
+            return false;
+    }
+    return true;
+}
+
 static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes* changes) {
     if (scene->visibleInstances == NULL)
         return;
@@ -194,11 +214,15 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     uint32_t instance = scene->characterInstances;
     for (uint32_t i = 0; i < scene->characterCount && instance < scene->instanceCount && MapScene_Visible(scene, MAPSCENE_CHARACTER, -1); i++) {
         const MapCharacter* character = &scene->characters[i];
-        if (!character->shown || character->model < 0 || !MapScene_Visible(scene, MAPSCENE_CHARACTER, (int32_t)i))
+        bool leftToCutscene;
+        if (!MapSceneModels_HasInstance(scene, i, &leftToCutscene))
             continue;
         // The shutters and the insides of the shops by the hour of the date
         float fade = !scene->visibleHidesDate && MapSceneDate_IsCharacterHidden(scene, i) ? 1.0f : 0.0f;
-        if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
+        // A package that the program loads, which the map hides at the date: drawn if the program of the cutscene has
+        // loaded it, unless a character with its ID is drawn before it
+        if (leftToCutscene && !CutsceneLoads(scene, changes, i))
+            fade = 1.0f;        if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
             fade = changes->characterFade(character->info.id);
         if (fade < 1.0f) {
             scene->visibleInstances[count] = scene->instances[instance];
