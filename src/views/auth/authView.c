@@ -576,8 +576,11 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return NULL;
     // The weather module sets its light over the one of the group at every frame (e.g. the day of the harbor of
-    // scene/03/mend, whose groups are of the night)
-    const MT5Render_Lighting* air = MapScene_AirLighting(MAPINFOView_Scene());
+    // scene/03/mend, whose groups are of the night), unless the program switched it off (the night of the shrine of the
+    // cutscene of seqdata0.bin of NZOM there)
+    SCNMap_State mapState;
+    bool airOff = AUTHView_MapState(&mapState) && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
+    const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene());
     if (air != NULL)
         return air;
     MT5Render_Lighting* lighting = &g_lights.lighting;

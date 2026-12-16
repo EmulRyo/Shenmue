@@ -26,6 +26,9 @@
 #define SCNSKY_AIR_LIGHT        0x0C    // Operation 25: the ambient light and the intensity of the light 0
 #define SCNSKY_AIR_FOG          0x780   // Operation 23: the fog (start, end, density, color)
 #define SCNSKY_AIR_BACK         0x1800  // Operation 24: the 4 colors of the background of the sky
+#define SCNSKY_AIR_LIGHT_OP     25      // Operations of SCNGAME_SKY_WEATHER: (25, on) the light,
+#define SCNSKY_AIR_SET_OP       20      // (20, bits) sets bits of the flags,
+#define SCNSKY_AIR_CLEAR_OP     21      // (21, bits) clears them
 
 typedef enum {
     SCNSKY_NONE,        // The map has no sky

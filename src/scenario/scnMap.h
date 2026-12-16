@@ -321,8 +321,11 @@ typedef struct {
     SCNMap_Level levels[SCNMAP_LEVELS];
     uint8_t     levelsOverridden;               // Bit l: the level l overridden by 0x176 13 (the game sets it again every
                                                 // frame, so that following the date or 0x179 do not change it)
-    uint8_t     pad2[3];
-    uint8_t     particlesRemoved;              // Bit p: the layers of the particles p removed (0x179, 3 / 12 / 21)
+    uint8_t     airLight;                       // 0x175, 25 (or 20 and 21 with its bits): whether the module sets the ambient
+    uint8_t     airLightOn;                     // light and the light 0, SCNMAP_UNSET (as at the start of the map),
+                                                // SCNMAP_SET or SCNMAP_VARIES; its value, if set
+    uint8_t     pad2;
+    uint8_t     particlesRemoved;             // Bit p: the layers of the particles p removed (0x179, 3 / 12 / 21)
     uint8_t     colorSet;                       // Bit p: the color of the particles p set (7 / 16 / 25)
     uint8_t     sizeSet;                        // Bit p: the size set (9 / 18 / 27)
     uint8_t     motionSet;                      // Bit p: the velocity set (36 / 37)

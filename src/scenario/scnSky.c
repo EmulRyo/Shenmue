@@ -22,8 +22,8 @@ static const char* const g_weatherNames[SCNSKY_WEATHER_COUNT] = { "dawn", "day",
 // SCNGAME_SKY_WEATHER (the operation 27 chooses the sky); the operations 20 and 21 set and clear those of their argument
 static const uint32_t g_airBits[6] = { SCNSKY_AIR_FOG, SCNSKY_AIR_BACK, SCNSKY_AIR_LIGHT, 0x70, 0, 0x0F };
 #define SCNSKY_AIR_FIRST    23
-#define SCNSKY_AIR_SET      20
-#define SCNSKY_AIR_CLEAR    21
+#define SCNSKY_AIR_SET      SCNSKY_AIR_SET_OP
+#define SCNSKY_AIR_CLEAR    SCNSKY_AIR_CLEAR_OP
 // The flags at the start of every map: all of them (0x0C1BC470, in the setup of the map 0x0C0F0432)
 #define SCNSKY_AIR_START    (SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT)
 #define SCNSKY_DAY_SECONDS  86400

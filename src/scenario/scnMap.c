@@ -1258,6 +1258,18 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             // Whether the module gives the colors of its tables to the particles every frame (0x0C1BCB68)
             state->tableColors = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
             state->tableColorsOn = Known(call, 1) && call->values[1] != 0;
+        } else if (Known(call, 0) && call->values[0] == SCNSKY_AIR_LIGHT_OP) {
+            // The light of the weather module switched off (e.g. before the night of the shrine of the cutscene of
+            // seqdata0.bin of NZOM in scene/03/mend, lit by the group of lights) or on
+            state->airLight = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->airLightOn = Known(call, 1) && call->values[1] != 0;
+        } else if (Known(call, 0) && (call->values[0] == SCNSKY_AIR_SET_OP || call->values[0] == SCNSKY_AIR_CLEAR_OP)) {
+            if (!Known(call, 1))
+                state->airLight = SCNMAP_VARIES;
+            else if (call->values[1] & SCNSKY_AIR_LIGHT) {
+                state->airLight = SCNMAP_SET;
+                state->airLightOn = call->values[0] == SCNSKY_AIR_SET_OP;
+            }
         }
         break;
     case SCNGAME_WEATHER_ENABLE:
