@@ -961,6 +961,21 @@ static void WaterCall(SCNMap_State* state, const SCNMap_Call* call) {
     case SCNMAP_WATER_DELETE:
         *water = (SCNMap_Water) { 0 };
         break;
+    // Moved (0x0C18A500), e.g. every frame under the ship that leaves in the ending at the harbor (scene/03/mend), to
+    // the position of the ship and the height of the sea
+    case SCNMAP_WATER_POSITION:
+        for (int v = 0; v < 3; v++) {
+            if (call->pointedKnown & (1 << v))
+                water->position[v] = Bytes_FloatFromBits(call->pointed[v]);
+        }
+        water->follows[0] = call->follows;
+        break;
+    // Turned as a character of the cutscene, by its angle that the emulation doesn't know
+    case SCNMAP_WATER_ANGLE:
+        water->follows[1] = call->follows;
+        if (call->follows == 0)
+            SCNMap_WaterOperation(water, call->values, call->count, call->known);
+        break;
     case SCNMAP_WATER_SPEED_FILE:
         if (call->texture[0] != '\0')
             snprintf(water->speedFile, sizeof(water->speedFile), "%s", call->texture);
@@ -1439,6 +1454,9 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         ReadMirror(call, memory, out);
         break;
     case SCNGAME_WATER:
+        // The new position, 3 floats pointed by argument 2
+        if (known0 && call->values[0] == SCNMAP_WATER_POSITION)
+            ReadPointed(call, 2, memory, out);
         if (known0 && call->values[0] == SCNMAP_WATER_CREATE && call->count >= 7 && (call->known & 0x3C) == 0x3C) {
             ReadPointed(call, 1, memory, out);
             char folder[SCNMAP_WATER_NAME], name[SCNMAP_WATER_NAME];

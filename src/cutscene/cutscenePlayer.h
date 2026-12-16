@@ -300,6 +300,9 @@ void CutscenePlayer_Close(CutscenePlayer* player);
 // with up to it (its emitters say which are drawn); NULL if the program creates none. Moved from where they were, or from
 // the frame 0 again for an earlier frame (the particles of the emitters shown before the cutscene aren't there)
 const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_State** state);
+// The surfaces of water of a state of the map that the program puts every frame where a character of the cutscene is, and
+// turns as it (SCNMap_Water.follows): at its place at the frame of the player, at their own height
+void CutscenePlayer_PlaceWaters(CutscenePlayer* player, SCNMap_State* state);
 // The sequence of a cutscene of the SCEX chunk of a mapinfo.bin, and of one that the program of the map loads (with the
 // package that the player takes its motions from). Return false if it can't be loaded
 bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence);

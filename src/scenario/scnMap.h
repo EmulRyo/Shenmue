@@ -139,6 +139,7 @@ typedef struct {
 #define SCNMAP_WATER_SHOW       1
 #define SCNMAP_WATER_HIDE       2
 #define SCNMAP_WATER_DELETE     3
+#define SCNMAP_WATER_POSITION   5
 #define SCNMAP_WATER_TILES      10
 #define SCNMAP_WATER_LIGHT      11
 #define SCNMAP_WATER_ANGLE      12
@@ -187,6 +188,9 @@ typedef struct {
     float       speeds[2];  // Of the two phases of all the waves (the operation 14): -0.06 and -0.06 if not given
     char        speedFile[SCNMAP_WATER_NAME]; // The file of the speeds of each wave (the operation 15, e.g.
                                               // "model/object/TRWTBL1.BIN"), "" if none
+    uint32_t    follows[2]; // The ID of the character of the cutscene where the program puts the water (the operation 5,
+                            // X and Z) and as which it turns it (12), every frame, 0 if none: the sea under the ship
+                            // SHIP that leaves in the ending of scene/03/mend
 } SCNMap_Water;
 
 // A surface of water as the operation 0 creates it, before the other operations
@@ -375,6 +379,9 @@ typedef struct {
                                                 // "SCROLL07.SPR")
     char        texture[SCNMAP_WATER_NAME];     // Water (0x163) 0: its texture and its model, folder and name; its
     char        model[SCNMAP_WATER_NAME];       // position in pointed
+    uint32_t    follows;                        // Water 5 and 12: the ID of the character of the cutscene whose
+                                                // position or angle (GetPosition, GetAngle) the program gives, 0 if
+                                                // none or known
 } SCNMap_Call;
 
 // The slots that the chunk MAPD of a mapinfo.bin hides at the start of the map, after its models are loaded (0x0C130FC4,

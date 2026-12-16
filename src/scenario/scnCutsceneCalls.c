@@ -153,8 +153,14 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
     if (!VM_Known(call, 0) || (!angle && (!VM_Known(call, 1) || call->values[1] != 0xFFFFFFFF)))
         return;
     uint32_t character = call->values[0];
-    if (timed && IsSceneCharacter(c, character))
+    if (timed && IsSceneCharacter(c, character)) {
+        // Kept for the Water that the program puts where the character is (MapCall)
+        if (angle)
+            c->angleRead = character;
+        else
+            c->positionRead = (NodeRead) { call->values[argument], character, call->values[1] };
         return;
+    }
     uint32_t entry = CutsceneCalls_CharacterEntry(memory, character, false);
     bool ryo = !timed && character == SCNCUTSCENE_RYO && c->scene != NULL && c->scene->ryo;
     uint8_t byte;
@@ -311,6 +317,17 @@ static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* m
     SCNMap_Call mapCall;
     if (!SCNMap_Run(c->map, c->program, call, memory, frame, &mapCall) || frame == INT32_MIN)
         return;
+    // The position and the angle of a character of the cutscene that the program reads and gives to Water, which the
+    // emulation doesn't know: the view takes them from the character
+    if (mapCall.id == SCNGAME_WATER && (mapCall.known & 1) && mapCall.count >= 3) {
+        if (mapCall.values[0] == SCNMAP_WATER_POSITION && (mapCall.known & 4) && (mapCall.pointedKnown & 5) != 5 &&
+            c->positionRead.character != 0 && c->positionRead.address == mapCall.values[2])
+            mapCall.follows = c->positionRead.character;
+        else if (mapCall.values[0] == SCNMAP_WATER_ANGLE && !(mapCall.known & 4))
+            mapCall.follows = c->angleRead;
+        if (mapCall.values[0] == SCNMAP_WATER_ANGLE)
+            c->angleRead = 0;
+    }
     SCNCutscene* cutscene = c->cutscene;
     c->ok &= GROWARRAY_PUSH(cutscene->mapCalls, cutscene->mapCallCount, 32, mapCall);
 }

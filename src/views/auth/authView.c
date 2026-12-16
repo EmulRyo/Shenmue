@@ -1210,7 +1210,9 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     g_mapChanges.frame = g_auth.player.time * AUTH_FRAME_RATE;
     if (map) {
         // The water as the program leaves it (e.g. the sea of the harbor of scene/03/mend, created on the way to the fight
-        // with Chai, after the first frame of the map)
+        // with Chai, after the first frame of the map), under the ship that leaves in the ending
+        if (hasState)
+            CutscenePlayer_PlaceWaters(&g_auth.player, &mapState);
         g_mapChanges.waters = hasState ? mapState.waters : NULL;
         MapScene_DrawMap(MAPINFOView_Scene(), camera, &g_mapChanges);
         g_mapChanges.waters = NULL;

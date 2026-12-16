@@ -64,6 +64,8 @@ typedef struct {
     bool                ok;
     NodeRead            nodeReads[NODE_READS]; // The last GetPosition of nodes during the cutscene
     uint32_t            nodeReadNext;
+    NodeRead            positionRead;   // The last GetPosition of a character of the cutscene during it (not known)
+    uint32_t            angleRead;      // The character of the last GetAngle of the same kind, 0 once used
     uint32_t            loaderCount;
     struct LoaderCall*  loaders;    // Calls to the functions that load the package of a character
     bool                packagesRead; // At the first call of the run with time

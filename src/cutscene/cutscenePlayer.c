@@ -186,3 +186,27 @@ const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_S
     *state = &player->particleState;
     return &player->particles;
 }
+
+void CutscenePlayer_PlaceWaters(CutscenePlayer* player, SCNMap_State* state) {
+    for (int w = 0; w < SCNMAP_WATERS; w++) {
+        SCNMap_Water* water = &state->waters[w];
+        for (int f = 0; f < 2 && water->present; f++) {
+            int index = -1;
+            for (uint32_t i = 0; i < player->sequence.characterCount && index < 0 && water->follows[f] != 0; i++) {
+                if (player->sequence.characters[i].idValue == water->follows[f])
+                    index = (int)i;
+            }
+            if (index < 0)
+                continue;
+            Matrix transform = CutscenePose_CharacterTransform(player, (uint32_t)index);
+            if (f == 0) {
+                water->position[0] = transform.m12;
+                water->position[2] = transform.m14;
+            } else {
+                // The axis X of the character turned as the game turns the tiles: (cos, 0, -sin)
+                float turn = atan2f(-transform.m2, transform.m0);
+                water->angle = (uint16_t)(int32_t)lroundf(turn * 65536.0f / (2.0f * PI));
+            }
+        }
+    }
+}
