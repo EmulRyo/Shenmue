@@ -124,9 +124,8 @@ static void Cross(const float a[3], const float b[3], float out[3]) {
     out[2] = a[0] * b[1] - a[1] * b[0];
 }
 
-void WaterWaves_Compute(WaterWaves* waves, const SCNMap_Water* water, int32_t frame, const float ambient[3],
-    WaterWaves_Grid* grid) {
-    // The heights: from the frame before, else from nothing at the frame before it
+const float* WaterWaves_Heights(WaterWaves* waves, int32_t frame) {
+    // From the frame before, else from nothing at the frame before it
     if (waves->frame != frame) {
         if (frame == INT32_MIN || waves->frame != frame - 1) {
             memset(waves->real, 0, sizeof(waves->real));
@@ -136,7 +135,34 @@ void WaterWaves_Compute(WaterWaves* waves, const SCNMap_Water* water, int32_t fr
         }
         Step(waves, frame);
     }
-    const float* height = waves->real;
+    return waves->real;
+}
+
+float WaterWaves_HeightAt(const float* heights, const SCNMap_Water* water, float x, float z) {
+    if (!(water->scale > 0.0f))
+        return 0.0f;
+    // In the tile that holds the point, the tiles spaced from the one at the position
+    float along[2] = { x, z };
+    float index[2];
+    for (int a = 0; a < 2; a++) {
+        float spacing = water->spacing[a] > 0.0f ? water->spacing[a] : 16.0f;
+        along[a] -= roundf(along[a] / spacing) * spacing;
+        // The row (along X) or the column (along Z): 8 at the center, 0 at 8 scale
+        index[a] = 8.0f - along[a] / water->scale;
+        index[a] = index[a] < 0.0f ? 0.0f : index[a] > (float)(WATERWAVES_SIDE - 1) ? (float)(WATERWAVES_SIDE - 1) : index[a];
+    }
+    int r = (int)index[0], c = (int)index[1];
+    r = r > WATERWAVES_SIDE - 2 ? WATERWAVES_SIDE - 2 : r;
+    c = c > WATERWAVES_SIDE - 2 ? WATERWAVES_SIDE - 2 : c;
+    float fr = index[0] - (float)r, fc = index[1] - (float)c;
+    const float* h = heights + r * WATERWAVES_SIDE + c;
+    return (h[0] * (1.0f - fc) + h[1] * fc) * (1.0f - fr) +
+        (h[WATERWAVES_SIDE] * (1.0f - fc) + h[WATERWAVES_SIDE + 1] * fc) * fr;
+}
+
+void WaterWaves_Compute(WaterWaves* waves, const SCNMap_Water* water, int32_t frame, const float ambient[3],
+    WaterWaves_Grid* grid) {
+    const float* height = WaterWaves_Heights(waves, frame);
     memcpy(grid->height, height, sizeof(grid->height));
     // The light, turned into the frame of the tiles (0x0C1D4540): the one of the surface, toward it
     float light[3] = { 0.0f, 1.0f, 0.0f };

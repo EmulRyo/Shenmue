@@ -143,10 +143,64 @@ void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* wat
                     int ci = corners[c][0], cj = corners[c][1];
                     float x = ci * water->scale - half, z = cj * water->scale - half;
                     rlColor4ub(255, 255, 255, alpha[cj * SCNMAP_FOAM_POINTS + ci]);
-                    rlTexCoord2f(TexCoord(x, water->scale, WATERRENDER_FOAM_REPEAT, shift[0]),
-                        TexCoord(z, water->scale, WATERRENDER_FOAM_REPEAT, shift[1]));
+                    rlTexCoord2f(TexCoord(x, water->scale, water->wakeRepeat[0], shift[0]),
+                        TexCoord(z, water->scale, water->wakeRepeat[1], shift[1]));
                     // On the waves: the point of the grid at the same place (rows from X = 8 scale down)
                     TurnedVertex(water, turn, x, y + grid->height[(last - ci) * WATERWAVES_SIDE + last - cj], z);
+                }
+            }
+            rlEnd();
+        }
+    }
+    rlSetTexture(0);
+    rlDrawRenderBatchActive();
+    EndBlendMode();
+    rlEnableDepthMask();
+    rlEnableBackfaceCulling();
+}
+
+void WaterRender_DrawWake(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
+    const uint8_t* alpha, uint32_t layers, float frame) {
+    const int last = WATERWAVES_SIDE - 1;
+    // 0x0C18C4E8: the layers 0 to the tiles before the first along Z, 3 at most
+    int32_t drawn = water->tiles[3] + 1;
+    if (drawn > (int32_t)layers)
+        drawn = (int32_t)layers;
+    if (render->texture.id == 0 || !(water->scale > 0.0f) || drawn <= 0)
+        return;
+    // The coordinates of the texture of the model, shifted every frame (0x0C1CB1E0 by the first layer): the same for
+    // all the layers
+    float u[WATERWAVES_SIDE], v[WATERWAVES_SIDE];
+    for (int k = 0; k < WATERWAVES_SIDE; k++) {
+        float along = (float)(8 - k) * water->scale;
+        u[k] = TexCoord(along, water->scale, water->wakeRepeat[0], (double)frame * water->wakeShift[0]);
+        v[k] = TexCoord(along, water->scale, water->wakeRepeat[1], (double)frame * water->wakeShift[1]);
+    }
+    Turn turn = TurnOf(water);
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ALPHA);
+    rlSetTexture(render->texture.id);
+    for (int32_t layer = 0; layer < drawn; layer++) {
+        const uint8_t* table = alpha + (size_t)layer * WATERWAVES_SIDE * WATERWAVES_SIDE;
+        float back = (float)layer * water->spacing[1];
+        for (int row = 0; row < last; row++) {
+            rlCheckRenderBatchLimit(last * 4);
+            rlBegin(RL_QUADS);
+            for (int col = 0; col < last; col++) {
+                const int corners[4][2] = { { row, col }, { row, col + 1 }, { row + 1, col + 1 }, { row + 1, col } };
+                // The alpha of a point: row k (along Z) of the table, its byte r (along X)
+                if ((table[col * WATERWAVES_SIDE + row] | table[(col + 1) * WATERWAVES_SIDE + row] |
+                    table[col * WATERWAVES_SIDE + row + 1] | table[(col + 1) * WATERWAVES_SIDE + row + 1]) == 0)
+                    continue;
+                for (int c = 0; c < 4; c++) {
+                    int r = corners[c][0], k = corners[c][1];
+                    rlColor4ub(255, 255, 255, table[k * WATERWAVES_SIDE + r]);
+                    rlTexCoord2f(u[r], v[k]);
+                    TurnedVertex(water, turn, water->offset[0] + (float)(8 - r) * water->scale,
+                        water->position[1] + 0.01f + water->offset[1] + grid->height[r * WATERWAVES_SIDE + k],
+                        water->offset[2] + (float)(8 - k) * water->scale - back);
                 }
             }
             rlEnd();

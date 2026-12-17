@@ -264,6 +264,10 @@ typedef struct {
     // The surfaces of water (SCNMAP_WATERS, those present and not hidden are drawn) instead of the one of the map at its
     // date, NULL to keep it
     const SCNMap_Water* waters;
+    // The water isn't drawn with the map: the other view draws it with MapScene_DrawWater after its characters, which
+    // the water (drawn without writing the depth) would not hide else (e.g. the hull of the ship SHIP under the sea in
+    // the ending of scene/03/mend)
+    bool    waterAfter;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
     // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
@@ -292,6 +296,9 @@ bool MapScene_CharacterLight(MapScene* scene, uint32_t group, float color[3]);
 // mode begun by the caller, with the changes of another view (the cutscenes of the map; NULL for none). Does nothing if
 // scene is NULL
 void MapScene_DrawMap(MapScene* scene, Camera3D camera, const MapScene_Changes* changes);
+// Draws the surfaces of water of the changes (or of the map at its date if they have none), inside the 3D mode, for
+// changes with waterAfter, after the characters of the other view
+void MapScene_DrawWater(MapScene* scene, const MapScene_Changes* changes);
 // The fog that the last call to MapScene_DrawMap gave to the models (off if it drew none or the sky is hidden): the
 // game fogs the people and the objects of the cutscenes as the map, with the same fog table of the frame
 const MT5Render_Fog* MapScene_Fog(MapScene* scene);

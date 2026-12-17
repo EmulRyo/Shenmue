@@ -12,7 +12,9 @@
 // the color of the emitter with their own alpha, over a cloud of 16 x 16 texels that the game makes with the operations
 // 11 and 12 (the object PUFY, 0x0C1C9040): a spectrum of 8 x 8 amplitudes (0x0C1C9100: 100 / r^s on the axes, 25 / r^s
 // inside, s = (11 * 10 / 255 - 2) / 2, times 12 * 100 / 255) with random phases (0x0C1C9710). How the game turns it into
-// texels isn't known: here the spectrum is summed into a cloud, faded towards the border of the square
+// texels isn't known: here the spectrum is summed into a cloud, faded towards the border of the square.
+// The spray of a surface of water (e.g. shibu.pvr at the bow of the ship that leaves the harbor of scene/03/mend) is
+// drawn in the frame of the surface, over its texture
 void ParticlesRender_Draw(const Particles* particles, const SCNMap_State* state, Camera3D camera);
 
 #endif

@@ -1214,8 +1214,8 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         if (hasState)
             CutscenePlayer_PlaceWaters(&g_auth.player, &mapState);
         g_mapChanges.waters = hasState ? mapState.waters : NULL;
+        g_mapChanges.waterAfter = true;
         MapScene_DrawMap(MAPINFOView_Scene(), camera, &g_mapChanges);
-        g_mapChanges.waters = NULL;
         // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
         static float lastTime = -1.0f;
         float frames = lastTime < 0.0f ? 0.0f : (g_auth.player.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
@@ -1233,6 +1233,11 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
         DrawCameraGizmo(ScreenAspect(area));
     }
     DrawCharacters(camera, hasState ? &mapState : NULL);
+    // The water of the map over the characters under it, before the particles over it
+    if (map) {
+        MapScene_DrawWater(MAPINFOView_Scene(), &g_mapChanges);
+        g_mapChanges.waters = NULL;
+    }
     // The particles of the program (e.g. the splash of Chai falling into the sea of scene/03/mend), over the characters
     const SCNMap_State* particleState = NULL;
     const Particles* particles = map ? CutscenePlayer_Particles(&g_auth.player, &particleState) : NULL;

@@ -149,14 +149,20 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
     memset(player, 0, sizeof(*player));
 }
 
-// The program creates emitters of particles, before the cutscene or during it
+// The program creates emitters of particles or starts the spray of a surface of water, before the cutscene or during it
 static bool HasEmitters(const SCNCutscene* program) {
     for (int e = 0; e < SCNMAP_EMITTERS; e++) {
         if (program->mapStart.emitters[e].present)
             return true;
     }
+    for (int w = 0; w < SCNMAP_WATERS; w++) {
+        if (program->mapStart.waters[w].present && program->mapStart.waters[w].sprayHandle != 0)
+            return true;
+    }
     for (uint32_t i = 0; i < program->mapCallCount; i++) {
-        if (program->mapCalls[i].id == SCNGAME_PARTICLE_SPRAY || program->mapCalls[i].id == SCNGAME_SMOKE)
+        const SCNMap_Call* call = &program->mapCalls[i];
+        if (call->id == SCNGAME_PARTICLE_SPRAY || call->id == SCNGAME_SMOKE || (call->id == SCNGAME_WATER &&
+            (call->known & 1) && (call->values[0] == SCNMAP_WATER_SPRAY || call->values[0] == SCNMAP_WATER_SPRAY_SHIBU)))
             return true;
     }
     return false;
@@ -172,6 +178,9 @@ const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_S
             Particles_Reset(&player->particles);
         else
             Particles_Init(&player->particles);
+        // The files of the surfaces of water (their waves under the spray)
+        if (!MapProgram_ContentFolder(player->mapinfoPath, player->particles.content, sizeof(player->particles.content)))
+            player->particles.content[0] = '\0';
         player->particlesReady = true;
         player->particleState = program->mapStart;
         player->particleCall = 0;
@@ -203,6 +212,8 @@ const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_S
         for (int e = 0; e < SCNMAP_EMITTERS; e++)
             memcpy(player->particleState.emitters[e].position, offsets[e], sizeof(offsets[e]));
     }
+    // The surfaces where the program puts them, at the frame drawn: the spray is drawn in their frame
+    CutscenePlayer_PlaceWaters(player, &player->particleState);
     *state = &player->particleState;
     return &player->particles;
 }

@@ -135,6 +135,20 @@ typedef struct {
 // the grid), 401 starts it (handle; e.g. where Chai falls into the sea of scene/03/mend), 402 stops it, 403 frees it.
 // Started, the 17 x 17 points of the grid of the tile at the position (spaced by the scale) take an alpha that rises
 // then falls by their distance to the position (SCNMap_FoamAlpha), drawn as the alpha of the foam over the water
+// The spray at the bow of a ship (0x0C18CC60 to 0x0C18D600, e.g. the ship that leaves the harbor in the ending of
+// scene/03/mend): 200 starts it (handle, &position, folder, name of its texture, e.g. shibu.pvr), 201 the same with
+// model/object/shibu.pvr, 202 and 203 stop it, 210 gives its color (handle, alpha, R, G, B; 62, 198, 248, 246 when
+// started). The particles themselves (game/particles.h) move in the frame of the surface, which the game draws them in
+// (0x0C0BAC2A, 0x0C0BA62E): on its position, turned by its angle, then moved by the offset that 23 gives (handle,
+// &offset; 0x0C18A7C0)
+// The wake behind a ship (drawn by 0x0C18C4E8 after the tiles, e.g. the ship that leaves the harbor in the ending of
+// scene/03/mend): 300 loads its texture (0x0C18C43C: handle, folder, name, folder and name of the model of the grid,
+// e.g. siranami.pvr on trsea4.mt6), 310 the alpha of its points (0x0C18C3B4: handle, folder, name, e.g. ALPHTBL2.BIN:
+// 4 layers of 17 x 17 bytes), 311 the shift of the coordinates of its texture every frame (0x0C18C3F8: handle, u, v;
+// 0 and -2 when the water is created) and 312 their repeat across the tile (0x0C18C408: handle, a, b; 4 and 4, also
+// those of the foam). Drawn once the alpha is loaded (+0x74): on the position 0.01 higher, turned by the angle, moved
+// by the offset of 23, a tile on the waves, white with the alpha of the first layer, then each next layer (up to 4,
+// the tiles drawn before the first along Z by the operation 10, plus one) a tile further back by the spacing along Z
 #define SCNMAP_WATER_CREATE     0
 #define SCNMAP_WATER_SHOW       1
 #define SCNMAP_WATER_HIDE       2
@@ -149,8 +163,19 @@ typedef struct {
 #define SCNMAP_WATER_SHIFT      16
 #define SCNMAP_WATER_REPEAT     21
 #define SCNMAP_WATER_LIGHTING   22
+#define SCNMAP_WATER_OFFSET     23
 #define SCNMAP_WATER_COLOR      24
-#define SCNMAP_WATER_LIGHTING_1 1       // The bits of lighting: the type 1 of the operation 22, then the type 2
+#define SCNMAP_WATER_SPRAY      200
+#define SCNMAP_WATER_SPRAY_SHIBU 201
+#define SCNMAP_WATER_SPRAY_STOP 202
+#define SCNMAP_WATER_SPRAY_FREE 203
+#define SCNMAP_WATER_SPRAY_COLOR 210
+#define SCNMAP_WATER_WAKE       300
+#define SCNMAP_WATER_WAKE_ALPHA 310
+#define SCNMAP_WATER_WAKE_SHIFT 311
+#define SCNMAP_WATER_WAKE_REPEAT 312
+#define SCNMAP_WAKE_LAYERS      4       // Of the alpha of the wake, at most
+#define SCNMAP_WATER_LIGHTING_1 1      // The bits of lighting: the type 1 of the operation 22, then the type 2
 #define SCNMAP_WATER_LIGHTING_2 2
 #define SCNMAP_WATER_FOAM       400
 #define SCNMAP_WATER_FOAM_START 401
@@ -191,6 +216,19 @@ typedef struct {
     uint32_t    follows[2]; // The ID of the character of the cutscene where the program puts the water (the operation 5,
                             // X and Z) and as which it turns it (12), every frame, 0 if none: the sea under the ship
                             // SHIP that leaves in the ending of scene/03/mend
+    char        spray[SCNMAP_WATER_NAME];   // The texture of the spray started by the operation 200 or 201 (e.g.
+                                            // "model/object/shibu.pvr"), "" if none or stopped
+    float       sprayPosition[3];           // Its position given (added to the offsets of its emitters)
+    float       offset[3];                  // Of the frame of the spray once turned (the operation 23), 0 if not given
+    uint8_t     sprayColor[4];              // Alpha, R, G, B of its particles when born (the operation 210)
+    uint32_t    sprayHandle;                // Of the operation that started it, to start it again: 0 if none
+    char        wake[SCNMAP_WATER_NAME];    // The texture of the wake (the operation 300, e.g.
+                                            // "model/object/siranami.pvr"), "" if none
+    char        wakeAlpha[SCNMAP_WATER_NAME]; // The file of the alpha of its points (the operation 310, e.g.
+                                              // "model/object/ALPHTBL2.BIN"), "" if none: the wake isn't drawn
+    int16_t     wakeShift[2];   // Of the coordinates of its texture every frame along U then V, in 1/256 of the
+                                // texture (the operation 311)
+    int16_t     wakeRepeat[2];  // Of its texture and of the foam across a tile, along U then V (the operation 312)
 } SCNMap_Water;
 
 // A surface of water as the operation 0 creates it, before the other operations

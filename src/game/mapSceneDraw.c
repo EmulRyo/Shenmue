@@ -1,4 +1,6 @@
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "core/file.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
@@ -18,6 +20,13 @@ static bool g_skyRenderInit;
 static WeatherRender g_weatherRender;   // The particles of the rain and the snow, kept from a map to the next
 static WaterRender g_waterRenders[SCNMAP_WATERS]; // The surfaces of water of the program
 static WaterRender g_foamRenders[SCNMAP_WATERS];  // Their foam
+static WaterRender g_wakeRenders[SCNMAP_WATERS];  // Their wake
+// The alpha of the points of their wake: the file read, its layers (0 if it can't be read)
+static struct {
+    char        path[1024];
+    uint8_t     alpha[SCNMAP_WAKE_LAYERS * WATERWAVES_SIDE * WATERWAVES_SIDE];
+    uint32_t    layers;
+} g_wakeAlpha[SCNMAP_WATERS];
 static WaterWaves g_waves[SCNMAP_WATERS];           // Their waves
 static SCNMap_Water g_wavesOf[SCNMAP_WATERS];       // The surface whose waves they are
 static LineWalk g_walks[SCNDISPLAY_WALKS];          // Of the characters that follow a path, by path of the display
@@ -76,6 +85,25 @@ static void ComputeWaves(uint32_t w, const SCNMap_Water* water, const char* cont
     WaterWaves_Compute(&g_waves[w], water, frame, ambient, grid);
 }
 
+// The alpha of the points of the wake of a surface, read again for another file. False if it has no layer
+static bool WakeAlpha(uint32_t w, const char* content, const SCNMap_Water* water) {
+    const char* path = TextFormat("%s/%s", content, water->wakeAlpha);
+    if (strcmp(g_wakeAlpha[w].path, path) != 0) {
+        snprintf(g_wakeAlpha[w].path, sizeof(g_wakeAlpha[w].path), "%s", path);
+        g_wakeAlpha[w].layers = 0;
+        size_t size = 0;
+        uint8_t* data = File_LoadToMemoryEx(path, &size);
+        const size_t layer = WATERWAVES_SIDE * WATERWAVES_SIDE;
+        if (data != NULL && size >= layer) {
+            g_wakeAlpha[w].layers = (uint32_t)(size / layer > SCNMAP_WAKE_LAYERS ? SCNMAP_WAKE_LAYERS : size / layer);
+            memcpy(g_wakeAlpha[w].alpha, data, g_wakeAlpha[w].layers * layer);
+        } else
+            Log_Warning("The alpha of the wake %s can't be read\n", water->wakeAlpha);
+        free(data);
+    }
+    return g_wakeAlpha[w].layers > 0;
+}
+
 // The surfaces of water of the program: those of another view (a cutscene), else the one of the map at its date, lit by
 // an ambient color (NULL: white)
 static void DrawWater(MapScene* scene, float frame, const MapScene_Changes* changes, const float ambient[3]) {
@@ -99,6 +127,12 @@ static void DrawWater(MapScene* scene, float frame, const MapScene_Changes* chan
             WaterRender_Load(&g_foamRenders[w], TextFormat("%s/%s", content, waters[w].foam)))
             WaterRender_DrawFoam(&g_foamRenders[w], &waters[w], &s_grid, alpha,
                 waters[w].foamFrame == INT32_MIN ? frame : frame - (float)waters[w].foamFrame + 1.0f);
+        // The wake behind a ship (e.g. the one that leaves the harbor in the ending of scene/03/mend), once the alpha
+        // of its points is loaded
+        if (waters[w].wake[0] != '\0' && waters[w].wakeAlpha[0] != '\0' && WakeAlpha(w, content, &waters[w]) &&
+            WaterRender_Load(&g_wakeRenders[w], TextFormat("%s/%s", content, waters[w].wake)))
+            WaterRender_DrawWake(&g_wakeRenders[w], &waters[w], &s_grid, g_wakeAlpha[w].alpha, g_wakeAlpha[w].layers,
+                frame);
     }
 }
 
@@ -235,8 +269,17 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     }
     if (count > 0)
         MT5Render_DrawInstances(&scene->render, scene->visibleInstances, count, camera);
-    if (MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1))
+    if (MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1) && (changes == NULL || !changes->waterAfter))
         DrawWater(scene, frame, changes, lighting != NULL ? lighting->ambient : NULL);
+}
+
+void MapScene_DrawWater(MapScene* scene, const MapScene_Changes* changes) {
+    if (scene == NULL || !MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1))
+        return;
+    // Lit and at the frame as DrawModels gives them
+    const MT5Render_Lighting* lighting = changes != NULL ? changes->lighting : NULL;
+    DrawWater(scene, changes != NULL ? changes->frame : scene->time * 30.0f, changes,
+        lighting != NULL ? lighting->ambient : NULL);
 }
 
 uint32_t MapScene_LightCount(MapScene* scene) {

@@ -980,6 +980,15 @@ static void WaterCall(SCNMap_State* state, const SCNMap_Call* call) {
         if (call->texture[0] != '\0')
             snprintf(water->speedFile, sizeof(water->speedFile), "%s", call->texture);
         break;
+    // The texture of the wake (its model is the grid of the water), and the file of the alpha of its points
+    case SCNMAP_WATER_WAKE:
+        if (call->texture[0] != '\0')
+            snprintf(water->wake, sizeof(water->wake), "%s", call->texture);
+        break;
+    case SCNMAP_WATER_WAKE_ALPHA:
+        if (call->texture[0] != '\0')
+            snprintf(water->wakeAlpha, sizeof(water->wakeAlpha), "%s", call->texture);
+        break;
     case SCNMAP_WATER_FOAM:
         if (call->texture[0] != '\0') {
             snprintf(water->foam, sizeof(water->foam), "%s", call->texture);
@@ -994,6 +1003,35 @@ static void WaterCall(SCNMap_State* state, const SCNMap_Call* call) {
     case SCNMAP_WATER_FOAM_FREE:
         water->foamShown = 0;
         break;
+    // The spray at the bow of the ship (0x0C18CC60): its position, its texture, and the color of the start (0x0C18CCFC)
+    case SCNMAP_WATER_SPRAY:
+    case SCNMAP_WATER_SPRAY_SHIBU:
+        if ((call->pointedKnown & 7) != 7 || call->texture[0] == '\0')
+            break;
+        for (int v = 0; v < 3; v++)
+            water->sprayPosition[v] = Bytes_FloatFromBits(call->pointed[v]);
+        snprintf(water->spray, sizeof(water->spray), "%s", call->texture);
+        memcpy(water->sprayColor, (uint8_t[4]) { 0x3E, 0xC6, 0xF8, 0xF6 }, sizeof(water->sprayColor));
+        water->sprayHandle = WaterHandle(call->address);
+        break;
+    case SCNMAP_WATER_SPRAY_STOP:
+    case SCNMAP_WATER_SPRAY_FREE:
+        water->spray[0] = '\0';
+        water->sprayHandle = 0;
+        break;
+    case SCNMAP_WATER_OFFSET:
+        for (int v = 0; v < 3; v++) {
+            if (call->pointedKnown & (1 << v))
+                water->offset[v] = Bytes_FloatFromBits(call->pointed[v]);
+        }
+        break;
+    // 0x0C18D55C: (alpha, R, G, B), of the particles born from then
+    case SCNMAP_WATER_SPRAY_COLOR:
+        if (call->count >= 6 && (call->known & 0x3C) == 0x3C) {
+            for (int i = 0; i < 4; i++)
+                water->sprayColor[i] = (uint8_t)call->values[2 + i];
+        }
+        break;
     default:
         SCNMap_WaterOperation(water, call->values, call->count, call->known);
         break;
@@ -1002,7 +1040,8 @@ static void WaterCall(SCNMap_State* state, const SCNMap_Call* call) {
 
 void SCNMap_WaterDefaults(SCNMap_Water* water) {
     *water = (SCNMap_Water) { .present = true, .spacing = { 16.0f, 16.0f }, .color = { 255, 255, 255, 255 },
-        .shift = { 0, 10 }, .waves = { 0.3f, 2.76f }, .speeds = { -0.06f, -0.06f } };
+        .shift = { 0, 10 }, .waves = { 0.3f, 2.76f }, .speeds = { -0.06f, -0.06f }, .wakeShift = { 0, -2 },
+        .wakeRepeat = { 4, 4 } };
 }
 
 void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t count, uint32_t known) {
@@ -1010,7 +1049,7 @@ void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t
     static const struct { uint32_t operation, values; } s_needs[] = {
         { SCNMAP_WATER_TILES, 6 }, { SCNMAP_WATER_LIGHT, 3 }, { SCNMAP_WATER_ANGLE, 1 }, { SCNMAP_WATER_WAVES, 2 },
         { SCNMAP_WATER_SPEEDS, 2 }, { SCNMAP_WATER_SHIFT, 2 }, { SCNMAP_WATER_REPEAT, 2 }, { SCNMAP_WATER_LIGHTING, 2 },
-        { SCNMAP_WATER_COLOR, 4 },
+        { SCNMAP_WATER_COLOR, 4 }, { SCNMAP_WATER_WAKE_SHIFT, 2 }, { SCNMAP_WATER_WAKE_REPEAT, 2 },
     };
     uint32_t needed = 0;
     for (uint32_t i = 0; i < sizeof(s_needs) / sizeof(s_needs[0]) && count > 0 && (known & 1); i++) {
@@ -1045,8 +1084,11 @@ void SCNMap_WaterOperation(SCNMap_Water* water, const uint32_t* values, uint32_t
             water->speeds[i] = Bytes_FloatFromBits(values[2 + i]);
         break;
     case SCNMAP_WATER_SHIFT:
-    case SCNMAP_WATER_REPEAT: {
-        int16_t* pair = values[0] == SCNMAP_WATER_SHIFT ? water->shift : water->repeat;
+    case SCNMAP_WATER_REPEAT:
+    case SCNMAP_WATER_WAKE_SHIFT:
+    case SCNMAP_WATER_WAKE_REPEAT: {
+        int16_t* pair = values[0] == SCNMAP_WATER_SHIFT ? water->shift : values[0] == SCNMAP_WATER_REPEAT ?
+            water->repeat : values[0] == SCNMAP_WATER_WAKE_SHIFT ? water->wakeShift : water->wakeRepeat;
         pair[0] = (int16_t)values[2];
         pair[1] = (int16_t)values[3];
         break;
@@ -1568,8 +1610,8 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         ReadMirror(call, memory, out);
         break;
     case SCNGAME_WATER:
-        // The new position, 3 floats pointed by argument 2
-        if (known0 && call->values[0] == SCNMAP_WATER_POSITION)
+        // The new position or the offset of the spray, 3 floats pointed by argument 2
+        if (known0 && (call->values[0] == SCNMAP_WATER_POSITION || call->values[0] == SCNMAP_WATER_OFFSET))
             ReadPointed(call, 2, memory, out);
         if (known0 && call->values[0] == SCNMAP_WATER_CREATE && call->count >= 7 && (call->known & 0x3C) == 0x3C) {
             ReadPointed(call, 1, memory, out);
@@ -1581,13 +1623,28 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
             VM_DataString(program, call->values[5], name, sizeof(name));
             snprintf(out->model, sizeof(out->model), "%s/%s", folder, name);
         }
-        // The texture of the foam, the file of the speeds of the waves: their folder and their name
-        if (known0 && (call->values[0] == SCNMAP_WATER_FOAM || call->values[0] == SCNMAP_WATER_SPEED_FILE) &&
+        // The texture of the foam or of the wake, the file of the speeds of the waves or of the alpha of the wake: their
+        // folder and their name
+        if (known0 && (call->values[0] == SCNMAP_WATER_FOAM || call->values[0] == SCNMAP_WATER_SPEED_FILE ||
+            call->values[0] == SCNMAP_WATER_WAKE || call->values[0] == SCNMAP_WATER_WAKE_ALPHA) &&
             call->count >= 4 && (call->known & 0xC) == 0xC) {
             char folder[SCNMAP_WATER_NAME], name[SCNMAP_WATER_NAME];
             VM_DataString(program, call->values[2], folder, sizeof(folder));
             VM_DataString(program, call->values[3], name, sizeof(name));
             snprintf(out->texture, sizeof(out->texture), "%s/%s", folder, name);
+        }
+        // The spray: its position pointed by argument 2, its texture (folder and name, or shibu.pvr for 201)
+        if (known0 && (call->values[0] == SCNMAP_WATER_SPRAY || call->values[0] == SCNMAP_WATER_SPRAY_SHIBU) &&
+            call->count >= 3 && (call->known & 4)) {
+            ReadPointed(call, 2, memory, out);
+            if (call->values[0] == SCNMAP_WATER_SPRAY_SHIBU)
+                snprintf(out->texture, sizeof(out->texture), "model/object/shibu.pvr");
+            else if (call->count >= 5 && (call->known & 0x18) == 0x18) {
+                char folder[SCNMAP_WATER_NAME], name[SCNMAP_WATER_NAME];
+                VM_DataString(program, call->values[3], folder, sizeof(folder));
+                VM_DataString(program, call->values[4], name, sizeof(name));
+                snprintf(out->texture, sizeof(out->texture), "%s/%s", folder, name);
+            }
         }
         break;
     case SCNGAME_PARTICLE_SPRAY:

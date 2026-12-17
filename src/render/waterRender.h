@@ -14,7 +14,6 @@
 
 #define WATERRENDER_TILES   64      // At most around the first tile, along each direction
 #define WATERRENDER_POINTS  17      // Per side of the grid of a tile
-#define WATERRENDER_FOAM_REPEAT 4   // The texture of the foam across the tile (+0x48 and +0x4C of the water)
 
 typedef struct {
     Texture     texture;            // id 0 if none
@@ -32,5 +31,10 @@ void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, 
 // (updates: the frames since it, counting its own)
 void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
     const uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS], float updates);
+// Draws the wake behind a ship (render: its texture, e.g. siranami.pvr), white on the waves of the surface with the
+// alpha of the points of each layer (layers of 17 x 17 bytes, rows from the front to the back, each from X = 8 scale
+// down), a tile per layer from the offset of the surface back along Z, its texture shifted at a frame of the game
+void WaterRender_DrawWake(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
+    const uint8_t* alpha, uint32_t layers, float frame);
 
 #endif

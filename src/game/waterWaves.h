@@ -34,6 +34,12 @@ typedef struct {
 
 // The waves of the surface; speeds: the 64 pairs of its file of speeds (water->speedFile), NULL if none
 void WaterWaves_Init(WaterWaves* waves, const SCNMap_Water* water, const float* speeds);
+// The heights of the points at a frame of the game (30 per second), as rows of WATERWAVES_SIDE
+const float* WaterWaves_Heights(WaterWaves* waves, int32_t frame);
+// The height of the waves at a point in the frame of the tiles of the surface (X and Z from its position, before its
+// angle), between the 4 points of the grid around it. How the game finds it (0x0C18A7FC, through the tile that holds
+// the point and 0x0C18A90C) isn't known in detail
+float WaterWaves_HeightAt(const float* heights, const SCNMap_Water* water, float x, float z);
 // The points at a frame of the game (30 per second), lit by the ambient color (red, green, blue; NULL: white) and by the
 // light of the surface (else from above)
 void WaterWaves_Compute(WaterWaves* waves, const SCNMap_Water* water, int32_t frame, const float ambient[3],

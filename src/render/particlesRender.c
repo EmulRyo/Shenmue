@@ -3,6 +3,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "render/particlesRender.h"
+#include "render/waterRender.h"
 
 #define TEXTURE_ALPHA   (7.0f / 15.0f)  // Of the texels of the texture made by the game (0x7FFF in ARGB 4444)
 #define CHUNK           1024            // Particles per batch of quads
@@ -101,6 +102,46 @@ static void DrawSmoke(const SCNMap_Emitter* emitter, const Particles_System* sys
     UnloadTexture(texture);
 }
 
+// The spray of a surface of water: its particles in the frame of the surface (on its position, turned by its angle as
+// its tiles, then moved by its offset), of the width and the height of their emitter times their scale, in the color of the spray with their own
+// alpha, over its texture
+static void DrawSpray(const Particles* particles, int w, const SCNMap_Water* water, Vector3 right, Vector3 up) {
+    static WaterRender s_textures[SCNMAP_WATERS];
+    if (particles->content[0] == '\0' || !WaterRender_Load(&s_textures[w], TextFormat("%s/%s", particles->content, water->spray)))
+        return;
+    float turn = (float)water->angle * (2.0f * PI / 65536.0f), c = cosf(turn), s = sinf(turn);
+    for (int e = 0; e < PARTICLES_SPRAY; e++) {
+        const Particles_System* system = &particles->sprays[w].systems[e];
+        float width = Particles_SprayWidth(particles, w, e) * 0.5f, height = g_particlesSpray[e].size[1] * 0.5f;
+        rlCheckRenderBatchLimit((int)system->count * 4);
+        rlSetTexture(s_textures[w].texture.id);
+        rlBegin(RL_QUADS);
+        for (uint32_t i = 0; i < system->count; i++) {
+            const Particle* particle = &system->particles[i];
+            if (particle->state != PARTICLE_ALIVE)
+                continue;
+            float l[3];
+            for (int v = 0; v < 3; v++)
+                l[v] = particle->position[v] + water->offset[v];
+            Vector3 p = { water->position[0] + l[0] * c + l[2] * s, water->position[1] + l[1],
+                water->position[2] - l[0] * s + l[2] * c };
+            Vector3 r = Vector3Scale(right, width * particle->scale), u = Vector3Scale(up, height * particle->scale);
+            rlColor4ub(water->sprayColor[1], water->sprayColor[2], water->sprayColor[3], particle->alpha);
+            rlTexCoord2f(0.0f, 0.0f);
+            rlVertex3f(p.x - r.x + u.x, p.y - r.y + u.y, p.z - r.z + u.z);
+            rlTexCoord2f(0.0f, 1.0f);
+            rlVertex3f(p.x - r.x - u.x, p.y - r.y - u.y, p.z - r.z - u.z);
+            rlTexCoord2f(1.0f, 1.0f);
+            rlVertex3f(p.x + r.x - u.x, p.y + r.y - u.y, p.z + r.z - u.z);
+            rlTexCoord2f(1.0f, 0.0f);
+            rlVertex3f(p.x + r.x + u.x, p.y + r.y + u.y, p.z + r.z + u.z);
+        }
+        rlEnd();
+        rlSetTexture(0);
+    }
+    rlDrawRenderBatchActive();
+}
+
 void ParticlesRender_Draw(const Particles* particles, const SCNMap_State* state, Camera3D camera) {
     if (!Particles_Any(particles, state))
         return;
@@ -111,6 +152,11 @@ void ParticlesRender_Draw(const Particles* particles, const SCNMap_State* state,
     rlDisableDepthMask();
     rlDisableBackfaceCulling();
     BeginBlendMode(BLEND_ALPHA);
+    for (int w = 0; w < SCNMAP_WATERS; w++) {
+        const SCNMap_Water* water = &state->waters[w];
+        if (water->present && particles->sprays[w].handle != 0 && particles->sprays[w].handle == water->sprayHandle)
+            DrawSpray(particles, w, water, right, up);
+    }
     for (int e = 0; e < SCNMAP_EMITTERS; e++) {
         const SCNMap_Emitter* emitter = &state->emitters[e];
         const Particles_System* system = &particles->systems[e];

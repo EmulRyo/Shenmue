@@ -611,6 +611,76 @@ static void CheckSmoke(const char* path, const SD_Data* program) {
     CheckSmokeShip(path, program);
 }
 
+// The spray at the bow of the ship that sails in seqdata5.bin of ENDAUTH (Water 200 and 210, started before the
+// cutscenes of the ship on the sea that moves with it): particles from its frame 0, in the frame of the sea, at the stem
+// of the ship (about 40 m ahead of it: the offset 0, 0, 26 of Water 23, then 13.7 m from the emitters) and around the
+// height of the sea, as white as the spray and no more opaque than its alpha 62
+static void CheckSpray(const char* path, const SD_Data* program) {
+    const SD_Reference* reference = NULL;
+    for (uint32_t i = 0; i < program->count && reference == NULL; i++) {
+        if (program->references[i].kind == SD_SEQUENCE && strcmp(program->references[i].name, "seqdata5.bin") == 0 &&
+            strcmp(program->references[i].folder, "ENDAUTH") == 0)
+            reference = &program->references[i];
+    }
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    char package[SD_NAME_SIZE];
+    bool ran;
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+        !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+        CHECK(false, "mend spray: seqdata5.bin of ENDAUTH opened");
+        return;
+    }
+    const SCNMap_Water* sea = NULL;
+    for (int w = 0; w < SCNMAP_WATERS && sea == NULL; w++) {
+        if (player.program.mapStart.waters[w].present && player.program.mapStart.waters[w].sprayHandle != 0)
+            sea = &player.program.mapStart.waters[w];
+    }
+    CHECK(sea != NULL && strcmp(sea->spray, "model/object/shibu.pvr") == 0 && sea->sprayColor[0] == 62 &&
+        sea->sprayColor[1] == 255 && sea->offset[2] == 26.0f, "mend spray: started before the cutscene (%s, color %u %u %u %u, at %g %g %g)",
+        sea ? sea->spray : "", sea ? sea->sprayColor[0] : 0, sea ? sea->sprayColor[1] : 0, sea ? sea->sprayColor[2] : 0,
+        sea ? sea->sprayColor[3] : 0, sea ? sea->sprayPosition[0] : 0.0f, sea ? sea->sprayPosition[1] : 0.0f,
+        sea ? sea->sprayPosition[2] : 0.0f);
+    // The wake behind it (func_61A3): siranami.pvr, the alpha of ALPHTBL2.BIN, shifted by (0, -3), repeated 4 times
+    CHECK(sea != NULL && strcmp(sea->wake, "model/object/siranami.pvr") == 0 &&
+        strcmp(sea->wakeAlpha, "model/object/ALPHTBL2.BIN") == 0 && sea->wakeShift[0] == 0 && sea->wakeShift[1] == -3 &&
+        sea->wakeRepeat[0] == 4 && sea->wakeRepeat[1] == 4 && sea->tiles[3] == 1,
+        "mend wake: %s with %s, shift %d %d, repeat %d %d, tiles before %d", sea ? sea->wake : "",
+        sea ? sea->wakeAlpha : "", sea ? sea->wakeShift[0] : 0, sea ? sea->wakeShift[1] : 0,
+        sea ? sea->wakeRepeat[0] : 0, sea ? sea->wakeRepeat[1] : 0, sea ? sea->tiles[3] : 0);
+    uint32_t living[2] = { 0 }, ahead = 0;
+    float lowest = 1e9f, highest = -1e9f;
+    uint8_t opaque = 0;
+    for (int f = 0; f < 2; f++) {
+        player.time = (f == 0 ? 0.0f : 60.0f) / AUTH_FRAME_RATE;
+        const SCNMap_State* state = NULL;
+        const Particles* particles = CutscenePlayer_Particles(&player, &state);
+        for (int w = 0; particles != NULL && w < SCNMAP_WATERS; w++) {
+            for (int e = 0; e < PARTICLES_SPRAY; e++) {
+                const Particles_System* system = &particles->sprays[w].systems[e];
+                for (uint32_t i = 0; i < system->count; i++) {
+                    const Particle* particle = &system->particles[i];
+                    if (particle->state != PARTICLE_ALIVE)
+                        continue;
+                    living[f]++;
+                    if (f == 0)
+                        continue;
+                    ahead += sea != NULL && particle->position[2] + sea->offset[2] > 28.0f;
+                    lowest = fminf(lowest, particle->position[1]);
+                    highest = fmaxf(highest, particle->position[1]);
+                    opaque = particle->alpha > opaque ? particle->alpha : opaque;
+                }
+            }
+        }
+    }
+    Test_Info("mend spray: %u then %u particles, %u ahead, heights %g to %g, alpha up to %u, position %g %g %g, offset %g %g %g",
+        living[0], living[1], ahead, lowest, highest, opaque, sea ? sea->sprayPosition[0] : 0.0f, sea ? sea->sprayPosition[1] : 0.0f,
+        sea ? sea->sprayPosition[2] : 0.0f, sea ? sea->offset[0] : 0.0f, sea ? sea->offset[1] : 0.0f, sea ? sea->offset[2] : 0.0f);
+    CHECK(living[0] > 100 && living[1] > 100 && ahead == living[1] && lowest > -1.5f && highest < 3.0f && opaque <= 62,
+        "mend spray: particles at the bow from the frame 0 (%u, %u)", living[0], living[1]);
+    CutscenePlayer_Close(&player);
+}
+
 // The cutscenes of the fight with Chai (CHAIAUTH of scene/03/mend): the program plays the slots 0 to 10 in the fight
 // before them, filled with the files of M0W0, not with those of the ending that it loads in the same slots later. That
 // of the slot 5 moves the MAP models 78.5 m away, which isn't carried to them (Ryo was inside a container in seqdata0.bin).
@@ -691,6 +761,7 @@ static void CheckSlotFiles(const TestContext* context) {
         CutscenePlayer_Close(&player);
     }
     CheckSmoke(path, &program);
+    CheckSpray(path, &program);
     SD_FreeData(&program);
     MAPINFO_Free(&file);
 }
