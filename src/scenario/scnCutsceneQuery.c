@@ -30,6 +30,41 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
     }
 }
 
+bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]) {
+    // The program loads the textures before the cutscene (the ending of scene/03/mend), so a move draws it too
+    bool drawn = false;
+    place[0] = -256.0f;
+    place[1] = 0.0f;
+    for (uint32_t i = 0; i < cutscene->poemCount && cutscene->poems[i].frame <= frame; i++) {
+        const SCNCutscene_Poem* poem = &cutscene->poems[i];
+        if (poem->operation == 0) {
+            place[0] = -256.0f;
+            place[1] = 0.0f;
+        }
+        else if (poem->operation == 2)
+            drawn = false;
+        else if (poem->operation == 3) {
+            place[0] = poem->x;
+            place[1] = poem->y;
+        }
+        drawn |= poem->operation == 1 || poem->operation == 3;
+    }
+    return drawn;
+}
+
+int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const char** name) {
+    const SCNCutscene_Bank* stream = NULL;
+    for (uint32_t i = 0; i < cutscene->bankCount && cutscene->banks[i].frame <= frame; i++) {
+        if (cutscene->banks[i].slot == SCNCUTSCENE_STREAM_SLOT)
+            stream = &cutscene->banks[i];
+    }
+    if (stream == NULL)
+        return -1;
+    if (name != NULL)
+        *name = stream->name;
+    return (int32_t)(frame - stream->frame + stream->before);
+}
+
 bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]) {
     const SCNCutscene_Screen* screen = NULL;
     for (uint32_t i = 0; i < cutscene->screenCount && cutscene->screens[i].frame <= frame; i++)

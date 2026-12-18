@@ -337,7 +337,7 @@ id	handler	arguments	name	description	character
 14F	0x0C1670AA	1			
 150	0x0C0EA852	2			
 151	0x0C1670B2	4			yes
-152	0x0C163E0C	3			
+152	0x0C163E0C	3	Poem	The poem of the letter in Japanese over the screen at the end of the game, by the operation of argument 0: 0 puts it at (-256, 0); 1 loads the 3 textures of sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); 2 frees them; 3 moves it to (argument 1, argument 2), the right edge of the first texture and the middle of the textures in the pixels of the screen (scene/03/mend moves it 1 pixel per frame)
 153	0x0C1579AE	1			
 154	0x0C158DF8				
 155	0x0C158DFC				

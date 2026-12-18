@@ -387,7 +387,8 @@ void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint
         path[1] = 1;
     CharacterCall(c, memory, call, false, answer);
     MapCall(c, INT32_MIN, call, memory, answer);
-    CutsceneCarry_Call(c, call, memory);
+    // The frames of a cutscene played before pass for the threads started before it
+    answer->frames = CutsceneCarry_Call(c, call, memory);
     // The cutscenes played before end at once: their loops (while Cutscene(-1) returns 1) don't fork at every frame
     if (call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF)
         *answer = (VM_Answer) { .known = true, .value = 0 };
@@ -536,6 +537,19 @@ static void AddDisplay(Context* c, const SCNCutscene_Display* display) {
 static void AddShake(Context* c, const SCNCutscene_Shake* shake) {
     SCNCutscene* cutscene = c->cutscene;
     c->ok &= GROWARRAY_PUSH(cutscene->shakes, cutscene->shakeCount, 8, *shake);
+}
+
+// A call of the poem of the ending (Poem) with its arguments known
+static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
+    if (!VM_Known(call, 0) || call->values[0] > 3 || (call->values[0] == 3 && (!VM_Known(call, 1) || !VM_Known(call, 2))))
+        return;
+    SCNCutscene_Poem poem = { frame, call->address, call->values[0], 0.0f, 0.0f };
+    if (poem.operation == 3) {
+        poem.x = Bytes_FloatFromBits(call->values[1]);
+        poem.y = Bytes_FloatFromBits(call->values[2]);
+    }
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->poems, cutscene->poemCount, 16, poem);
 }
 
 // A call that fades the screen (Fade) with its arguments known, or that asks whether the last fade is going (-1)
@@ -1299,6 +1313,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     }
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);
+        break;
+    case SCNGAME_POEM:
+        PoemCall(c, frame, call);
         break;
     case SCNGAME_FLOAT_MATH:
         // A random float from 0 to the maximum, from the generator of the game (its state in the game isn't known)

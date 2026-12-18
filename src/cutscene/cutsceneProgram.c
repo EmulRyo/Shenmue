@@ -62,6 +62,33 @@ static uint32_t* CutsceneFrames(const char* mapinfoPath, const MAPINFO_File* map
     return frames;
 }
 
+// The frames of the AUTH files of all the loads of the program (data, NULL for none), 0 for the others, given to the
+// chain (SCNCutscene_ChainLoads). NULL on memory error
+static uint32_t* LoadFrames(const char* mapinfoPath, const SD_Data* data, SCNCutscene_Chain* chain) {
+    uint32_t count = data != NULL ? data->count : 0;
+    uint32_t* frames = calloc(count + 1, sizeof(uint32_t));
+    for (uint32_t i = 0; frames != NULL && i < count; i++) {
+        const SD_Reference* reference = &data->references[i];
+        if (reference->kind != SD_SEQUENCE)
+            continue;
+        // The same file loaded again
+        for (uint32_t j = 0; j < i && frames[i] == 0; j++) {
+            if (frames[j] != 0 && strcmp(data->references[j].name, reference->name) == 0 &&
+                strcmp(data->references[j].folder, reference->folder) == 0)
+                frames[i] = frames[j];
+        }
+        AUTH_Sequence sequence;
+        char package[SD_NAME_SIZE];
+        if (frames[i] == 0 && CutscenePlayer_LoadMapSequence(mapinfoPath, reference, &sequence, package)) {
+            frames[i] = sequence.duration;
+            AUTH_Free(&sequence);
+        }
+    }
+    if (frames != NULL && chain != NULL)
+        SCNCutscene_ChainLoads(chain, count > 0 ? data->references : NULL, frames, count);
+    return frames;
+}
+
 // What a cutscene tells of the game: Ryo where it starts, its characters, which it moves, and their motions. characters
 // and motions: room for the characters and for the commands of the sequence
 static void SequenceScene(const AUTH_Sequence* sequence, uint32_t* characters, SCNCutscene_MotionCommand* motions,
@@ -111,7 +138,8 @@ int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count)
         // One chain for all, which keeps the runs of the cutscenes played before each one
         SCNCutscene_Chain* chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, hasSetup ? &setup : NULL, frames,
             files, slotCount) : NULL;
-        ok = frames != NULL && chain != NULL;
+        uint32_t* loadFrames = LoadFrames(mapinfoPath, read ? &data : NULL, chain);
+        ok = frames != NULL && chain != NULL && loadFrames != NULL;
         for (uint32_t i = 0; ok && i < slotCount; i++) {
             AUTH_Sequence sequence;
             const SD_Reference* file;
@@ -137,6 +165,7 @@ int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count)
             AUTH_Free(&sequence);
         }
         SCNCutscene_FreeChain(chain);
+        free(loadFrames);
         free(frames);
         free(files);
         if (hasSetup)
@@ -192,11 +221,13 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         const SD_Reference** files = calloc(slotCount + 1, sizeof(SD_Reference*));
         uint32_t* frames = files != NULL ? CutsceneFrames(player->mapinfoPath, &mapinfo, read ? &data : NULL, slotCount, files) : NULL;
         scene.chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, scene.map, frames, files, slotCount) : NULL;
+        uint32_t* loadFrames = LoadFrames(player->mapinfoPath, read ? &data : NULL, scene.chain);
         scene.next = true;
         scene.folder = file != NULL ? file->folder : NULL;
         ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene,
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
         SCNCutscene_FreeChain(scene.chain);
+        free(loadFrames);
         free(frames);
         free(files);
         if (read)

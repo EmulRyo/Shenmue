@@ -115,6 +115,13 @@ typedef struct {
     int32_t     shape;          // Of the last BodyHand, -1 if none
 } CarryHand;
 
+// The frames of the file that the path loaded in a slot, other than the one of the chain
+#define CARRY_OTHERS    16
+typedef struct {
+    uint32_t    slot;           // Plus 1, 0 for a free entry
+    uint32_t    frames;
+} CarryOther;
+
 typedef struct {
     uint32_t    marker;
     int32_t     previous;       // The last cutscene played, -1 if none
@@ -129,6 +136,7 @@ typedef struct {
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     uint32_t    otherFiles[CARRY_SLOTS / 32]; // Bit s: the path has loaded in the slot s another file than the one of the
                                         // chain
+    CarryOther  others[CARRY_OTHERS];   // The frames of those other files, if the chain knows them
 } Carry;
 
 _Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
@@ -176,7 +184,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
 
 // scnCutsceneCarry.c
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry);
-void CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);
+// A call of the path (without time) that changes what is carried to the cutscene. Returns the frames that pass during
+// it (a cutscene played before, run by the chain)
+uint32_t CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);
 void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32_t skipTo);
 
 // scnCutscene.c

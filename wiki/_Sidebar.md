@@ -44,5 +44,6 @@
 - [GZ](GZ)
 - [DDS](DDS)
 
-**Fonts**
+**Fonts and texts**
 - [FON](FON)
+- [SUB](SUB)

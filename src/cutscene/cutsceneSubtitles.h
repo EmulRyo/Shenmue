@@ -9,11 +9,13 @@
 // Subtitles of a cutscene, as the game draws them: the text of the lip-sync record of the voice that is heard, with the
 // fonts of the game (misc/dc_kana.fon, and misc/dc_kanji.fon for the Japanese texts), in two lines of up to 46 columns
 // centred at the bottom of its 640x480 screen. The text is white, with a soft border, blue for Ryo and brown for the
-// others
+// others. The subtitles that only the PC version has (the voice that reads the poem of the ending, cutscenePoem.h) are
+// drawn the same way, in their lines
 
 #define CUTSCENESUBTITLES_LINES     2
-#define CUTSCENESUBTITLES_COLUMNS   46
-#define CUTSCENESUBTITLES_WIDTH     608     // Pixels of the image of the text, drawn twice as high on the screen
+#define CUTSCENESUBTITLES_COLUMNS   56      // 46 in the game; the lines of the PC version have up to 53
+#define CUTSCENESUBTITLES_WIDTH     738     // Pixels of the image of the text, drawn twice as high on the screen (608 in
+                                            // the game, for 46 columns)
 #define CUTSCENESUBTITLES_HEIGHT    38
 
 // The characters of a text in its lines: each column has a single-byte code, or the first one of two has a JIS X 0208 code
@@ -40,6 +42,8 @@ struct CutscenePlayer;
 
 // Lays out a text in EUC-JP, with its line breaks (the character A1F5)
 void CutsceneSubtitles_LayOut(const char* text, CutsceneSubtitles_Layout* layout);
+// The same, only at its line breaks if not wrap (a text of the PC version, broken for its font)
+void CutsceneSubtitles_LayOutLines(const char* text, bool wrap, CutsceneSubtitles_Layout* layout);
 // The image of a text as the game makes it: pixels in ARGB4444, CUTSCENESUBTITLES_WIDTH x CUTSCENESUBTITLES_HEIGHT.
 // kanji: without data if it isn't known
 void CutsceneSubtitles_Render(const CutsceneSubtitles_Layout* layout, const FON_Font* kana, const FON_Font* kanji, bool ryo,

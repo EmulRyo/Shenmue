@@ -20,6 +20,7 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->faceCount = 0;
     cutscene->handCount = 0;
     cutscene->shakeCount = 0;
+    cutscene->poemCount = 0;
     cutscene->scaleCount = 0;
     cutscene->objectMotionCount = 0;
     cutscene->playMotionCount = 0;
@@ -394,6 +395,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->faces);
     free(cutscene->hands);
     free(cutscene->shakes);
+    free(cutscene->poems);
     free(cutscene->scales);
     free(cutscene->objectMotions);
     free(cutscene->playMotions);

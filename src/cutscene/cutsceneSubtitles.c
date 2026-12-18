@@ -36,7 +36,12 @@ static const uint8_t g_kernel[KERNEL_HEIGHT][KERNEL_WIDTH] = {
 };
 
 void CutsceneSubtitles_LayOut(const char* text, CutsceneSubtitles_Layout* layout) {
+    CutsceneSubtitles_LayOutLines(text, true, layout);
+}
+
+void CutsceneSubtitles_LayOutLines(const char* text, bool wrap, CutsceneSubtitles_Layout* layout) {
     memset(layout, 0, sizeof(*layout));
+    uint32_t wrapColumn = wrap ? WRAP_COLUMN : CUTSCENESUBTITLES_COLUMNS - 2;
     uint32_t line = 0, column = 0;
     for (const uint8_t* c = (const uint8_t*)text; *c != 0 && line < CUTSCENESUBTITLES_LINES;) {
         bool wide = c[0] >= 0xA1 && c[1] >= 0xA1;
@@ -50,7 +55,7 @@ void CutsceneSubtitles_LayOut(const char* text, CutsceneSubtitles_Layout* layout
             }
             continue;
         }
-        if (column > WRAP_COLUMN || (wide && column == WRAP_COLUMN)) {
+        if (column > wrapColumn || (wide && column == wrapColumn)) {
             line++;
             column = 0;
             if (line == CUTSCENESUBTITLES_LINES)
@@ -147,7 +152,11 @@ const char* CutsceneSubtitles_At(const CutscenePlayer* player, float time, bool*
         memcpy(id, &idValue, 4);
         *ryo = IsRyo(idValue != 0 && memcmp(id, "null", 4) != 0 ? id : voice->speaker);
     }
-    return time < end ? text : NULL;
+    if (time < end)
+        return text;
+    // Else the voice that reads the poem of the ending, in the streamed music
+    *ryo = false;
+    return CutscenePoem_Line(player, (uint32_t)(time * AUTH_FRAME_RATE));
 }
 
 static void LoadFonts(CutscenePlayer* player) {
@@ -169,7 +178,7 @@ static void LoadFonts(CutscenePlayer* player) {
 }
 
 // The image of the text with each pixel repeated, so that it is scaled down to the view with even pixels
-static bool UpdateImage(CutsceneSubtitles* subtitles, const char* text, bool ryo, int scaleX, int scaleY) {
+static bool UpdateImage(CutsceneSubtitles* subtitles, const char* text, bool wrap, bool ryo, int scaleX, int scaleY) {
     if (subtitles->texture.id != 0 && subtitles->text == text && subtitles->ryo == ryo && subtitles->scaleX == scaleX &&
         subtitles->scaleY == scaleY)
         return true;
@@ -177,7 +186,7 @@ static bool UpdateImage(CutsceneSubtitles* subtitles, const char* text, bool ryo
         UnloadTexture(subtitles->texture);
     subtitles->texture = (Texture) { 0 };
     static uint16_t pixels[CUTSCENESUBTITLES_WIDTH * CUTSCENESUBTITLES_HEIGHT];
-    CutsceneSubtitles_LayOut(text, &subtitles->layout);
+    CutsceneSubtitles_LayOutLines(text, wrap, &subtitles->layout);
     CutsceneSubtitles_Render(&subtitles->layout, &subtitles->kana, &subtitles->kanji, ryo, pixels);
     int width = CUTSCENESUBTITLES_WIDTH * scaleX, height = CUTSCENESUBTITLES_HEIGHT * scaleY;
     Color* colors = malloc((size_t)width * height * sizeof(Color));
@@ -206,6 +215,7 @@ static bool UpdateImage(CutsceneSubtitles* subtitles, const char* text, bool ryo
 #define SMALLEST    0.6f    // Of the size of the game
 
 void CutsceneSubtitles_Draw(CutscenePlayer* player, float time, Rectangle view, float left, float right) {
+    CutscenePoem_LoadLines(player);
     bool ryo = false;
     const char* text = CutsceneSubtitles_At(player, time, &ryo);
     if (text == NULL || view.width <= 0.0f || view.height <= 0.0f)
@@ -213,7 +223,9 @@ void CutsceneSubtitles_Draw(CutscenePlayer* player, float time, Rectangle view, 
     LoadFonts(player);
     CutsceneSubtitles* subtitles = &player->subtitles;
     float scale = fminf(view.width / SCREEN_WIDTH, view.height / SCREEN_HEIGHT);
-    if (subtitles->kana.data == NULL || !UpdateImage(subtitles, text, ryo, (int)ceilf(scale), (int)ceilf(scale * 2.0f)))
+    // The texts of the PC version are broken for its font, at most 53 columns
+    bool wrap = !CutscenePoem_IsLine(&player->poem, text);
+    if (subtitles->kana.data == NULL || !UpdateImage(subtitles, text, wrap, ryo, (int)ceilf(scale), (int)ceilf(scale * 2.0f)))
         return;
     const CutsceneSubtitles_Layout* layout = &subtitles->layout;
     uint32_t longest = layout->lengths[0] > layout->lengths[1] ? layout->lengths[0] : layout->lengths[1];

@@ -84,6 +84,7 @@
                                             // an AFS; (0, 6, name); (1, 0, ?, AFS)
 #define SCNGAME_SEQUENCE            0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of
                                             // cutscenes
+#define SCNGAME_POEM                0x152   // (operation, ...): the poem of the ending over the screen (scnCutscene.h)
 #define SCNGAME_STREAM              0x15C   // (name, 0): plays a streamed music clip
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists

@@ -18,6 +18,7 @@
 #include "core/path.h"
 #include "core/text.h"
 #include "cutscene/cutsceneSounds.h"
+#include "cutscene/cutscenePoem.h"
 #include "cutscene/cutsceneSubtitles.h"
 #include "formats/animation/auth.h"
 #include "formats/animation/hmot.h"
@@ -238,6 +239,7 @@ typedef struct CutscenePlayer {
     Matrix*         detached;
     bool*           detachedKnown;
     CutsceneSubtitles subtitles; // The last one drawn
+    CutscenePoem    poem;       // The textures of the poem of the ending
     // The particles of the emitters of the program (ParticleSpray, 0x114), moved from the frame 0 to their frame with the
     // state of the map at each frame (CutscenePlayer_Particles)
     Particles       particles;

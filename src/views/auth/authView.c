@@ -1244,7 +1244,10 @@ static void DrawScene(Rectangle area, Font font, float fontSize) {
     if (particles != NULL)
         ParticlesRender_Draw(particles, particleState, camera);
     FreeCamera_End3D();
-    // The color the program puts over the screen (Fade), seen with the camera of the cutscene
+    // The poem that the program of the ending moves over the screen, and the color it puts over it (Fade), seen with
+    // the camera of the cutscene
+    if (g_options.cutsceneCamera)
+        CutscenePoem_Draw(&g_auth.player, ProgramFrame(), view);
     uint8_t color[4];
     if (g_options.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
         DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });

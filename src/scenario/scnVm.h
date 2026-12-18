@@ -74,6 +74,9 @@ typedef struct {
     uint32_t    size;                           // Up to VM_ANSWER_BYTES
     uint8_t     bytes[VM_ANSWER_BYTES];
     uint16_t    knownBytes;                     // Bit i: bytes[i] is known (the others are written unknown)
+    uint32_t    frames;                         // In a run without time: frames of the game that the call lets pass
+                                                // (a cutscene played to its end), during which the threads started
+                                                // before by the path go on (VM_RunTimed)
 } VM_Answer;
 
 typedef struct {
@@ -142,7 +145,9 @@ bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t
 // others 1 frame. The threads started with StartThread run from the frame they are started, after those started before
 // them, and KillThread ends them. A run from the call (not rewound) starts with it the threads that the path of the
 // snapshot started since its last wait or its last call that plays a cutscene (Cutscene with a slot), and KillThread
-// with the answer of their StartThread (the address of the call with the high bit) ends them. The values aren't
+// with the answer of their StartThread (the address of the call with the high bit) ends them. The threads started by
+// the function that called the one of the call, still running, go on too: from their start, run first without their
+// calls to the environment for the frames that the path let pass since (VM_Answer.frames). The values aren't
 // forked: a conditional branch on an unknown result goes the way of 0 (the loops that wait for something of the game
 // end, the blocks of an unknown condition are skipped). A thread that doesn't wait within VM_TIMED_STEPS instructions
 // is stopped

@@ -24,6 +24,7 @@ typedef struct {
     Value       arguments[VM_MAX_ARGUMENTS];
     uint32_t    handle;     // Answered by StartThread (VM_THREAD_HANDLE)
     uint32_t    fp;         // Of the function that started it
+    uint32_t    frames;     // Let pass since by the calls of the path (VM_Answer.frames)
 } Started;
 
 static const Value g_unknown = { 0, false };
@@ -82,6 +83,7 @@ typedef struct {
     uint32_t    frame;
     uint32_t    start;          // Address of the call of the snapshot
     bool        started;
+    bool        ahead;          // A thread is run for the frames before the frame 0: its calls aren't told
     uint8_t*    variables;      // Shared by the threads
     uint8_t*    game;           // Memory of the game, shared by the threads
 } Timeline;
@@ -733,6 +735,8 @@ static Value Answer(Machine* machine, State* state, const VM_Call* call) {
     uint32_t size = answer.size < VM_ANSWER_BYTES ? answer.size : VM_ANSWER_BYTES;
     for (uint32_t i = 0; i < size; i++)
         WriteByte(machine, state, answer.address + i, answer.bytes[i], (answer.knownBytes >> i) & 1);
+    for (uint32_t i = 0; i < state->livingCount; i++)
+        state->living[i].frames += answer.frames;
     return answer.known ? Known(answer.value) : g_unknown;
 }
 
@@ -790,7 +794,7 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
         return Known(running);
     }
     const VM_TimedEnvironment* environment = timeline->environment;
-    if (environment == NULL || environment->call == NULL)
+    if (environment == NULL || environment->call == NULL || timeline->ahead)
         return g_unknown;
     VM_Answer answer;
     memset(&answer, 0, sizeof(answer));
@@ -1360,6 +1364,25 @@ static void RunTimedThread(Machine* machine, uint32_t index, VM_TimedResult* res
     }
 }
 
+// Runs a thread for the frames before the frame 0, without telling its calls to the environment; the threads that it
+// starts go on from the frame 0
+static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, VM_TimedResult* result) {
+    Timeline* timeline = machine->timeline;
+    State* thread = timeline->threads[index];
+    uint32_t count = timeline->count;
+    timeline->ahead = true;
+    for (uint32_t frame = 0; frame < frames && machine->ok && thread->status != THREAD_ENDED; frame++) {
+        timeline->frame = frame;
+        if (thread->wake <= frame)
+            RunTimedThread(machine, index, result);
+    }
+    timeline->ahead = false;
+    timeline->frame = 0;
+    thread->wake = thread->wake > frames ? thread->wake - frames : 0;
+    for (uint32_t t = count; t < timeline->count; t++)
+        timeline->threads[t]->wake = 0;
+}
+
 bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool rewind, uint32_t frames,
     const VM_TimedEnvironment* environment, VM_TimedResult* result) {
     memset(result, 0, sizeof(*result));
@@ -1417,7 +1440,9 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     }
     // The threads started before by the function that called the one of the call, still running (e.g. the thread of
     // scene/03/mend that moves the emitter of the smoke between the funnels of the ship): they go on during the
-    // cutscene, here from their start. Those of the functions further up (the loops of the map, its characters) aren't
+    // cutscene, from their start run for the frames that the path let pass since (e.g. the thread of the same map that
+    // moves the poem of the ending over the screen, started before the cutscene of the slot 8 and still moving it in
+    // the next three). Those of the functions further up (the loops of the map, its characters) aren't
     Value caller = Load(&machine, first, Known(snapshot->state->fp), 4);
     for (uint32_t i = 0; caller.known && i < snapshot->state->livingCount && timeline.count < VM_TIMED_THREADS; i++) {
         const Started* started = &snapshot->state->living[i];
@@ -1431,7 +1456,9 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
             break;
         thread->wake = 0;
         timeline.handles[timeline.count] = started->handle;
-        timeline.threads[timeline.count++] = thread;
+        uint32_t index = timeline.count++;
+        timeline.threads[index] = thread;
+        RunAhead(&machine, index, started->frames, result);
     }
     for (uint32_t frame = 0; frame < frames && machine.ok; frame++) {
         timeline.frame = frame;

@@ -111,6 +111,12 @@
 //                 program of scene/01/op00 fades to black in 80 frames after the end of its cutscene 24, and its thread
 //                 fades in from black in the first 80 frames of the cutscene 26. The run goes on after the end of the
 //                 cutscene until the next cutscene is played, so the fades after it are kept
+//   Poem          (0x152): (operation, ...) the poem of the letter in Japanese over the screen, at the end of the game
+//                 (0x0C163E0C of 1ST_READ.BIN): (0) puts it at -256, 0 (0x0C17FBF4); (1) loads the 3 textures of
+//                 sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); (2) frees them; (3, x, y) moves it.
+//                 x is the right edge of the first texture (ED_C01, 512 x 512), the second one (ED_C02) is at its left
+//                 and the third (ED_C03, 128 x 128) at the left of that, 42 pixels higher; y is their middle, in the
+//                 640 x 480 pixels of the screen
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
@@ -376,6 +382,15 @@ typedef struct {
     float       damping;    // Factor applied to them every frame (0 or less: stops the shake)
 } SCNCutscene_Shake;
 
+// A call of the poem of the ending (Poem), with its arguments known
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    operation;  // 0 to 3
+    float       x;          // Of the operation 3
+    float       y;
+} SCNCutscene_Poem;
+
 // A call that fades the screen (Fade), with its arguments known
 typedef struct {
     uint32_t    frame;      // Can be after the end of the cutscene, before the next one is played
@@ -486,6 +501,8 @@ typedef struct {
     SCNCutscene_Hand*   hands;      // In the order of the calls, those with all their arguments known
     uint32_t            shakeCount;
     SCNCutscene_Shake*  shakes;     // In the order of the calls
+    uint32_t            poemCount;
+    SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
     SCNCutscene_Scale*  scales;     // In the order of the calls
     uint32_t            objectMotionCount;
@@ -579,6 +596,10 @@ void SCNCutscene_Free(SCNCutscene* cutscene);
 // characters). NULL on memory error
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
     const SD_Reference* const* files, uint32_t slotCount);
+// The loads of AUTH files of the program (SD_SEQUENCE, of all its slots) and their frames (0 if not known), for the
+// frames of a cutscene played after the path loads in its slot another file than the one of the chain (e.g. the ending
+// of scene/03/MEND, whose slots 0 to 4 have the files of the fight before). Used until the chain is freed
+void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads, const uint32_t* frames, uint32_t count);
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain);
 // The program moves nodes of the character
 bool SCNCutscene_MovesCharacter(const SCNCutscene* cutscene, uint32_t character);
@@ -606,6 +627,12 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
 // The move of the view by the shake of the camera at a frame (included), in the space of the camera (x, y). Returns
 // false if the camera doesn't shake at that frame
 bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]);
+// The place of the poem of the ending at a frame (included): the right edge of its first texture and the middle of the
+// textures, in the pixels of the screen. Returns false if it isn't drawn (not loaded, or freed)
+bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);
+// The frames since the program started the streamed music clip that plays at a frame (included), from before the
+// cutscene (StreamMusic, carried), and its name (e.g. "END"). -1 if none plays
+int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const char** name);
 // The color over the screen at a frame (included) by the fades of the screen up to it (alpha, red, green, blue), also
 // after the end of the cutscene. Returns false if it is clear (no fade, or an alpha of 0)
 bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]);

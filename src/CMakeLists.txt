@@ -54,6 +54,8 @@ set(SRC_CORE
 
     src/formats/font/fon.c
     src/formats/font/fon.h
+    src/formats/font/sub.c
+    src/formats/font/sub.h
 
     src/formats/map/cycleman.c
     src/formats/map/cycleman.h
@@ -162,6 +164,8 @@ set(SRC_ENGINE
     src/cutscene/cutsceneMusic.h
     src/cutscene/cutscenePlayer.c
     src/cutscene/cutscenePlayer.h
+    src/cutscene/cutscenePoem.c
+    src/cutscene/cutscenePoem.h
     src/cutscene/cutscenePose.c
     src/cutscene/cutsceneProgram.c
     src/cutscene/cutsceneSounds.c

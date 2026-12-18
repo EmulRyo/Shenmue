@@ -33,6 +33,7 @@ This wiki describes the file formats of Shenmue, with their fields and sizes.
 | [GZ](GZ)           | `.gz`         | `1F 8B 08`       | Texture           | Gzipped SPR file                             |
 | [DDS](DDS)         | `.dds` (`.png`, `.tga`) | `DDS ` / — | Texture       | DirectDraw Surface texture of the PC version (BC1, BC3, cube maps), also without header |
 | [FON](FON)         | `.fon`        | —                | Font              | Bitmap font: kana and ASCII, or JIS X 0208 kanji |
+| [SUB](SUB)         | `.sub`        | —                | Text              | Subtitles and texts of a language of the PC version, by key |
 
 ## How the formats are nested
 
@@ -58,6 +59,7 @@ TAD/TAC
  ├─ SND
  ├─ FON (misc/*.fon)
  ├─ DDS (tex/assets/*: .dds, .png, .tga; .png without header in modeloverride)
+ ├─ SUB (tex/assets/subs/*.sub)
  └─ ...
 ```
 
