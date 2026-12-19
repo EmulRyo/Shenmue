@@ -373,13 +373,15 @@ typedef struct {
     uint8_t     clear;                          // The flag of the clear color: as back
     uint8_t     clearFlag;                      // Its value, if set
     uint32_t    backColors[4];                  // ARGB: 0 and 1 at the top, 2 and 3 at the bottom
+    int32_t     scrollAngles[2];                // Added to those of the camera, 0x10000 per turn: from the horizon
+                                                // (0x0B4, 4: instead of the SCOF chunk) and around the vertical axis (5)
     uint32_t    clearColor;                     // RGB, the color the screen is cleared with when clearFlag is 1
     uint8_t     clearColorSet;                  // SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
     // Fog
     uint8_t     fog;                            // The values: SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
     uint8_t     fogEnabled;                     // SCNMAP_UNSET, SCNMAP_SET, SCNMAP_VARIES
     uint8_t     fogOn;                          // Its value, if set
-    uint8_t     pad;
+    uint8_t     scrollAnglesSet;                // Bit n: scrollAngles[n] set by the program
     float       fogValues[3];                   // Near, far, density
     uint32_t    fogColor;
     // Weather module
@@ -393,7 +395,9 @@ typedef struct {
     uint8_t     airLight;                       // 0x175, 25 (or 20 and 21 with its bits): whether the module sets the ambient
     uint8_t     airLightOn;                     // light and the light 0, SCNMAP_UNSET (as at the start of the map),
                                                 // SCNMAP_SET or SCNMAP_VARIES; its value, if set
-    uint8_t     pad2;
+    uint8_t     airBack;                        // The same with 0x175, 24 for the colors of the background of the sky
+    uint8_t     airBackOn;
+    uint8_t     airStopped;                     // The module is stopped (0x175, 2), until it starts again (1)
     uint8_t     particlesRemoved;             // Bit p: the layers of the particles p removed (0x179, 3 / 12 / 21)
     uint8_t     colorSet;                       // Bit p: the color of the particles p set (7 / 16 / 25)
     uint8_t     sizeSet;                        // Bit p: the size set (9 / 18 / 27)

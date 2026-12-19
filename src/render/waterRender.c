@@ -95,21 +95,24 @@ static void DrawTiles(const SCNDisplay_Water* water, const WaterWaves_Grid* grid
     }
 }
 
-void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid, float frame) {
+void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid, float frame,
+    const Fog_Settings* fog) {
     if (!water->present || render->texture.id == 0 || !(water->scale > 0.0f))
         return;
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
+    Fog_Begin(fog, false);
     rlSetTexture(render->texture.id);
     DrawTiles(water, grid, frame, false);
     rlSetTexture(0);
-    rlDrawRenderBatchActive();
+    Fog_End();
     // The offset colors added over the texture, as the shine of the light
     if (grid->hasOffset) {
         BeginBlendMode(BLEND_ADDITIVE);
+        Fog_Begin(fog, true);
         DrawTiles(water, grid, frame, true);
-        rlDrawRenderBatchActive();
+        Fog_End();
         EndBlendMode();
     }
     rlEnableDepthMask();
@@ -117,7 +120,7 @@ void WaterRender_Draw(const WaterRender* render, const SCNDisplay_Water* water, 
 }
 
 void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
-    const uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS], float updates) {
+    const uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS], float updates, const Fog_Settings* fog) {
     const int last = SCNMAP_FOAM_POINTS - 1;
     float side = last * water->scale, half = side * 0.5f;
     if (render->texture.id == 0 || !(side > 0.0f))
@@ -127,6 +130,7 @@ void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* wat
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ALPHA);
+    Fog_Begin(fog, false);
     rlSetTexture(render->texture.id);
     // Two layers (0x0C18C20C): 0.001 then 0.002 above the water, the first shifted along U by 2 every update, the
     // second along V by 4
@@ -153,14 +157,14 @@ void WaterRender_DrawFoam(const WaterRender* render, const SCNDisplay_Water* wat
         }
     }
     rlSetTexture(0);
-    rlDrawRenderBatchActive();
+    Fog_End();
     EndBlendMode();
     rlEnableDepthMask();
     rlEnableBackfaceCulling();
 }
 
 void WaterRender_DrawWake(const WaterRender* render, const SCNDisplay_Water* water, const WaterWaves_Grid* grid,
-    const uint8_t* alpha, uint32_t layers, float frame) {
+    const uint8_t* alpha, uint32_t layers, float frame, const Fog_Settings* fog) {
     const int last = WATERWAVES_SIDE - 1;
     // 0x0C18C4E8: the layers 0 to the tiles before the first along Z, 3 at most
     int32_t drawn = water->tiles[3] + 1;
@@ -181,6 +185,7 @@ void WaterRender_DrawWake(const WaterRender* render, const SCNDisplay_Water* wat
     rlDisableBackfaceCulling();
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ALPHA);
+    Fog_Begin(fog, false);
     rlSetTexture(render->texture.id);
     for (int32_t layer = 0; layer < drawn; layer++) {
         const uint8_t* table = alpha + (size_t)layer * WATERWAVES_SIDE * WATERWAVES_SIDE;
@@ -207,7 +212,7 @@ void WaterRender_DrawWake(const WaterRender* render, const SCNDisplay_Water* wat
         }
     }
     rlSetTexture(0);
-    rlDrawRenderBatchActive();
+    Fog_End();
     EndBlendMode();
     rlEnableDepthMask();
     rlEnableBackfaceCulling();

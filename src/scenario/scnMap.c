@@ -624,6 +624,13 @@ static void ScrollCall(SCNMap_State* state, const SCNMap_Call* call) {
             state->fadeFrames = Known(call, 3) ? (int32_t)call->values[3] : 0;
         }
         break;
+    case 4:     // (angle): shorts added to the angles of the camera (0x0C1F8DD8, where the map starts with its SCOF chunk,
+    case 5:     // and 0x0C1F8DDC), that the skies loaded later keep
+        if (Known(call, 1)) {
+            state->scrollAngles[operation - 4] = (int16_t)call->values[1];
+            state->scrollAnglesSet |= (uint8_t)(1u << (operation - 4));
+        }
+        break;
     default:
         break;
     }
@@ -1419,6 +1426,8 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         ScrollCall(state, call);
         break;
     case SCNGAME_SKY_WEATHER:
+        if (Known(call, 0) && (call->values[0] == SCNSKY_START || call->values[0] == SCNSKY_STOP))
+            state->airStopped = call->values[0] == SCNSKY_STOP;
         if (Known(call, 0) && (call->values[0] == SCNSKY_START || call->values[0] == SCNSKY_CHOOSE)) {
             EndFade(state);
             state->scroll = SCNMAP_SCROLL_WEATHER;
@@ -1431,12 +1440,21 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             // seqdata0.bin of NZOM in scene/03/mend, lit by the group of lights) or on
             state->airLight = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
             state->airLightOn = Known(call, 1) && call->values[1] != 0;
+        } else if (Known(call, 0) && call->values[0] == SCNSKY_AIR_BACK_OP) {
+            // Its colors of the background switched off (e.g. before the last cutscenes of scene/03/mend, which set others)
+            // or on
+            state->airBack = Known(call, 1) ? SCNMAP_SET : SCNMAP_VARIES;
+            state->airBackOn = Known(call, 1) && call->values[1] != 0;
         } else if (Known(call, 0) && (call->values[0] == SCNSKY_AIR_SET_OP || call->values[0] == SCNSKY_AIR_CLEAR_OP)) {
             if (!Known(call, 1))
-                state->airLight = SCNMAP_VARIES;
-            else if (call->values[1] & SCNSKY_AIR_LIGHT) {
+                state->airLight = state->airBack = SCNMAP_VARIES;
+            if (Known(call, 1) && (call->values[1] & SCNSKY_AIR_LIGHT)) {
                 state->airLight = SCNMAP_SET;
                 state->airLightOn = call->values[0] == SCNSKY_AIR_SET_OP;
+            }
+            if (Known(call, 1) && (call->values[1] & SCNSKY_AIR_BACK)) {
+                state->airBack = SCNMAP_SET;
+                state->airBackOn = call->values[0] == SCNSKY_AIR_SET_OP;
             }
         }
         break;

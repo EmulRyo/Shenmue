@@ -8,39 +8,38 @@
 #include "formats/texture/spr.h"
 #include "render/skyRender.h"
 
-// The direction of each pixel gives the point of the textures: its angle around the vertical axis (the game counts it
-// from +Z of its coordinates, -Z of the scene) in quarter turns, and its height, with the offset of the map added to the
-// angle from the horizon: v is 0 at the first row of the first texture, 5.625 degrees below the horizon, and 1 at its
-// last row, 45 degrees higher (the textures are drawn upside down), then the band goes on over 1255.5 / 480 of that,
-// repeated 9 times (the texture coordinates of its quad go to 9). The colors of the background go from the bottom one
-// at v = 0 to the top one at v = 1, the top one kept above (unlike the game, which draws them only over the first
-// texture: without it, the band or the color above show an edge). The decoded textures have their rows from the last
-// one (as OpenGL takes them), so the texture coordinate is 1 - v
+// The game draws quads on its screen of 640x480 pixels, so the angles are linear on the screen, not those of a perspective.
+// p is the pixel from the center of that screen (the width stretched to the area, as the Steam version does in 16:9), and
+// q the same one turned so that the vertical of the world is up (axis is that vertical on the screen). At the field of view
+// of 60 degrees a quarter turn is 960 pixels; scale is the one of the field of view of the camera. With the camera at the
+// angle 0, the left edge of a texture is at the left edge of the screen - 320 pixels from its center, 1/3 of the texture -
+// and the horizon, 60 pixels above its bottom, at the center. v is 0 at the first row of the first texture and 1 at its
+// last row (the textures are drawn upside down), then the band goes on over 1255.5 / 480 of that, repeated 9 times (the
+// texture coordinates of its quad go to 9). The colors of the background go from the top of the band to the bottom of the
+// first texture, or to the line 620 of the screen if it is above it: rise is how far the sky is moved down. The decoded
+// textures have their rows from the last one (as OpenGL takes them), so the texture coordinate is 1 - v
 static const char* const g_fragmentShader =
     "#version 330\n"
     "in vec2 fragTexCoord;\n"
     "uniform sampler2D texture0;\n"
     "uniform sampler2D band;\n"
     "uniform int hasBand;\n"
-    "uniform vec3 forward;\n"
-    "uniform vec3 right;\n"
-    "uniform vec3 up;\n"
-    "uniform vec2 tangents;\n"
+    "uniform vec2 axis;\n"
+    "uniform vec2 scale;\n"
+    "uniform float turn;\n"
+    "uniform float rise;\n"
     "uniform vec2 rows;\n"
     "uniform vec3 below;\n"
     "uniform vec3 above;\n"
     "uniform vec4 backTop;\n"
     "uniform vec4 backBottom;\n"
-    "uniform float offset;\n"
     "uniform float alpha;\n"
     "out vec4 finalColor;\n"
     "void main() {\n"
-    "    vec2 ndc = vec2(fragTexCoord.x * 2.0 - 1.0, 1.0 - fragTexCoord.y * 2.0);\n"
-    "    vec3 d = normalize(forward + ndc.x * tangents.x * right + ndc.y * tangents.y * up);\n"
-    "    float yaw = atan(d.x, -d.z);\n"
-    "    float pitch = asin(clamp(d.y, -1.0, 1.0));\n"
-    "    float u = 0.5 + yaw / 1.5707963;\n"
-    "    float v = 0.125 + (pitch + offset) / 0.7853982;\n"
+    "    vec2 p = vec2(fragTexCoord.x - 0.5, 0.5 - fragTexCoord.y) * vec2(640.0, 480.0);\n"
+    "    vec2 q = vec2(p.x * axis.y - p.y * axis.x, dot(p, axis));\n"
+    "    float u = 1.0 / 3.0 + turn + q.x / scale.x / 960.0;\n"
+    "    float v = (60.0 + rise + q.y / scale.y) / 480.0;\n"
     "    vec3 color = below;\n"
     "    if (v >= 0.0 && v <= 1.0)\n"
     "        color = texture(texture0, vec2(u, 1.0 - clamp(v, 0.5 / rows.x, 1.0 - 0.5 / rows.x))).rgb;\n"
@@ -48,18 +47,23 @@ static const char* const g_fragmentShader =
     "        float b = (v - 1.0) * 480.0 / 1255.5;\n"
     "        color = hasBand == 1 && b <= 1.0 ? texture(band, vec2(u, -b * 9.0)).rgb : above;\n"
     "    }\n"
-    "    vec4 back = mix(backBottom, backTop, clamp(v, 0.0, 1.0));\n"
-    "    color = mix(color, back.rgb, back.a);\n"
+    "    float top = 240.0 + (rise - 1435.5 - 240.0) * scale.y;\n"
+    "    float bottom = max(240.0 + (rise + 300.0 - 240.0) * scale.y, 620.0);\n"
+    "    float t = (bottom - (240.0 - q.y)) / (bottom - top);\n"
+    "    if (t >= 0.0 && t <= 1.0) {\n"
+    "        vec4 back = mix(backBottom, backTop, t);\n"
+    "        color = mix(color, back.rgb, back.a);\n"
+    "    }\n"
     "    finalColor = vec4(color, alpha);\n"
     "}\n";
 
 void SkyRender_Init(SkyRender* sky) {
     memset(sky, 0, sizeof(*sky));
     sky->shader = LoadShaderFromMemory(NULL, g_fragmentShader);
-    sky->forwardLoc = GetShaderLocation(sky->shader, "forward");
-    sky->rightLoc = GetShaderLocation(sky->shader, "right");
-    sky->upLoc = GetShaderLocation(sky->shader, "up");
-    sky->tangentsLoc = GetShaderLocation(sky->shader, "tangents");
+    sky->axisLoc = GetShaderLocation(sky->shader, "axis");
+    sky->scaleLoc = GetShaderLocation(sky->shader, "scale");
+    sky->turnLoc = GetShaderLocation(sky->shader, "turn");
+    sky->riseLoc = GetShaderLocation(sky->shader, "rise");
     sky->rowsLoc = GetShaderLocation(sky->shader, "rows");
     sky->belowLoc = GetShaderLocation(sky->shader, "below");
     sky->aboveLoc = GetShaderLocation(sky->shader, "above");
@@ -67,7 +71,6 @@ void SkyRender_Init(SkyRender* sky) {
     sky->backBottomLoc = GetShaderLocation(sky->shader, "backBottom");
     sky->bandLoc = GetShaderLocation(sky->shader, "band");
     sky->hasBandLoc = GetShaderLocation(sky->shader, "hasBand");
-    sky->offsetLoc = GetShaderLocation(sky->shader, "offset");
     sky->alphaLoc = GetShaderLocation(sky->shader, "alpha");
 }
 
@@ -141,24 +144,32 @@ static void ColorValues(uint32_t color, float values[4]) {
     values[3] = (color >> 24) / 255.0f;
 }
 
-void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float offset, uint32_t backTop, uint32_t backBottom,
-    float alpha, const uint32_t* clear) {
+void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float pitch, float yaw, uint32_t backTop,
+    uint32_t backBottom, float alpha, const uint32_t* clear) {
     if (sky->texture.id == 0 || sky->shader.id == 0 || area.width <= 0.0f || area.height <= 0.0f)
         return;
     Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
     Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
     Vector3 up = Vector3CrossProduct(right, forward);
-    float tangentY = tanf(camera.fovy * 0.5f * DEG2RAD);
-    float tangents[2] = { tangentY * area.width / area.height, tangentY };
+    // The vertical of the world on the screen (the game takes the roll of the camera)
+    float length = sqrtf(right.y * right.y + up.y * up.y);
+    float axis[2] = { length > 1e-6f ? right.y / length : 0.0f, length > 1e-6f ? up.y / length : 1.0f };
+    // The scales: the 60 degrees, and the vertical angle that they give in 4:3, over those of the camera in 4:3
+    float baseFovY = 2.0f * atanf(tanf(30.0f * DEG2RAD) * 0.75f) * RAD2DEG;
+    float fovX = 2.0f * atanf(tanf(camera.fovy * 0.5f * DEG2RAD) / 0.75f) * RAD2DEG;
+    float scale[2] = { 60.0f / fovX, baseFovY / camera.fovy };
+    float turn = (atan2f(forward.x, -forward.z) * RAD2DEG + yaw) / 90.0f;
+    turn -= floorf(turn);
+    float rise = (atan2f(forward.y, sqrtf(forward.x * forward.x + forward.z * forward.z)) * RAD2DEG + pitch) * 480.0f / baseFovY;
     float rows[2] = { (float)sky->texture.height, sky->band.id > 0 ? (float)sky->band.height : 1.0f };
     int hasBand = sky->band.id > 0 ? 1 : 0;
     float top[4], bottom[4];
     ColorValues(backTop, top);
     ColorValues(backBottom, bottom);
-    SetShaderValue(sky->shader, sky->forwardLoc, &forward, SHADER_UNIFORM_VEC3);
-    SetShaderValue(sky->shader, sky->rightLoc, &right, SHADER_UNIFORM_VEC3);
-    SetShaderValue(sky->shader, sky->upLoc, &up, SHADER_UNIFORM_VEC3);
-    SetShaderValue(sky->shader, sky->tangentsLoc, tangents, SHADER_UNIFORM_VEC2);
+    SetShaderValue(sky->shader, sky->axisLoc, axis, SHADER_UNIFORM_VEC2);
+    SetShaderValue(sky->shader, sky->scaleLoc, scale, SHADER_UNIFORM_VEC2);
+    SetShaderValue(sky->shader, sky->turnLoc, &turn, SHADER_UNIFORM_FLOAT);
+    SetShaderValue(sky->shader, sky->riseLoc, &rise, SHADER_UNIFORM_FLOAT);
     SetShaderValue(sky->shader, sky->rowsLoc, rows, SHADER_UNIFORM_VEC2);
     float below[4];
     if (clear != NULL)
@@ -169,8 +180,6 @@ void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float
     SetShaderValue(sky->shader, sky->backTopLoc, top, SHADER_UNIFORM_VEC4);
     SetShaderValue(sky->shader, sky->backBottomLoc, bottom, SHADER_UNIFORM_VEC4);
     SetShaderValue(sky->shader, sky->hasBandLoc, &hasBand, SHADER_UNIFORM_INT);
-    float radians = offset * DEG2RAD;
-    SetShaderValue(sky->shader, sky->offsetLoc, &radians, SHADER_UNIFORM_FLOAT);
     BeginShaderMode(sky->shader);
     if (hasBand)
         SetShaderValueTexture(sky->shader, sky->bandLoc, sky->band);

@@ -99,7 +99,7 @@ typedef struct {
 } MAPINFO_SoundBank;
 
 // A set of the FOG chunk (its FOG chunk), which the game applies with the function 0x128 (FogSet): the fog goes linearly
-// with the logarithm of the depth from nearDistance to farDistance, times density, at most 1
+// with the logarithm of the depth from nearDistance to farDistance, times density (render/fog.h)
 typedef struct {
     bool        present;
     float       nearDistance;

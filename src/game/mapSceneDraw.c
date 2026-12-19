@@ -4,6 +4,7 @@
 #include "core/file.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
+#include "core/text.h"
 #include "game/lineWalk.h"
 #include "game/mapDate.h"
 #include "game/mapScene.h"
@@ -120,19 +121,19 @@ static void DrawWater(MapScene* scene, float frame, const MapScene_Changes* chan
             continue;
         static WaterWaves_Grid s_grid;
         ComputeWaves(w, &waters[w], content, (int32_t)floorf(frame), ambient, &s_grid);
-        WaterRender_Draw(&g_waterRenders[w], &waters[w], &s_grid, frame);
+        WaterRender_Draw(&g_waterRenders[w], &waters[w], &s_grid, frame, &scene->fog);
         // The foam started by the program (e.g. where Chai falls into the sea of scene/03/mend)
         uint8_t alpha[SCNMAP_FOAM_POINTS * SCNMAP_FOAM_POINTS];
         if (SCNMap_FoamAlpha(&waters[w], (int32_t)frame, alpha) &&
             WaterRender_Load(&g_foamRenders[w], TextFormat("%s/%s", content, waters[w].foam)))
             WaterRender_DrawFoam(&g_foamRenders[w], &waters[w], &s_grid, alpha,
-                waters[w].foamFrame == INT32_MIN ? frame : frame - (float)waters[w].foamFrame + 1.0f);
+                waters[w].foamFrame == INT32_MIN ? frame : frame - (float)waters[w].foamFrame + 1.0f, &scene->fog);
         // The wake behind a ship (e.g. the one that leaves the harbor in the ending of scene/03/mend), once the alpha
         // of its points is loaded
         if (waters[w].wake[0] != '\0' && waters[w].wakeAlpha[0] != '\0' && WakeAlpha(w, content, &waters[w]) &&
             WaterRender_Load(&g_wakeRenders[w], TextFormat("%s/%s", content, waters[w].wake)))
             WaterRender_DrawWake(&g_wakeRenders[w], &waters[w], &s_grid, g_wakeAlpha[w].alpha, g_wakeAlpha[w].layers,
-                frame);
+                frame, &scene->fog);
     }
 }
 
@@ -165,13 +166,20 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     SCNSky_Air air = { 0 };
     bool hasAir = scene->options->sky && MapSceneDate_Air(scene, &air);
     MAPINFO_Fog source = { 0 };
-    MT5Render_Fog fog = { 0 };
+    Fog_Settings fog = { 0 };
     bool hasFog = changes != NULL && changes->fog != NULL ? changes->fog->present : MapSceneDate_Fog(scene, &source);
     if (changes != NULL && changes->fog != NULL)
         source = *changes->fog;
     if (scene->options->sky && hasFog)
-        fog = (MT5Render_Fog) { true, source.nearDistance, source.farDistance, source.density, { ((source.color >> 16) & 0xFF) / 255.0f,
+        fog = (Fog_Settings) { true, source.nearDistance, source.farDistance, source.density, { ((source.color >> 16) & 0xFF) / 255.0f,
             ((source.color >> 8) & 0xFF) / 255.0f, (source.color & 0xFF) / 255.0f } };
+    // The Steam version replaces this fog of MFSY (0x14026CF70)
+    if (fog.on && fog.nearDistance == 40.0f && fog.farDistance == 60.0f && scene->filename != NULL &&
+        Text_EqualsIgnoreCase(GetFileName(GetDirectoryPath(scene->filename)), "mfsy")) {
+        fog.nearDistance = 20.25f;
+        fog.farDistance = 200.0f;
+        fog.scale = 800.0f;
+    }
     MT5Render_SetFog(&scene->render, &fog);
     scene->fog = fog;
     // The characters lit by the lights of the other view, by the weather module (its ambient light and the intensity of
@@ -354,12 +362,12 @@ const char* MapScene_Path(MapScene* scene) {
 void MapScene_DrawMap(MapScene* scene, Camera3D camera, const MapScene_Changes* changes) {
     if (scene == NULL)
         return;
-    scene->fog = (MT5Render_Fog) { 0 };
+    scene->fog = (Fog_Settings) { 0 };
     DrawModels(scene, camera, changes);
 }
 
-const MT5Render_Fog* MapScene_Fog(MapScene* scene) {
-    static const MT5Render_Fog off = { 0 };
+const Fog_Settings* MapScene_Fog(MapScene* scene) {
+    static const Fog_Settings off = { 0 };
     return scene != NULL ? &scene->fog : &off;
 }
 
@@ -447,9 +455,9 @@ static bool HasNoScroll(const MapScene* scene, const SCNMap_State* state) {
 }
 
 // The sky of the map seen from the camera, in the view, if it is shown: as a state of the map leaves it at a frame (the
-// scroll shown, and the one that appears in a crossfade over it), or as found in the program and the chunks of the map
+// scroll shown and its angles, and the one that appears in a crossfade over it), or as found in the program and the chunks of the map
 // (state NULL, or its scroll not known). Over it the colors of the background that the weather module sets every frame,
-// or else those of the state; below it, the clear color of the state if its flag is set. Without a scroll, the view is
+// unless the state stopped it or switched them off, or else those of the state; below it, the clear color of the state if its flag is set. Without a scroll, the view is
 // cleared as the game does (HasNoScroll)
 static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNMap_State* state, int32_t frame) {
     if (!scene->options->sky || (state != NULL && state->skyHidden == SCNMAP_SET))
@@ -473,19 +481,25 @@ static void DrawSky(MapScene* scene, Camera3D camera, Rectangle view, const SCNM
     }
     SCNSky_Air air;
     uint32_t top = 0, bottom = 0;
-    if ((scene->sky.air & SCNSKY_AIR_BACK) && MapSceneDate_Air(scene, &air)) {
+    bool airOff = state != NULL && (state->airStopped || (state->airBack == SCNMAP_SET && !state->airBackOn));
+    if ((scene->sky.air & SCNSKY_AIR_BACK) && !airOff && MapSceneDate_Air(scene, &air)) {
         top = air.fog.top;
         bottom = air.fog.bottom;
     } else if (state != NULL && state->back == SCNMAP_SET) {
         top = state->backColors[0];
         bottom = state->backColors[2];
     }
+    float pitch = scene->sky.offset, yaw = 0.0f;
+    if (state != NULL && (state->scrollAnglesSet & 1))
+        pitch = (float)state->scrollAngles[0] * 360.0f / 65536.0f;
+    if (state != NULL && (state->scrollAnglesSet & 2))
+        yaw = (float)state->scrollAngles[1] * 360.0f / 65536.0f;
     if (!SkyRender_Load(&g_skyRender, path))
         return;
-    SkyRender_Draw(&g_skyRender, camera, view, scene->sky.offset, top, bottom, 1.0f, clear ? &state->clearColor : NULL);
+    SkyRender_Draw(&g_skyRender, camera, view, pitch, yaw, top, bottom, 1.0f, clear ? &state->clearColor : NULL);
     const char* fade = state != NULL && state->fading ? ScrollFile(scene, state->fadeScroll) : NULL;
     if (fade != NULL && SkyPath(scene, fade, path, sizeof(path)) && SkyRender_Load(&g_fadeRender, path))
-        SkyRender_Draw(&g_fadeRender, camera, view, scene->sky.offset, top, bottom, SCNMap_FadeAlpha(state, frame),
+        SkyRender_Draw(&g_fadeRender, camera, view, pitch, yaw, top, bottom, SCNMap_FadeAlpha(state, frame),
             clear ? &state->clearColor : NULL);
 }
 

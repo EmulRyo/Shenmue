@@ -6,6 +6,7 @@
 #include "app/gameDB.h"
 #include "formats/map/weather.h"
 #include "formats/script/scn.h"
+#include "render/fog.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnSky.h"
 #include "test.h"
@@ -82,6 +83,18 @@ static void CheckSkies(const char* content) {
 
 static bool Near(float a, float b) {
     return fabsf(a - b) < 0.001f;
+}
+
+// The part of the fog at some depths: that of the ending of scene/03/mend, which starts before 1 / 256 of its end, and the
+// default one, which starts after it; none if it is black
+static void CheckFog(void) {
+    Fog_Settings ending = { true, 0.1f, 1400.0f, 1.3f, { 0.63f, 0.42f, 0.31f }, 0.0f };
+    CHECK(fabsf(Fog_Part(&ending, 0.0f) - 1.3f / 128.0f) < 0.001f && fabsf(Fog_Part(&ending, 11.3f) - 0.5627f) < 0.001f &&
+        fabsf(Fog_Part(&ending, 1000.0f) - 1.3f) < 0.001f, "fog of the ending");
+    Fog_Settings standard = { true, 20.0f, 800.0f, 1.0f, { 1.0f, 1.0f, 1.0f }, 0.0f };
+    CHECK(Fog_Part(&standard, 20.0f) == 0.0f && fabsf(Fog_Part(&standard, 800.0f) - 1.0f) < 0.001f, "default fog");
+    Fog_Settings black = { true, 0.1f, 1000.0f, 0.23f, { 0.0f, 0.0f, 0.0f }, 0.0f };
+    CHECK(Fog_Part(&black, 500.0f) == 0.0f && Fog_Part(NULL, 500.0f) == 0.0f, "black fog");
 }
 
 // The tables of the hours of the weather module (scnSky.h): 12, 10, 9 and 9 entries in the order of the hours from 0:00,
@@ -212,6 +225,7 @@ void Test_Display(const TestContext* context) {
     CheckWeather(context->content, "sprite/weather.bin", 143, 4, 20);
     CheckSkies(context->content);
     CheckAir(context->content);
+    CheckFog();
     CHECK(SCNDisplay_SlotOfFile("MAP.MT5") == 0 && SCNDisplay_SlotOfFile("scene/01/betd/map04.mt5") == 4 &&
         SCNDisplay_SlotOfFile("MAP22.mt5") == 22 && SCNDisplay_SlotOfFile("MAPM.mt5") == -1 &&
         SCNDisplay_SlotOfFile("map01.chrm") == -1, "slots of the MAP model files");

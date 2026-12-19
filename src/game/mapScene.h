@@ -150,7 +150,7 @@ typedef struct {
     MT5Render_Light*    renderLights;   // The lights of the group 0 for the characters, filled before drawing them
     MT5Render_Lighting  lighting;
     MT5Render_Lighting  mapLighting;    // The same for the models of the map, without the light of the characters
-    MT5Render_Fog       fog;            // The fog of the models drawn last
+    Fog_Settings        fog;            // The fog of the models drawn last
     int32_t*            doorInstances;  // Instance of each door, -1 if its model couldn't be loaded
     const char**        doorErrors;     // Why the model of each door couldn't be loaded, NULL if it was
     MAPINFO_Door*       originalDoors;  // The doors and the lights as read from the file, to restore the edits
@@ -301,7 +301,7 @@ void MapScene_DrawMap(MapScene* scene, Camera3D camera, const MapScene_Changes* 
 void MapScene_DrawWater(MapScene* scene, const MapScene_Changes* changes);
 // The fog that the last call to MapScene_DrawMap gave to the models (off if it drew none or the sky is hidden): the
 // game fogs the people and the objects of the cutscenes as the map, with the same fog table of the frame
-const MT5Render_Fog* MapScene_Fog(MapScene* scene);
+const Fog_Settings* MapScene_Fog(MapScene* scene);
 // The transform of a character (its ID, e.g. 'KOI0') that follows a path given by the program of the map (lineWalk.h),
 // at a height and at a frame of the game (1/30 s): from the first point of the path at the frame 0. Returns false if
 // the program gives it no path, or no speed. The paths of the persons (e.g. Ryo, AKIR, in scene/01/d000) are given by

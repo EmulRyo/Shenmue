@@ -20,13 +20,15 @@
 // (0x0C0EAE0C)
 
 #define SCNSKY_START            1       // Operation of SCNGAME_SKY_WEATHER that starts the weather module, choosing the sky
+#define SCNSKY_STOP             2       // Operation of SCNGAME_SKY_WEATHER that stops it: it sets nothing any more
 #define SCNSKY_CHOOSE           27      // Operation of SCNGAME_SKY_WEATHER that chooses the sky by the hour and the weather
 #define SCNSKY_FILE_SIZE        16      // e.g. "SCROLL61.SPR"
 // What the weather module sets every frame (bits of its flags, set by the operations 23 to 28 of SCNGAME_SKY_WEATHER with 1)
 #define SCNSKY_AIR_LIGHT        0x0C    // Operation 25: the ambient light and the intensity of the light 0
 #define SCNSKY_AIR_FOG          0x780   // Operation 23: the fog (start, end, density, color)
 #define SCNSKY_AIR_BACK         0x1800  // Operation 24: the 4 colors of the background of the sky
-#define SCNSKY_AIR_LIGHT_OP     25      // Operations of SCNGAME_SKY_WEATHER: (25, on) the light,
+#define SCNSKY_AIR_BACK_OP      24      // Operations of SCNGAME_SKY_WEATHER: (24, on) the colors of the background,
+#define SCNSKY_AIR_LIGHT_OP     25      // (25, on) the light,
 #define SCNSKY_AIR_SET_OP       20      // (20, bits) sets bits of the flags,
 #define SCNSKY_AIR_CLEAR_OP     21      // (21, bits) clears them
 
@@ -61,7 +63,7 @@ typedef struct {
 } SCNSky_Map;
 
 // The fog of the tables of the hours of the weather module, as the game sets it: linear with the logarithm of the depth
-// from nearDistance to farDistance (the fog table of the PowerVR, code at 0x0C0BEC2C), times density, at most 1
+// from nearDistance to farDistance, times density (render/fog.h)
 typedef struct {
     float           nearDistance;
     float           farDistance;

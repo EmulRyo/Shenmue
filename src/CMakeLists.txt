@@ -194,6 +194,8 @@ set(SRC_ENGINE
     src/render/clothSim.c
     src/render/clothSim.h
     src/render/clothTables.c
+    src/render/fog.c
+    src/render/fog.h
     src/render/mt5Export.c
     src/render/mt5Export.h
     src/render/mt5Mesh.c

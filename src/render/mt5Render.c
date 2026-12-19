@@ -22,7 +22,8 @@ typedef struct {
     uint32_t    index;  // Of the triangle or the instance
 } MT5Render_SortEntry;
 
-// Default raylib attributes, and the position in the scene for the lights
+// Default raylib attributes, the position in the scene for the lights, and the fog at the depth from the camera, the W of
+// the clip position (render/fog.h)
 static const char* g_vertexShader =
     "#version 330\n"
     "in vec3 vertexPosition;\n"
@@ -36,12 +37,15 @@ static const char* g_vertexShader =
     "out vec3 fragNormal;\n"
     "out vec4 fragColor;\n"
     "out vec3 fragPosition;\n"
+    "out float fragFog;\n"
+    FOG_GLSL_VERTEX
     "void main() {\n"
     "    fragTexCoord = vertexTexCoord;\n"
     "    fragNormal = (matNormal * vec4(vertexNormal, 0.0)).xyz;\n"
     "    fragColor = vertexColor;\n"
     "    fragPosition = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
     "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+    "    fragFog = fogPart(gl_Position.w);\n"
     "}\n";
 
 // mode: 0 opaque (alpha ignored), 1 punch-through (alpha test), 2 opaque pixels of translucent polygons, 3 the rest of
@@ -51,9 +55,7 @@ static const char* g_vertexShader =
 // the game lights the vertices (code at 0x0C1F3AA0 in 1ST_READ.BIN PAL): the ambient color, a directional light and the
 // point lights, each one by the cosine of its angle with the normal, fully up to its full range, then as (full range /
 // distance)^8 up to its range, where it ends; the sum saturates at 1. The triangles with vertex colors (prelit) aren't
-// lit by the lights. Then the fog, by the depth from the camera (fog: start, end and density, 0 for none): as the fog table of
-// the PowerVR that the game fills, indexed by the logarithm of the depth, it goes linearly with the logarithm of the
-// depth from the start to the end, times the density, at most 1
+// lit by the lights. Then the fog
 static const char* g_fragmentShader =
     "#version 330\n"
     "#define LIGHTS 8\n"
@@ -61,6 +63,7 @@ static const char* g_fragmentShader =
     "in vec3 fragNormal;\n"
     "in vec4 fragColor;\n"
     "in vec3 fragPosition;\n"
+    "in float fragFog;\n"
     "uniform sampler2D texture0;\n"
     "uniform vec4 colDiffuse;\n"
     "uniform vec3 lightDir;\n"
@@ -75,10 +78,7 @@ static const char* g_fragmentShader =
     "uniform vec2 lightRange[LIGHTS];\n"
     "uniform vec3 sunDirection;\n"
     "uniform vec3 sunColor;\n"
-    "uniform vec3 eye;\n"
-    "uniform vec3 forward;\n"
-    "uniform vec3 fog;\n"
-    "uniform vec3 fogColor;\n"
+    FOG_GLSL_FRAGMENT
     "out vec4 finalColor;\n"
     "void main() {\n"
     "    vec4 color = texture(texture0, fragTexCoord) * fragColor * colDiffuse;\n"
@@ -100,13 +100,7 @@ static const char* g_fragmentShader =
     "        light = min(light, vec3(1.0));\n"
     "    }\n"
     "    float alpha = mode == 0 ? 1.0 : mode == 4 || mode == 5 ? opacity : mode == 6 ? color.a * opacity : color.a;\n"
-    "    vec3 rgb = color.rgb * light;\n"
-    "    if (fog.z > 0.0) {\n"
-    "        float depth = dot(fragPosition - eye, forward);\n"
-    "        float amount = clamp(log(max(depth, 0.001) / fog.x) / log(max(fog.y / fog.x, 1.001)), 0.0, 1.0) * fog.z;\n"
-    "        rgb = mix(rgb, fogColor, min(amount, 1.0));\n"
-    "    }\n"
-    "    finalColor = vec4(rgb, alpha);\n"
+    "    finalColor = vec4(fogged(color.rgb * light, fragFog), alpha);\n"
     "}\n";
 
 void MT5Render_Init(MT5Render* render) {
@@ -123,8 +117,6 @@ void MT5Render_Init(MT5Render* render) {
     render->lightRangeLoc = GetShaderLocation(render->shader, "lightRange");
     render->sunDirectionLoc = GetShaderLocation(render->shader, "sunDirection");
     render->sunColorLoc = GetShaderLocation(render->shader, "sunColor");
-    render->eyeLoc = GetShaderLocation(render->shader, "eye");
-    render->forwardLoc = GetShaderLocation(render->shader, "forward");
     render->fogLoc = GetShaderLocation(render->shader, "fog");
     render->fogColorLoc = GetShaderLocation(render->shader, "fogColor");
     render->material = LoadMaterialDefault();
@@ -377,20 +369,14 @@ Vector3* MT5Render_InstanceVertices(const MT5Render_Instance* instances, uint32_
 void MT5Render_SetCamera(MT5Render* render, Camera3D camera) {
     Vector3 lightDir = Vector3Normalize(Vector3Subtract(camera.position, camera.target));
     SetShaderValue(render->shader, render->lightDirLoc, &lightDir, SHADER_UNIFORM_VEC3);
-    Vector3 forward = Vector3Negate(lightDir);
-    SetShaderValue(render->shader, render->eyeLoc, &camera.position, SHADER_UNIFORM_VEC3);
-    SetShaderValue(render->shader, render->forwardLoc, &forward, SHADER_UNIFORM_VEC3);
 }
 
-void MT5Render_SetFog(MT5Render* render, const MT5Render_Fog* fog) {
-    float values[3] = { 0.0f, 0.0f, 0.0f }, color[3] = { 0.0f, 0.0f, 0.0f };
-    if (fog != NULL && fog->on) {
-        values[0] = fog->nearDistance;
-        values[1] = fog->farDistance;
-        values[2] = fog->density;
+void MT5Render_SetFog(MT5Render* render, const Fog_Settings* fog) {
+    float values[4], color[3] = { 0.0f, 0.0f, 0.0f };
+    Fog_Values(fog, values);
+    if (fog != NULL && fog->on)
         memcpy(color, fog->color, sizeof(color));
-    }
-    SetShaderValue(render->shader, render->fogLoc, values, SHADER_UNIFORM_VEC3);
+    SetShaderValue(render->shader, render->fogLoc, values, SHADER_UNIFORM_VEC4);
     SetShaderValue(render->shader, render->fogColorLoc, color, SHADER_UNIFORM_VEC3);
 }
 
