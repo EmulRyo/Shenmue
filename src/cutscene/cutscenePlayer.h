@@ -180,7 +180,9 @@ typedef struct {
 // (NodeTransform, e.g. the flaps of MALS): a character of the package that the program loads for it (CAN1 of
 // scene/01/stream/sprt.pkf), of the map, of the package of the cutscene or of a package of the stream folder of the
 // scene, drawn by the cutscene from the first call that places or attaches it (from the frame 0 if the program only
-// moves its nodes) while the program doesn't hide it (CharacterDisplay; asleep, CharacterActive, it is still drawn)
+// moves its nodes) while the program doesn't hide it (CharacterDisplay; asleep, CharacterActive, it is still drawn). Also
+// those that the program only shows (CharacterDisplay), at the position of their script, for those that the map doesn't
+// draw (shownOnly)
 typedef struct {
     uint32_t        idValue;
     char            id[5];
@@ -188,6 +190,7 @@ typedef struct {
     bool            human;
     bool            displayed;  // The DISP flag of its script (see CutscenePlayer_CharacterModel)
     bool            mirrored;   // Without the NOTMIRRORED flag of its script
+    bool            shownOnly;  // Not placed, attached nor moved by the program, only shown, where its script places it
     const char*     source;     // Script where it was found (allocated), NULL if none
     float           position[3]; // Of its script, which the calls change
     float           angle[3];   // Degrees

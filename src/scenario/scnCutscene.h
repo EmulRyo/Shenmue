@@ -103,7 +103,8 @@
 //                 answered by the run with the same generator)
 //   CharacterScale (0x027): (character, &scale) scales the model of a character by the 3 floats of the vector (words
 //                 0x34 to 0x3C of the character, setter 0x0C0AB2D8 of 1ST_READ.BIN), kept until another call: the
-//                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size
+//                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size, and
+//                 the planes SCRT and CVGF of the ending (scene/03/mend) to a half, once before its cutscenes
 //   Fade          (0x02E): (frames, A, R, G, B, A, R, G, B) covers the screen with a color that goes from the first
 //                 one to the second in the frames (0x0C1745B8 of 1ST_READ.BIN): every frame the game adds the step to
 //                 the color and sets the second one at the last frame (0x0C17451C), and draws it over the screen while
@@ -406,6 +407,7 @@ typedef struct {
     uint32_t    address;
     uint32_t    character;
     float       scale[3];
+    bool        carried;    // Called on the path to the cutscene, before the function that plays it
 } SCNCutscene_Scale;
 
 #define SCNCUTSCENE_OBJECT_LOOP     4           // Flag of the object motions: loop

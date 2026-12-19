@@ -610,7 +610,7 @@ static bool DetachedTransform(CutscenePlayer* player, const CutscenePlayer_Place
 
 // The transform of a character placed or attached by the program at the current frame: attached, where it is attached
 // to; detached, where it was when it was detached; else where the calls place it, or where its script places it if the
-// program only moves its nodes. Returns false if it isn't drawn yet
+// program only moves its nodes or shows it. Returns false if it isn't drawn yet
 bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform) {
     uint32_t frame = CutscenePlayer_Frame(player);
     const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, placed->idValue, frame);
@@ -621,7 +621,8 @@ bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_
     if (before != NULL && before->parent != 0)
         return DetachedTransform(player, placed, before, attach->frame, frame, transform);
     float position[3], angle[3];
-    if (!PlacedAt(player, placed, frame, position, angle) && !SCNCutscene_MovesCharacter(&player->program, placed->idValue))
+    if (!PlacedAt(player, placed, frame, position, angle) && !placed->shownOnly &&
+        !SCNCutscene_MovesCharacter(&player->program, placed->idValue))
         return false;
     *transform = PlacedTransform(player, placed, position, angle);
     return true;

@@ -225,6 +225,14 @@ bool MapSceneModels_HasInstance(MapScene* scene, uint32_t character, bool* leftT
     return *leftToCutscene;
 }
 
+bool MapScene_HasCharacter(const MapScene* scene, const char* id) {
+    for (uint32_t i = 0; scene != NULL && i < scene->characterCount; i++) {
+        if (scene->characters[i].model >= 0 && strcmp(scene->characters[i].info.id, id) == 0)
+            return true;
+    }
+    return false;
+}
+
 void MapSceneModels_ShowCharacters(MapScene* scene) {
     scene->instanceCount = scene->characterInstances;
     scene->modelledCharacters = 0;

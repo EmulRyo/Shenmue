@@ -319,6 +319,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         free(context.poolAttaches);
         free(context.poolParts);
     free(context.poolImages);
+    free(context.poolScales);
         free(context.poolSources);
         return context.ok;
     }
@@ -373,6 +374,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     free(context.poolAttaches);
     free(context.poolParts);
     free(context.poolImages);
+    free(context.poolScales);
     free(context.poolSources);
     if (!ok || !context.ok) {
         SCNCutscene_Free(cutscene);

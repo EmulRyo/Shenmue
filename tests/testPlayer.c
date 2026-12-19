@@ -494,6 +494,50 @@ static void CheckSplash(const TestContext* context, CutscenePlayer* player) {
         alpha[2][middle] == SCNMAP_FOAM_REST, "mend foam: rises at the center, then rests");
 }
 
+// The planes that blend Shenhua with the night sky in seqdataE.bin of ENDAUTH: SCRT, with a hole in its alpha, and CVGF,
+// which the program only shows and fades, far from the map, scaled to a half before the first cutscene of the ending
+static void CheckMask(const char* path, const SD_Data* program) {
+    const SD_Reference* reference = NULL;
+    for (uint32_t i = 0; i < program->count && reference == NULL; i++) {
+        if (program->references[i].kind == SD_SEQUENCE && strcmp(program->references[i].name, "seqdataE.bin") == 0 &&
+            strcmp(program->references[i].folder, "ENDAUTH") == 0)
+            reference = &program->references[i];
+    }
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    char package[SD_NAME_SIZE];
+    bool ran;
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+        !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+        CHECK(false, "mend mask: seqdataE.bin of ENDAUTH opened");
+        return;
+    }
+    // In front of Shenhua from the frame 420, at a half of their size, with the second one fading out over her
+    static const char* const planes[2] = { "SCRT", "CVGF" };
+    const uint32_t frame = 500;
+    player.time = frame / AUTH_FRAME_RATE;
+    for (int p = 0; p < 2; p++) {
+        const CutscenePlayer_Placed* placed = NULL;
+        for (uint32_t i = 0; i < player.placedCount && placed == NULL; i++) {
+            if (memcmp(&player.placed[i].idValue, planes[p], 4) == 0)
+                placed = &player.placed[i];
+        }
+        Matrix transform;
+        CHECK(placed != NULL && placed->shownOnly && placed->model >= 0, "mend mask: %s only shown, with its model", planes[p]);
+        if (placed == NULL || placed->model < 0)
+            continue;
+        bool shown = false;
+        CHECK(SCNCutscene_ShownAt(&player.program, placed->idValue, frame, &shown) && shown, "mend mask: %s shown", planes[p]);
+        float opacity = 0.0f;
+        CHECK(SCNCutscene_OpacityAt(&player.program, placed->idValue, frame, &opacity) &&
+            (p == 0 ? opacity == 1.0f : opacity > 0.0f && opacity < 1.0f), "mend mask: opacity %g of %s", opacity, planes[p]);
+        bool drawn = CutscenePose_ProgramTransform(&player, placed, &transform);
+        float scale = drawn ? Vector3Length((Vector3) { transform.m0, transform.m1, transform.m2 }) : 0.0f;
+        CHECK(fabsf(scale - 0.5f) < 0.001f, "mend mask: scale %g of %s, not 0.5", scale, planes[p]);
+    }
+    CutscenePlayer_Close(&player);
+}
+
 // In seqdata7.bin of ENDAUTH the ship is a character of the cutscene, which sails 70 m: the emitter goes every frame to its
 // place at that frame plus the offset of a funnel (-4, 16.5, 0 or 5.7, 16.2, -0.7), where the newest puffs are born
 static void CheckSmokeShip(const char* path, const SD_Data* program) {
@@ -609,6 +653,7 @@ static void CheckSmoke(const char* path, const SD_Data* program) {
     CHECK(highest > 0 && highest <= 128, "mend smoke: alpha of the puffs up to %u", highest);
     CutscenePlayer_Close(&player);
     CheckSmokeShip(path, program);
+    CheckMask(path, program);
 }
 
 // The spray at the bow of the ship that sails in seqdata5.bin of ENDAUTH (Water 200 and 210, started before the

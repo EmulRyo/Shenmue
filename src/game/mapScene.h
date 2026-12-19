@@ -307,6 +307,10 @@ const Fog_Settings* MapScene_Fog(MapScene* scene);
 // the program gives it no path, or no speed. The paths of the persons (e.g. Ryo, AKIR, in scene/01/d000) are given by
 // the programs for their events: the callers don't move them
 bool MapScene_WalkTransform(uint32_t id, float y, float frame, Matrix* transform);
+
+// Whether a character of the map or of one of its packages, shown or not, has a model in the map: those that their script
+// places out of it have none
+bool MapScene_HasCharacter(const MapScene* scene, const char* id);
 // Draws the sky of the open map seen from camera in area (pixels of the screen, with the aspect ratio of the camera), as
 // the options show it (sky and date), before a 3D mode begun by the caller. Does nothing if scene is NULL or
 // the map has no sky

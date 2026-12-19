@@ -578,19 +578,19 @@ static bool ScreenCovered(const SCNCutscene* cutscene) {
     return cutscene->screenCount > 0 && cutscene->screens[cutscene->screenCount - 1].to[0] == 255;
 }
 
-// A call that scales a character with a known character and vector
-static void ScaleCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
-    SCNCutscene_Scale scale = { frame, call->address, call->values[0], { 0 } };
+// A call that scales a character: false if the character or the vector aren't known
+bool CutsceneCalls_ReadScale(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Scale* scale) {
+    *scale = (SCNCutscene_Scale) { .frame = frame, .address = call->address, .character = call->values[0] };
     uint32_t known;
     if (call->count < 2 || !VM_Known(call, 0) || !VM_Known(call, 1) ||
-        !VM_ReadMemory(memory, call->values[1], 12, (uint8_t*)scale.scale, &known) || known != 0xFFF)
-        return;
-    for (uint32_t i = 0; i < 3; i++) {
-        if (!isfinite(scale.scale[i]))
-            return;
-    }
+        !VM_ReadMemory(memory, call->values[1], 12, (uint8_t*)scale->scale, &known) || known != 0xFFF)
+        return false;
+    return isfinite(scale->scale[0]) && isfinite(scale->scale[1]) && isfinite(scale->scale[2]);
+}
+
+void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale) {
     SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->scales, cutscene->scaleCount, 8, scale);
+    c->ok &= GROWARRAY_PUSH(cutscene->scales, cutscene->scaleCount, 8, *scale);
 }
 
 // A call that plays a sampled motion on a character, with all its arguments known
@@ -1285,9 +1285,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
             AddShake(c, &(SCNCutscene_Shake) { frame, call->address, Bytes_FloatFromBits(call->values[0]), Bytes_FloatFromBits(call->values[1]),
                 Bytes_FloatFromBits(call->values[2]) });
         break;
-    case SCNGAME_CHARACTER_SCALE:
-        ScaleCall(c, frame, call, memory);
+    case SCNGAME_CHARACTER_SCALE: {
+        SCNCutscene_Scale scale;
+        if (CutsceneCalls_ReadScale(frame, call, memory, &scale))
+            CutsceneCalls_AddScale(c, &scale);
         break;
+    }
     case SCNGAME_OBJECT_MOTION:
         ObjectMotionCall(c, frame, call);
         break;

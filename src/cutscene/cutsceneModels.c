@@ -524,12 +524,14 @@ static bool IsDeclared(CutscenePlayer* player, uint32_t idValue) {
     return false;
 }
 
-// The characters placed or attached by the program that the AUTH file doesn't declare, or whose nodes it moves, with
+// The characters placed or attached by the program that the AUTH file doesn't declare, or whose nodes it moves, or that
+// it only shows (e.g. the planes SCRT and CVGF in front of Shenhua in seqdataE.bin of ENDAUTH of scene/03/mend), with
 // their model and the position and angle of their script. The model that the program gives them before the cutscene
 // (CharacterImage) replaces that of their script
 bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
     const SCNCutscene* program = &player->program;
-    uint32_t calls = program->placeCount + program->attachCount + program->nodeCount;
+    uint32_t moves = program->placeCount + program->attachCount + program->nodeCount;
+    uint32_t calls = moves + program->displayCount;
     if (calls == 0)
         return true;
     player->placed = calloc(calls, sizeof(CutscenePlayer_Placed));
@@ -538,7 +540,10 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
     for (uint32_t i = 0; i < calls; i++) {
         uint32_t idValue = i < program->placeCount ? program->places[i].character :
             i < program->placeCount + program->attachCount ? program->attaches[i - program->placeCount].character :
-            program->nodes[i - program->placeCount - program->attachCount].character;
+            i < moves ? program->nodes[i - program->placeCount - program->attachCount].character :
+            program->displays[i - moves].character;
+        if (i >= moves && (program->displays[i - moves].active || !program->displays[i - moves].on))
+            continue;
         bool known = IsDeclared(player, idValue);
         for (uint32_t p = 0; p < player->placedCount && !known; p++)
             known = player->placed[p].idValue == idValue;
@@ -547,6 +552,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             placed->idValue = idValue;
             memcpy(placed->id, &idValue, 4);
             placed->model = -1;
+            placed->shownOnly = i >= moves;
         }
     }
     uint32_t capacity = player->modelCount + player->placedCount + 1;
@@ -580,13 +586,18 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             source = FindCharacterModel(player, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,
                 sizeof(path), &packed, &textures, &placed->human, &info);
         if (source == NULL) {
-            Log_Warning("[AUTHView_Open]: No model for %s, placed by the program (not found)\n", placed->id);
+            if (!placed->shownOnly)
+                Log_Warning("[AUTHView_Open]: No model for %s, placed by the program (not found)\n", placed->id);
             continue;
         }
         char* copy = malloc(strlen(source) + 1);
         if (copy != NULL)
             strcpy(copy, source);
         placed->source = copy;
+        // Its script doesn't say where it is (those of stream/humans only give the model, e.g. the bus BUS_ in
+        // scene/03/mfsy), or it is a person, without a motion to pose it
+        if (placed->shownOnly && (!info.positioned || placed->human || strncmp(source, "stream/humans/", 14) == 0))
+            continue;
         placed->displayed = !info.flags || info.display;
         placed->mirrored = !info.notMirrored;
         memcpy(placed->position, info.position, sizeof(placed->position));
@@ -596,7 +607,8 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             sizeof(path), &packed, &textures))
             Log_Warning("[AUTHView_Open]: No model for the image %s of %s\n", image->name, placed->id);
         placed->model = LoadModelFile(player, path, packed, textures);
-        Log_Debug("  %s: %s (%s), placed by the program\n", placed->id, GetFileName(path), placed->source);
+        Log_Debug("  %s: %s (%s), %s by the program\n", placed->id, GetFileName(path), placed->source,
+            placed->shownOnly ? "shown" : "placed");
     }
     if (hasMapScript)
         CHRT_Free(&mapScript);

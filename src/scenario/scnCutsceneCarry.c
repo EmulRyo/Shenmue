@@ -85,6 +85,8 @@ static void InitCarry(Carry* carry) {
         carry->parts[p] = -1;
     for (int i = 0; i < CARRY_IMAGES; i++)
         carry->images[i] = -1;
+    for (int i = 0; i < CARRY_SCALES; i++)
+        carry->scales[i] = -1;
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
         carry->sources[s] = -1;
 }
@@ -217,6 +219,21 @@ static void CarryImageCall(Context* c, Carry* carry, const SCNCutscene_Image* ca
         carry->images[slot] = POOL(c, poolImages, poolImageCount, *call);
 }
 
+// A CharacterScale: the character keeps the scale
+static void CarryScaleCall(Context* c, Carry* carry, const SCNCutscene_Scale* call) {
+    int slot = -1;
+    for (int i = 0; i < CARRY_SCALES; i++) {
+        if (carry->scales[i] >= 0 && c->poolScales[carry->scales[i]].character == call->character) {
+            slot = i;
+            break;
+        }
+        if (carry->scales[i] < 0 && slot < 0)
+            slot = i;
+    }
+    if (slot >= 0)
+        carry->scales[slot] = POOL(c, poolScales, poolScaleCount, *call);
+}
+
 // A music command or a command of the value of a slot, at a clock
 static void CarrySoundCall(Context* c, Carry* carry, const SCNCutscene_Sound* call, uint32_t clock) {
     uint32_t operation = call->command & 0xFF;
@@ -341,6 +358,10 @@ static uint32_t PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
         if (!played->images[i].carried)
             CarryImageCall(c, &carry, &played->images[i]);
     }
+    for (uint32_t i = 0; played != NULL && i < played->scaleCount; i++) {
+        if (!played->scales[i].carried)
+            CarryScaleCall(c, &carry, &played->scales[i]);
+    }
     // Those carried to it are the same as here
     for (uint32_t i = 0; played != NULL && i < played->sourceCount; i++)
         CarrySourceCall(c, &carry, &played->sources[i]);
@@ -441,6 +462,16 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         Carry carry;
         CutsceneCarry_Load(memory, NULL, &carry);
         CarryImageCall(c, &carry, &image);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNGAME_CHARACTER_SCALE: {
+        SCNCutscene_Scale scale;
+        if (!CutsceneCalls_ReadScale(0, call, memory, &scale))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryScaleCall(c, &carry, &scale);
         StoreCarry(memory, &carry);
         return;
     }
@@ -563,6 +594,16 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         image.frame = 0;
         image.carried = true;
         CutsceneCalls_AddImage(c, &image);
+    }
+    for (int i = 0; i < CARRY_SCALES; i++) {
+        if (carry->scales[i] < 0)
+            continue;
+        SCNCutscene_Scale scale = c->poolScales[carry->scales[i]];
+        if (scale.address >= skipFrom && scale.address < skipTo)
+            continue;
+        scale.frame = 0;
+        scale.carried = true;
+        CutsceneCalls_AddScale(c, &scale);
     }
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
         if (carry->sources[s] < 0)

@@ -1067,6 +1067,9 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         bool shown = placed->displayed;
         Matrix transform;
         SCNCutscene_ShownAt(&g_auth.player.program, placed->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
+        // One that the program only shows is drawn with the map, unless its script places it out of the map
+        if (placed->shownOnly && MapScene_HasCharacter(MAPINFOView_Scene(), placed->id))
+            continue;
         if (placed->model < 0 || !shown ||
             !CutscenePose_ProgramTransform(&g_auth.player, placed, &transform))
             continue;
