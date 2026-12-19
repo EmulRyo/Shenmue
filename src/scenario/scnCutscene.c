@@ -350,6 +350,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     if (carrying) {
         CutsceneCarry_Load(NULL, snapshot, &carry);
         CutsceneCarry_Add(&context, &carry, cutscene->function, cutscene->address);
+        CutsceneCarry_SlotFiles(&context, &carry);
     }
     // Past its end, to find the cutscene played next
     uint32_t runFrames = frames + (scene != NULL && scene->next ? SCNCUTSCENE_NEXT_FRAMES : 0);
@@ -358,9 +359,12 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         ClearCalls(cutscene);
         cutscene->function = cutscene->address;
         CutsceneCalls_AddSnapshotCharacters(&context, snapshot);
-        if (carrying)
+        if (carrying) {
             CutsceneCarry_Add(&context, &carry, 0, 0);
+            CutsceneCarry_SlotFiles(&context, &carry);
+        }
         cutscene->next = -1;
+        cutscene->nextFile = NULL;
         context.frames = frames;
         ok = VM_RunTimed(program, snapshot, false, runFrames, &timed, &cutscene->run);
     }

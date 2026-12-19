@@ -481,5 +481,7 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
     Properties_Int(properties, "Threads", program->run.threads);
     Properties_Int(properties, "Frames run", program->run.frames);
     Properties_Text(properties, "Played after", program->previous >= 0 ? TextFormat("Cutscene %d", program->previous) : "None");
-    Properties_Text(properties, "Played next", program->next >= 0 ? TextFormat("Cutscene %d", program->next) : "None");
+    Properties_Text(properties, "Played next", program->next < 0 ? "None" : g_auth.player.nextFile[0] != '\0' ?
+        TextFormat("Cutscene %d (%s of %s)", program->next, g_auth.player.nextFile, g_auth.player.nextFolder) :
+        TextFormat("Cutscene %d", program->next));
 }

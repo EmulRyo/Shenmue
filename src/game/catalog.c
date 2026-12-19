@@ -191,23 +191,21 @@ static bool SharesScene(const char* a, const char* b) {
     return false;
 }
 
-// The cutscene of the index that the program plays after the one i (the same map, in a scene of the same ones): the one
-// of its SCEX chunk in that slot, or else the one that it loads there. -1 if none
+// The cutscene of the index that the program plays after the one i (the same map, in a scene of the same ones), -1 if none
 static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i) {
     const GameDB_Cutscene* cutscene = &cutscenes[i];
-    if (cutscene->next < 0)
-        return -1;
-    int loaded = -1;
-    for (size_t j = 0; j < count; j++) {
+    // The folder can have several levels
+    const char* slash = strrchr(cutscene->next, '/');
+    const char* file = slash != NULL ? slash + 1 : cutscene->next;
+    size_t folder = slash != NULL ? (size_t)(slash - cutscene->next) : 0;
+    for (size_t j = 0; j < count && file[0] != '\0'; j++) {
         const GameDB_Cutscene* next = &cutscenes[j];
-        if (j == i || CompareNoCase(next->map, cutscene->map) != 0 || !SharesScene(cutscene->scenes, next->scenes))
-            continue;
-        if (next->folder[0] == '\0' && isdigit((unsigned char)next->cutscene[0]) && atoi(next->cutscene) == cutscene->next)
+        if (j != i && CompareNoCase(next->map, cutscene->map) == 0 && SharesScene(cutscene->scenes, next->scenes) &&
+            strcmp(next->cutscene, file) == 0 && strlen(next->folder) == folder &&
+            strncmp(next->folder, cutscene->next, folder) == 0)
             return (int)j;
-        if (next->folder[0] != '\0' && next->slot == cutscene->next && loaded < 0)
-            loaded = (int)j;
     }
-    return loaded;
+    return -1;
 }
 
 // A character of a cutscene is shown: those with a name in the database, which leaves out the objects and the extras. Two
@@ -269,7 +267,7 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
         if (next >= 0)
             played[next] = true;
     }
-    // The first ones of the chains, then those of the loops that none plays first (e.g. the 0 and the 1 of YDMA)
+    // The first ones of the chains, then those of the loops that none plays first
     for (size_t pass = 0; pass < 2; pass++)
     for (size_t i = 0; i < count; i++) {
         if (pass == 0 ? played[i] : shown[i])

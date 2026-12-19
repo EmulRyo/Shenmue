@@ -234,6 +234,7 @@ bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* 
 // cutscenes played before)
 #define SKIPPED     0xFFFFFFF6u     // Cutscene(-10)
 #define STOPPED     0xFFFFFFFAu     // Cutscene(-6)
+#define WAS_SKIPPED 0xFFFFFFF9u     // Cutscene(-7)
 
 static void NotSkipped(const BC_Program* program, VM_Memory* memory) {
     for (uint32_t i = 0; i < program->callCount; i++) {
@@ -1188,6 +1189,26 @@ static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
     }
 }
 
+// The program plays another cutscene after this one, or over it before its end: the first one is the next one, unless the
+// program leaves the map before
+static bool PlaysNext(Context* c, const VM_Call* call) {
+    if (call->id != SCNGAME_CUTSCENE || !VM_Known(call, 0) || call->values[0] >= 0x80000000)
+        return false;
+    uint32_t slot = call->values[0];
+    const SD_Reference* file = slot < CARRY_SLOTS ? c->slotFiles[slot] : NULL;
+    // The same slot can have several files (e.g. 4 in the slot 0 of scene/03/mend)
+    if (slot == c->slot && !(c->reloaded && file != NULL))
+        return false;
+    // One played before it: the program goes round a loop (e.g. the menu to try the cutscenes of scene/02/ms08)
+    if (slot < CARRY_SLOTS && (c->played[slot / 32] & (1u << (slot % 32))))
+        c->left = true;
+    if (c->cutscene->next < 0 && !c->left) {
+        c->cutscene->next = (int32_t)slot;
+        c->cutscene->nextFile = file;
+    }
+    return true;
+}
+
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer) {
     (void)thread;
@@ -1201,6 +1222,18 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     // before it loads OOSAKI, the tree in front of the camera of the cutscene 2). The loads end at once
     bool loaded = call->id == SCNGAME_PACKAGE && VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == 0 &&
         call->values[1] == 2;
+    if (call->id == SCNGAME_SEQUENCE)
+        CutsceneCarry_LoadSlot(c, frame, call);
+    // The map is loaded again or is another one: what the emulation plays after it isn't played (e.g. the program of
+    // scene/03/mend goes on with the start of the map after its ending)
+    if (call->id == SCNGAME_MAP_CHANGE && frame > 0)
+        c->left = true;
+    // The player hasn't skipped the cutscene: the programs play the next ones only then (e.g. those of SEQDATA6.BIN,
+    // SEQDATA1.BIN and SEQDATA3.BIN in scene/02/ms08)
+    if (call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] == WAS_SKIPPED) {
+        *answer = (VM_Answer) { .known = true, .value = 0 };
+        return;
+    }
     // After its end, or after the program stops it, only the first cutscene played next (the calls aren't the cutscene's)
     if (frame >= c->frames) {
         CharacterCall(c, memory, call, true, answer);
@@ -1209,9 +1242,8 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
             *answer = (VM_Answer) { .known = true, .value = 0 };
         else if (call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF)
             *answer = (VM_Answer) { .known = true, .value = 0 };
-        else if (call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] < 0x80000000 &&
-            call->values[0] != c->slot && c->cutscene->next < 0)
-            c->cutscene->next = (int32_t)call->values[0];
+        else if (PlaysNext(c, call))
+            return;
         // The fades of the screen until the next cutscene is played (e.g. the fade to black after the cutscene 24 of
         // scene/01/op00), and only until the screen is covered: the fades after it show the map again, out of the
         // cutscene (e.g. the cutscene 25 of scene/01/d000 fades to black before its end and the program shows the map
@@ -1233,6 +1265,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         // of scene/03/mend (1045 frames) fades to black in 60 frames from the frame 950 and is stopped, then the program
         // puts the sky of the day and shows the screen again. At the frame 0, it stops the one played before
         else if (VM_Known(call, 0) && call->values[0] == STOPPED && frame > 0)
+            c->frames = frame;
+        // Or another one played over it (e.g. that of YARN, in the last frame of seqdata0.bin of CHAIAUTH of
+        // scene/03/mend)
+        else if (frame > 0 && PlaysNext(c, call))
             c->frames = frame;
         break;
     case SCNGAME_NODE:

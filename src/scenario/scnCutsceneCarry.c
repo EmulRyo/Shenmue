@@ -272,6 +272,8 @@ static uint32_t PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
     bool other = slot < CARRY_SLOTS && (carry.otherFiles[slot / 32] & (1u << (slot % 32)));
     const SCNCutscene* played = other ? NULL : ChainCutscene(c->scene->chain, slot);
     carry.previous = (int32_t)slot;
+    if (slot < CARRY_SLOTS)
+        carry.played[slot / 32] |= 1u << (slot % 32);
     uint32_t frames = !other && slot < c->scene->chain->slotCount ? c->scene->chain->frames[slot] : 0;
     // Of another file, only its frames pass (what its program does isn't known)
     for (int i = 0; other && i < CARRY_OTHERS; i++) {
@@ -370,6 +372,48 @@ static uint32_t PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
     return frames;
 }
 
+// The load of the chain (index) that a call makes in a slot, with its frames known, -1 if none
+static int32_t ChainLoad(const Context* c, const VM_Call* call, uint32_t slot) {
+    const SCNCutscene_Chain* chain = c->scene->chain;
+    for (uint32_t i = 0; i < chain->loadCount; i++) {
+        const SD_Reference* load = &chain->loads[i];
+        if (load->kind == SD_SEQUENCE && load->number == (int32_t)slot && chain->loadFrames[i] != 0 &&
+            CutsceneCalls_LoadsFile(c->program, call, load->name, load->folder))
+            return (int32_t)i;
+    }
+    return -1;
+}
+
+void CutsceneCarry_SlotFiles(Context* c, const Carry* carry) {
+    const SCNCutscene_Chain* chain = c->scene->chain;
+    c->reloaded = c->left = false;
+    memcpy(c->played, carry->played, sizeof(c->played));
+    for (uint32_t s = 0; s < CARRY_SLOTS; s++)
+        c->slotFiles[s] = s < chain->slotCount && chain->files != NULL && !(carry->otherFiles[s / 32] & (1u << (s % 32))) ?
+            chain->files[s] : NULL;
+    for (int i = 0; i < CARRY_OTHERS; i++) {
+        if (carry->others[i].slot != 0)
+            c->slotFiles[carry->others[i].slot - 1] = &chain->loads[carry->others[i].load];
+    }
+}
+
+void CutsceneCarry_LoadSlot(Context* c, uint32_t frame, const VM_Call* call) {
+    if (c->scene == NULL || c->scene->chain == NULL || !VM_Known(call, 0) || call->values[0] != 0 || !VM_Known(call, 1) ||
+        call->values[1] >= CARRY_SLOTS)
+        return;
+    uint32_t slot = call->values[1];
+    int32_t load = ChainLoad(c, call, slot);
+    const SD_Reference* file = load >= 0 ? &c->scene->chain->loads[load] : NULL;
+    // Another file in the slot: it hasn't been played
+    const SD_Reference* last = c->slotFiles[slot];
+    if (file == NULL || last == NULL || strcmp(file->name, last->name) != 0 || strcmp(file->folder, last->folder) != 0)
+        c->played[slot / 32] &= ~(1u << (slot % 32));
+    c->slotFiles[slot] = file;
+    // A cutscene of the SCEX chunk is in its slot until it starts
+    if (slot == c->slot)
+        c->reloaded = c->file != NULL ? !CutsceneCalls_LoadsFile(c->program, call, c->file, c->folder) : frame > 0;
+}
+
 // A call of the path (without time) other than Cutscene that changes what is carried to the cutscene
 static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
     switch (call->id) {
@@ -384,26 +428,23 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         bool same = file != NULL && CutsceneCalls_LoadsFile(c->program, call, file->name, file->folder);
         Carry carry;
         CutsceneCarry_Load(memory, NULL, &carry);
+        bool wasOther = (carry.otherFiles[slot / 32] & bit) != 0;
         carry.otherFiles[slot / 32] = same ? carry.otherFiles[slot / 32] & ~bit : carry.otherFiles[slot / 32] | bit;
-        // The frames of the other file
-        uint32_t frames = 0;
-        for (uint32_t i = 0; !same && i < chain->loadCount && frames == 0; i++) {
-            const SD_Reference* load = &chain->loads[i];
-            if (load->kind == SD_SEQUENCE && load->number == (int32_t)slot &&
-                CutsceneCalls_LoadsFile(c->program, call, load->name, load->folder))
-                frames = chain->loadFrames[i];
-        }
+        int32_t load = same ? -1 : ChainLoad(c, call, slot);
         CarryOther* other = NULL;
         for (int i = 0; i < CARRY_OTHERS && other == NULL; i++) {
             if (carry.others[i].slot == slot + 1)
                 other = &carry.others[i];
         }
-        for (int i = 0; i < CARRY_OTHERS && other == NULL && frames != 0; i++) {
+        for (int i = 0; i < CARRY_OTHERS && other == NULL && load >= 0; i++) {
             if (carry.others[i].slot == 0)
                 other = &carry.others[i];
         }
+        // Another file than the one that was in the slot: it hasn't been played
+        if (same ? wasOther : !wasOther || load < 0 || other == NULL || other->slot == 0 || other->load != (uint32_t)load)
+            carry.played[slot / 32] &= ~bit;
         if (other != NULL)
-            *other = frames != 0 ? (CarryOther) { slot + 1, frames } : (CarryOther) { 0, 0 };
+            *other = load >= 0 ? (CarryOther) { slot + 1, chain->loadFrames[load], (uint32_t)load } : (CarryOther) { 0 };
         StoreCarry(memory, &carry);
         return;
     }

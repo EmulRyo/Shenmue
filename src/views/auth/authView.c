@@ -660,23 +660,26 @@ static bool HasMapCutscene(const MapScene* map, int slot) {
     return (uint32_t)slot < map->file.cutsceneCount && map->cutscenes[slot].valid;
 }
 
-// The AUTH file that the program loads in the slot of the next cutscene, when the SCEX chunk has none there (e.g.
-// seqdata3.bin of BIKE after seqdata2.bin in scene/03/TERY), NULL else
-static const SD_Reference* NextSequence(int next) {
+// The cutscene that the program of the map plays after this one, none if its file isn't known (CutsceneProgram_FindNext)
+static CutsceneProgram_Next FindNext(void) {
+    const CutscenePlayer* player = &g_auth.player;
     MapScene* map = MAPINFOView_Scene();
-    if (next < 0 || map == NULL || HasMapCutscene(map, next))
-        return NULL;
-    return CutsceneProgram_SlotSequence(&map->program, (uint32_t)next);
+    int next = player->cutscene >= 0 && player->program.found ? player->program.next : -1;
+    if (next < 0 || map == NULL)
+        return (CutsceneProgram_Next) { next, -1 };
+    return CutsceneProgram_FindNext(&map->program, next, player->nextFile, player->nextFolder, HasMapCutscene(map, next));
 }
 
-// The slot of the table of cutscenes of the map that its program plays after this one, -1 if none or if the cutscene of
-// the slot isn't known (e.g. the slot 1 of scene/03/MEND, where the program loads several files)
+// The AUTH file that the program loads for the next cutscene (e.g. seqdata3.bin of BIKE after seqdata2.bin in
+// scene/03/TERY), NULL if it is of the SCEX chunk
+static const SD_Reference* NextSequence(void) {
+    CutsceneProgram_Next next = FindNext();
+    return next.load >= 0 ? &MAPINFOView_Scene()->program.references[next.load] : NULL;
+}
+
+// Its slot of the table of cutscenes of the map, -1 if none
 static int NextCutscene(void) {
-    int next = g_auth.player.cutscene >= 0 && g_auth.player.program.found ? g_auth.player.program.next : -1;
-    MapScene* map = MAPINFOView_Scene();
-    if (next >= 0 && map != NULL && !HasMapCutscene(map, next) && NextSequence(next) == NULL)
-        return -1;
-    return next;
+    return FindNext().slot;
 }
 
 // The motion file of a cutscene that the program loads (MapProgram_SequenceMotionBank), empty if none
@@ -689,7 +692,7 @@ static void SequenceMotionBank(const SD_Reference* sequence, char* path, size_t 
 // Starts preparing the next cutscene in a thread, if it isn't yet
 static void PrepareNextCutscene(void) {
     int next = NextCutscene();
-    if (next < 0 || next == g_next.cutscene)
+    if (next < 0 || (next == g_next.cutscene && NextSequence() == g_next.sequence))
         return;
     CancelNext();
     // The sounds are loaded in the thread with the audio device ready
@@ -697,7 +700,7 @@ static void PrepareNextCutscene(void) {
     g_next.cutscene = next;
     snprintf(g_next.path, sizeof(g_next.path), "%s", g_auth.player.path);
     g_next.map = MAPINFOView_Scene();
-    g_next.sequence = NextSequence(next);
+    g_next.sequence = NextSequence();
     g_next.motionBank[0] = '\0';
     if (g_next.sequence != NULL) {
         SequenceMotionBank(g_next.sequence, g_next.motionBank, sizeof(g_next.motionBank));
@@ -716,7 +719,7 @@ static void OpenNext(bool carry) {
     if (next < 0)
         return;
     JoinNext();
-    if (next == g_next.cutscene && g_next.player != NULL) {
+    if (next == g_next.cutscene && NextSequence() == g_next.sequence && g_next.player != NULL) {
         CutscenePlayer* player = g_next.player;
         CutsceneSounds_Loaded* sounds = g_next.sounds;
         const SD_Reference* sequence = g_next.sequence;
@@ -740,7 +743,7 @@ static void OpenNext(bool carry) {
     }
     char path[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(path, sizeof(path), "%s", g_auth.player.path);
-    const SD_Reference* sequence = NextSequence(next);
+    const SD_Reference* sequence = NextSequence();
     if (sequence != NULL) {
         char motionBank[1024];
         SequenceMotionBank(sequence, motionBank, sizeof(motionBank));

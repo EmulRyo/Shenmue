@@ -165,10 +165,10 @@ static void LoadGameFunctions(void) {
     }
 }
 
-// map, scenes, cutscene, folder, slot, duration, next, characters, subtitle
+// map, scenes, cutscene, folder, duration, next, characters, subtitle
 static void LoadCutscenes(void) {
     Table table;
-    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 9, &table) ||
+    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 8, &table) ||
         (g_cutscenes = calloc(table.count + 1, sizeof(GameDB_Cutscene))) == NULL) {
         Log_Error("[GameDB]: Out of memory\n");
         return;
@@ -176,8 +176,7 @@ static void LoadCutscenes(void) {
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
         g_cutscenes[g_cutsceneCount++] = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3],
-            cells[4][0] != '\0' ? (int)strtol(cells[4], NULL, 10) : -1, (unsigned)strtoul(cells[5], NULL, 10),
-            cells[6][0] != '\0' ? (int)strtol(cells[6], NULL, 10) : -1, cells[7], cells[8] };
+            (unsigned)strtoul(cells[4], NULL, 10), cells[5], cells[6], cells[7] };
     }
 }
 

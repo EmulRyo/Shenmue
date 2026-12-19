@@ -529,6 +529,8 @@ typedef struct {
     uint32_t            carriedFrames; // The frames of the cutscenes played by the path before the call
     int32_t             next;       // With a scene that asks for it: the cutscene that the program plays after it, at
                                     // most SCNCUTSCENE_NEXT_FRAMES after its end, -1 if none
+    const SD_Reference* nextFile;   // With a chain: the load of its file in that slot (of SCNCutscene_ChainLoads or of the
+                                    // files of the chain, valid as long as them), NULL if not known or if the map has it
 } SCNCutscene;
 
 // The frame of the cutscene drawn when the program has run its frame 0: the game runs the program, then counts up the
@@ -600,7 +602,8 @@ SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_
     const SD_Reference* const* files, uint32_t slotCount);
 // The loads of AUTH files of the program (SD_SEQUENCE, of all its slots) and their frames (0 if not known), for the
 // frames of a cutscene played after the path loads in its slot another file than the one of the chain (e.g. the ending
-// of scene/03/MEND, whose slots 0 to 4 have the files of the fight before). Used until the chain is freed
+// of scene/03/MEND, whose slots 0 to 4 have the files of the fight before), and for SCNCutscene.nextFile. Used until the
+// chain is freed
 void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads, const uint32_t* frames, uint32_t count);
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain);
 // The program moves nodes of the character

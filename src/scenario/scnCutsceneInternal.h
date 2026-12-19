@@ -48,6 +48,8 @@ typedef struct {
     uint32_t    node;
 } NodeRead;
 
+#define CARRY_SLOTS     256     // Of the table of cutscenes
+
 typedef struct {
     const BC_Program*   program;
     uint32_t            slot;
@@ -69,6 +71,11 @@ typedef struct {
     uint32_t            loaderCount;
     struct LoaderCall*  loaders;    // Calls to the functions that load the package of a character
     bool                packagesRead; // At the first call of the run with time
+    bool                left;       // The program has left the map (MapChange) during the run with time, or goes round a loop
+    uint32_t            played[CARRY_SLOTS / 32]; // Bit s: the path has played the cutscene in the slot s before this one
+    bool                reloaded;   // The program has loaded another file in the slot of the cutscene
+    const SD_Reference* slotFiles[CARRY_SLOTS]; // With a chain: the file in each slot during the run with time, NULL if
+                                    // not known or if the map has it
     uint32_t            random;     // State of the random numbers answered to FloatMath (0x009) 16
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
     // The calls carried to the cutscene by the paths (their before: the clock at the call)
@@ -106,7 +113,6 @@ typedef struct {
 #define CARRY_PARTS     4
 #define CARRY_IMAGES    16
 #define CARRY_SCALES    8
-#define CARRY_SLOTS     256     // Of the table of cutscenes
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -118,11 +124,12 @@ typedef struct {
     int32_t     shape;          // Of the last BodyHand, -1 if none
 } CarryHand;
 
-// The frames of the file that the path loaded in a slot, other than the one of the chain
+// The file that the path loaded in a slot, other than the one of the chain
 #define CARRY_OTHERS    16
 typedef struct {
     uint32_t    slot;           // Plus 1, 0 for a free entry
     uint32_t    frames;
+    uint32_t    load;           // Its index in the loads of the chain
 } CarryOther;
 
 typedef struct {
@@ -140,7 +147,8 @@ typedef struct {
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     uint32_t    otherFiles[CARRY_SLOTS / 32]; // Bit s: the path has loaded in the slot s another file than the one of the
                                         // chain
-    CarryOther  others[CARRY_OTHERS];   // The frames of those other files, if the chain knows them
+    uint32_t    played[CARRY_SLOTS / 32]; // Bit s: the path has played the cutscene in the slot s
+    CarryOther  others[CARRY_OTHERS];   // Those other files, if the chain knows their frames
 } Carry;
 
 _Static_assert(SCNMAP_GAME_OFFSET + sizeof(SCNMap_State) <= CARRY_OFFSET, "the carried state after the state of the map");
@@ -194,6 +202,9 @@ void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* c
 // it (a cutscene played before, run by the chain)
 uint32_t CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);
 void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32_t skipTo);
+// The files in the slots (Context.slotFiles): those that the path leaves, and a load during the run with time
+void CutsceneCarry_SlotFiles(Context* c, const Carry* carry);
+void CutsceneCarry_LoadSlot(Context* c, uint32_t frame, const VM_Call* call);
 
 // scnCutscene.c
 const Setter* Cutscene_SetterOf(Context* c, uint32_t character);

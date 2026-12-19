@@ -14,6 +14,23 @@ const SD_Reference* CutsceneProgram_SlotSequence(const SD_Data* data, uint32_t s
     return found;
 }
 
+CutsceneProgram_Next CutsceneProgram_FindNext(const SD_Data* data, int32_t slot, const char* nextFile, const char* nextFolder,
+    bool inMap) {
+    CutsceneProgram_Next none = { -1, -1 };
+    if (slot < 0)
+        return none;
+    for (uint32_t i = 0; nextFile[0] != '\0' && i < data->count; i++) {
+        const SD_Reference* reference = &data->references[i];
+        if (reference->kind == SD_SEQUENCE && reference->number == slot && strcmp(reference->name, nextFile) == 0 &&
+            strcmp(reference->folder, nextFolder) == 0)
+            return (CutsceneProgram_Next) { slot, (int32_t)i };
+    }
+    if (inMap)
+        return (CutsceneProgram_Next) { slot, -1 };
+    const SD_Reference* only = CutsceneProgram_SlotSequence(data, (uint32_t)slot);
+    return only != NULL ? (CutsceneProgram_Next) { slot, (int32_t)(only - data->references) } : none;
+}
+
 // The slots of the table of cutscenes of a map: those of its SCEX chunk and those that its program loads (data, NULL
 // for none)
 #define SLOTS_MAX 256
@@ -117,17 +134,18 @@ static void SequenceScene(const AUTH_Sequence* sequence, uint32_t* characters, S
     }
 }
 
-int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count) {
+CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count) {
     *count = 0;
     MAPINFO_File mapinfo;
     if (!MAPINFO_Load(mapinfoPath, &mapinfo))
-        return calloc(1, sizeof(int32_t));
+        return calloc(1, sizeof(CutsceneProgram_Next));
     SD_Data data = { 0 };
     bool read = MapProgram_Read(mapinfoPath, &mapinfo, &data);
+    uint32_t total = mapinfo.cutsceneCount + (read ? data.count : 0);
     uint32_t slotCount = SlotCount(&mapinfo, read ? &data : NULL);
-    int32_t* next = malloc((slotCount + 1) * sizeof(int32_t));
-    for (uint32_t i = 0; next != NULL && i < slotCount; i++)
-        next[i] = -1;
+    CutsceneProgram_Next* next = malloc((total + 1) * sizeof(CutsceneProgram_Next));
+    for (uint32_t i = 0; next != NULL && i < total; i++)
+        next[i] = (CutsceneProgram_Next) { -1, -1 };
     MapBytecode bytecode;
     bool ok = next != NULL;
     if (ok && MapProgram_LoadBytecode(mapinfoPath, &mapinfo, &bytecode)) {
@@ -140,10 +158,30 @@ int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count)
             files, slotCount) : NULL;
         uint32_t* loadFrames = LoadFrames(mapinfoPath, read ? &data : NULL, chain);
         ok = frames != NULL && chain != NULL && loadFrames != NULL;
-        for (uint32_t i = 0; ok && i < slotCount; i++) {
+        for (uint32_t i = 0; ok && i < total; i++) {
+            const SD_Reference* file = i >= mapinfo.cutsceneCount ? &data.references[i - mapinfo.cutsceneCount] : NULL;
+            uint32_t slot = file != NULL ? (uint32_t)file->number : i;
+            if (file != NULL ? file->kind != SD_SEQUENCE || file->number < 0 || slot >= slotCount ||
+                loadFrames[i - mapinfo.cutsceneCount] == 0 : frames[i] == 0 || files[i] != NULL)
+                continue;
+            // The same file loaded again in the slot
+            uint32_t same = mapinfo.cutsceneCount;
+            while (file != NULL && same < i) {
+                const SD_Reference* other = &data.references[same - mapinfo.cutsceneCount];
+                if (other->kind == SD_SEQUENCE && other->number == file->number && strcmp(other->name, file->name) == 0 &&
+                    strcmp(other->folder, file->folder) == 0)
+                    break;
+                same++;
+            }
+            if (file != NULL && same < i) {
+                next[i] = next[same];
+                continue;
+            }
             AUTH_Sequence sequence;
-            const SD_Reference* file;
-            if (frames[i] == 0 || !SlotCutscene(mapinfoPath, &mapinfo, read ? &data : NULL, i, &sequence, &file))
+            char package[SD_NAME_SIZE];
+            const SD_Reference* none;
+            if (file != NULL ? !CutscenePlayer_LoadMapSequence(mapinfoPath, file, &sequence, package) :
+                !SlotCutscene(mapinfoPath, &mapinfo, NULL, i, &sequence, &none))
                 continue;
             uint32_t* characters = malloc((sequence.characterCount + 1) * sizeof(uint32_t));
             SCNCutscene_MotionCommand* motions = malloc((sequence.commandCount + 1) * sizeof(SCNCutscene_MotionCommand));
@@ -154,10 +192,12 @@ int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count)
             scene.next = true;
             scene.folder = file != NULL ? file->folder : NULL;
             SCNCutscene program;
-            ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, i,
+            ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, slot,
                 file != NULL ? file->name : NULL, sequence.duration, &scene, &program);
             if (ok && program.found)
-                next[i] = program.next;
+                next[i] = CutsceneProgram_FindNext(&data, program.next, program.nextFile != NULL ? program.nextFile->name : "",
+                    program.nextFile != NULL ? program.nextFile->folder : "", program.next >= 0 &&
+                    (uint32_t)program.next < mapinfo.cutsceneCount && mapinfo.cutscenes[program.next].size > 0);
             if (ok)
                 SCNCutscene_Free(&program);
             free(characters);
@@ -174,12 +214,12 @@ int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count)
     }
     if (read)
         SD_FreeData(&data);
+    *count = mapinfo.cutsceneCount;
     MAPINFO_Free(&mapinfo);
     if (!ok) {
         free(next);
         return NULL;
     }
-    *count = slotCount;
     return next;
 }
 
@@ -230,6 +270,11 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         free(loadFrames);
         free(frames);
         free(files);
+        // The names are kept: the data of the program is freed
+        const SD_Reference* nextFile = ok ? player->program.nextFile : NULL;
+        snprintf(player->nextFile, sizeof(player->nextFile), "%s", nextFile != NULL ? nextFile->name : "");
+        snprintf(player->nextFolder, sizeof(player->nextFolder), "%s", nextFile != NULL ? nextFile->folder : "");
+        player->program.nextFile = NULL;
         if (read)
             SD_FreeData(&data);
         free(characters);
@@ -250,8 +295,9 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
                 image->name, image->frame, image->carried ? " (before the cutscene)" : "");
         }
         if (ok && program->found && program->next >= 0)
-            Log_Info("[AUTHView_Open]: the cutscene %d is played next\n", program->next);
-        else if (ok)
+            Log_Info("[AUTHView_Open]: the cutscene %d is played next%s%s%s%s\n", program->next, player->nextFile[0] != '\0' ?
+                ", " : "", player->nextFile, player->nextFile[0] != '\0' ? " of " : "", player->nextFolder);
+        else if (ok && !program->found)
             Log_Info("[AUTHView_Open]: the program of the map doesn't play the cutscene %d\n", cutscene);
         MapProgram_FreeBytecode(&bytecode);
     }

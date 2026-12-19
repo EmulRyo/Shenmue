@@ -233,6 +233,8 @@ typedef struct CutscenePlayer {
     IPAC_FileList*  humanFiles; // Of each character: the files of its PKF/PKS pair in stream/humans if it isn't extracted
     MT5Render_Instance* instances; // Of the characters drawn with their model, filled before drawing them
     SCNCutscene     program;    // What the program of the map does with the cutscene (a cutscene of the table of a map)
+    char            nextFile[SD_NAME_SIZE];     // The file of the cutscene played next (program.nextFile), empty if not
+    char            nextFolder[SD_NAME_SIZE];   // known or if the map has it, and its folder
     SCNMap_Setup    mapSetup;   // What the map loads at its start, whose state the run of the program follows
     bool            hasMapSetup;
     uint32_t        placedCount;
@@ -401,10 +403,19 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
 // only that one there (e.g. seqdata3.bin of BIKE in the slot 1 of scene/03/TERY), NULL if none or several. The slots of
 // the SCEX chunk play its cutscenes, the others this file
 const SD_Reference* CutsceneProgram_SlotSequence(const SD_Data* data, uint32_t slot);
-// The slot of the table of cutscenes of a map that its program plays after each one (SCNCutscene.next), as
-// CutsceneProgram_Run finds it without a date: next[s] for the cutscene of the slot s (of the SCEX chunk, or else
-// CutsceneProgram_SlotSequence), -1 if none. *count: the slots. Returns NULL on memory error, an empty array if the map
-// has no program. Freed with free
-int32_t* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count);
+// A cutscene that the program plays after another one
+typedef struct {
+    int32_t     slot;   // Of the table of cutscenes, -1 if none, or if its file isn't known
+    int32_t     load;   // Index of the load of its file (SD_SEQUENCE) in the data of the program, -1 for the SCEX chunk
+} CutsceneProgram_Next;
+
+// The cutscene played after one whose program plays next the slot slot (SCNCutscene.next) with the file nextFile and
+// nextFolder (SCNCutscene.nextFile, empty if not known). inMap: the SCEX chunk has a cutscene in that slot
+CutsceneProgram_Next CutsceneProgram_FindNext(const SD_Data* data, int32_t slot, const char* nextFile, const char* nextFolder,
+    bool inMap);
+// The cutscenes that the program of a map plays after each one, as CutsceneProgram_Run finds them without a date: those
+// of the SCEX chunk (*count of them), then those of the references of its program (MapProgram_Read, in their order; none
+// for the references that aren't a SD_SEQUENCE). Returns NULL on memory error. Freed with free
+CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count);
 
 #endif
