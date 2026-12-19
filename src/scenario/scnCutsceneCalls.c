@@ -233,6 +233,7 @@ bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* 
 // Cutscene(-10) sets to a constant other than 0 after the call are 0 from the start (the other paths would skip the
 // cutscenes played before)
 #define SKIPPED     0xFFFFFFF6u     // Cutscene(-10)
+#define STOPPED     0xFFFFFFFAu     // Cutscene(-6)
 
 static void NotSkipped(const BC_Program* program, VM_Memory* memory) {
     for (uint32_t i = 0; i < program->callCount; i++) {
@@ -1200,7 +1201,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     // before it loads OOSAKI, the tree in front of the camera of the cutscene 2). The loads end at once
     bool loaded = call->id == SCNGAME_PACKAGE && VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == 0 &&
         call->values[1] == 2;
-    // After its end, only the first cutscene played next (the calls aren't the cutscene's)
+    // After its end, or after the program stops it, only the first cutscene played next (the calls aren't the cutscene's)
     if (frame >= c->frames) {
         CharacterCall(c, memory, call, true, answer);
         SCNMap_Answer(call, answer);
@@ -1227,7 +1228,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     switch (call->id) {
     case SCNGAME_CUTSCENE:
         if (VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF)
-            *answer = (VM_Answer) { .known = true, .value = frame < c->frames ? 1 : 0 };
+            *answer = (VM_Answer) { .known = true, .value = 1 };
+        // Stopped before the end of its file: what the program does next isn't the cutscene's. E.g. that of the slot 13
+        // of scene/03/mend (1045 frames) fades to black in 60 frames from the frame 950 and is stopped, then the program
+        // puts the sky of the day and shows the screen again. At the frame 0, it stops the one played before
+        else if (VM_Known(call, 0) && call->values[0] == STOPPED && frame > 0)
+            c->frames = frame;
         break;
     case SCNGAME_NODE:
         NodeCall(c, frame, call, memory);

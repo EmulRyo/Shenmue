@@ -52,7 +52,7 @@ typedef struct {
     const BC_Program*   program;
     uint32_t            slot;
     const char*         file;
-    uint32_t            frames;
+    uint32_t            frames;     // Of the file, less if the program stops the cutscene before its end
     const SCNCutscene_Scene* scene; // NULL if not known
     SCNCutscene*        cutscene;
     bool                waitFirst;  // The call is captured after the first wait of its path

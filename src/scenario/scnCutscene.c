@@ -361,6 +361,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         if (carrying)
             CutsceneCarry_Add(&context, &carry, 0, 0);
         cutscene->next = -1;
+        context.frames = frames;
         ok = VM_RunTimed(program, snapshot, false, runFrames, &timed, &cutscene->run);
     }
     if (cutscene->run.frames > frames)
