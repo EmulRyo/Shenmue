@@ -326,6 +326,16 @@ static bool ObjectMotionPose(CutscenePlayer* player, uint32_t character, Cutscen
     return MT5Pose_ComputeNodes(mesh, motion, current, model->pose);
 }
 
+// Where the curves of a character take a point of its body at a time, coming from before it (side -1) or from after it
+// (side 1), as the curves can jump there: extended from two times on that side, as the character can be moving fast (e.g.
+// Lan Di on the ship in YARN of scene/03/mend, 0.46 m per frame: without it he moved 2.5 mm back and forth)
+static Vector3 HipsAt(CutscenePlayer* player, uint32_t index, Vector3 hips, float time, float side) {
+    float step = side * 0.01f / AUTH_FRAME_RATE;
+    Vector3 near = Vector3Transform(hips, CurveTransform(player, index, time + step));
+    Vector3 far = Vector3Transform(hips, CurveTransform(player, index, time + 2.0f * step));
+    return Vector3Subtract(Vector3Scale(near, 2.0f), far);
+}
+
 void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
@@ -353,13 +363,12 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
             Arg(next, 3) == Arg(command, 3) && Arg(next, 4) == Arg(command, 4) && next->frame > command->frame &&
             (float)next->frame == (float)command->frame + last - first + 1.0f && last + 1.0f <= (float)motion->frames) {
             float boundary = (float)next->frame / AUTH_FRAME_RATE;
-            Vector3 going = Vector3Transform(MT5Pose_HipsPosition(motion, last + 1.0f),
-                CurveTransform(player, index, boundary - 0.01f / AUTH_FRAME_RATE));
-            Vector3 repeated = Vector3Transform(MT5Pose_HipsPosition(motion, first),
-                CurveTransform(player, index, boundary + 0.001f / AUTH_FRAME_RATE));
+            Vector3 going = HipsAt(player, index, MT5Pose_HipsPosition(motion, last + 1.0f), boundary, -1.0f);
+            Vector3 repeated = HipsAt(player, index, MT5Pose_HipsPosition(motion, first), boundary, 1.0f);
             Vector3 missed = Vector3Subtract(repeated, going);
             float progress = Clamp((player->time * AUTH_FRAME_RATE - command->frame) / (float)(next->frame - command->frame), 0.0f, 1.0f);
-            if (Vector3Length(missed) < 0.1f)
+            float jump = Vector3Length(missed);
+            if (jump > 0.001f && jump < 0.1f)
                 worldShift = Vector3Scale(missed, progress);
         }
     }

@@ -105,6 +105,14 @@
 //                 0x34 to 0x3C of the character, setter 0x0C0AB2D8 of 1ST_READ.BIN), kept until another call: the
 //                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size, and
 //                 the planes SCRT and CVGF of the ending (scene/03/mend) to a half, once before its cutscenes
+//   ClothType     (0x142): (character, type) chooses how the cloth panels of the body of a character move (byte 6 of the
+//                 CLMD component, 0x0C0AE048 of 1ST_READ.BIN; 0 at first), kept until another call: 9 for Lan Di on the
+//                 ship (YARN of scene/03/mend), whose robe takes all the speed of the ship and a light wind
+//   ClothFlags    (0x025): (character, bits, on) sets or clears bits of the first byte of the same component (0x0C0AE08E
+//                 of 1ST_READ.BIN), kept until another call or until the model of the character changes: 2 leaves the
+//                 panels at rest, 4 as they are, 8 lets them go through the ground
+//   OsageReset    (0x132): (character) its hair and sleeves follow the body for 8 frames, and its cloth panels hang again
+//                 from their first row (0x0C131FEA of 1ST_READ.BIN): the programs call it when they move the character
 //   Fade          (0x02E): (frames, A, R, G, B, A, R, G, B) covers the screen with a color that goes from the first
 //                 one to the second in the frames (0x0C1745B8 of 1ST_READ.BIN): every frame the game adds the step to
 //                 the color and sets the second one at the last frame (0x0C17451C), and draws it over the screen while
@@ -410,6 +418,39 @@ typedef struct {
     bool        carried;    // Called on the path to the cutscene, before the function that plays it
 } SCNCutscene_Scale;
 
+// A call that chooses how the cloth panels of a character move (ClothSim_SetType)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    int32_t     type;
+    bool        carried;    // Called on the path to the cutscene, before the function that plays it
+} SCNCutscene_ClothType;
+
+// A call that sets or clears flags of the cloth panels of a character (ClothSim_SetFlags)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint8_t     bits;       // SCNCUTSCENE_CLOTH_*
+    bool        on;         // Sets them, else clears them
+    bool        carried;    // Called on the path to the cutscene, before the function that plays it
+} SCNCutscene_ClothFlags;
+
+// A call that starts again the hair and the cloth of a character (ClothSim_Reset)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Called on the path to the cutscene, after the last one played
+} SCNCutscene_ClothReset;
+
+// Frames that the panels take to start again after a change of model (0x0C0ADD88), which loses the calls before it
+#define SCNCUTSCENE_CLOTH_SETUP     2
+#define SCNCUTSCENE_CLOTH_REST      0x02        // The panels stay at rest, as in the model
+#define SCNCUTSCENE_CLOTH_STILL     0x04        // They keep their last shape
+#define SCNCUTSCENE_CLOTH_NO_GROUND 0x08        // The ground doesn't stop them
+
 #define SCNCUTSCENE_OBJECT_LOOP     4           // Flag of the object motions: loop
 #define SCNCUTSCENE_OBJECT_SPEED    32767.0f    // A speed of a call from it up doesn't change it
 
@@ -507,6 +548,12 @@ typedef struct {
     SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
     SCNCutscene_Scale*  scales;     // In the order of the calls
+    uint32_t            clothTypeCount;
+    SCNCutscene_ClothType* clothTypes; // In the order of the calls
+    uint32_t            clothFlagCount;
+    SCNCutscene_ClothFlags* clothFlags; // In the order of the calls
+    uint32_t            clothResetCount;
+    SCNCutscene_ClothReset* clothResets; // In the order of the calls
     uint32_t            objectMotionCount;
     SCNCutscene_ObjectMotion* objectMotions; // In the order of the calls
     uint32_t            playMotionCount;
@@ -646,6 +693,13 @@ bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t c
 uint32_t SCNCutscene_ScreenEnd(const SCNCutscene* cutscene);
 // The scale of a character at a frame (CharacterScale), returns false if the program doesn't set it up to the frame
 bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]);
+// The type of the cloth panels of a character at a frame (ClothType), -1 if the program doesn't choose it up to the frame
+int32_t SCNCutscene_ClothTypeAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// The flags of the cloth panels of a character that the program has set and cleared up to a frame (ClothFlags); those in
+// neither keep the value of its model
+void SCNCutscene_ClothFlagsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, uint8_t* set, uint8_t* cleared);
+// Whether the program starts again the hair and the cloth of a character at a frame (OsageReset)
+bool SCNCutscene_ClothResetAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The sampled motion that the program plays on a character up to a frame (ObjectMotion), with the state of its last
 // call (the current frame of the motion moved by the speed up to it). Returns false if none
 bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,

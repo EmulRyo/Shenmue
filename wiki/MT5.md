@@ -190,6 +190,31 @@ Some bodies have nodes that the game moves with the motions of the character, by
 
 The game finds these nodes when it creates the character: it simulates the chains (the first nodes of the braid swing with the speed of the head, the others fall with gravity and stay outside capsules on the bones of the body; the nodes `0x0079` of Nozomi sway by about a degree with the speed of the head or the gusts of the wind) and the panels (each row falls from the one above, out of spheres on the bones of the legs, above the ground; the rows of a closed panel keep the vertices at most twice the radius of the smallest sphere apart); the inside of a panel takes its vertices. The panels `0xFFB6` and `0xFFB7`, and `0xFFB8` and `0xFFB9`, move together, and for some bodies (e.g. Ryo) an edge of both is sewn: the vertices of the same row of that column of the two panels (the last column for Ryo, below the first row) go to their middle, so the two halves of the jacket stay joined along that edge.
 
+The programs of the maps can choose another type of movement for the panels of a character (`0x142`, ClothType, see [MAPINFO](MAPINFO#functions-of-the-game)):
+
+| Type | Movement of the panels |
+|------|------------------------|
+| 0 | The default: each row takes a part of the speed of the one above (half of it for most bodies), and falls towards the knees or the ankles |
+| 1, 2, 5 | Falls straight down. 1 and 2 have their own spheres, the same for every body |
+| 4 | Its own spheres, with a wind and a wave by row and column (8 rows of 20, those of the skirt of Shenhua) |
+| 6 | As 0, with its own spheres |
+| 7 | Its own spheres, all the speed of the row above and a wave by row and column |
+| 8 | All the speed of the row above |
+| 9 | All the speed of the row above, with a wind on `0xFFB8` (and a fifth of it on `0xFFB9`) and a wave (0.3 times on `0xFFB9`), both stronger in the lower rows |
+
+With all the speed of the row above, the clothes aren't left behind by a character carried by something fast. The wind blows towards the front of the character, at 0.04 m per frame plus a change of up to 0.053 m made of four sines; the wave moves the vertices horizontally, with a different phase for each column. The programs use the types 2 and 4 for Shenhua (`SINF`), 5 and 8 for Ryo (`AKIR`), 7 for Nozomi (`HRSK`) and 9 for Lan Di (`SORY`) on the ship that takes him away (the cutscene of `YARN` in `scene/03/mend`), which moves 0.46 m per frame.
+
+They also set and clear flags of the panels of a character (`0x025`, ClothFlags):
+
+| Bit | Meaning |
+|-----|---------|
+| `0x02` | At rest: the panels are drawn as in the model, without simulation |
+| `0x04` | Still: they keep the last shape drawn. When it is cleared, they hang again from their first row |
+| `0x08` | The ground doesn't stop them. Set at first for all the bodies but `CHA`, `SYU` and `KOK` |
+| `0x10` | They hang again from their first row at the next frame, which clears it (set by `0x132`, OsageReset) |
+
+The programs leave the clothes at rest during some shots (Ryo, Terry and his men, Nozomi...), and free them from the ground in many cutscenes and fights. In the cutscenes, the bit `0x04` is only set for Shenhua (`SINF`), `TAIJ` and `TJMA`.
+
 ## Door signs
 
 Many doors of the shops (`DRnn_nnn` models, e.g. `scene/01/dski/dr13_012.mt5`, `scene/01/dpiz/dr01_009.mt5`) have a small sign that says whether the shop is open or closed. The sign is made of two sibling nodes, children of the node of a door leaf (`0x0C` or `0x07`), with the same transform (usually none) and the same bounding sphere (in some doors, e.g. `DR02_019` of `scene/01/drht`, the centers differ by a few hundredths of a millimeter because the meshes are slightly different): both meshes are in the same place, and only one of them is meant to be shown.

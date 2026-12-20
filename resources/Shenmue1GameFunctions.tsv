@@ -36,7 +36,7 @@ id	handler	arguments	name	description	character
 022	0x0C158EA4				yes
 023	0x0C158EC8	2, 3			yes
 024	0x0C158F00	2			yes
-025	0x0C0AE08E	3	ModelFlags	Sets (argument 2 not 0) or clears (0) the bits of argument 1 in the first byte of the flags of the model of the character of ID argument 0 (character word 0x40, its pointer 0x3C; 0x0C0AE0B8). OsageReset (0x132) sets the bit 0x10 this way	yes
+025	0x0C0AE08E	3	ClothFlags	Sets (argument 2 not 0) or clears (0) the bits of argument 1 in the first byte of the component CLMD (robes, skirts, jackets) of the character of ID argument 0 (0x0C0AE0B8): 2 leaves the cloth panels at rest, 4 as they are, 8 lets them go through the ground (tested at 0x0C0AEA38 and 0x0C0B0574). OsageReset (0x132) sets the bit 0x10 this way, which makes the panels hang again	yes
 026	0x0C16519C	0	ArrivalPoint	Returns the point of arrival of the current map: the third value given at the last change of map (0x0C0EE90A, kept at 0x0C20DF60 beside the scene 0x0C20DF58 and the map 0x0C20DF5C), which also selects the start position among the entries of the map. Programs compare it with values such as 9 and 99.	
 027	0x0C165538	2	CharacterScale	The scale of the character of ID argument 0: the 3 floats pointed by argument 1, at the words 0x34 to 0x3C of the character (0x0C0AB2D8), applied to its model	yes
 028	0x0C166306	7	PlayMotion	Plays a motion on the character of ID argument 0, through its motion module (ID MOTM): argument 1 is the motion ID (e.g. 724), stored in the module, which clears its bit 0x02 (see MotionEnded, 0x029). Arguments 2 to 4 are floats (usually -1), argument 5 the speed (usually 1.0, the field that MotionSpeed, 0x04E, sets), argument 6 unknown	yes
@@ -305,7 +305,7 @@ id	handler	arguments	name	description	character
 12F	0x0C131F9C				yes
 130	0x0C1655EA				
 131	0x0C15855A				
-132	0x0C131FEA	1	OsageReset	*Probably* resets the osage chains (OSAG component: braids, sleeves) of the character of ID argument 0: sets the high 4 bits of the byte 0x0F of each chain to 8, and the bit 0x10 of the flags of its model (0x0C0AE0B8)	yes
+132	0x0C131FEA	1	OsageReset	Starts again the hair and the clothes of the character of ID argument 0 (0x0C13200C): each chain of its component OSAG (braids, sleeves) follows the body for 8 frames (the high 4 bits of its byte 0x0F set to 8), and its cloth panels hang again from their first row (the bit 0x10 of the first byte of the component CLMD, 0x0C0AE0B8)	yes
 133	0x0C174236	2			
 134	0x0C16BA26				
 135	0x0C156FF8				
@@ -321,7 +321,7 @@ id	handler	arguments	name	description	character
 13F	0x0C132078	2			yes
 140	0x0C1579A0	1			
 141	0x0C165FF4	2	Nop141	Does nothing in this version (only returns), though the programs call it with 2 arguments	
-142	0x0C0AE048	2			yes
+142	0x0C0AE048	2	ClothType	Chooses how the cloth panels (CLMD component: robes, skirts, jackets) of the character of ID argument 0 move: argument 1 is stored in the byte 6 of the component (0 at first), which selects the spheres of the body (0x0C0AE0DE), the speed, the wind and the waves of the panels (0x0C0AF44C)	yes
 143	0x0C163DB6	3	ButtonGuide	The guide of the buttons shown at the bottom of the screen (texts such as "[Free Quest] Return, Notebook, Zoom, Item, Look, Run, Action, Walk, Cancel"), the operation in argument 0: 0 shows the guide of argument 1 (above 64: 0) in the mode of argument 2, 1 calls 0x0C0E00E8 with argument 1, others call 0x0C0E0266 (which loads the sprites TNPUSH_A, TNGMOV00 and TNTMOV00 or 01)
 144	0x0C165FF8	5			
 145	0x0C17427C				

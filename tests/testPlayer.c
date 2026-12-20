@@ -999,13 +999,19 @@ static void CheckJacket(const TestContext* context) {
         return;
     }
     const MT5Mesh* mesh = &player.models[player.characterModels[ryo].model].model.mesh;
-    uint32_t frames = player.sequence.duration < 240 ? player.sequence.duration : 240;
+    // The program leaves the jacket at rest up to the frame 280 of the cutscene 0 (ClothFlags)
+    uint32_t frames = player.sequence.duration < 520 ? player.sequence.duration : 520, restFrames = 0;
+    float restMoved = 0.0f;
     Vector3 rest[2][64], shape[2][64], restLocal[2][64];
     uint32_t counts[2] = { 0, 0 }, restSewn = 0, sewnMin = UINT32_MAX;
     float moved = 0.0f;
     for (uint32_t frame = 0; frame < frames; frame++) {
         player.time = frame / AUTH_FRAME_RATE;
         CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        uint8_t set, cleared;
+        SCNCutscene_ClothFlagsAt(&player.program, player.sequence.characters[ryo].idValue, frame > 0 ? frame - 1 : 0, &set, &cleared);
+        bool still = set & SCNCUTSCENE_CLOTH_REST;
+        restFrames += still;
         const MT5Mesh_Replaced* replaced;
         uint32_t count = ClothSim_Replaced(sim, &replaced), panels = 0;
         for (uint32_t r = 0; r < count && panels < 2; r++) {
@@ -1018,6 +1024,8 @@ static void CheckJacket(const TestContext* context) {
                 Vector3 p = { replaced[r].positions[v * 3], replaced[r].positions[v * 3 + 1], replaced[r].positions[v * 3 + 2] };
                 if (frame == 0)
                     restLocal[panels][v] = p;
+                else if (still)
+                    restMoved = fmaxf(restMoved, Vector3Distance(p, restLocal[panels][v]));
                 else if (frame > 1)
                     moved = fmaxf(moved, Vector3Distance(p, restLocal[panels][v]));
             }
@@ -1040,6 +1048,8 @@ static void CheckJacket(const TestContext* context) {
             sewnMin = sewn < sewnMin ? sewn : sewnMin;
     }
     CHECK(moved > 0.01f, "%s: the jacket moves %.3f in the space of the torso", what, moved);
+    CHECK(cutscene != 0 || (restFrames >= 280 && restFrames <= 282 && restMoved == 0.0f),
+        "%s: the jacket at rest in %u frames (expected 281), moves %.3f", what, restFrames, restMoved);
     // 3 rows of 6 in each half: the first row is fixed, the other two are sewn
     CHECK(sewnMin != UINT32_MAX && restSewn == 3 && sewnMin == restSewn,
         "%s: %u vertices of the halves of the jacket stay together while it moves (%u at rest, expected 3)", what, sewnMin, restSewn);
@@ -1262,6 +1272,175 @@ static void CheckDefaultCloth(const TestContext* context) {
         CHECK(false, "kve_l.mt5 built");
     }
     MT5_Free(&model);
+}
+
+// The flags of the panels (ClothFlags) on the robe of Lan Di, falling on a ground at 30 cm: the ground stops it, at rest it
+// has the shape of its mesh, still it keeps the last one, and without ground it goes through it
+static void CheckClothFlags(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/model/chara/kok_m.mt5", context->content);
+    MT5_Model model;
+    MT5Mesh mesh = { 0 };
+    if (!MT5_Load(path, &model)) {
+        CHECK(false, "kok_m.mt5 loaded");
+        return;
+    }
+    ClothSim* sim = MT5Mesh_Build(&model, &mesh) ? ClothSim_Create(&model, &mesh, "KOK", 0, 0) : NULL;
+    CHECK(sim != NULL, "kok_m: the robe simulated");
+    Matrix* world = malloc((mesh.nodeCount + 1) * sizeof(Matrix));
+    if (sim != NULL && world != NULL) {
+        memcpy(world, mesh.pose, mesh.nodeCount * sizeof(Matrix));
+        const struct { uint8_t set, cleared; } steps[] = { { 0, 0 }, { SCNCUTSCENE_CLOTH_STILL, 0 },
+            { SCNCUTSCENE_CLOTH_REST, SCNCUTSCENE_CLOTH_STILL }, { SCNCUTSCENE_CLOTH_NO_GROUND, SCNCUTSCENE_CLOTH_REST },
+            { 0, SCNCUTSCENE_CLOTH_NO_GROUND } };
+        float lowest[5], changed[5] = { 0 }, fromRest[5];
+        Vector3 last = { 0 };
+        for (int s = 0; s < 5; s++) {
+            ClothSim_SetFlags(sim, steps[s].set, steps[s].cleared);
+            for (int frame = 0; frame < 60; frame++) {
+                ClothSim_Step(sim, &mesh, world, MatrixTranslate(0.02f * sinf((s * 60 + frame) * 0.3f), 1.0f, 0.0f), 0.3f);
+                const MT5Mesh_Replaced* replaced;
+                uint32_t count = ClothSim_Replaced(sim, &replaced);
+                lowest[s] = 10.0f;
+                fromRest[s] = 0.0f;
+                for (uint32_t r = 0; r < count; r++) {
+                    uint32_t id = mesh.nodes[replaced[r].node].id & 0xFFFF;
+                    if (id != 0xFFB8 && id != 0xFFB9)
+                        continue;
+                    const MT5_Node* node = &model.nodes[replaced[r].node];
+                    for (uint32_t v = 0; v < replaced[r].count; v++) {
+                        Vector3 p = { replaced[r].positions[v * 3], replaced[r].positions[v * 3 + 1], replaced[r].positions[v * 3 + 2] };
+                        Vector3 rest = { node->vertices[v].position[0], node->vertices[v].position[1], node->vertices[v].position[2] };
+                        lowest[s] = fminf(lowest[s], Vector3Transform(p, world[replaced[r].node]).y + 1.0f);
+                        fromRest[s] = fmaxf(fromRest[s], Vector3Distance(p, rest));
+                        if (v == replaced[r].count - 1 && id == 0xFFB8) {
+                            if (s > 0)
+                                changed[s] = fmaxf(changed[s], Vector3Distance(p, last));
+                            last = p;
+                        }
+                    }
+                }
+            }
+        }
+        Test_Info("kok_m: lowest %.3f, %.3f, %.3f, %.3f, %.3f; from rest %.3f, %.3f, %.3f, %.3f, %.3f", lowest[0], lowest[1],
+            lowest[2], lowest[3], lowest[4], fromRest[0], fromRest[1], fromRest[2], fromRest[3], fromRest[4]);
+        CHECK(lowest[0] > 0.29f && lowest[4] > 0.29f, "the ground stops the robe (%.3f, %.3f)", lowest[0], lowest[4]);
+        CHECK(changed[1] == 0.0f && fromRest[1] > 0.01f, "still, the robe keeps its last shape (%f)", changed[1]);
+        CHECK(fromRest[2] == 0.0f, "at rest, the robe has the shape of its mesh (%f)", fromRest[2]);
+        CHECK(lowest[3] < 0.28f, "without ground, the robe goes through it (%.3f)", lowest[3]);
+    }
+    free(world);
+    ClothSim_Free(sim);
+    MT5Mesh_Free(&mesh);
+    MT5_Free(&model);
+}
+
+// OsageReset: two robes of Lan Di that have moved in different ways have the same shape at the next frame
+static void CheckClothReset(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/model/chara/kok_m.mt5", context->content);
+    MT5_Model model;
+    MT5Mesh mesh = { 0 };
+    if (!MT5_Load(path, &model)) {
+        CHECK(false, "kok_m.mt5 loaded");
+        return;
+    }
+    bool built = MT5Mesh_Build(&model, &mesh);
+    float apart[2] = { 0 };
+    for (int reset = 0; built && reset < 2; reset++) {
+        ClothSim* sims[2];
+        const MT5Mesh_Replaced* replaced[2] = { NULL, NULL };
+        uint32_t count = 0;
+        for (int s = 0; s < 2; s++) {
+            sims[s] = ClothSim_Create(&model, &mesh, "KOK", 0, 0);
+            CHECK(sims[s] != NULL, "kok_m: the robe simulated");
+            if (sims[s] == NULL)
+                continue;
+            for (int frame = 0; frame < 30; frame++)
+                ClothSim_Step(sims[s], &mesh, mesh.pose, MatrixTranslate((s == 0 ? 0.04f : -0.04f) * (frame - 30), 0.0f, 0.0f), -10.0f);
+            if (reset)
+                ClothSim_Reset(sims[s]);
+            ClothSim_Step(sims[s], &mesh, mesh.pose, MatrixIdentity(), -10.0f);
+            count = ClothSim_Replaced(sims[s], &replaced[s]);
+        }
+        for (uint32_t r = 0; replaced[0] != NULL && replaced[1] != NULL && r < count; r++) {
+            for (uint32_t v = 0; v < replaced[0][r].count * 3; v++)
+                apart[reset] = fmaxf(apart[reset], fabsf(replaced[0][r].positions[v] - replaced[1][r].positions[v]));
+        }
+        ClothSim_Free(sims[0]);
+        ClothSim_Free(sims[1]);
+    }
+    CHECK(apart[0] > 0.02f && apart[1] < 1e-4f, "the robe starts again: %.4f apart without the reset, %.4f with it", apart[0],
+        apart[1]);
+    MT5Mesh_Free(&mesh);
+    MT5_Free(&model);
+}
+
+// Lan Di on the ship (YARN of scene/03/mend), which goes 0.46 m per frame: the program gives the type 9 to his robe, which
+// stays with him instead of flying up behind, and his body doesn't move back and forth between two frames (2.5 mm)
+static void CheckShipRobe(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/03/mend/mapinfo.bin", context->content);
+    MAPINFO_File file;
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
+        Test_Info("No scene/03/mend/mapinfo.bin");
+        return;
+    }
+    SD_Data data = { 0 };
+    bool read = MapProgram_Read(path, &file, &data), ran, opened = false;
+    MAPINFO_Free(&file);
+    CutscenePlayer player;
+    for (uint32_t i = 0; read && i < data.count && !opened; i++) {
+        const SD_Reference* reference = &data.references[i];
+        AUTH_Sequence sequence;
+        char package[SD_NAME_SIZE];
+        if (reference->kind == SD_SEQUENCE && strcmp(reference->folder, "YARN") == 0 &&
+            CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
+            opened = CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran);
+    }
+    if (read)
+        SD_FreeData(&data);
+    CHECK(opened, "mend: the cutscene of YARN opened");
+    if (!opened)
+        return;
+    int32_t sory = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "SORY") == 0 && player.characterModels[c].model >= 0)
+            sory = (int32_t)c;
+    }
+    ClothSim* sim = sory >= 0 ? player.cloth[sory].sim : NULL;
+    CHECK(sim != NULL && ClothSim_Panels(sim) == 2, "YARN: Lan Di with the 2 panels of his robe");
+    if (sim != NULL) {
+        int32_t type = SCNCutscene_ClothTypeAt(&player.program, player.sequence.characters[sory].idValue, 0);
+        CHECK(type == 9, "YARN: type %d of the robe of Lan Di (expected 9)", type);
+        const MT5Mesh* mesh = &player.models[player.characterModels[sory].model].model.mesh;
+        Vector3 roots[3] = { 0 };
+        float shake = 0.0f, highest = -10.0f;
+        for (uint32_t frame = 600; frame < 900; frame++) {
+            player.time = frame / AUTH_FRAME_RATE;
+            CutscenePose_PoseCharacter(&player, (uint32_t)sory);
+            const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)sory);
+            roots[0] = roots[1];
+            roots[1] = roots[2];
+            roots[2] = (Vector3) { world[0].m12, world[0].m13, world[0].m14 };
+            if (frame >= 602)
+                shake = fmaxf(shake, Vector3Distance(roots[1], Vector3Lerp(roots[0], roots[2], 0.5f)));
+            const MT5Mesh_Replaced* replaced;
+            uint32_t count = ClothSim_Replaced(sim, &replaced);
+            for (uint32_t r = 0; r < count; r++) {
+                uint32_t id = mesh->nodes[replaced[r].node].id & 0xFFFF;
+                if (id != 0xFFB8 && id != 0xFFB9)
+                    continue;
+                for (uint32_t v = 0; v < replaced[r].count; v++)
+                    highest = fmaxf(highest, Vector3Transform((Vector3) { replaced[r].positions[v * 3],
+                        replaced[r].positions[v * 3 + 1], replaced[r].positions[v * 3 + 2] }, world[replaced[r].node]).y);
+            }
+        }
+        Test_Info("YARN: the body shakes %.2f mm, the robe up to %.2f m", shake * 1000.0f, highest);
+        CHECK(shake < 0.0005f, "YARN: the body of Lan Di shakes %.2f mm between frames", shake * 1000.0f);
+        CHECK(highest < 1.2f, "YARN: the robe of Lan Di hangs from his waist (up to %.2f m)", highest);
+    }
+    CutscenePlayer_Close(&player);
 }
 
 static void CheckSkirt(const TestContext* context) {
@@ -2256,6 +2435,9 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckCloth(context, 8);
     CheckJacket(context);
     CheckSkirt(context);
+    CheckClothFlags(context);
+    CheckClothReset(context);
+    CheckShipRobe(context);
     CheckDefaultCloth(context);
     CheckBraids(context);
     CheckChains(context);

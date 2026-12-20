@@ -86,6 +86,15 @@ static void Advance(CutscenePlayer* player, uint32_t character) {
         CutscenePose_ComputeBody(player, character);
         Matrix placement = CutscenePose_CharacterTransform(player, character);
         float ground = AUTH_CurveValue(&auth->curves[AUTH_CHARACTER_Y], player->time, placement.m13);
+        // The program runs its frame before the cutscene counts it
+        uint32_t called = f > SCNCUTSCENE_PROGRAM_DELAY ? (uint32_t)f - SCNCUTSCENE_PROGRAM_DELAY : 0;
+        uint8_t set, cleared;
+        SCNCutscene_ClothFlagsAt(&player->program, auth->idValue, called, &set, &cleared);
+        ClothSim_SetType(cloth->sim, &model->model.mesh, SCNCutscene_ClothTypeAt(&player->program, auth->idValue, called));
+        ClothSim_SetFlags(cloth->sim, set, cleared);
+        // The frame 0 of the program is drawn in the first one and only once
+        if (f != SCNCUTSCENE_PROGRAM_DELAY && SCNCutscene_ClothResetAt(&player->program, auth->idValue, called))
+            ClothSim_Reset(cloth->sim);
         ClothSim_Step(cloth->sim, &model->model.mesh, CutscenePose_BodyWorld(player, character), placement, ground);
         cloth->frame = f;
         KeepCheckpoint(cloth, f);

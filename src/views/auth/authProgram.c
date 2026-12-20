@@ -96,7 +96,8 @@ static bool CreateProgramItems(void) {
     const SCNCutscene* program = &g_auth.player.program;
     uint32_t capacity = program->nodeCount + program->placeCount + program->displayCount + program->attachCount +
         program->soundCount + program->bankCount + program->fadeCount + program->lightCount + program->shakeCount +
-        program->scaleCount + program->screenCount;
+        program->scaleCount + program->clothTypeCount + program->clothFlagCount + program->clothResetCount +
+        program->screenCount;
     if (capacity == 0)
         return true;
     g_auth.programItems = malloc(capacity * sizeof(AUTHView_ProgramItem));
@@ -182,6 +183,29 @@ static bool CreateProgramItems(void) {
     for (uint32_t i = 0; i < program->scaleCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SCALE, i, i, 1, program->scales[i].frame,
             program->scales[i].frame };
+    for (uint32_t i = 0; i < program->clothTypeCount; i++)
+        g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_CLOTH, i, i, 1, program->clothTypes[i].frame,
+            program->clothTypes[i].frame };
+    for (uint32_t i = 0; i < program->clothFlagCount; i++)
+        g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_CLOTH_FLAGS, i, i, 1, program->clothFlags[i].frame,
+            program->clothFlags[i].frame };
+    // Those that the program repeats every frame in one item
+    for (uint32_t i = 0; i < program->clothResetCount; i++) {
+        const SCNCutscene_ClothReset* reset = &program->clothResets[i];
+        AUTHView_ProgramItem* item = NULL;
+        for (uint32_t j = count; j > 0 && g_auth.programItems[j - 1].kind == PROGRAM_CLOTH_RESET && item == NULL; j--) {
+            const SCNCutscene_ClothReset* first = &program->clothResets[g_auth.programItems[j - 1].first];
+            if (first->character == reset->character && g_auth.programItems[j - 1].lastFrame + 1 == reset->frame)
+                item = &g_auth.programItems[j - 1];
+        }
+        if (item != NULL) {
+            item->last = i;
+            item->count++;
+            item->lastFrame = reset->frame;
+        }
+        else
+            g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_CLOTH_RESET, i, i, 1, reset->frame, reset->frame };
+    }
     for (uint32_t i = 0; i < program->screenCount; i++)
         g_auth.programItems[count++] = (AUTHView_ProgramItem) { PROGRAM_SCREEN, i, i, 1, program->screens[i].frame,
             program->screens[i].frame };
@@ -226,6 +250,13 @@ static bool CreateProgramItems(void) {
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Fade screen", frames);
         else if (item->kind == PROGRAM_SCALE)
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Scale %s", frames, IDText(program->scales[item->first].character));
+        else if (item->kind == PROGRAM_CLOTH)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Cloth of %s", frames, IDText(program->clothTypes[item->first].character));
+        else if (item->kind == PROGRAM_CLOTH_FLAGS)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Cloth of %s", frames, IDText(program->clothFlags[item->first].character));
+        else if (item->kind == PROGRAM_CLOTH_RESET)
+            snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  Reset cloth of %s", frames,
+                IDText(program->clothResets[item->first].character));
         else if (item->kind == PROGRAM_DISPLAY) {
             const SCNCutscene_Display* display = &program->displays[item->first];
             snprintf(label, AUTHVIEW_LABEL_SIZE, "%5s  %s %s", frames, display->active ? (display->on ? "Wake" : "Sleep") :
@@ -381,6 +412,26 @@ void AUTHProgram_Properties(Properties* properties, uint32_t index) {
         Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(scale->character)));
         Properties_Text(properties, "Scale", TextFormat("%g, %g, %g", scale->scale[0], scale->scale[1], scale->scale[2]));
         Properties_Hex(properties, "Address", scale->address);
+    } else if (item->kind == PROGRAM_CLOTH) {
+        const SCNCutscene_ClothType* cloth = &program->clothTypes[item->first];
+        Properties_Text(properties, "Function", TextFormat("ClothType (0x%03X)", SCNGAME_CLOTH_TYPE));
+        Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(cloth->character)));
+        Properties_Int(properties, "Type", cloth->type);
+        Properties_Hex(properties, "Address", cloth->address);
+    } else if (item->kind == PROGRAM_CLOTH_RESET) {
+        const SCNCutscene_ClothReset* reset = &program->clothResets[item->first];
+        Properties_Text(properties, "Function", TextFormat("OsageReset (0x%03X)", SCNGAME_CLOTH_RESET));
+        Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(reset->character)));
+        Properties_Hex(properties, "Address", reset->address);
+    } else if (item->kind == PROGRAM_CLOTH_FLAGS) {
+        const SCNCutscene_ClothFlags* cloth = &program->clothFlags[item->first];
+        Properties_Text(properties, "Function", TextFormat("ClothFlags (0x%03X)", SCNGAME_CLOTH_FLAGS));
+        Properties_Text(properties, "Character", GameDB_CharacterDisplay(IDText(cloth->character)));
+        Properties_Text(properties, "Flag", cloth->bits == SCNCUTSCENE_CLOTH_REST ? "At rest" :
+            cloth->bits == SCNCUTSCENE_CLOTH_STILL ? "Still" : cloth->bits == SCNCUTSCENE_CLOTH_NO_GROUND ? "Through the ground" :
+            TextFormat("0x%02X", cloth->bits));
+        Properties_Text(properties, "Value", cloth->on ? "On" : "Off");
+        Properties_Hex(properties, "Address", cloth->address);
     } else if (item->kind == PROGRAM_SCREEN) {
         const SCNCutscene_Screen* screen = &program->screens[item->first];
         Properties_Text(properties, "Function", TextFormat("Fade (0x%03X)", SCNGAME_SCREEN_FADE));

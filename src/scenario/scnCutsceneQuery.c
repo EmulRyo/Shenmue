@@ -160,6 +160,37 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
     return found;
 }
 
+int32_t SCNCutscene_ClothTypeAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    int32_t type = -1;
+    for (uint32_t i = 0; i < cutscene->clothTypeCount && cutscene->clothTypes[i].frame <= frame; i++) {
+        if (cutscene->clothTypes[i].character == character)
+            type = cutscene->clothTypes[i].type;
+    }
+    return type;
+}
+
+void SCNCutscene_ClothFlagsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, uint8_t* set, uint8_t* cleared) {
+    *set = *cleared = 0;
+    const SCNCutscene_Image* image = frame >= SCNCUTSCENE_CLOTH_SETUP ?
+        SCNCutscene_ImageAt(cutscene, character, frame - SCNCUTSCENE_CLOTH_SETUP) : NULL;
+    uint32_t from = image != NULL && !image->carried ? image->frame + SCNCUTSCENE_CLOTH_SETUP : 0;
+    for (uint32_t i = 0; i < cutscene->clothFlagCount && cutscene->clothFlags[i].frame <= frame; i++) {
+        const SCNCutscene_ClothFlags* call = &cutscene->clothFlags[i];
+        if (call->character != character || call->frame < from)
+            continue;
+        *set = call->on ? *set | call->bits : *set & ~call->bits;
+        *cleared = call->on ? *cleared & ~call->bits : *cleared | call->bits;
+    }
+}
+
+bool SCNCutscene_ClothResetAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    for (uint32_t i = 0; i < cutscene->clothResetCount && cutscene->clothResets[i].frame <= frame; i++) {
+        if (cutscene->clothResets[i].character == character && cutscene->clothResets[i].frame == frame)
+            return true;
+    }
+    return false;
+}
+
 bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]) {
     bool found = false;
     for (uint32_t i = 0; i < cutscene->scaleCount && cutscene->scales[i].frame <= frame; i++) {

@@ -595,6 +595,49 @@ void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale) {
     c->ok &= GROWARRAY_PUSH(cutscene->scales, cutscene->scaleCount, 8, *scale);
 }
 
+// A call that chooses how the cloth panels of a character move: false if its arguments aren't known
+bool CutsceneCalls_ReadClothType(uint32_t frame, const VM_Call* call, SCNCutscene_ClothType* cloth) {
+    if (call->count < 2 || !VM_Known(call, 0) || !VM_Known(call, 1))
+        return false;
+    *cloth = (SCNCutscene_ClothType) { .frame = frame, .address = call->address, .character = call->values[0],
+        .type = (uint8_t)call->values[1] };
+    return true;
+}
+
+void CutsceneCalls_AddClothType(Context* c, const SCNCutscene_ClothType* cloth) {
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->clothTypes, cutscene->clothTypeCount, 8, *cloth);
+}
+
+// A call that sets or clears flags of the cloth panels of a character: false if its arguments aren't known
+bool CutsceneCalls_ReadClothFlags(uint32_t frame, const VM_Call* call, SCNCutscene_ClothFlags* cloth) {
+    if (call->count < 3 || !VM_Known(call, 0) || !VM_Known(call, 1) || !VM_Known(call, 2))
+        return false;
+    *cloth = (SCNCutscene_ClothFlags) { .frame = frame, .address = call->address, .character = call->values[0],
+        .bits = (uint8_t)call->values[1], .on = call->values[2] != 0 };
+    return true;
+}
+
+void CutsceneCalls_AddClothFlags(Context* c, const SCNCutscene_ClothFlags* cloth) {
+    SCNCutscene* cutscene = c->cutscene;
+    c->ok &= GROWARRAY_PUSH(cutscene->clothFlags, cutscene->clothFlagCount, 8, *cloth);
+}
+
+// A call that starts again the hair and the cloth of a character: false if the character isn't known
+bool CutsceneCalls_ReadClothReset(uint32_t frame, const VM_Call* call, SCNCutscene_ClothReset* reset) {
+    if (call->count < 1 || !VM_Known(call, 0))
+        return false;
+    *reset = (SCNCutscene_ClothReset) { .frame = frame, .address = call->address, .character = call->values[0] };
+    return true;
+}
+
+void CutsceneCalls_AddClothReset(Context* c, const SCNCutscene_ClothReset* reset) {
+    SCNCutscene* cutscene = c->cutscene;
+    if (SCNCutscene_ClothResetAt(cutscene, reset->character, reset->frame))
+        return;
+    c->ok &= GROWARRAY_PUSH(cutscene->clothResets, cutscene->clothResetCount, 8, *reset);
+}
+
 // A call that plays a sampled motion on a character, with all its arguments known
 static void ObjectMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     if (call->count < 7)
@@ -1331,6 +1374,24 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         SCNCutscene_Scale scale;
         if (CutsceneCalls_ReadScale(frame, call, memory, &scale))
             CutsceneCalls_AddScale(c, &scale);
+        break;
+    }
+    case SCNGAME_CLOTH_TYPE: {
+        SCNCutscene_ClothType cloth;
+        if (CutsceneCalls_ReadClothType(frame, call, &cloth))
+            CutsceneCalls_AddClothType(c, &cloth);
+        break;
+    }
+    case SCNGAME_CLOTH_FLAGS: {
+        SCNCutscene_ClothFlags cloth;
+        if (CutsceneCalls_ReadClothFlags(frame, call, &cloth))
+            CutsceneCalls_AddClothFlags(c, &cloth);
+        break;
+    }
+    case SCNGAME_CLOTH_RESET: {
+        SCNCutscene_ClothReset reset;
+        if (CutsceneCalls_ReadClothReset(frame, call, &reset))
+            CutsceneCalls_AddClothReset(c, &reset);
         break;
     }
     case SCNGAME_OBJECT_MOTION:

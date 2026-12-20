@@ -27,6 +27,11 @@
 //   towards the knees or the ankles, keeps its distances, is pushed out of the spheres of the legs of the body (table
 //   0x0C293378) and stays above the ground. The rows of 0xFFBA close around the body, at most twice the smallest sphere
 //   between two vertices. The inside of a panel (its twin node, 0x56 to 0x5A) takes its vertices.
+//   The programs choose another type of movement for some characters (ClothType, 0x142), with other spheres (1, 2, 4, 6
+//   and 7), falling straight down (1, 2 and 5), with all the speed of the row above (7, 8 and 9, for those carried by a
+//   ship or a motorbike, whose clothes would be left behind), or with a wind from their back and a wave (4, 7 and 9).
+//   They can also leave the panels at rest or still, or let them go through the ground (ClothFlags, 0x025), which only
+//   stops those of the bodies CHA, SYU and KOK at first.
 // The positions are in metres, in the space of the map; the bones of the motions are the nodes of the bodies
 
 // A sphere of a list of the cloth panels: in millimetres in the space of a bone of the motions
@@ -63,6 +68,22 @@ extern const uint32_t g_osageSphereCount;
 // The spheres of the bodies that aren't in the list (0x0C2A6658)
 extern const ClothSim_OsageSpheres g_osageDefaultSpheres;
 
+// The types of the movement of the panels (ClothType)
+#define CLOTHSIM_TYPES 10
+
+// The flags of the panels (ClothFlags): they stay at rest, keep their last shape, go through the ground
+#define CLOTHSIM_REST       0x02
+#define CLOTHSIM_STILL      0x04
+#define CLOTHSIM_NO_GROUND  0x08
+
+extern const ClothSim_Sphere g_clothTypeSpheres[];
+extern const int32_t g_clothTypeFirstSphere[CLOTHSIM_TYPES]; // -1: those of the body
+extern const float g_clothWind4[8][20];
+extern const float g_clothWave4Columns[20];
+extern const float g_clothWave4Rows[8];
+extern const float g_clothWave7[4][10];
+extern const float g_clothWind9[8];
+
 typedef struct ClothSim ClothSim;
 
 // The simulation of the hair and the clothes of a character whose model (the file and its meshes) has these nodes. body:
@@ -76,9 +97,15 @@ void ClothSim_SaveState(const ClothSim* sim, void* state);
 void ClothSim_LoadState(ClothSim* sim, const void* state);
 // Back to the state of its creation, before its first frame
 void ClothSim_Restart(ClothSim* sim);
-// What the game does when the character is placed elsewhere (0x0C13200C): the chains follow the body for 8 frames, and
+// What the game does when the character is placed elsewhere (0x0C13200C, OsageReset of the programs, 0x132): the chains follow the body for 8 frames, and
 // the panels hang again from their first row at the next frame
 void ClothSim_Reset(ClothSim* sim);
+// The type of the movement of the panels from the next frame (ClothType, 0x142), -1 for the one of its creation. It isn't
+// in the state: set it before each step
+void ClothSim_SetType(ClothSim* sim, const MT5Mesh* mesh, int32_t type);
+// The flags of the panels from the next frame (ClothFlags, 0x025): those set and cleared, the others are those of the body.
+// They aren't in the state either
+void ClothSim_SetFlags(ClothSim* sim, uint8_t set, uint8_t cleared);
 // One frame: world, the world matrix of each node of the model in the pose of the body at the frame (in the space of the
 // model); placement, the transform of the model in the map; ground, the height of the ground in the map
 void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground);

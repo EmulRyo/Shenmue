@@ -22,6 +22,9 @@ static void ClearCalls(SCNCutscene* cutscene) {
     cutscene->shakeCount = 0;
     cutscene->poemCount = 0;
     cutscene->scaleCount = 0;
+    cutscene->clothTypeCount = 0;
+    cutscene->clothFlagCount = 0;
+    cutscene->clothResetCount = 0;
     cutscene->objectMotionCount = 0;
     cutscene->playMotionCount = 0;
     cutscene->partMotionCount = 0;
@@ -320,6 +323,9 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         free(context.poolParts);
     free(context.poolImages);
     free(context.poolScales);
+    free(context.poolClothTypes);
+    free(context.poolClothFlags);
+    free(context.poolClothResets);
         free(context.poolSources);
         return context.ok;
     }
@@ -380,6 +386,9 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     free(context.poolParts);
     free(context.poolImages);
     free(context.poolScales);
+    free(context.poolClothTypes);
+    free(context.poolClothFlags);
+    free(context.poolClothResets);
     free(context.poolSources);
     if (!ok || !context.ok) {
         SCNCutscene_Free(cutscene);
@@ -404,6 +413,9 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->shakes);
     free(cutscene->poems);
     free(cutscene->scales);
+    free(cutscene->clothTypes);
+    free(cutscene->clothFlags);
+    free(cutscene->clothResets);
     free(cutscene->objectMotions);
     free(cutscene->playMotions);
     free(cutscene->partMotions);

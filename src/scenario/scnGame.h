@@ -18,7 +18,10 @@
 #define SCNGAME_SET_ANGLE           0x01D   // (character, flags, &angles, value)
 #define SCNGAME_CHARACTER_DISPLAY   0x01F   // (character, 1 shows, 2 hides; 0 reads)
 #define SCNGAME_ARRIVAL_POINT       0x026   // (): the point of arrival in the map, the third argument of MapChange
+#define SCNGAME_CLOTH_FLAGS         0x025   // (character, bits, 1 sets them, 0 clears them)
 #define SCNGAME_CHARACTER_SCALE     0x027   // (character, &scale)
+#define SCNGAME_CLOTH_RESET         0x132   // (character)
+#define SCNGAME_CLOTH_TYPE          0x142   // (character, type)
 #define SCNGAME_PLAY_MOTION         0x028   // (character, motion, float, float, float, speed, flags): a motion of the
                                             // MOTN banks (e.g. 0xEA05, the walk of the dog DOG_ of scene/03/dxms)
 #define SCNGAME_MOTION_FRAME        0x02B   // (character): the frame (float) of the motion that the character plays

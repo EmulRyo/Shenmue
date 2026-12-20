@@ -268,10 +268,14 @@ struct ClothSim {
     Vector3*        clothCenters; // In the map at the last frame
     float           minRadius;  // Of the spheres (+0x30 of the component): twice it limits the rows of the closed panels
     const ClothSim_Body* body;
-    bool            ground;     // Stays above the ground (bodies CHA, SYU and KOK)
+    uint8_t         firstFlags; // Of the model: CLOTHSIM_NO_GROUND but for the bodies CHA, SYU and KOK
+    uint8_t         flags;      // CLOTHSIM_* (ClothSim_SetFlags)
     int32_t         hips;       // Node of the bone 0
     int32_t         steps[2][2]; // Nodes of the bones of the two steps
     bool            lowered[2]; // The step goes to the bone 0, 2 lower
+    int32_t         firstType;  // Of the script of the character
+    int32_t         type;       // How the panels move (ClothSim_SetType)
+    Vector3         wind;       // Of the types 4, 7 and 9, at the last frame (+0x34 of the component)
     // The state
     size_t          stateSize;
     uint8_t*        state;
@@ -279,7 +283,8 @@ struct ClothSim {
     size_t          osageAt;    // OsageState [recordCount]
     size_t          rngAt;      // uint32_t
     size_t          windAt;     // float [2]: time to the next change and magnitude of the wind (0x0C21F56C, 0x0C21F568)
-    size_t          resetAt;    // uint8_t: reset of the panels asked (0x10 of the component)
+    size_t          waveAt;     // uint32_t [2]: angles of the wind of the panels and of their wave (0x0C29030C, 0x0C290310)
+    size_t          resetAt;    // uint8_t [2]: reset of the panels asked (0x10 of the component), flags of the last frame
     uint32_t        replacedCount;
     MT5Mesh_Replaced* replaced;
 };
@@ -1406,7 +1411,7 @@ static void StepBones(const MT5Mesh* mesh, uint8_t rule, int32_t nodes[2], bool*
 
 static Vector3 StepDirection(const ClothSim* sim, const Matrix* world, Matrix placement, int step, Vector3 hips) {
     const int32_t* nodes = sim->steps[step];
-    if (nodes[0] < 0 || nodes[1] < 0)
+    if (nodes[0] < 0 || nodes[1] < 0 || sim->type == 1 || sim->type == 2 || sim->type == 5)
         return (Vector3) { 0.0f, -CLOTH_STEP, 0.0f };
     Vector3 p = Vector3Scale(Vector3Add(Origin(Mul(placement, world[nodes[0]])), Origin(Mul(placement, world[nodes[1]]))), 0.5f);
     if (sim->lowered[step])
@@ -1428,6 +1433,86 @@ static void CopyToTwin(ClothSim* sim, const ClothPanel* panel) {
         memcpy(&twin[t * 3], &out[v * 3], 3 * sizeof(float));
         for (int j = 0; j < 3; j++)
             twin[(panel->twinCount + t) * 3 + j] = -out[(n + v) * 3 + j];
+    }
+}
+
+// Moves with the wind (types 4, 7 and 9)
+static bool IsWindy(int32_t type) {
+    return type == 4 || type == 7 || type == 9;
+}
+
+// Takes all the speed of the row above
+static bool IsCarried(int32_t type) {
+    return type == 7 || type == 8 || type == 9;
+}
+
+// The wind of the panels of a frame (0x0C0AE63C): towards the front of the character, of 4 cm per frame and a change made
+// of four sines (0x0C0B178E), and the angle of the wave
+static void StepClothWind(ClothSim* sim, Matrix placement) {
+    if (!IsWindy(sim->type))
+        return;
+    uint32_t* wave = STATE(sim, uint32_t, sim->waveAt);
+    wave[0] += 0x17;
+    wave[1] += sim->type == 9 ? 0x146A : 0x0C0A;
+    int32_t a = (int32_t)(wave[0] & 0xFFFF);
+    float change = 0.3f * sinf(Radians(a * 22)) + 0.37f * sinf(Radians(a * 31)) + 0.15f * sinf(Radians(a * 103)) +
+        0.18f * sinf(Radians(a * 147));
+    Vector3 front = { placement.m8, 0.0f, placement.m10 };
+    sim->wind = Vector3Scale(Vector3Normalize(front), 0.04f + 0.053f * change);
+}
+
+// What the wind adds to the speed of a vertex
+static Vector3 PanelWind(const ClothSim* sim, const ClothPanel* panel, uint32_t l, uint32_t k) {
+    float part = 0.0f;
+    if (l < 8 && sim->type == 4 && k < 20)
+        part = g_clothWind4[l][k];
+    else if (l < 8 && sim->type == 9 && panel->id == 0xFFB9)
+        part = g_clothWind9[l] * 0.2f;
+    else if (l < 8 && sim->type == 9 && panel->id == 0xFFB8)
+        part = g_clothWind9[l];
+    return Vector3Scale(sim->wind, part);
+}
+
+// Moves a vertex by the wave, the order-th of its row: along the horizontal line to its normal field
+static void WaveVertex(const ClothSim* sim, Vector3* a, const ClothCell* c, uint32_t order, float part) {
+    uint32_t angle = *STATE(sim, uint32_t, sim->waveAt + sizeof(uint32_t)) - order * 0x40A0;
+    float size = (sim->type == 9 ? 0.044f : 0.064f) * sinf(Radians((int32_t)angle)) * part;
+    Vector3* x = &a[2 * c->vertex];
+    Vector3 d = Vector3Scale(Vector3Subtract(a[2 * c->vertex + 1], *x), size);
+    if (sim->type == 4)
+        d.y *= 0.5f;
+    else
+        d.y = 0.0f;
+    *x = Vector3Add(*x, d);
+}
+
+// The waves of the types 4 (0x0C0B019C), 7 (0x0C0B03BE) and 9 (0x0C0B04A4), after the rows have fallen
+static void WavePanel(const ClothSim* sim, const ClothPanel* panel, Vector3* a) {
+    uint32_t elems = panel->elems, cells = panel->levels * elems;
+    for (uint32_t l = 1; l < panel->levels && l < 8; l++) {
+        const ClothCell* row = &panel->cells[l * elems];
+        if (sim->type == 4) {
+            // Half of the row from the column 15 on, and the other half from the column 13 back (rows of 20)
+            uint32_t k = 15;
+            for (uint32_t i = 0; i < elems / 2; i++) {
+                if (k < 20 && l * elems + k < cells)
+                    WaveVertex(sim, a, &row[k], i, g_clothWave4Rows[l] * g_clothWave4Columns[k]);
+                k = k + 1 >= elems ? 0 : k + 1;
+            }
+            k = 13;
+            for (uint32_t i = 0; i < elems / 2; i++) {
+                if (k < 20 && l * elems + k < cells)
+                    WaveVertex(sim, a, &row[k], i, g_clothWave4Rows[l] * g_clothWave4Columns[k]);
+                k = k == 0 ? elems - 1 : k - 1;
+            }
+        }
+        else {
+            for (uint32_t k = 0; k < elems; k++) {
+                float part = sim->type == 9 ? g_clothWind9[l] * (panel->id == 0xFFB9 ? 0.3f : 1.0f) :
+                    l < 4 && k < 10 ? g_clothWave7[l][k] : 0.0f;
+                WaveVertex(sim, a, &row[k], k, part);
+            }
+        }
     }
 }
 
@@ -1470,7 +1555,9 @@ static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
             Vector3 velocity = Vector3Subtract(a[2 * uv], last[2 * uv]);
             if (strncmp(sim->body->name, "SIN", 3) == 0)
                 velocity = Vector3Scale(velocity, 1.15f);
-            if (hits[index] == -1 && !grounded[index]) {
+            if (IsWindy(sim->type))
+                velocity = Vector3Add(velocity, PanelWind(sim, panel, l, k));
+            if (hits[index] == -1 && !grounded[index] && !IsCarried(sim->type)) {
                 if (panel->id == 0xFFBA)
                     velocity.y *= 0.5f;
                 else if (rules[5] == 1)
@@ -1536,7 +1623,11 @@ static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
                     continue;
                 const ClothCell* c = &panel->cells[index];
                 float lengths[2] = { mean, mean };
-                if (rules[5] == 3) {
+                if (sim->type != 0) {
+                    lengths[0] = c->rests[LINK_LEFT];
+                    lengths[1] = c->rests[LINK_RIGHT];
+                }
+                else if (rules[5] == 3) {
                     lengths[0] = c->rests[LINK_LEFT] * 0.3f;
                     lengths[1] = lengths[0];
                 }
@@ -1568,9 +1659,11 @@ static bool SimulatePanel(ClothSim* sim, ClothPanel* panel, Matrix m, const Vect
             }
         }
     }
+    if (IsWindy(sim->type))
+        WavePanel(sim, panel, a);
     *flags &= (uint8_t)~PANEL_HANG;
     // Above the ground
-    if (sim->ground) {
+    if (!(sim->flags & CLOTHSIM_NO_GROUND)) {
         float above = ground + (panel->id == 0xFFBA ? -0.02f : 0.02f);
         for (uint32_t index = elems; index < panel->levels * elems; index++) {
             Vector3* x = &a[2 * panel->cells[index].vertex];
@@ -1656,13 +1749,40 @@ static void SewPanels(ClothSim* sim, ClothPanel* first, ClothPanel* partner, Mat
     CopyToTwin(sim, partner);
 }
 
+// The shape of the mesh, also in its twin
+static void RestPanel(ClothSim* sim, const ClothPanel* panel) {
+    float* out = STATE(sim, float, panel->outAt);
+    for (uint32_t v = 0; v < panel->vertexCount; v++) {
+        memcpy(&out[v * 3], &panel->original[v * 6], 3 * sizeof(float));
+        memcpy(&out[(panel->vertexCount + v) * 3], &panel->original[v * 6 + 3], 3 * sizeof(float));
+    }
+    float* twin = STATE(sim, float, panel->twinOutAt);
+    for (uint32_t v = 0; panel->twin >= 0 && v < panel->twinCount; v++) {
+        memcpy(&twin[v * 3], &panel->twinOriginal[v * 6], 3 * sizeof(float));
+        memcpy(&twin[(panel->twinCount + v) * 3], &panel->twinOriginal[v * 6 + 3], 3 * sizeof(float));
+    }
+}
+
 static void StepCloth(ClothSim* sim, const Matrix* world, Matrix placement, float ground) {
     uint8_t* reset = STATE(sim, uint8_t, sim->resetAt);
+    // Hang again when they were still (0x0C0AE85C)
+    if ((reset[1] & CLOTHSIM_STILL) && !(sim->flags & CLOTHSIM_STILL))
+        *reset = 1;
+    reset[1] = sim->flags;
     if (*reset) {
         for (uint32_t p = 0; p < sim->panelCount; p++)
             *STATE(sim, uint8_t, sim->panels[p].flagsAt) |= PANEL_HANG;
         *reset = 0;
     }
+    // Without simulation (0x0C0AEA38): the positions of the last frame simulated stay for the next one
+    if (sim->flags & CLOTHSIM_STILL)
+        return;
+    if (sim->flags & CLOTHSIM_REST) {
+        for (uint32_t p = 0; p < sim->panelCount; p++)
+            RestPanel(sim, &sim->panels[p]);
+        return;
+    }
+    StepClothWind(sim, placement);
     // The spheres in the map, from the bones of the frame (0x0C0AEC50)
     if (sim->clothCenters == NULL && (sim->clothCenters = malloc((sim->clothSphereCount + 1) * sizeof(Vector3))) == NULL)
         return;
@@ -1905,10 +2025,49 @@ static float* NodeVertices(const MT5_Node* node) {
     return vertices;
 }
 
+// The spheres of a list, without the one that ends it (0x0C0AE182). Returns the smallest radius (0x0C0AED22)
+static float SetClothSpheres(ClothSim* sim, const MT5Mesh* mesh, const ClothSim_Sphere* list) {
+    uint32_t count = 0;
+    while (list[count].group != 0xFF)
+        count++;
+    free(sim->clothCenters);
+    free(sim->clothSpheres);
+    sim->clothCenters = NULL;
+    sim->clothSphereCount = 0;
+    sim->clothSpheres = calloc(count + 1, sizeof(ClothSphere));
+    float smallest = 10.0f;
+    for (uint32_t i = 0; sim->clothSpheres != NULL && i < count; i++) {
+        const ClothSim_Sphere* s = &list[i];
+        smallest = fminf(smallest, s->radius * 0.001f);
+        int32_t node = BoneNodeIndex(mesh, s->bone);
+        if (node < 0)
+            continue;
+        sim->clothSpheres[sim->clothSphereCount++] = (ClothSphere) { node, { s->x * 0.001f, s->y * 0.001f, s->z * 0.001f },
+            s->radius * 0.001f, (uint16_t)(s->group < 16 ? 1u << s->group : 0) };
+    }
+    return smallest;
+}
+
+void ClothSim_SetType(ClothSim* sim, const MT5Mesh* mesh, int32_t type) {
+    if (type < 0 || type >= CLOTHSIM_TYPES)
+        type = sim->firstType;
+    if (type == sim->type || sim->panelCount == 0)
+        return;
+    // The game only changes the spheres: the width of the closed rows is still limited by those of the first type
+    int32_t last = g_clothTypeFirstSphere[sim->type], first = g_clothTypeFirstSphere[type];
+    if (first != last)
+        SetClothSpheres(sim, mesh, first >= 0 ? &g_clothTypeSpheres[first] : &g_clothSpheres[sim->body->spheres]);
+    sim->type = type;
+}
+
+void ClothSim_SetFlags(ClothSim* sim, uint8_t set, uint8_t cleared) {
+    sim->flags = (uint8_t)((sim->firstFlags & ~cleared) | set);
+}
+
 static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mesh, const char* body, int32_t variant) {
-    // Only the variant 0 (no Cloth command, or one without arguments) and the edges of the types 0 to 2; the panels
-    // 0xFFB2 to 0xFFB5 and the other edges aren't known well enough
-    if (variant != 0 || model->nodeCount != mesh->nodeCount)
+    // Without panels if the Cloth command says so (-1). Only the edges of the types 0 to 2: the panels 0xFFB2 to 0xFFB5
+    // and the other edges aren't known well enough
+    if (variant < 0 || model->nodeCount != mesh->nodeCount)
         return;
     for (uint32_t i = 0; i < g_clothBodyCount && sim->body == NULL; i++) {
         if (strncmp(g_clothBodies[i].name, body, 3) == 0)
@@ -1919,7 +2078,9 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
         sim->body = &g_clothDefaultBody;
     if (sim->body->rules[0] > 2)
         return;
-    sim->ground = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0;
+    sim->firstFlags = strncmp(body, "CHA", 3) == 0 || strncmp(body, "SYU", 3) == 0 || strncmp(body, "KOK", 3) == 0 ? 0 :
+        CLOTHSIM_NO_GROUND;
+    sim->flags = sim->firstFlags;
     sim->panels = calloc(5, sizeof(ClothPanel));
     if (sim->panels == NULL)
         return;
@@ -1999,23 +2160,12 @@ static void SetupCloth(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
                 sim->panels[p].partner = (int32_t)q;
         }
     }
-    // The spheres of the body, without the one that ends the list (0x0C0AE182), and the smallest radius (0x0C0AED22)
-    uint32_t count = 0;
-    while (g_clothSpheres[sim->body->spheres + count].group != 0xFF)
-        count++;
-    sim->clothSpheres = calloc(count + 1, sizeof(ClothSphere));
+    // The spheres of the body, or of the type
+    sim->firstType = sim->type = variant < CLOTHSIM_TYPES ? variant : 0;
+    int32_t first = g_clothTypeFirstSphere[sim->type];
+    sim->minRadius = SetClothSpheres(sim, mesh, first >= 0 ? &g_clothTypeSpheres[first] : &g_clothSpheres[sim->body->spheres]);
     if (sim->clothSpheres == NULL)
         return;
-    sim->minRadius = 10.0f;
-    for (uint32_t i = 0; i < count; i++) {
-        const ClothSim_Sphere* s = &g_clothSpheres[sim->body->spheres + i];
-        sim->minRadius = fminf(sim->minRadius, s->radius * 0.001f);
-        int32_t node = BoneNodeIndex(mesh, s->bone);
-        if (node < 0)
-            continue;
-        sim->clothSpheres[sim->clothSphereCount++] = (ClothSphere) { node, { s->x * 0.001f, s->y * 0.001f, s->z * 0.001f },
-            s->radius * 0.001f, s->group == 0xFF ? 0xFFFF : (uint16_t)(s->group < 16 ? 1u << s->group : 0) };
-    }
     sim->hips = BoneNodeIndex(mesh, 0x00);
     StepBones(mesh, sim->body->rules[2], sim->steps[0], &sim->lowered[0]);
     StepBones(mesh, sim->body->rules[3], sim->steps[1], &sim->lowered[1]);
@@ -2044,6 +2194,8 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
     size += sizeof(uint32_t);
     sim->windAt = size;
     size += 2 * sizeof(float);
+    sim->waveAt = size;
+    size += 2 * sizeof(uint32_t);
     sim->resetAt = size;
     size += 4;
     uint32_t hoods = 0;
@@ -2105,18 +2257,11 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
         *STATE(sim, uint8_t, panel->flagsAt) = PANEL_FIRST;
         memset(STATE(sim, int8_t, panel->hitAt), 0xFF, panel->levels * panel->elems);
         float* out = STATE(sim, float, panel->outAt);
-        for (uint32_t v = 0; v < panel->vertexCount; v++) {
-            memcpy(&out[v * 3], &panel->original[v * 6], 3 * sizeof(float));
-            memcpy(&out[(panel->vertexCount + v) * 3], &panel->original[v * 6 + 3], 3 * sizeof(float));
-        }
+        RestPanel(sim, panel);
         sim->replaced[sim->replacedCount++] = (MT5Mesh_Replaced) { (uint32_t)panel->node, panel->vertexCount, out,
             &out[panel->vertexCount * 3] };
         if (panel->twin >= 0) {
             float* twin = STATE(sim, float, panel->twinOutAt);
-            for (uint32_t v = 0; v < panel->twinCount; v++) {
-                memcpy(&twin[v * 3], &panel->twinOriginal[v * 6], 3 * sizeof(float));
-                memcpy(&twin[(panel->twinCount + v) * 3], &panel->twinOriginal[v * 6 + 3], 3 * sizeof(float));
-            }
             sim->replaced[sim->replacedCount++] = (MT5Mesh_Replaced) { (uint32_t)panel->twin, panel->twinCount, twin,
                 &twin[panel->twinCount * 3] };
         }
@@ -2165,8 +2310,11 @@ void ClothSim_Restart(ClothSim* sim) {
 }
 
 void ClothSim_Reset(ClothSim* sim) {
-    for (uint32_t r = 0; r < sim->recordCount; r++)
-        Osage(sim, (int32_t)r)->flags |= 0x80;
+    for (uint32_t r = 0; r < sim->recordCount; r++) {
+        // Only the count of the frames that follow the body: one already started begins again
+        OsageState* s = Osage(sim, (int32_t)r);
+        s->flags = (uint8_t)((s->flags & 0x0F) | 0x80);
+    }
     *STATE(sim, uint8_t, sim->resetAt) = 1;
 }
 

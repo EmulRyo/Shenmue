@@ -87,6 +87,12 @@ static void InitCarry(Carry* carry) {
         carry->images[i] = -1;
     for (int i = 0; i < CARRY_SCALES; i++)
         carry->scales[i] = -1;
+    for (int i = 0; i < CARRY_CLOTHS; i++)
+        carry->cloths[i] = -1;
+    for (int i = 0; i < CARRY_CLOTH_FLAGS; i++)
+        carry->clothFlags[i] = -1;
+    for (int i = 0; i < CARRY_CLOTH_RESETS; i++)
+        carry->clothResets[i] = -1;
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
         carry->sources[s] = -1;
 }
@@ -217,6 +223,11 @@ static void CarryImageCall(Context* c, Carry* carry, const SCNCutscene_Image* ca
     }
     if (slot >= 0)
         carry->images[slot] = POOL(c, poolImages, poolImageCount, *call);
+    // The panels of the new model start again with its flags (0x0C0AE1DC)
+    for (int i = 0; i < CARRY_CLOTH_FLAGS; i++) {
+        if (carry->clothFlags[i] >= 0 && c->poolClothFlags[carry->clothFlags[i]].character == call->character)
+            carry->clothFlags[i] = -1;
+    }
 }
 
 // A CharacterScale: the character keeps the scale
@@ -232,6 +243,71 @@ static void CarryScaleCall(Context* c, Carry* carry, const SCNCutscene_Scale* ca
     }
     if (slot >= 0)
         carry->scales[slot] = POOL(c, poolScales, poolScaleCount, *call);
+}
+
+// A ClothType: the character keeps the type
+static void CarryClothCall(Context* c, Carry* carry, const SCNCutscene_ClothType* call) {
+    int slot = -1;
+    for (int i = 0; i < CARRY_CLOTHS; i++) {
+        if (carry->cloths[i] >= 0 && c->poolClothTypes[carry->cloths[i]].character == call->character) {
+            slot = i;
+            break;
+        }
+        if (carry->cloths[i] < 0 && slot < 0)
+            slot = i;
+    }
+    if (slot >= 0)
+        carry->cloths[slot] = POOL(c, poolClothTypes, poolClothTypeCount, *call);
+}
+
+// The calls of the cloth that the programs repeat take the same element of the pool: the carried state is then the same, and
+// the search of the paths recognizes the states of the memory already seen
+static int32_t ClothFlagsIndex(Context* c, const SCNCutscene_ClothFlags* call) {
+    for (uint32_t i = 0; i < c->poolClothFlagCount; i++) {
+        const SCNCutscene_ClothFlags* old = &c->poolClothFlags[i];
+        if (old->character == call->character && old->address == call->address && old->bits == call->bits && old->on == call->on)
+            return (int32_t)i;
+    }
+    return POOL(c, poolClothFlags, poolClothFlagCount, *call);
+}
+
+static int32_t ClothResetIndex(Context* c, const SCNCutscene_ClothReset* call) {
+    for (uint32_t i = 0; i < c->poolClothResetCount; i++) {
+        if (c->poolClothResets[i].character == call->character && c->poolClothResets[i].address == call->address)
+            return (int32_t)i;
+    }
+    return POOL(c, poolClothResets, poolClothResetCount, *call);
+}
+
+// A ClothFlags: the character keeps the bits
+static void CarryClothFlagsCall(Context* c, Carry* carry, const SCNCutscene_ClothFlags* call) {
+    int slot = -1;
+    for (int i = 0; i < CARRY_CLOTH_FLAGS; i++) {
+        const SCNCutscene_ClothFlags* last = carry->clothFlags[i] >= 0 ? &c->poolClothFlags[carry->clothFlags[i]] : NULL;
+        if (last != NULL && last->character == call->character && last->bits == call->bits) {
+            slot = i;
+            break;
+        }
+        if (last == NULL && slot < 0)
+            slot = i;
+    }
+    if (slot >= 0)
+        carry->clothFlags[slot] = ClothFlagsIndex(c, call);
+}
+
+// An OsageReset: the hair and the cloth of the character start again in the next cutscene
+static void CarryClothResetCall(Context* c, Carry* carry, const SCNCutscene_ClothReset* call) {
+    int slot = -1;
+    for (int i = 0; i < CARRY_CLOTH_RESETS; i++) {
+        if (carry->clothResets[i] >= 0 && c->poolClothResets[carry->clothResets[i]].character == call->character) {
+            slot = i;
+            break;
+        }
+        if (carry->clothResets[i] < 0 && slot < 0)
+            slot = i;
+    }
+    if (slot >= 0)
+        carry->clothResets[slot] = ClothResetIndex(c, call);
 }
 
 // A music command or a command of the value of a slot, at a clock
@@ -364,6 +440,19 @@ static uint32_t PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
         if (!played->scales[i].carried)
             CarryScaleCall(c, &carry, &played->scales[i]);
     }
+    for (uint32_t i = 0; played != NULL && i < played->clothTypeCount; i++) {
+        if (!played->clothTypes[i].carried)
+            CarryClothCall(c, &carry, &played->clothTypes[i]);
+    }
+    for (uint32_t i = 0; played != NULL && i < played->clothFlagCount; i++) {
+        const SCNCutscene_ClothFlags* flags = &played->clothFlags[i];
+        const SCNCutscene_Image* image = SCNCutscene_ImageAt(played, flags->character, UINT32_MAX);
+        if (!flags->carried && (image == NULL || image->carried || flags->frame >= image->frame + SCNCUTSCENE_CLOTH_SETUP))
+            CarryClothFlagsCall(c, &carry, flags);
+    }
+    // Its hair and its cloth have already started again in the cutscene
+    for (int i = 0; i < CARRY_CLOTH_RESETS; i++)
+        carry.clothResets[i] = -1;
     // Those carried to it are the same as here
     for (uint32_t i = 0; played != NULL && i < played->sourceCount; i++)
         CarrySourceCall(c, &carry, &played->sources[i]);
@@ -516,6 +605,36 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         StoreCarry(memory, &carry);
         return;
     }
+    case SCNGAME_CLOTH_TYPE: {
+        SCNCutscene_ClothType cloth;
+        if (!CutsceneCalls_ReadClothType(0, call, &cloth))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryClothCall(c, &carry, &cloth);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNGAME_CLOTH_FLAGS: {
+        SCNCutscene_ClothFlags cloth;
+        if (!CutsceneCalls_ReadClothFlags(0, call, &cloth))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryClothFlagsCall(c, &carry, &cloth);
+        StoreCarry(memory, &carry);
+        return;
+    }
+    case SCNGAME_CLOTH_RESET: {
+        SCNCutscene_ClothReset reset;
+        if (!CutsceneCalls_ReadClothReset(0, call, &reset))
+            return;
+        Carry carry;
+        CutsceneCarry_Load(memory, NULL, &carry);
+        CarryClothResetCall(c, &carry, &reset);
+        StoreCarry(memory, &carry);
+        return;
+    }
     case SCNGAME_SOUND_BANK:
     case SCNGAME_SOUND_BANKS:
     case SCNGAME_STREAM: {
@@ -645,6 +764,36 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         scale.frame = 0;
         scale.carried = true;
         CutsceneCalls_AddScale(c, &scale);
+    }
+    for (int i = 0; i < CARRY_CLOTHS; i++) {
+        if (carry->cloths[i] < 0)
+            continue;
+        SCNCutscene_ClothType cloth = c->poolClothTypes[carry->cloths[i]];
+        if (cloth.address >= skipFrom && cloth.address < skipTo)
+            continue;
+        cloth.frame = 0;
+        cloth.carried = true;
+        CutsceneCalls_AddClothType(c, &cloth);
+    }
+    for (int i = 0; i < CARRY_CLOTH_FLAGS; i++) {
+        if (carry->clothFlags[i] < 0)
+            continue;
+        SCNCutscene_ClothFlags cloth = c->poolClothFlags[carry->clothFlags[i]];
+        if (cloth.address >= skipFrom && cloth.address < skipTo)
+            continue;
+        cloth.frame = 0;
+        cloth.carried = true;
+        CutsceneCalls_AddClothFlags(c, &cloth);
+    }
+    for (int i = 0; i < CARRY_CLOTH_RESETS; i++) {
+        if (carry->clothResets[i] < 0)
+            continue;
+        SCNCutscene_ClothReset reset = c->poolClothResets[carry->clothResets[i]];
+        if (reset.address >= skipFrom && reset.address < skipTo)
+            continue;
+        reset.frame = 0;
+        reset.carried = true;
+        CutsceneCalls_AddClothReset(c, &reset);
     }
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
         if (carry->sources[s] < 0)

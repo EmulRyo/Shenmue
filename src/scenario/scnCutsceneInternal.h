@@ -93,6 +93,12 @@ typedef struct {
     SCNCutscene_Image*  poolImages;
     uint32_t            poolScaleCount;
     SCNCutscene_Scale*  poolScales;
+    uint32_t            poolClothTypeCount;
+    SCNCutscene_ClothType* poolClothTypes;
+    uint32_t            poolClothFlagCount;
+    SCNCutscene_ClothFlags* poolClothFlags;
+    uint32_t            poolClothResetCount;
+    SCNCutscene_ClothReset* poolClothResets;
     uint32_t            poolSourceCount;
     SCNCutscene_Source* poolSources;
     bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
@@ -102,8 +108,9 @@ typedef struct {
 
 // What the path carries to the cutscene, in the memory of the game after the state of the map: the clock (the frames of
 // the cutscenes played), the last music and volume commands, the bank of each slot, the last calls for each hand, the
-// characters attached to another one, the motions played on a part of their body, the models changed, the scales and the
-// sources of the ambient sound. The calls are in the pools of the context (their before: the clock at the call)
+// characters attached to another one, the motions played on a part of their body, the models changed, the scales, the
+// types and the flags of the cloth and the sources of the ambient sound. The calls are in the pools of the context (their
+// before: the clock at the call)
 #define CARRY_OFFSET    0x1A40
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
@@ -113,6 +120,9 @@ typedef struct {
 #define CARRY_PARTS     4
 #define CARRY_IMAGES    16
 #define CARRY_SCALES    8
+#define CARRY_CLOTHS    8
+#define CARRY_CLOTH_FLAGS 32
+#define CARRY_CLOTH_RESETS 16
 #define CARRY_CHUNK     32
 
 typedef struct {
@@ -144,6 +154,9 @@ typedef struct {
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
     int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
+    int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
+    int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
+    int32_t     clothResets[CARRY_CLOTH_RESETS]; // And of the OsageReset of each character since the last cutscene played
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     uint32_t    otherFiles[CARRY_SLOTS / 32]; // Bit s: the path has loaded in the slot s another file than the one of the
                                         // chain
@@ -173,6 +186,12 @@ bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* ca
 void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image);
 bool CutsceneCalls_ReadScale(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Scale* scale);
 void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale);
+bool CutsceneCalls_ReadClothType(uint32_t frame, const VM_Call* call, SCNCutscene_ClothType* cloth);
+void CutsceneCalls_AddClothType(Context* c, const SCNCutscene_ClothType* cloth);
+bool CutsceneCalls_ReadClothFlags(uint32_t frame, const VM_Call* call, SCNCutscene_ClothFlags* cloth);
+void CutsceneCalls_AddClothFlags(Context* c, const SCNCutscene_ClothFlags* cloth);
+bool CutsceneCalls_ReadClothReset(uint32_t frame, const VM_Call* call, SCNCutscene_ClothReset* reset);
+void CutsceneCalls_AddClothReset(Context* c, const SCNCutscene_ClothReset* reset);
 void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory);
 void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound);
 void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank);
