@@ -84,6 +84,9 @@ typedef struct {
 
 bool BC_AnalyzeProgram(BC_Program* program, const SCN_Program* scn);
 void BC_FreeProgram(BC_Program* program);
+// Makes the calls of the program to a function (its start) call another one, with the same arguments: in the bytes of
+// the program, which must be writable, and in its calls. Returns the number of calls changed
+uint32_t BC_ReplaceFunction(BC_Program* program, uint32_t function, uint32_t by);
 // Index of the function that contains an address, -1 if none
 int BC_FunctionAt(const BC_Program* program, uint32_t address);
 uint32_t BC_FunctionEnd(const BC_Program* program, uint32_t function);

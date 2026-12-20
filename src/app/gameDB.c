@@ -18,6 +18,8 @@ extern const unsigned char g_shenmue1Cutscenes[];
 extern const size_t g_shenmue1CutscenesSize;
 extern const unsigned char g_shenmue1Slots[];
 extern const size_t g_shenmue1SlotsSize;
+extern const unsigned char g_shenmue1Unused[];
+extern const size_t g_shenmue1UnusedSize;
 extern const unsigned char g_shenmue1Arrivals[];
 extern const size_t g_shenmue1ArrivalsSize;
 
@@ -35,10 +37,11 @@ typedef struct {
 } Table;
 
 static bool g_loaded;
-static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount, g_arrivalCount;
+static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount, g_unusedCount, g_arrivalCount;
 static GameDB_Arrival* g_arrivals;
 static GameDB_Cutscene* g_cutscenes;
 static GameDB_SlotCutscene* g_slots;
+static GameDB_UnusedCutscene* g_unused;
 static GameDB_Character* g_characters;
 static GameDB_Map* g_maps;
 static GameDB_GameFunction* g_gameFunctions;
@@ -195,6 +198,20 @@ static void LoadSlots(void) {
     }
 }
 
+// map, scene, folder, cutscene, instead, notes
+static void LoadUnused(void) {
+    Table table;
+    if (!ReadTable(g_shenmue1Unused, g_shenmue1UnusedSize, 6, &table) ||
+        (g_unused = calloc(table.count + 1, sizeof(GameDB_UnusedCutscene))) == NULL) {
+        Log_Error("[GameDB]: Out of memory\n");
+        return;
+    }
+    for (size_t i = 0; i < table.count; i++) {
+        const char** cells = &table.cells[i * table.columns];
+        g_unused[g_unusedCount++] = (GameDB_UnusedCutscene) { cells[0], cells[1], cells[2], cells[3], cells[4], cells[5] };
+    }
+}
+
 // map, scene, point, from
 static void LoadArrivals(void) {
     Table table;
@@ -218,6 +235,7 @@ static void Load(void) {
     LoadGameFunctions();
     LoadCutscenes();
     LoadSlots();
+    LoadUnused();
     LoadArrivals();
 }
 
@@ -254,6 +272,17 @@ const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count) {
     Load();
     *count = g_slotCount;
     return g_slots;
+}
+
+const GameDB_UnusedCutscene* GameDB_FindUnused(const char* map, const char* scene, const char* folder, const char* cutscene) {
+    Load();
+    for (size_t i = 0; i < g_unusedCount; i++) {
+        const GameDB_UnusedCutscene* unused = &g_unused[i];
+        if (Text_EqualsIgnoreCase(unused->map, map) && (scene == NULL || strcmp(unused->scene, scene) == 0) &&
+            Text_EqualsIgnoreCase(unused->folder, folder) && Text_EqualsIgnoreCase(unused->cutscene, cutscene))
+            return unused;
+    }
+    return NULL;
 }
 
 const GameDB_Character* GameDB_Characters(size_t* count) {

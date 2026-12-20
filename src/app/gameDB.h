@@ -74,6 +74,18 @@ typedef struct {
     const char* notes;      // Empty if none
 } GameDB_SlotCutscene;
 
+// A cutscene that the program of a map loads but never plays in the game (resources/Shenmue1Unused.tsv): the function that
+// plays it is only called for a number that the program never gives. It is another version of one that it plays, and is
+// played in its place
+typedef struct {
+    const char* map;        // ID, e.g. "MEND"
+    const char* scene;      // Its scene (disc), e.g. "03"
+    const char* folder;     // Its package, e.g. "ENDAUTH"
+    const char* cutscene;   // Its file, e.g. "seqdataC.bin"
+    const char* instead;    // The file of the same package in whose place it is played, e.g. "seqdataE.bin"
+    const char* notes;
+} GameDB_UnusedCutscene;
+
 // A point of arrival of a map (resources/Shenmue1Arrivals.tsv, written by the test arrivals): a value that the programs
 // of the maps of a scene give when Ryo goes to it (SCNGAME_MAP_CHANGE), which its program reads (SCNGAME_ARRIVAL_POINT)
 typedef struct {
@@ -93,6 +105,8 @@ const GameDB_Character* GameDB_Characters(size_t* count);
 const GameDB_Map* GameDB_Maps(size_t* count);
 const GameDB_Cutscene* GameDB_Cutscenes(size_t* count);
 const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count);
+// The unused cutscene of a map with a folder and a file; scene: NULL for any. NULL if the game plays it
+const GameDB_UnusedCutscene* GameDB_FindUnused(const char* map, const char* scene, const char* folder, const char* cutscene);
 
 // NULL if the ID isn't in the database
 const GameDB_Character* GameDB_FindCharacter(const char* id);

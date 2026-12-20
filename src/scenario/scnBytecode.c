@@ -388,6 +388,24 @@ void BC_FreeProgram(BC_Program* program) {
     memset(program, 0, sizeof(*program));
 }
 
+uint32_t BC_ReplaceFunction(BC_Program* program, uint32_t function, uint32_t by) {
+    uint8_t* data = (uint8_t*)program->scn->data;
+    uint32_t count = 0;
+    for (uint32_t c = 0; c < program->callCount; c++) {
+        SH4_Call* call = &program->calls[c];
+        BC_Instruction ins;
+        if (call->kind != SH4_CALL_LOCAL || call->target != function ||
+            !BC_Decode(data, program->codeEnd, call->address, &ins) || ins.kind != BC_CALL || ins.target != function)
+            continue;
+        // The offset of the function follows the first byte
+        for (int b = 0; b < 4; b++)
+            data[call->address + 1 + b] = (uint8_t)(by >> (b * 8));
+        call->target = by;
+        count++;
+    }
+    return count;
+}
+
 int BC_FunctionAt(const BC_Program* program, uint32_t address) {
     if (address < program->scn->header.codeStart || address >= program->codeEnd)
         return -1;

@@ -135,6 +135,45 @@ void MapProgram_FreeBytecode(MapBytecode* bytecode) {
     memset(bytecode, 0, sizeof(*bytecode));
 }
 
+// The start of the only function of the program that plays the slot, given as a constant. Returns false if none or several
+static bool SlotFunction(const BC_Program* program, int32_t slot, uint32_t* start) {
+    int found = -1;
+    for (uint32_t c = 0; c < program->callCount; c++) {
+        const SH4_Call* call = &program->calls[c];
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_CUTSCENE || call->argumentCount < 1 ||
+            call->arguments[0].kind != SH4_VALUE_CONSTANT || call->arguments[0].value != (uint32_t)slot)
+            continue;
+        int function = BC_FunctionAt(program, call->address);
+        if (function < 0 || (found >= 0 && found != function))
+            return false;
+        found = function;
+    }
+    if (found < 0)
+        return false;
+    *start = program->functions[found];
+    return true;
+}
+
+bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode) {
+    char root[MAPPROGRAM_PATH_SIZE];
+    const char* parts[4] = { NULL };
+    if (sequence == NULL || !SplitPath(mapinfoPath, root, sizeof(root), parts, 4))
+        return false;
+    const GameDB_UnusedCutscene* unused = GameDB_FindUnused(parts[1], parts[2], sequence->folder, sequence->name);
+    if (unused == NULL)
+        return false;
+    for (uint32_t i = 0; i < data->count; i++) {
+        const SD_Reference* instead = &data->references[i];
+        uint32_t function, by;
+        if (instead->kind == SD_SEQUENCE && Text_EqualsIgnoreCase(instead->folder, unused->folder) &&
+            Text_EqualsIgnoreCase(instead->name, unused->instead))
+            return SlotFunction(&bytecode->program, instead->number, &function) &&
+                SlotFunction(&bytecode->program, sequence->number, &by) &&
+                BC_ReplaceFunction(&bytecode->program, function, by) > 0;
+    }
+    return false;
+}
+
 bool MapProgram_ContentFolder(const char* mapinfoPath, char* folder, size_t size) {
     const char* parts[4] = { NULL };
     return SplitPath(mapinfoPath, folder, size, parts, 4) && strlen(parts[2]) == 2;

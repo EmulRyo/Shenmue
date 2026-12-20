@@ -32,6 +32,10 @@ typedef struct {
 // Returns false if the map has no bytecode (or no SCN file)
 bool MapProgram_LoadBytecode(const char* mapinfoPath, const MAPINFO_File* file, MapBytecode* bytecode);
 void MapProgram_FreeBytecode(MapBytecode* bytecode);
+// For a cutscene that the program never plays (GameDB_FindUnused, sequence its load): its function is called in the place
+// of that of the cutscene that the program plays instead, so that it starts as that one (e.g. seqdataC.bin of ENDAUTH of
+// MEND in the place of seqdataE.bin: at night, over the sea). data: that of the program. Returns whether it is one
+bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode);
 // The folder that contains the scene folders (e.g. content/Shenmue1 for content/Shenmue1/scene/01/d000/mapinfo.bin).
 // Returns false if the path isn't the one of a map
 bool MapProgram_ContentFolder(const char* mapinfoPath, char* folder, size_t size);

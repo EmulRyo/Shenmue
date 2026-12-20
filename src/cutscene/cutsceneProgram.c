@@ -257,6 +257,9 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         // seqdataB.bin of BIKE one after the other)
         SD_Data data = { 0 };
         bool read = MapProgram_Read(player->mapinfoPath, &mapinfo, &data);
+        if (read && MapProgram_PlaceUnused(player->mapinfoPath, &data, file, &bytecode))
+            Log_Info("[AUTHView_Open]: the game never plays %s of %s: played in the place of another one\n", file->name,
+                file->folder);
         uint32_t slotCount = SlotCount(&mapinfo, read ? &data : NULL);
         const SD_Reference** files = calloc(slotCount + 1, sizeof(SD_Reference*));
         uint32_t* frames = files != NULL ? CutsceneFrames(player->mapinfoPath, &mapinfo, read ? &data : NULL, slotCount, files) : NULL;

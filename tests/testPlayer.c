@@ -726,6 +726,44 @@ static void CheckSpray(const char* path, const SD_Data* program) {
     CutscenePlayer_Close(&player);
 }
 
+// seqdataC.bin and seqdataF.bin of ENDAUTH of scene/03/mend, which the program never plays (Shenmue1Unused.tsv), start as
+// seqdataE.bin, in whose place they are played: with the same sea and the same sky at night. Emulated from their
+// function alone, they had the sky of the day and no sea
+static void CheckUnused(const char* path, const SD_Data* program) {
+    static const char* const names[] = { "seqdataE.bin", "seqdataC.bin", "seqdataF.bin" };
+    SCNMap_State expected = { 0 };
+    for (int n = 0; n < 3; n++) {
+        const SD_Reference* reference = NULL;
+        for (uint32_t i = 0; i < program->count && reference == NULL; i++) {
+            if (program->references[i].kind == SD_SEQUENCE && strcmp(program->references[i].name, names[n]) == 0 &&
+                strcmp(program->references[i].folder, "ENDAUTH") == 0)
+                reference = &program->references[i];
+        }
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        char package[SD_NAME_SIZE];
+        bool ran;
+        if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+            !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+            CHECK(false, "mend unused: %s of ENDAUTH opened", names[n]);
+            continue;
+        }
+        SCNMap_State state;
+        bool followed = SCNCutscene_MapAt(&player.program, &player.mapSetup, 60, &state);
+        uint32_t seas = 0;
+        for (int w = 0; followed && w < SCNMAP_WATERS; w++)
+            seas += state.waters[w].present && state.waters[w].wake[0] != '\0' && state.waters[w].sprayHandle != 0;
+        Test_Info("mend %s: played after %d, sky %d (fading to %d), %u seas with wake", names[n], player.program.previous,
+            followed ? state.scroll : 0, followed ? state.fadeScroll : 0, seas);
+        CHECK(followed && seas == 1 && player.program.previous == 10, "mend %s: after seqdataB.bin, over the sea", names[n]);
+        if (n == 0)
+            expected = state;
+        CHECK(followed && state.scroll == expected.scroll && state.fading == expected.fading &&
+            (!state.fading || state.fadeScroll == expected.fadeScroll), "mend %s: the sky of seqdataE.bin", names[n]);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The cutscenes of the fight with Chai (CHAIAUTH of scene/03/mend): the program plays the slots 0 to 10 in the fight
 // before them, filled with the files of M0W0, not with those of the ending that it loads in the same slots later. That
 // of the slot 5 moves the MAP models 78.5 m away, which isn't carried to them (Ryo was inside a container in seqdata0.bin).
@@ -807,6 +845,7 @@ static void CheckSlotFiles(const TestContext* context) {
     }
     CheckSmoke(path, &program);
     CheckSpray(path, &program);
+    CheckUnused(path, &program);
     SD_FreeData(&program);
     MAPINFO_Free(&file);
 }
