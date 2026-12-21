@@ -32,12 +32,16 @@
 //   it; Weather (0x176) makes the levels follow the date (operation 1) or overrides one (13); RainSnow (0x179) sets the
 //   levels, the colors, the sizes and the velocities of the particles, and the volumes without particles; SkyWeather
 //   (0x175) operation 15 stops or lets the module give the colors of its tables of the hours to the particles
+// - The group of lights that LightGroup (0x10F) chooses (e.g. the group 6 of scene/03/mfbt, before the cutscenes of
+//   TERY), and the ambient color (0x064) and the intensities (0x066) changed after it
 // - The surfaces of water of Water (0x163, SCNMap_Water), e.g. the sea of the harbor of scene/03/mend, created on the
 //   way to the fight with Chai
 // - The emitters of particles of ParticleSpray (0x114, SCNMap_Emitter), e.g. the splash of Chai falling into that sea
 
 #define SCNMAP_SLOTS            32
 #define SCNMAP_SCROLL_SLOTS     3
+#define SCNMAP_LIGHTS           32      // IDs of the lights of a group
+#define SCNMAP_LIGHT_INTENSITY  4       // Operation of LightControl (0x066)
 #define SCNMAP_NAME_SIZE        32
 #define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
 #define SCNMAP_GAME_OFFSET      0x1000  // Of the state in the memory of the game of the emulation (VM_GAME_BASE)
@@ -426,6 +430,14 @@ typedef struct {
     SCNMap_Water waters[SCNMAP_WATERS];
     // ParticleSpray (0x114)
     SCNMap_Emitter emitters[SCNMAP_EMITTERS];
+    // Lights: the group of LightGroup (0x10F), 0 at the start of the map, and what AmbientColor (0x064) and LightControl
+    // (0x066) change of it until the next LightGroup, which reads it again
+    uint8_t     lightGroup;
+    uint8_t     ambientSet;                     // SCNMAP_UNSET (the ambient color of the group) or SCNMAP_SET
+    uint8_t     pad5[2];
+    float       ambient[3];
+    uint32_t    intensitySet;                   // Bit l: the intensity of the light of ID l is set
+    float       intensities[SCNMAP_LIGHTS];
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -439,7 +451,7 @@ typedef struct {
     uint32_t    values[VM_MAX_ARGUMENTS];
     uint16_t    known;                          // Bit i: values[i] is known
     uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
-    uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog
+    uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog and AmbientColor
     uint16_t    mirrorKnown;                    // Bit i: mirror[i] is known
     uint32_t    mirror[9];                      // Of Mirror: the 6 floats of the plane, then the 3 angles. Of
                                                 // ParticleSpray 10 and 6: the two vectors pointed (position and spread,

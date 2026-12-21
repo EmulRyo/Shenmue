@@ -528,6 +528,7 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
     case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
+    case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
         return true;
     default:
         return false;
@@ -1464,6 +1465,28 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->weatherOn = Known(call, 1) && call->values[1] != 0;
         }
         break;
+    case SCNGAME_LIGHT_GROUP:
+        if (Known(call, 0) && call->values[0] < MAPINFO_LIGHT_GROUPS) {
+            state->lightGroup = (uint8_t)call->values[0];
+            state->ambientSet = SCNMAP_UNSET;
+            state->intensitySet = 0;
+        }
+        break;
+    case SCNGAME_AMBIENT:
+        // The first value is replaced by the luminance of the color
+        if ((call->pointedKnown & 0xE) == 0xE) {
+            state->ambientSet = SCNMAP_SET;
+            for (int c = 0; c < 3; c++)
+                state->ambient[c] = Bytes_FloatFromBits(call->pointed[c + 1]);
+        }
+        break;
+    case SCNGAME_LIGHT:
+        if (Known(call, 0) && Known(call, 1) && Known(call, 2) && call->values[0] < SCNMAP_LIGHTS &&
+            call->values[1] == SCNMAP_LIGHT_INTENSITY) {
+            state->intensitySet |= 1u << call->values[0];
+            state->intensities[call->values[0]] = Bytes_FloatFromBits(call->values[2]);
+        }
+        break;
     case SCNGAME_WEATHER:
         WeatherCall(state, call);
         break;
@@ -1624,6 +1647,9 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
     case SCNGAME_MAP_POSITION:
         ReadPointed(call, 1, memory, out);
         break;
+    case SCNGAME_AMBIENT:
+        ReadPointed(call, 0, memory, out);
+        break;
     case SCNGAME_MIRROR:
         ReadMirror(call, memory, out);
         break;
@@ -1734,7 +1760,7 @@ void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state) {
 
 bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame,
     SCNMap_Call* out) {
-    if (setup == NULL || !SCNMap_ReadCall(program, call, memory, frame, out))
+    if (setup == NULL ||!SCNMap_ReadCall(program, call, memory, frame, out))
         return false;
     SCNMap_State state;
     SCNMap_Load(setup, memory, &state);

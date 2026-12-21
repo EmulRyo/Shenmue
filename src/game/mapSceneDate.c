@@ -61,14 +61,26 @@ void MapSceneDate_Set(MapScene* scene, WEATHER_Date date) {
     RequestDate(scene);
 }
 
-// The first time, the first day of the weather without events (an ordinary day: the game starts on 29 November 1986,
-// with snow on the ground), or 2 December 1986 without weather
+// The sky is clear at the hours of the views of a day
+static bool IsClearDay(const WEATHER_File* weather, WEATHER_Date date) {
+    for (size_t h = 0; h < sizeof(g_hours) / sizeof(g_hours[0]); h++) {
+        date.hour = g_hours[h][0];
+        date.minute = g_hours[h][1];
+        SCNSky_Weather sky = SCNSky_WeatherSky(weather, &date);
+        if (sky == SCNSKY_RAIN || sky == SCNSKY_CLOUDY)
+            return false;
+    }
+    return true;
+}
+
+// The first time, the first day of the weather without events and with a clear sky (an ordinary day: the game starts on
+// 29 November 1986, with snow on the ground, and 2 December is cloudy), or 3 December 1986 without weather
 void MapSceneDate_Init(MapScene* scene) {
     const WEATHER_File* weather = MapDate_Weather();
     if (!scene->options->dateSet) {
-        WEATHER_Date date = { 1986, 12, 2, 0, 0 }, first, last;
+        WEATHER_Date date = { 1986, 12, 3, 0, 0 }, first, last;
         if (weather != NULL && WEATHER_FirstDay(weather, &first) && WEATHER_LastDay(weather, &last)) {
-            for (date = first; WEATHER_CompareDays(&date, &last) < 0 && MapDate_Events(&date) != 0;)
+            for (date = first; WEATHER_CompareDays(&date, &last) < 0 && (MapDate_Events(&date) != 0 || !IsClearDay(weather, date));)
                 WEATHER_AddDays(&date, 1);
         }
         scene->options->hour = MAPSCENEDATE_DEFAULT_HOUR;

@@ -494,6 +494,58 @@ static void CheckSplash(const TestContext* context, CutscenePlayer* player) {
         alpha[2][middle] == SCNMAP_FOAM_REST, "mend foam: rises at the center, then rests");
 }
 
+// The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
+// and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
+// before the cutscene
+static void CheckTerry(const TestContext* context) {
+    char path[1024], package[SD_NAME_SIZE];
+    snprintf(path, sizeof(path), "%s/scene/03/mfbt/mapinfo.bin", context->content);
+    MAPINFO_File file;
+    SD_Data program;
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
+        Test_Info("No scene/03/mfbt/mapinfo.bin");
+        return;
+    }
+    if (!MapProgram_Read(path, &file, &program)) {
+        CHECK(false, "mfbt: program read");
+        MAPINFO_Free(&file);
+        return;
+    }
+    const SD_Reference* reference = NULL;
+    for (uint32_t i = 0; i < program.count && reference == NULL; i++) {
+        if (program.references[i].kind == SD_SEQUENCE && strcmp(program.references[i].name, "seqdata1.bin") == 0 &&
+            strcmp(program.references[i].folder, "TERY") == 0)
+            reference = &program.references[i];
+    }
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (reference == NULL || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package) ||
+        !CutscenePlayer_Open(&player, &sequence, path, reference->number, package, reference, NULL, NULL, &ran)) {
+        CHECK(false, "mfbt: seqdata1.bin of TERY opened");
+    } else {
+        SCNMap_State state;
+        CHECK(player.hasMapSetup && SCNCutscene_MapAt(&player.program, &player.mapSetup, 405, &state) && state.lightGroup == 6,
+            "mfbt: the group of lights 6");
+        int checked = 0;
+        for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+            if (strcmp(player.sequence.characters[c].id, "TERY") != 0 || player.characterModels[c].model < 0 || player.hands == NULL)
+                continue;
+            const MT5Mesh* body = &player.models[player.characterModels[c].model].model.mesh;
+            for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
+                const CutscenePlayer_Hand* hand = &player.hands[c].hands[side];
+                CHECK(hand->loaded && (body->nodes[hand->node].id & 0xFFFF) == (side == 0 ? 0xFFBEu : 0xFFBFu) &&
+                    (body->nodes[hand->arm].id & 0xFFFF) == (side == 0 ? 0x0Cu : 0x07u), "mfbt: the hand %d of TERY", side);
+                checked++;
+            }
+        }
+        CHECK_EQ(checked, 2, "mfbt: hands of TERY");
+        CutscenePlayer_Close(&player);
+    }
+    SD_FreeData(&program);
+    MAPINFO_Free(&file);
+}
+
 // The planes that blend Shenhua with the night sky in seqdataE.bin of ENDAUTH: SCRT, with a hole in its alpha, and CVGF,
 // which the program only shows and fades, far from the map, scaled to a half before the first cutscene of the ending
 static void CheckMask(const char* path, const SD_Data* program) {
@@ -2548,6 +2600,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     }
     CheckOp00(context);
     CheckPond(context);
+    CheckTerry(context);
     CheckHawk(context);
     CheckKitten(context);
     CheckPackageNumbers(context);

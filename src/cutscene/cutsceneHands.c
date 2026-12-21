@@ -89,6 +89,18 @@ static bool LoadHand(CutscenePlayer_Hand* hand, const char* path, const MT5_Mode
     return true;
 }
 
+// The node of the body that the detailed hand replaces: the game hides the nodes 0xFFBE and 0xFFBF (0x0C0DF2B4). In the
+// bodies with both hands (e.g. acs_m.mt5, Terry), they are under the node 0xC or 7, whose mesh is the end of the forearm
+// or of the sleeve and stays
+static int32_t HandNode(const MT5_Model* body, int32_t hand, int side) {
+    uint32_t id = side == 0 ? 0xFFBE : 0xFFBF;
+    for (uint32_t i = 0; hand >= 0 && i < body->nodeCount; i++) {
+        if (body->nodes[i].parent == hand && (body->nodes[i].id & 0xFFFF) == id)
+            return (int32_t)i;
+    }
+    return hand;
+}
+
 bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* hand, const char* body, const IPAC_File* packed) {
     CutscenePlayer_Model* model = &player->models[player->characterModels[character].model];
     CutscenePlayer_Hands* result = &player->hands[character];
@@ -111,7 +123,7 @@ bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* 
     }
     for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
         snprintf(path, sizeof(path), "%s/%s/%s_%s.mt5", player->sceneFolder, CUTSCENEHANDS_FOLDER, name, g_handSuffixes[side]);
-        int32_t node = model->bodyNodes.arms[side][3];
+        int32_t node = HandNode(&source, model->bodyNodes.arms[side][3], side);
         if (node >= 0)
             LoadHand(&result->hands[side], path, &source, node);
     }

@@ -22,10 +22,15 @@ typedef struct {
     uint32_t    index;  // Of the triangle or the instance
 } MT5Render_SortEntry;
 
-// Default raylib attributes, the position in the scene for the lights, and the fog at the depth from the camera, the W of
-// the clip position (render/fog.h)
+// Default raylib attributes, the light, and the fog at the depth from the camera, the W of the clip position
+// (render/fog.h). An instance with lights (lit) is lit by vertex as in the game (code at 0x0C1F3AA0 in 1ST_READ.BIN PAL),
+// so a big triangle with its corners out of the range of a light stays dark (e.g. the containers of scene/03/mfbt): the
+// ambient color, a directional light and the point lights, each one by the cosine of its angle with the normal, fully up
+// to its full range, then as (full range / distance)^8 up to its range, where it ends; the sum saturates at 1. The
+// triangles with vertex colors (prelit) aren't lit by the lights
 static const char* g_vertexShader =
     "#version 330\n"
+    "#define LIGHTS 32\n"
     "in vec3 vertexPosition;\n"
     "in vec2 vertexTexCoord;\n"
     "in vec3 vertexNormal;\n"
@@ -33,42 +38,6 @@ static const char* g_vertexShader =
     "uniform mat4 mvp;\n"
     "uniform mat4 matModel;\n"
     "uniform mat4 matNormal;\n"
-    "out vec2 fragTexCoord;\n"
-    "out vec3 fragNormal;\n"
-    "out vec4 fragColor;\n"
-    "out vec3 fragPosition;\n"
-    "out float fragFog;\n"
-    FOG_GLSL_VERTEX
-    "void main() {\n"
-    "    fragTexCoord = vertexTexCoord;\n"
-    "    fragNormal = (matNormal * vec4(vertexNormal, 0.0)).xyz;\n"
-    "    fragColor = vertexColor;\n"
-    "    fragPosition = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
-    "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
-    "    fragFog = fogPart(gl_Position.w);\n"
-    "}\n";
-
-// mode: 0 opaque (alpha ignored), 1 punch-through (alpha test), 2 opaque pixels of translucent polygons, 3 the rest of
-// the pixels of translucent polygons (alpha blending), see MT5Render_DrawOpaque and MT5Render_DrawTranslucent; and for
-// a faded instance (MT5Render_Instance.fade), with the opacity of the instance: 4 opaque, 5 punch-through, 6 translucent.
-// Lit from the camera, with both faces lit for when the back faces are drawn; or, for an instance with lights (lit), as
-// the game lights the vertices (code at 0x0C1F3AA0 in 1ST_READ.BIN PAL): the ambient color, a directional light and the
-// point lights, each one by the cosine of its angle with the normal, fully up to its full range, then as (full range /
-// distance)^8 up to its range, where it ends; the sum saturates at 1. The triangles with vertex colors (prelit) aren't
-// lit by the lights. Then the fog
-static const char* g_fragmentShader =
-    "#version 330\n"
-    "#define LIGHTS 8\n"
-    "in vec2 fragTexCoord;\n"
-    "in vec3 fragNormal;\n"
-    "in vec4 fragColor;\n"
-    "in vec3 fragPosition;\n"
-    "in float fragFog;\n"
-    "uniform sampler2D texture0;\n"
-    "uniform vec4 colDiffuse;\n"
-    "uniform vec3 lightDir;\n"
-    "uniform int mode;\n"
-    "uniform float opacity;\n"
     "uniform int lit;\n"
     "uniform int prelit;\n"
     "uniform vec3 ambient;\n"
@@ -78,6 +47,51 @@ static const char* g_fragmentShader =
     "uniform vec2 lightRange[LIGHTS];\n"
     "uniform vec3 sunDirection;\n"
     "uniform vec3 sunColor;\n"
+    "out vec2 fragTexCoord;\n"
+    "out vec3 fragNormal;\n"
+    "out vec4 fragColor;\n"
+    "out vec3 fragLight;\n"
+    "out float fragFog;\n"
+    FOG_GLSL_VERTEX
+    "void main() {\n"
+    "    fragTexCoord = vertexTexCoord;\n"
+    "    fragNormal = (matNormal * vec4(vertexNormal, 0.0)).xyz;\n"
+    "    fragColor = vertexColor;\n"
+    "    fragLight = vec3(1.0);\n"
+    "    if (lit == 1 && prelit == 0) {\n"
+    "        vec3 position = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
+    "        vec3 normal = length(fragNormal) > 0.0 ? normalize(fragNormal) : vec3(0.0);\n"
+    "        vec3 light = ambient + sunColor * max(dot(normal, -sunDirection), 0.0);\n"
+    "        for (int i = 0; i < lightCount; i++) {\n"
+    "            vec3 toLight = lightPosition[i] - position;\n"
+    "            float distance = max(length(toLight), 0.001);\n"
+    "            float reach = distance < lightRange[i].y ? min(pow(lightRange[i].x / distance, 8.0), 1.0) : 0.0;\n"
+    "            light += lightColor[i] * reach * max(dot(normal, toLight / distance), 0.0);\n"
+    "        }\n"
+    "        fragLight = min(light, vec3(1.0));\n"
+    "    }\n"
+    "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+    "    fragFog = fogPart(gl_Position.w);\n"
+    "}\n";
+
+// mode: 0 opaque (alpha ignored), 1 punch-through (alpha test), 2 opaque pixels of translucent polygons, 3 the rest of
+// the pixels of translucent polygons (alpha blending), see MT5Render_DrawOpaque and MT5Render_DrawTranslucent; and for
+// a faded instance (MT5Render_Instance.fade), with the opacity of the instance: 4 opaque, 5 punch-through, 6 translucent.
+// Lit from the camera, with both faces lit for when the back faces are drawn; or, for an instance with lights (lit), by
+// the light of the vertices. Then the fog
+static const char* g_fragmentShader =
+    "#version 330\n"
+    "in vec2 fragTexCoord;\n"
+    "in vec3 fragNormal;\n"
+    "in vec4 fragColor;\n"
+    "in vec3 fragLight;\n"
+    "in float fragFog;\n"
+    "uniform sampler2D texture0;\n"
+    "uniform vec4 colDiffuse;\n"
+    "uniform vec3 lightDir;\n"
+    "uniform int mode;\n"
+    "uniform float opacity;\n"
+    "uniform int lit;\n"
     FOG_GLSL_FRAGMENT
     "out vec4 finalColor;\n"
     "void main() {\n"
@@ -85,20 +99,7 @@ static const char* g_fragmentShader =
     "    if ((mode == 1 && color.a < 0.5) || (mode == 2 && color.a < 0.99) ||\n"
     "        (mode == 3 && (color.a >= 0.99 || color.a < 0.004)) || (mode == 5 && color.a < 0.5) ||\n"
     "        (mode == 6 && color.a < 0.004)) discard;\n"
-    "    vec3 normal = normalize(fragNormal);\n"
-    "    vec3 light = vec3(0.45 + 0.55 * abs(dot(normal, lightDir)));\n"
-    "    if (lit == 1 && prelit == 1)\n"
-    "        light = vec3(1.0);\n"
-    "    else if (lit == 1) {\n"
-    "        light = ambient + sunColor * max(dot(normal, -sunDirection), 0.0);\n"
-    "        for (int i = 0; i < lightCount; i++) {\n"
-    "            vec3 toLight = lightPosition[i] - fragPosition;\n"
-    "            float distance = max(length(toLight), 0.001);\n"
-    "            float reach = distance < lightRange[i].y ? min(pow(lightRange[i].x / distance, 8.0), 1.0) : 0.0;\n"
-    "            light += lightColor[i] * reach * max(dot(normal, toLight / distance), 0.0);\n"
-    "        }\n"
-    "        light = min(light, vec3(1.0));\n"
-    "    }\n"
+    "    vec3 light = lit == 1 ? fragLight : vec3(0.45 + 0.55 * abs(dot(normalize(fragNormal), lightDir)));\n"
     "    float alpha = mode == 0 ? 1.0 : mode == 4 || mode == 5 ? opacity : mode == 6 ? color.a * opacity : color.a;\n"
     "    finalColor = vec4(fogged(color.rgb * light, fragFog), alpha);\n"
     "}\n";

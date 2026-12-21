@@ -550,9 +550,11 @@ static const MT5Render_Lighting* CharacterLighting(bool human) {
 }
 
 // The lights that light the characters at the current frame, NULL if from the camera (the Lights toggle is off, the
-// map has no lights, or they are of an exterior, which the game also lights by the hour and the weather): the group of lights of the map chosen by the last call to LightGroup (0 before), with the ambient
-// color and the intensities that the calls to AmbientColor and LightControl after it give (e.g. the blue light 4 of
-// the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of the cutscene of seqdata0.bin)
+// map has no lights, or they are of an exterior, which the game also lights by the hour and the weather): the group of
+// lights of the map chosen by the last call to LightGroup, before the cutscene (e.g. the group 6 of scene/03/mfbt for
+// those of TERY) or in it, with the ambient color and the intensities that the calls to AmbientColor and LightControl
+// after it give (e.g. the blue light 4 of the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of
+// the cutscene of seqdata0.bin)
 static const MT5Render_Lighting* CutsceneLighting(void) {
     uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
     if (!g_options.lights || !AUTHView_UsesMap() || total == 0)
@@ -568,21 +570,16 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
             return NULL;
         g_lights.capacity = total;
     }
-    const SCNCutscene* program = &g_auth.player.program;
-    uint32_t frame = CutscenePlayer_Frame(&g_auth.player), group = 0, first = 0;
-    for (uint32_t i = 0; i < program->lightCount && program->lights[i].frame <= frame; i++) {
-        if (program->lights[i].function == SCNGAME_LIGHT_GROUP) {
-            group = program->lights[i].light;
-            first = i + 1;
-        }
-    }
+    // As the path of the program to the cutscene and the cutscene leave them
+    SCNMap_State mapState;
+    bool hasState = AUTHView_MapState(&mapState);
+    uint32_t group = hasState ? mapState.lightGroup : 0;
     if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return NULL;
     // The weather module sets its light over the one of the group at every frame (e.g. the day of the harbor of
     // scene/03/mend, whose groups are of the night), unless the program switched it off (the night of the shrine of the
     // cutscene of seqdata0.bin of NZOM there)
-    SCNMap_State mapState;
-    bool airOff = AUTHView_MapState(&mapState) && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
+    bool airOff = hasState && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
     const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene());
     if (air != NULL)
         return air;
@@ -593,16 +590,11 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     float characterColor[3] = { 0.0f, 0.0f, 0.0f };
     lighting->fromCamera = MapScene_CharacterLight(MAPINFOView_Scene(), group, characterColor);
     memcpy(lighting->sunColor, characterColor, sizeof(characterColor));
-    for (uint32_t i = first; i < program->lightCount && program->lights[i].frame <= frame; i++) {
-        const SCNCutscene_Light* call = &program->lights[i];
-        if (call->function == SCNGAME_AMBIENT && (call->known & 0x0E) == 0x0E)
-            memcpy(lighting->ambient, &call->values[1], sizeof(lighting->ambient));
-        else if (call->function == SCNGAME_LIGHT && call->operation == SCNCUTSCENE_LIGHT_INTENSITY && (call->known & 1)) {
-            for (uint32_t l = 0; l < lighting->lightCount; l++) {
-                if (g_lights.ids[l] == call->light)
-                    g_lights.lights[l].intensity = call->values[0];
-            }
-        }
+    if (hasState && mapState.ambientSet == SCNMAP_SET)
+        memcpy(lighting->ambient, mapState.ambient, sizeof(lighting->ambient));
+    for (uint32_t l = 0; hasState && l < lighting->lightCount; l++) {
+        if (g_lights.ids[l] < SCNMAP_LIGHTS && (mapState.intensitySet & (1u << g_lights.ids[l])))
+            g_lights.lights[l].intensity = mapState.intensities[g_lights.ids[l]];
     }
     return lighting;
 }
