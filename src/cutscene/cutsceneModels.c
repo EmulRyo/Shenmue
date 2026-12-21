@@ -6,6 +6,7 @@
 
 #define CUTSCENEMODELS_HUMANS         "stream/humans" // Folder (or PKF/PKS pair) of each character of the scene, with its script and models
 #define CUTSCENEMODELS_STREAM         "stream"        // Packages of the scene that the programs load (e.g. vend, the vending machine)
+#define CUTSCENEMODELS_PROGRAM        "the program of the map" // Source of the characters that no script declares
 
 // Model file of a model name of the CHRT scripts in the files of a PKF/PKS pair (e.g. FUK_M.MT5 of
 // scene/01/stream/humans/FUKU.pkf). Returns NULL if there is none
@@ -302,11 +303,44 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
     return NULL;
 }
 
+// Model file of a character that the program creates (ItemModel), in the folder of the first character of its name. The
+// European version of the game loads another file for two of them (0x0C0C90C0). Returns false if it isn't found
+static bool ItemModel(CutscenePlayer* player, const char* name, const char* id, const char* mapFolder, char* path, size_t size,
+    const IPAC_File** packed, const IPAC_FileList** textures) {
+    static const char* const s_replaced[][2] = { { "GACRCASG", "GAPRCASG.MT5" }, { "GACGSHEG", "GACGSHPG.MT5" } };
+    const char* file = strchr("$#@%", name[0]) != NULL ? name + 1 : name;
+    for (int i = 0; i < 2; i++) {
+        if (strncmp(file, s_replaced[i][0], 8) == 0)
+            file = s_replaced[i][1];
+    }
+    if (name[0] == '$')
+        return ModelFile(player, file, id, mapFolder, NULL, NULL, path, size, packed, textures);
+    if (player->sceneFolder[0] == '\0')
+        return false;
+    // The models of all the scenes are in the folder of the one of scene/NN
+    char root[CUTSCENEPLAYER_PATH_SIZE], folder[CUTSCENEPLAYER_PATH_SIZE];
+    snprintf(root, sizeof(root), "%s", player->sceneFolder);
+    for (int i = 0; i < 2 && name[0] != '#' && name[0] != '@'; i++) {
+        snprintf(folder, sizeof(folder), "%s", GetPrevDirectoryPath(root));
+        snprintf(root, sizeof(root), "%s", folder);
+    }
+    snprintf(folder, sizeof(folder), "%s/model/%s", root, name[0] == '#' || name[0] == '%' ? "item" : "chara");
+    if (!CHRT_ModelPath(folder, TextToLower(file), path, size))
+        return false;
+    *packed = NULL;
+    *textures = &player->mapFiles.packed;
+    return true;
+}
+
 // Model file of an image that the program gives to a character (CharacterImage): the game looks it up by its name in the
 // DefImage of all the scripts loaded. Those of the files of the map (e.g. ETCS of scene/03/dxms/xmas.pkf), then of its
-// mapinfo.bin (mapScript, NULL if none) and of the package of the character (files). Returns false if it isn't found
-static bool ImageModel(CutscenePlayer* player, const char* image, const char* id, const CHRT_Script* mapScript, const char* mapFolder,
-    const IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed, const IPAC_FileList** textures) {
+// mapinfo.bin (mapScript, NULL if none) and of the package of the character (files). That of a character created by the
+// program (ItemModel) is a file. Returns false if it isn't found
+static bool ImageModel(CutscenePlayer* player, const SCNCutscene_Image* programImage, const char* id, const CHRT_Script* mapScript,
+    const char* mapFolder, const IPAC_FileList* files, char* path, size_t size, const IPAC_File** packed, const IPAC_FileList** textures) {
+    const char* image = programImage->name;
+    if (programImage->item)
+        return ItemModel(player, image, id, mapFolder, path, size, packed, textures);
     for (uint32_t i = 0; i < player->mapFiles.count; i++) {
         const MapFile* mapFile = &player->mapFiles.files[i];
         CHRT_Script script;
@@ -427,7 +461,7 @@ static void LoadImages(CutscenePlayer* player, uint32_t index, const CHRT_Charac
         char path[CUTSCENEPLAYER_PATH_SIZE];
         const IPAC_File* packed = NULL;
         const IPAC_FileList* textures = NULL;
-        if (!ImageModel(player, image->name, player->sequence.characters[index].id, mapScript, mapFolder, &player->humanFiles[index], path,
+        if (!ImageModel(player, image, player->sequence.characters[index].id, mapScript, mapFolder, &player->humanFiles[index], path,
             sizeof(path), &packed, &textures)) {
             Log_Warning("[AUTHView_Open]: No model for the image %s of %s\n", image->name, player->sequence.characters[index].id);
             continue;
@@ -445,6 +479,15 @@ static void LoadImages(CutscenePlayer* player, uint32_t index, const CHRT_Charac
         if (characterModel->model < 0)
             characterModel->image[0] = '\0';
     }
+}
+
+// Whether the program creates the character (ItemModel)
+static bool HasItem(const SCNCutscene* program, uint32_t character) {
+    for (uint32_t i = 0; i < program->imageCount; i++) {
+        if (program->images[i].character == character && program->images[i].item)
+            return true;
+    }
+    return false;
 }
 
 bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
@@ -485,6 +528,11 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
         CHRT_Character info = { 0 };
         characterModel->source = FindCharacterModel(player, character->id, hasMapScript ? &mapScript : NULL, mapFolder, &player->humanFiles[i],
             path, sizeof(path), &packed, &textures, &characterModel->human, &info);
+        const SCNCutscene_Image* first = SCNCutscene_ImageAt(&player->program, character->idValue, 0);
+        // No script declares the characters that the program creates
+        if (characterModel->source == NULL && HasItem(&player->program, character->idValue))
+            characterModel->source = CUTSCENEMODELS_PROGRAM;
+        bool declared = characterModel->source != NULL && strcmp(characterModel->source, CUTSCENEMODELS_PROGRAM) != 0;
         if (characterModel->source != NULL) {
             // A copy of the source is kept: TextFormat reuses its buffers
             char* source = malloc(strlen(characterModel->source) + 1);
@@ -494,15 +542,14 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             characterModel->displayed = !info.flags || info.display;
             characterModel->mirrored = !info.notMirrored;
             // That of the script, unless the program changes it before the cutscene
-            const SCNCutscene_Image* first = SCNCutscene_ImageAt(&player->program, character->idValue, 0);
-            if (first != NULL)
+            if (first != NULL || !declared)
                 LoadImages(player, i, &info, hasMapScript ? &mapScript : NULL, mapFolder);
-            if (characterModel->model < 0) {
+            if (characterModel->model < 0 && declared) {
                 LoadCharacterModel(player, i, &info, path, packed, textures);
                 if (characterModel->model >= 0)
                     Log_Debug("  %s: %s (%s)\n", character->id, GetFileName(path), characterModel->source);
             }
-            if (first == NULL)
+            if (first == NULL && declared)
                 LoadImages(player, i, &info, hasMapScript ? &mapScript : NULL, mapFolder);
         }
         if (characterModel->model < 0)
@@ -579,12 +626,20 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
         char path[CUTSCENEPLAYER_PATH_SIZE];
         const IPAC_File* packed = NULL;
         const IPAC_FileList* textures = NULL;
-        CHRT_Character info;
+        CHRT_Character info = { 0 };
         const char* source = ProgramPackageModel(player, placed->idValue, placed->id, &placed->files, path, sizeof(path), &packed,
             &textures, &placed->human, &info);
         if (source == NULL)
             source = FindCharacterModel(player, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,
                 sizeof(path), &packed, &textures, &placed->human, &info);
+        const SCNCutscene_Image* image = SCNCutscene_ImageAt(program, placed->idValue, 0);
+        // Of one that the program creates during the cutscene, the first model
+        for (uint32_t m = 0; m < program->imageCount && image == NULL; m++) {
+            if (program->images[m].character == placed->idValue && program->images[m].item)
+                image = &program->images[m];
+        }
+        if (source == NULL && image != NULL && image->item && !placed->shownOnly)
+            source = CUTSCENEMODELS_PROGRAM;
         if (source == NULL) {
             if (!placed->shownOnly)
                 Log_Warning("[AUTHView_Open]: No model for %s, placed by the program (not found)\n", placed->id);
@@ -602,10 +657,12 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
         placed->mirrored = !info.notMirrored;
         memcpy(placed->position, info.position, sizeof(placed->position));
         memcpy(placed->angle, info.angle, sizeof(placed->angle));
-        const SCNCutscene_Image* image = SCNCutscene_ImageAt(program, placed->idValue, 0);
-        if (image != NULL && !ImageModel(player, image->name, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,
-            sizeof(path), &packed, &textures))
+        if (image != NULL && !ImageModel(player, image, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,
+            sizeof(path), &packed, &textures)) {
             Log_Warning("[AUTHView_Open]: No model for the image %s of %s\n", image->name, placed->id);
+            if (strcmp(placed->source, CUTSCENEMODELS_PROGRAM) == 0)
+                continue;
+        }
         placed->model = LoadModelFile(player, path, packed, textures);
         Log_Debug("  %s: %s (%s), %s by the program\n", placed->id, GetFileName(path), placed->source,
             placed->shownOnly ? "shown" : "placed");

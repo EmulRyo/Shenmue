@@ -757,6 +757,21 @@ bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* ca
     return ProgramString(c->program, call, 1, image->name, sizeof(image->name));
 }
 
+// The names of the list follow each other, up to an empty one
+bool CutsceneCalls_ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image) {
+    if (list == 0 || call->count < 3 || !VM_Known(call, 0) || (call->values[0] != 1 && call->values[0] != 5) || !VM_Known(call, 1) ||
+        !VM_Known(call, 2))
+        return false;
+    *image = (SCNCutscene_Image) { .frame = frame, .address = call->address, .character = call->values[1], .item = true };
+    for (uint32_t i = 0;; i++) {
+        if (!VM_DataString(c->program, list, image->name, sizeof(image->name)) || image->name[0] == '\0')
+            return false;
+        if (i == call->values[2])
+            return true;
+        list += (uint32_t)strlen(image->name) + 1;
+    }
+}
+
 // Of the calls for a character at a frame only the last one is kept
 void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
     SCNCutscene* cutscene = c->cutscene;
@@ -1424,6 +1439,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_CHARACTER_IMAGE: {
         SCNCutscene_Image image;
         if (CutsceneCalls_ReadImage(c, frame, call, &image))
+            CutsceneCalls_AddImage(c, &image);
+        break;
+    }
+    case SCNGAME_ITEM_MODEL: {
+        SCNCutscene_Image image;
+        if (CutsceneCalls_ReadItem(c, frame, call, CutsceneCarry_ItemList(call, memory), &image))
             CutsceneCalls_AddImage(c, &image);
         break;
     }

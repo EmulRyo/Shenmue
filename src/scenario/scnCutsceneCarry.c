@@ -213,7 +213,17 @@ static void CarryPartCall(Context* c, Carry* carry, const SCNCutscene_PartMotion
         carry->parts[slot] = POOL(c, poolParts, poolPartCount, part);
 }
 
-// A CharacterImage: the character keeps the model
+uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory) {
+    Carry carry;
+    CutsceneCarry_Load(memory, NULL, &carry);
+    if (call->count >= 2 && VM_Known(call, 0) && call->values[0] == 0) {
+        carry.itemList = VM_Known(call, 1) ? call->values[1] : 0;
+        StoreCarry(memory, &carry);
+    }
+    return carry.itemList;
+}
+
+// A CharacterImage or an ItemModel: the character keeps the model
 static void CarryImageCall(Context* c, Carry* carry, const SCNCutscene_Image* call) {
     int slot = -1;
     for (int i = 0; i < CARRY_IMAGES; i++) {
@@ -629,9 +639,11 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
         StoreCarry(memory, &carry);
         return;
     }
-    case SCNGAME_CHARACTER_IMAGE: {
+    case SCNGAME_CHARACTER_IMAGE:
+    case SCNGAME_ITEM_MODEL: {
         SCNCutscene_Image image;
-        if (!CutsceneCalls_ReadImage(c, 0, call, &image))
+        if (call->id == SCNGAME_ITEM_MODEL ? !CutsceneCalls_ReadItem(c, 0, call, CutsceneCarry_ItemList(call, memory), &image) :
+            !CutsceneCalls_ReadImage(c, 0, call, &image))
             return;
         Carry carry;
         CutsceneCarry_Load(memory, NULL, &carry);

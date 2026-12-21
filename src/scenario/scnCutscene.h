@@ -485,6 +485,9 @@ typedef struct {
     uint32_t    address;
     uint32_t    character;
     char        name[SCNCUTSCENE_NAME_SIZE]; // DefImage of the CHRT scripts
+    bool        item;       // The program creates the character (ItemModel): name is a file, its first character the folder
+                            // ('$' of the map, '#' model/item of the scene, '@' model/chara of the scene, '%' model/item,
+                            // none model/chara), e.g. MAIL of scene/01/jomo, "$MALS501G.MT5"
     bool        carried;    // Changed before the cutscene, at the frame 0
 } SCNCutscene_Image;
 

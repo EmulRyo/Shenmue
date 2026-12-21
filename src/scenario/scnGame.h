@@ -106,6 +106,8 @@
 #define SCNGAME_WEATHER_AREA        0x178   // (1, n), (6, x, y, z, width, height, depth), (7, object), (8, n), (9),
                                             // (10), (11)
 #define SCNGAME_RAIN_SNOW           0x179   // (operation, ...)
+#define SCNGAME_ITEM_MODEL          0x19D   // (0, &names): the list of models, (1 / 5, character, index): creates a
+                                            // character with a model of the list, (2, character): removes it
 #define SCNGAME_MAP_OPACITY         0x1A3   // (slot, opacity)
 
 // The random numbers of the game (0x0C1CFE80 of 1ST_READ.BIN PAL), shared by all the characters: 15 bits

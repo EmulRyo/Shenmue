@@ -157,6 +157,7 @@ typedef struct {
     int32_t     attaches[CARRY_ATTACHES]; // Index in the pool of the Attach of each attached character, -1 if none
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
     int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
+    uint32_t    itemList;               // Address of the names of the models of ItemModel, 0 if not known
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
     int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
@@ -188,6 +189,8 @@ void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach);
 bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part);
 void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part);
 bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image);
+// A call that creates a character with a model of the list of names at the address list (ItemModel)
+bool CutsceneCalls_ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image);
 void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image);
 bool CutsceneCalls_ReadScale(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Scale* scale);
 void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale);
@@ -222,6 +225,8 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
 
 // scnCutsceneCarry.c
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry);
+// The list of names of ItemModel after a call to it, which can set it
+uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory);
 // A call of the path (without time) that changes what is carried to the cutscene. Returns the frames that pass during
 // it (a cutscene played before, run by the chain)
 uint32_t CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);

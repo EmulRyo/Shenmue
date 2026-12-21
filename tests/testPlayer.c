@@ -2118,20 +2118,24 @@ static void CheckWalkingDog(const TestContext* context) {
 }
 
 // The models that the programs give to the characters (CharacterImage): the hawk of the cutscene 1 of scene/01/op02 is
-// KAKU from the frame 152 to 281, and the man ETC1 of the cutscene 1 of scene/03/dxms Santa Claus at Christmas
+// KAKU from the frame 152 to 281, and the man ETC1 of the cutscene 1 of scene/03/dxms Santa Claus at Christmas. The
+// program of scene/01/jomo creates the letter of its cutscene 18 and its envelope (ItemModel), which no script declares
 static void CheckImages(const TestContext* context) {
     static const struct {
         const char* map;
+        int         cutscene;
         const char* character;
         WEATHER_Date date;
         uint32_t    frame;
         const char* model;
     } images[] = {
-        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 100, "TAK02M7G" },
-        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 200, "TAK02M8G" },
-        { "01/op02", "HAWK", { 1986, 12, 3, 0, 0 }, 300, "TAK02M7G" },
-        { "03/dxms", "ETC1", { 1986, 12, 3, 0, 0 }, 0, "SCA_L" },
-        { "03/dxms", "ETC1", { 1986, 12, 20, 0, 0 }, 0, "SNT_L" },
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 100, "TAK02M7G" },
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 200, "TAK02M8G" },
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 300, "TAK02M7G" },
+        { "03/dxms", 1, "ETC1", { 1986, 12, 3, 0, 0 }, 0, "SCA_L" },
+        { "03/dxms", 1, "ETC1", { 1986, 12, 20, 0, 0 }, 0, "SNT_L" },
+        { "01/jomo", 18, "MAIL", { 1986, 12, 3, 0, 0 }, 720, "MALS501G" },
+        { "01/jomo", 18, "TTMI", { 1986, 12, 3, 0, 0 }, 720, "TTMS246G" },
     };
     for (uint32_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
         char path[1024];
@@ -2148,9 +2152,9 @@ static void CheckImages(const TestContext* context) {
         AUTH_Sequence sequence;
         CutscenePlayer player;
         bool ran;
-        if (!CutscenePlayer_LoadMapCutscene(path, 1, &sequence) ||
-            !CutscenePlayer_Open(&player, &sequence, path, 1, NULL, NULL, NULL, &scene, &ran)) {
-            CHECK(false, "%s: cutscene 1 opened", images[i].map);
+        if (!CutscenePlayer_LoadMapCutscene(path, images[i].cutscene, &sequence) ||
+            !CutscenePlayer_Open(&player, &sequence, path, images[i].cutscene, NULL, NULL, NULL, &scene, &ran)) {
+            CHECK(false, "%s: cutscene %d opened", images[i].map, images[i].cutscene);
             MapScene_Free(&scene);
             continue;
         }

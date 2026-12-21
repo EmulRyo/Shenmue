@@ -412,7 +412,7 @@ id	handler	arguments	name	description	character
 19A	0x0C167590	3			yes
 19B	0x0C15734C				
 19C	0x0C1651A4	0			
-19D	0x0C0C8CE8	2, 3			yes
+19D	0x0C0C8CE8	2, 3	ItemModel	Creates characters with the models of a list, the operation in argument 0: 0 sets the list (argument 1: names of MT5 files one after another, up to an empty one), 1 and 5 create the character of ID argument 1 with the model of index argument 2 (with 5, also lit by the light 31, as with CharacterOwnLight, 0x16B), 2 removes it, 3 throws it to the point of argument 2 and 4 stops it. The first character of a name is its folder: $ the one of the map, # model/item of the scene, @ model/chara of the scene, % model/item, none model/chara. E.g. the letter MAIL ("$MALS501G.MT5") of JOMO	yes
 19E	0x0C16B586	2, 7			
 19F	0x0C167630	2			yes
 1A0	0x0C1608E0	3			yes

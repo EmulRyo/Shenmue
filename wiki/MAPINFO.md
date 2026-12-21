@@ -232,6 +232,7 @@ The functions with a known meaning (*probably*: inferred from the values passed 
 | `0x18A` | AmbientControl | 141    | 2 | Plays and controls the [ambient sound](#ambient-sound) of the map, the operation in argument 0 |
 | `0x18B` | AmbientSource  | 607    | 8 | Sets a source of the [ambient sound](#ambient-sound) (argument 0, 1 to 16): its position, distances, hours and weather |
 | `0x193` | LoadingScreen  | 387    | 2 | *Probably* the loading screen (its code uses `LOADNUM.GZ`, `LSCN` and the `sprite` folder): argument 0 equal to 1 shows it, 0 and 2 another operation, with a map ID in argument 1 for 2 |
+| `0x19D` | ItemModel      | 565    | 2–3 | Creates characters with the models of a list, which no [CHRT](CHRT) script declares (`0x0C0C8CE8`), the operation in argument 0. See [models of the characters](#models-of-the-characters) |
 | `0x1A3` | MapModelOpacity | 1 | 2 | The opacity of the MAP model of the slot of argument 0 (see `0x098`, MapModelDisplay): the float of argument 1, limited to 1.0, stored at `0x58` of the 0x60 bytes of the slot. Its only call is in `scene/02/toki`, called frame after frame in the cutscene of `seqdata0.bin`: `map.mt5` (slot 0) fades out from the frame 1800 to 1900, MapModelDisplay hides it at 1900 and shows it at 2520, and it fades in from 2521 to 2580 |
 
 The function of `ctx[0x2C]` (`0x0C0BB318`) copies the arguments to the thread and calls `0x0C155DB4` with the ID; that of `ctx[0x30]` (`0x0C0BB32E`) calls `0x0C16110C`.
@@ -368,6 +369,19 @@ The [CHRT](CHRT) scripts give a character its first model, and the program chang
 - **The clothes of Ryo** (`AKIR`): `YKB_M` with shoes, `YKC_M` without them in the house (`jomo`, `jhd0`), `YKD_M` in a T-shirt in bed (the cutscene 16 of `jomo`), `YKE_M` and `YKF_M` in `jhd0`, `YKG_M` on the motorbike (`tery`, `jd00`). The face follows the body (see [FTBL](FTBL#notes)).
 - **During a cutscene**: the hawk `HAWK` of the cutscene 1 of `op02` has the image `KAKU`, with the feathers of its open wings, from the frame 152 to 281, and Ryo changes between `YKB_M` and `YKC_M` in several cutscenes of `jomo`.
 - **The furniture** of the house: the lamps of `jomo` (`LGWS201G`, `LGWS261G`...), the flowers `HANA` and the radio cassette `rrad`.
+
+Some objects are in no script: the program creates them with `0x19D` (ItemModel), with the operation in argument 0:
+
+| Operation | Calls | Description |
+|-----------|-------|-------------|
+| 0         | 360   | Sets the list of models: argument 1 points to the names of [MT5](MT5) files, one after another, each ended by a zero, up to an empty one. Only its address is kept, until the next call |
+| 1         | 109   | Creates the character of ID argument 1 with the model of index argument 2 in the list. Nothing if there is no list or the character already exists |
+| 5         | 30    | The same, and the light 31 lights the character (its component `REFB`, as `0x16B` with 1) |
+| 2         | 50    | Removes the character of ID argument 1 |
+| 3         | 8     | *Probably* throws the character of ID argument 1 to the point (3 floats) of argument 2 |
+| 4         | 8     | Stops the movement of the operation 3 |
+
+The first character of a name is the folder of the file (`0x0C0C90C0`): `$` that of the map (`scene/NN/<map>`), `#` `scene/NN/model/item`, `@` `scene/NN/model/chara`, `%` `model/item`, and none of them `model/chara`. The lists of the 24 SCN files with calls have 201 different names with `%`, 11 with `$` and one without folder. The PAL version loads `GAPRCASG.MT5` instead of `GACRCASG` and `GACGSHPG.MT5` instead of `GACGSHEG`. E.g. in the cutscene 18 of `jomo`, where Ine-san gives Ryo the letter to his father, the list is `$TTMS246G.MT5`, `$MALS501G.MT5`: `TTMI` takes the first one and `MAIL`, the envelope, the second one.
 
 #### Slots of the MAP models
 
