@@ -1811,8 +1811,9 @@ static void CheckAmbientSound(const TestContext* context) {
 // A cutscene that the program of scene/01/d000 loads (the file name and package of its SD_SEQUENCE reference): the
 // characters that the program places in it (placed, count of them) have their model, and those that it attaches to a
 // character of the cutscene stay near it
-// Opens a cutscene that the program of a map loads by its name and folder (e.g. seqdata1.bin of D0W0)
-static bool OpenProgramSequence(const char* path, const char* name, const char* folder, const char* what,
+// Opens a cutscene that the program of a map loads by its name and folder (e.g. seqdata1.bin of D0W0), at the date of map
+// (NULL for none)
+static bool OpenMapSequence(const char* path, const char* name, const char* folder, const char* what, MapScene* map,
     AUTH_Sequence* sequence, CutscenePlayer* player, bool* ran) {
     MAPINFO_File file;
     SD_Data data;
@@ -1837,10 +1838,15 @@ static bool OpenProgramSequence(const char* path, const char* name, const char* 
     }
     bool hasBank = MapProgram_SequenceMotionBank(path, &data, reference, motionBank, sizeof(motionBank));
     bool opened = CutscenePlayer_Open(player, sequence, path, reference->number, package, reference,
-        hasBank ? motionBank : NULL, NULL, ran);
+        hasBank ? motionBank : NULL, map, ran);
     SD_FreeData(&data);
     CHECK(opened, "%s: opened", what);
     return opened;
+}
+
+static bool OpenProgramSequence(const char* path, const char* name, const char* folder, const char* what,
+    AUTH_Sequence* sequence, CutscenePlayer* player, bool* ran) {
+    return OpenMapSequence(path, name, folder, what, NULL, sequence, player, ran);
 }
 
 // The kitten of the cutscene seqdata1.bin of CATA1 in scene/01/ju00 lies in its box and eats a dried fish
@@ -2442,6 +2448,89 @@ static void CheckSubtitles(const TestContext* context) {
     CHECK(start == 32 && end > start && end < 120 && !ryo, "op00 cutscene 5: subtitle of Lan Di at the frames %u to %u", start, end);
 }
 
+// The two cutscenes of the sailors of scene/01/d000, loaded by their number in the package (DRAUTH without file): they are
+// played by their own functions, one after the other, and not by that of seqdata1.bin of YQ14, which plays the same slot
+static void CheckPackageNumbers(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
+    static const char* const files[] = { "seqdata1.bin", "seqdata2.bin" };
+    for (int n = 0; n < 2; n++) {
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        bool ran;
+        if (!OpenProgramSequence(path, files[n], "DRAUTH", "d000 DRAUTH", &sequence, &player, &ran))
+            continue;
+        CHECK(ran && player.program.found, "d000 %s of DRAUTH: played by the program", files[n]);
+        if (n == 0)
+            CHECK(player.program.next == 1 && strcmp(player.nextFile, files[1]) == 0 && strcmp(player.nextFolder, "DRAUTH") == 0,
+                "d000 %s of DRAUTH: then %d, %s of %s", files[n], player.program.next, player.nextFile, player.nextFolder);
+        else
+            CHECK(player.program.previous == 0, "d000 %s of DRAUTH: after %d", files[n], player.program.previous);
+        CutscenePlayer_Close(&player);
+    }
+}
+
+// The map of the cutscenes played by functions that the program starts later, whose paths don't load it: the ground MAPN of
+// scene/01/jd00, loaded by the entry point after its first frame, and the practice with Chen of scene/03/mend, with the
+// map of the cutscene before it. And that which the path loads itself (seqdata2.bin of M0W0), from the slot 0
+static void CheckLoadedMaps(const TestContext* context) {
+    // The hour at which the game plays some cutscenes (the index of the cutscenes): from 19:00 on (the first hour of the
+    // view after it), set by the path (GBTM of mfsy, 23:30 in the battle of mfbt, which starts at the 22:00 set by mfsy),
+    // or any
+    SD_Reference night = { .kind = SD_SEQUENCE, .name = "seqdata0.bin", .folder = "NIGHT" };
+    SD_Reference sunset = { .kind = SD_SEQUENCE, .name = "seqdata0.bin", .folder = "GBTM" };
+    SD_Reference battle = { .kind = SD_SEQUENCE, .name = "seqdata0.bin", .folder = "tery" };
+    SD_Reference day = { .kind = SD_SEQUENCE, .name = "seqdata1.bin", .folder = "D0W0" };
+    SD_Reference evening = { .kind = SD_SEQUENCE, .name = "seqdata3.bin", .folder = "YORU" };
+    CHECK(MapProgram_CutsceneHour("content/scene/02/mksg/mapinfo.bin", -1, &night) == 19 * 60 + 30 &&
+        MapProgram_CutsceneHour("content/scene/01/d000/mapinfo.bin", -1, &evening) == 19 * 60 + 30 &&
+        MapProgram_CutsceneHour("content/scene/02/mfsy/mapinfo.bin", -1, &(SD_Reference){ .kind = SD_SEQUENCE,
+            .name = "SEQDATA4.BIN", .folder = "NIGHT" }) == 19 * 60 + 30 &&
+        MapProgram_CutsceneHour("content/scene/03/mfsy/mapinfo.bin", -1, &sunset) == 17 * 60 &&
+        MapProgram_CutsceneHour("content/scene/03/mfbt/mapinfo.bin", -1, &battle) == 23 * 60 + 30 &&
+        MapProgram_CutsceneHour("content/scene/01/d000/mapinfo.bin", -1, &day) == -1 &&
+        MapProgram_CutsceneHour("content/scene/03/mfbt/mapinfo.bin", -1, NULL) == -1, "hours of the cutscenes");
+    static const struct {
+        const char* map;
+        const char* name;
+        const char* folder;
+        const char* package;
+        const char* model;
+        int         slot;
+    } cutscenes[] = { { "01/jd00", "seqdata2.bin", "JDYA", "mapn", "MAP08", 8 }, { "01/jd00", "seqdata4.bin", "EVSN", "mapn", "MAP10", 9 },
+        { "03/mend", "seqdata2.bin", "M0W0", "map", "MAP01", 0 }, { "03/mend", "seqdata3.bin", "M0W0", "map", "MAP01", 0 },
+        { "03/mend", "seqdata9.bin", "M0W0", "map", "MAP12", 8 } };
+    for (int n = 0; n < 5; n++) {
+        char path[1024], what[64];
+        snprintf(path, sizeof(path), "%s/scene/%s/mapinfo.bin", context->content, cutscenes[n].map);
+        snprintf(what, sizeof(what), "%s %s of %s", cutscenes[n].map, cutscenes[n].name, cutscenes[n].folder);
+        MAPINFO_File file;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file)) {
+            Test_Info("No %s", path);
+            continue;
+        }
+        MapScene_Options options = { .lights = true, .date = true, .sky = true, .weather = true };
+        MapScene scene;
+        if (!MapScene_Load(&scene, path, &file, &options)) {
+            CHECK(false, "%s: map loaded", what);
+            continue;
+        }
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        bool ran;
+        if (OpenMapSequence(path, cutscenes[n].name, cutscenes[n].folder, what, &scene, &sequence, &player, &ran)) {
+            SCNMap_State state;
+            int slot = -2;
+            if (ran && player.program.found && SCNCutscene_MapAt(&player.program, &player.mapSetup, 0, &state))
+                slot = SCNMap_SlotOf(&player.mapSetup, &state, SCNMap_FindPackage(&player.mapSetup, cutscenes[n].package),
+                    cutscenes[n].model);
+            CHECK(slot == cutscenes[n].slot, "%s: %s of %s in the slot %d", what, cutscenes[n].model, cutscenes[n].package, slot);
+            CutscenePlayer_Close(&player);
+        }
+        MapScene_Free(&scene);
+    }
+}
+
 void Test_CutscenePlayer(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/op00/mapinfo.bin", context->content);
@@ -2457,6 +2546,8 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckPond(context);
     CheckHawk(context);
     CheckKitten(context);
+    CheckPackageNumbers(context);
+    CheckLoadedMaps(context);
     CheckPedals(context);
     CheckMirroredTurn(context);
     CheckMirroredPart(context);

@@ -62,7 +62,60 @@ bool MapProgram_Emulate(SD_Data* data, const SH4_Program* sh4, const BC_Program*
     return ok;
 }
 
+// The names of the AUTH files that the program loads by their number in a package of the folder of the map, as the
+// programs write them ("seqdata1.bin" for SEQDATA1.AUTH)
+static void NameSequences(const char* mapinfoPath, SD_Data* data) {
+    char mapFolder[MAPPROGRAM_PATH_SIZE], path[MAPPROGRAM_PATH_SIZE], lower[SD_NAME_SIZE];
+    Path_Directory(mapinfoPath, mapFolder, sizeof(mapFolder));
+    for (uint32_t i = 0; i < data->count; i++) {
+        const SD_Reference* first = &data->references[i];
+        bool done = first->kind != SD_SEQUENCE || first->name[0] != '#';
+        for (uint32_t j = 0; j < i && !done; j++)
+            done = data->references[j].kind == SD_SEQUENCE && data->references[j].name[0] == '#' &&
+                strcmp(data->references[j].folder, first->folder) == 0;     // Not found before
+        if (done)
+            continue;
+        char folder[SD_NAME_SIZE];
+        snprintf(folder, sizeof(folder), "%s", first->folder);
+        snprintf(lower, sizeof(lower), "%s", folder);
+        ToLower(lower);
+        snprintf(path, sizeof(path), "%s/%s.pks", mapFolder, lower);
+        IPAC_FileList list = { 0 };
+        int32_t number = 0;
+        if (FS_FileExists(path) && PKS_LoadFiles(path, &list)) {
+            for (uint32_t f = 0; f < list.count; f++) {
+                if (strcmp(list.files[f].type, "AUTH") != 0)
+                    continue;
+                char base[SD_NAME_SIZE - 4];
+                snprintf(base, sizeof(base), "%s", list.files[f].filename);
+                char* extension = strchr(base, '.');
+                if (extension != NULL)
+                    *extension = '\0';
+                for (int c = 0; c < 7 && strncmp(list.files[f].filename, "SEQDATA", 7) == 0; c++)
+                    base[c] = (char)tolower((unsigned char)base[c]);
+                for (uint32_t j = i; j < data->count; j++) {
+                    SD_Reference* reference = &data->references[j];
+                    if (reference->kind == SD_SEQUENCE && reference->name[0] == '#' && reference->number == number &&
+                        strcmp(reference->folder, folder) == 0)
+                        snprintf(reference->name, sizeof(reference->name), "%s.bin", base);
+                }
+                number++;
+            }
+        }
+        IPAC_FreeFiles(&list);
+    }
+}
+
+static bool ReadData(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data);
+
 bool MapProgram_Read(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data) {
+    if (!ReadData(mapinfoPath, file, data))
+        return false;
+    NameSequences(mapinfoPath, data);
+    return true;
+}
+
+static bool ReadData(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data) {
     memset(data, 0, sizeof(*data));
     const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "SCN3");
     SCN_Program scn;
@@ -172,6 +225,17 @@ bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const 
                 BC_ReplaceFunction(&bytecode->program, function, by) > 0;
     }
     return false;
+}
+
+int MapProgram_CutsceneHour(const char* mapinfoPath, int cutscene, const SD_Reference* sequence) {
+    char root[MAPPROGRAM_PATH_SIZE], number[16];
+    const char* parts[4] = { NULL };
+    if ((sequence == NULL && cutscene < 0) || !SplitPath(mapinfoPath, root, sizeof(root), parts, 4))
+        return -1;
+    snprintf(number, sizeof(number), "%d", cutscene);
+    const GameDB_Cutscene* found = GameDB_FindCutscene(parts[1], parts[2], sequence != NULL ? sequence->name : number,
+        sequence != NULL ? sequence->folder : "");
+    return found != NULL ? found->hour : -1;
 }
 
 bool MapProgram_ContentFolder(const char* mapinfoPath, char* folder, size_t size) {

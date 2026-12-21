@@ -924,6 +924,13 @@ static bool RunOperator(Machine* machine, State* state, uint8_t byte) {
         Value value = g_unknown;
         if (a.known && b.known && Operate(byte, a.value, b.value, &value.value))
             value.known = true;
+        // Known whatever the other operand (VM_Environment.knownOperands)
+        else if (machine->environment != NULL && machine->environment->knownOperands && (byte == 0x8F || byte == 0x94) &&
+            ((a.known && a.value == 0) || (b.known && b.value == 0)))
+            value = Known(0);
+        else if (machine->environment != NULL && machine->environment->knownOperands && byte == 0x90 &&
+            ((a.known && a.value == 0xFFFFFFFF) || (b.known && b.value == 0xFFFFFFFF)))
+            value = Known(0xFFFFFFFF);
         return Push(machine, state, value);
     }
     return true;

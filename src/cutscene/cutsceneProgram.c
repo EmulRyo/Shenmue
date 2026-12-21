@@ -1,4 +1,5 @@
 #include "core/log.h"
+#include "core/thread.h"
 #include "cutscene/cutscenePlayer.h"
 
 const SD_Reference* CutsceneProgram_SlotSequence(const SD_Data* data, uint32_t slot) {
@@ -134,20 +135,144 @@ static void SequenceScene(const AUTH_Sequence* sequence, uint32_t* characters, S
     }
 }
 
-CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count) {
+#define MAX_HOURS 8    // MapSceneDate_HourCount
+
+// A search of the cutscene at an hour, run in a thread
+typedef struct {
+    const BC_Program*   program;
+    uint32_t            slot;
+    const char*         file;
+    uint32_t            frames;
+    SCNCutscene_Scene   scene;
+    SCNDisplay_Time     time;
+    bool                ok;
+    int                 score;      // From further up, else through the date (0 if not found)
+} HourRun;
+
+static void RunAtHour(void* arg) {
+    HourRun* r = arg;
+    r->scene.time = &r->time;
+    SCNCutscene run;
+    r->ok = SCNCutscene_Run(r->program, r->slot, r->file, r->frames, &r->scene, &run);
+    if (r->ok) {
+        r->score = run.found ? 1 + (int)run.levels * 2 + run.asksDate : 0;
+        SCNCutscene_Free(&run);
+    }
+}
+
+// The first hour of the view of the maps at which the program gets to the cutscene from the furthest function up, and
+// then on a path that asks for the date, when it doesn't get there the same way at all of them: at the other hours a
+// condition on the hour stops the path, and the emulation gets to the cutscene from a function further down (e.g. NIGHT
+// of scene/03/mfsy, from the function that calls it only from 19:00 on), or without the date (NIGHT of scene/02/mksg,
+// played if the hour is 19 or more). CUTSCENEPROGRAM_ANY_HOUR if it gets there the same way at all of them
+static int BestHour(const HourRun* runs, int count) {
+    int best = -1;
+    bool same = true;
+    for (int h = 0; h < count; h++) {
+        same &= runs[h].score == runs[0].score;
+        if (runs[h].score > 0 && (best < 0 || runs[h].score > runs[best].score))
+            best = h;
+    }
+    return !same && best >= 0 ? MapSceneDate_HourMinutes(best) : CUTSCENEPROGRAM_ANY_HOUR;
+}
+
+// The hour as the emulation follows the conditions, else with those joined with & false by one of them
+// (VM_Environment.knownOperands): the emulation often leaves the condition on the hour aside, by another value of the
+// condition that it doesn't know (YORU of scene/01/d000, played if var_106 == 0 & ... & hour >= 19), but sometimes
+// knows wrong a value that is 0 at the start of the program and not in the game, which then stops the path at all hours
+// (NIGHT of scene/02/mksg, by a local variable). The searches run in threads, at an ordinary day without events (the
+// date of the view without weather). Returns false on memory error
+static bool HourByDate(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
+    const SCNCutscene_Scene* scene, int* hour) {
+    int count = MapSceneDate_HourCount() < MAX_HOURS ? MapSceneDate_HourCount() : MAX_HOURS;
+    HourRun runs[2][MAX_HOURS];
+    Thread threads[2][MAX_HOURS] = { 0 };
+    for (int pass = 0; pass < 2; pass++) {
+        for (int h = 0; h < count; h++) {
+            int minutes = MapSceneDate_HourMinutes(h);
+            HourRun* r = &runs[pass][h];
+            *r = (HourRun){ program, slot, file, frames, *scene, { 1986, 12, 2, minutes / 60, minutes % 60 }, false, 0 };
+            r->scene.chain = NULL;
+            r->scene.next = false;
+            r->scene.knownOperands = pass == 1;
+            if (pass > 0 || h > 0)
+                threads[pass][h] = Thread_Create(RunAtHour, r);
+            if (threads[pass][h] == NULL)
+                RunAtHour(r);
+        }
+    }
+    bool ok = true;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int h = 0; h < count; h++) {
+            if (threads[pass][h] != NULL)
+                Thread_Join(threads[pass][h]);
+            ok &= runs[pass][h].ok;
+        }
+    }
+    *hour = BestHour(runs[0], count);
+    if (*hour == CUTSCENEPROGRAM_ANY_HOUR)
+        *hour = BestHour(runs[1], count);
+    return ok;
+}
+
+#define DATE_CALLER_LEVELS 4    // Of the functions that call the function from which the path gets to the cutscene
+
+// A function that calls the function start of the program, up to DATE_CALLER_LEVELS levels up, asks for the date: a
+// condition on the hour there can decide whether the program gets to the cutscene, from a function further up than the
+// emulation got (e.g. NIGHT of scene/02/mfsy, played by func(-1) from the loop of the map from 19:00 on)
+static bool CallersAskDate(const BC_Program* program, uint32_t start) {
+    int first = BC_FunctionAt(program, start);
+    bool* seen = calloc(program->functionCount + 1, sizeof(bool));
+    if (seen == NULL || first < 0) {
+        free(seen);
+        return false;
+    }
+    seen[first] = true;
+    bool asks = false;
+    for (int level = 0; level < DATE_CALLER_LEVELS && !asks; level++) {
+        bool* next = calloc(program->functionCount + 1, sizeof(bool));
+        if (next == NULL)
+            break;
+        for (uint32_t c = 0; c < program->callCount; c++) {
+            const SH4_Call* call = &program->calls[c];
+            int target = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
+            int caller = BC_FunctionAt(program, call->address);
+            if (target >= 0 && caller >= 0 && seen[target] && program->functions[target] == call->target && !seen[caller])
+                next[caller] = true;
+        }
+        for (uint32_t c = 0; c < program->callCount && !asks; c++) {
+            const SH4_Call* call = &program->calls[c];
+            int caller = BC_FunctionAt(program, call->address);
+            asks = caller >= 0 && next[caller] && call->kind == SH4_CALL_GAME && call->id == SCNGAME_GET_DATE;
+        }
+        for (uint32_t f = 0; f < program->functionCount; f++)
+            seen[f] |= next[f];
+        free(next);
+    }
+    free(seen);
+    return asks;
+}
+
+CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, int arrivalHour, int** hours, uint32_t* count) {
     *count = 0;
+    *hours = NULL;
     MAPINFO_File mapinfo;
-    if (!MAPINFO_Load(mapinfoPath, &mapinfo))
+    if (!MAPINFO_Load(mapinfoPath, &mapinfo)) {
+        *hours = calloc(1, sizeof(int));
         return calloc(1, sizeof(CutsceneProgram_Next));
+    }
     SD_Data data = { 0 };
     bool read = MapProgram_Read(mapinfoPath, &mapinfo, &data);
     uint32_t total = mapinfo.cutsceneCount + (read ? data.count : 0);
     uint32_t slotCount = SlotCount(&mapinfo, read ? &data : NULL);
     CutsceneProgram_Next* next = malloc((total + 1) * sizeof(CutsceneProgram_Next));
-    for (uint32_t i = 0; next != NULL && i < total; i++)
+    *hours = malloc((total + 1) * sizeof(int));
+    for (uint32_t i = 0; next != NULL && *hours != NULL && i < total; i++) {
         next[i] = (CutsceneProgram_Next) { -1, -1 };
+        (*hours)[i] = CUTSCENEPROGRAM_ANY_HOUR;
+    }
     MapBytecode bytecode;
-    bool ok = next != NULL;
+    bool ok = next != NULL && *hours != NULL;
     if (ok && MapProgram_LoadBytecode(mapinfoPath, &mapinfo, &bytecode)) {
         SCNMap_Setup setup;
         bool hasSetup = SCNMap_LoadSetup(mapinfoPath, &mapinfo, &bytecode.program, &setup);
@@ -175,6 +300,7 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uin
             }
             if (file != NULL && same < i) {
                 next[i] = next[same];
+                (*hours)[i] = (*hours)[same];
                 continue;
             }
             AUTH_Sequence sequence;
@@ -191,6 +317,8 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uin
             scene.chain = chain;
             scene.next = true;
             scene.folder = file != NULL ? file->folder : NULL;
+            scene.hasArrivalHour = arrivalHour >= 0;
+            scene.arrivalHour = arrivalHour;
             SCNCutscene program;
             ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, slot,
                 file != NULL ? file->name : NULL, sequence.duration, &scene, &program);
@@ -198,8 +326,15 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uin
                 next[i] = CutsceneProgram_FindNext(&data, program.next, program.nextFile != NULL ? program.nextFile->name : "",
                     program.nextFile != NULL ? program.nextFile->folder : "", program.next >= 0 &&
                     (uint32_t)program.next < mapinfo.cutsceneCount && mapinfo.cutscenes[program.next].size > 0);
+            bool byDate = ok && program.found && program.hour < 0 &&
+                (program.asksDate || CallersAskDate(&bytecode.program, program.start));
+            if (ok && program.found)
+                (*hours)[i] = program.hour;
             if (ok)
                 SCNCutscene_Free(&program);
+            if (byDate)
+                ok = HourByDate(&bytecode.program, slot, file != NULL ? file->name : NULL, sequence.duration, &scene,
+                    &(*hours)[i]);
             free(characters);
             free(motions);
             AUTH_Free(&sequence);
@@ -218,6 +353,8 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uin
     MAPINFO_Free(&mapinfo);
     if (!ok) {
         free(next);
+        free(*hours);
+        *hours = NULL;
         return NULL;
     }
     return next;
@@ -250,6 +387,7 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
             scene.map = &player->mapSetup;
             const SCNDisplay* display = MapScene_DateDisplay(map, scene.map);
             scene.mapStart = display != NULL ? &display->map : NULL;
+            scene.mapLoaded = display != NULL ? &display->loadedMap : NULL;
             scene.time = display != NULL ? &display->time : NULL;
         }
         double start = GetTime();

@@ -34,6 +34,8 @@
 #define SCNGAME_CUTSCENE            0x050   // (slot): plays a cutscene of the table; (-1): 1 while it plays
 #define SCNGAME_FLAGS               0x051   // (11, flag) / (12, flag, value): reads / sets a flag; (15, byte) / (16,
                                             // byte, value)
+#define SCNGAME_SET_DATE            0x058   // (address): sets the clock of the game to the 7 bytes there, as GetDate writes
+                                            // them (the programs usually change only the hour and the minute)
 #define SCNGAME_GET_DATE            0x059   // (address): writes year - 1900, month, day, day of the week, hour, minute,
                                             // second
 #define SCNGAME_HAND_POSE           0x05E   // (character, side, &angles, frames): a pose of the fingers

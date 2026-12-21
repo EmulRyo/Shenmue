@@ -17,7 +17,9 @@
 // What the program has set of a character on a path, in the memory of the game (VM_GAME_BASE): the entries whose ID is
 // known are used. The values are known where the calls have set known values
 #define CHARACTER_SIZE          48
-#define CHARACTER_COUNT         (SCNMAP_GAME_OFFSET / CHARACTER_SIZE) // Before the state of the map (scnMap.h)
+#define CHARACTER_COUNT         (SCNDISPLAY_CLOCK_OFFSET / CHARACTER_SIZE) // Before the clock (scnDisplay.h) and the
+                                                                // state of the map (scnMap.h)
+_Static_assert(SCNDISPLAY_CLOCK_OFFSET + SCNDISPLAY_CLOCK_SIZE <= SCNMAP_GAME_OFFSET, "the clock before the state of the map");
 #define CHARACTER_ID            0       // 4 bytes
 #define CHARACTER_POSITION      4       // 3 floats
 #define CHARACTER_ANGLE         16      // 3 integers, 0x10000 = 360 degrees
@@ -60,6 +62,8 @@ typedef struct {
     bool                waitFirst;  // The call is captured after the first wait of its path
     const char*         folder;     // Of the file (SCNCutscene_Scene.folder), NULL if not known
     bool                loadFirst;  // The call is captured only after the path has loaded the file in the slot
+    const bool*         otherCalls; // Per call of the program: it plays the slot after a load of another file (a path that
+                                    // hasn't loaded any, as that of a thread, doesn't tell it). NULL if not known
     bool                replaced;   // With loadFirst: also if the path has then loaded one of the same name of another folder
     uint32_t            setterCount;
     Setter*             setters;
@@ -172,7 +176,8 @@ _Static_assert(CARRY_OFFSET + sizeof(Carry) <= VM_GAME_SIZE, "the carried state 
 // (folder not NULL) and the call gives it (only its last folder: scene/02/ms08 loads the same files from MS08 and from
 // SCENE/02/MS08)
 bool CutsceneCalls_LoadsFile(const BC_Program* program, const VM_Call* call, const char* file, const char* folder);
-// The same of the strings of the call (loadedFolder: NULL if not known)
+// The same of the strings of the call (loadedFolder: NULL if not known, empty if loaded is a package, whose AUTH file
+// number slot is loaded: the slots are those of the call and of the file, which the callers compare)
 bool CutsceneCalls_IsFile(const char* loaded, const char* loadedFolder, const char* file, const char* folder);
 uint32_t CutsceneCalls_ReadWord(VM_Memory* memory, uint32_t address, bool* known);
 void CutsceneCalls_WriteWord(VM_Memory* memory, uint32_t address, uint32_t value, bool known);
@@ -224,6 +229,15 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
 // The files in the slots (Context.slotFiles): those that the path leaves, and a load during the run with time
 void CutsceneCarry_SlotFiles(Context* c, const Carry* carry);
 void CutsceneCarry_LoadSlot(Context* c, uint32_t frame, const VM_Call* call);
+// The only file that the program loads in a slot from the package of the cutscene, for a path that doesn't tell the one in it
+// (from the function that plays the cutscene, without its loads): those of a package are loaded together. NULL if none or
+// several
+const SD_Reference* CutsceneCarry_PackageFile(const Context* c, uint32_t slot);
+// The state of the map at the end of the cutscene of the same package in the nearest slot before that the program plays
+// on a path from its entry point: for a cutscene found from a function whose path doesn't load the map (seqdata3.bin of
+// M0W0 in scene/03/mend, played when Ryo has learnt the move, after loops that the emulation doesn't leave). Returns
+// false if none
+bool CutsceneCarry_PackageMap(const Context* c, SCNMap_State* state);
 
 // scnCutscene.c
 const Setter* Cutscene_SetterOf(Context* c, uint32_t character);

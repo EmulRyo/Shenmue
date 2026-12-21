@@ -38,6 +38,11 @@ static void ProgramNode(CutscenePlayer* player, uint32_t character, const MT5Mes
     SCNCutscene_NodeAt(&player->program, character, (uint16_t)node->id, frame, transform);
 }
 
+// Distance (m) from which a node moved away by the program isn't drawn: the programs hide a part of a model that way
+// (the node 0x99 of the can that Ryo gives in FSJH of scene/02/mfsy, at 1000). The triangles that join it to its parent
+// would be drawn stretched up to it
+#define HIDDEN_NODE_DISTANCE    500.0f
+
 // Puts the model of a character in the pose that the program of the map gives to its nodes at the current time (e.g.
 // the doors and the wheels of the bus of scene/01/d000), between the values of two frames. Returns false if the
 // program doesn't move them
@@ -48,9 +53,11 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
         return false;
     if (model->pose == NULL && (model->pose = malloc((mesh->nodeCount + 1) * sizeof(Matrix))) == NULL)
         return false;
-    bool* moved = malloc(mesh->nodeCount * sizeof(bool));
+    // Per node: moved, then hidden
+    bool* moved = calloc(mesh->nodeCount * 2, sizeof(bool));
     if (moved == NULL)
         return false;
+    bool* hidden = moved + mesh->nodeCount;
     float frame = fmaxf(player->time * AUTH_FRAME_RATE + 0.001f - SCNCUTSCENE_PROGRAM_DELAY, 0.0f), whole = floorf(frame);
     float t = frame - whole;
     bool any = false;
@@ -80,15 +87,17 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
             }
             any = true;
         }
+        hidden[i] = (node->parent >= 0 && hidden[node->parent]) ||
+            Vector3Distance(posed.position, node->position) >= HIDDEN_NODE_DISTANCE;
         Matrix local = MT5Mesh_NodeMatrix(&posed);
         if (node->parent >= 0)
             model->pose[i] = MatrixMultiply(local, model->pose[node->parent]);
         else    // As the root in the pose of the file
             model->pose[i] = MatrixMultiply(local, MatrixMultiply(MatrixInvert(MT5Mesh_NodeMatrix(node)), mesh->pose[i]));
     }
-    free(moved);
     if (any)
-        MT5Render_Pose(&model->model, model->pose);
+        MT5Render_PoseWith(&model->model, model->pose, &(MT5Mesh_PoseOptions) { .hiddenNodes = hidden });
+    free(moved);
     return any;
 }
 

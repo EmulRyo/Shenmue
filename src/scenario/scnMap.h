@@ -513,6 +513,9 @@ bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_C
 // Adds to a state the packages loaded in another one (start) that it hasn't loaded, in their slots and as start shows
 // them, where its slots are free
 void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state);
+// Takes out of the loaded packages of a state those that the program unloads somewhere by their name: the models of an
+// event (e.g. SOUKMBUI of scene/02/mfsy), not of the map
+void SCNMap_ForgetUnloaded(const SCNMap_Setup* setup, const BC_Program* program, SCNMap_State* state);
 // The state kept in a snapshot (that at the start of the map if it isn't set: returns false)
 bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
 // The alpha of the foam of a surface of water at each point of its grid (SCNMAP_FOAM_POINTS along X, then along Z) at a

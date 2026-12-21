@@ -114,6 +114,12 @@ typedef struct {
     // When a path stops: its thread ends (returned true, with the memory of the path), it is dropped (maxWaits) or stopped
     // by a limit of steps or an error. Can be NULL
     void        (*ended)(void* context, uint32_t thread, const uint8_t* path, bool returned, VM_Memory* memory);
+    // An AND with a known 0 (or a product by 0) is 0 and an OR with all the bits known is all the bits, whatever the
+    // other operand: the conditions joined with & are false by one of them (e.g. var_106 == 0 & hour >= 19 in
+    // scene/01/d000). Else the result of an operation is unknown if an operand is, so that a path follows the ways of a
+    // condition when the emulation knows only a part of it (the variables that the program leaves at 0 at its start
+    // aren't always 0 in the game)
+    bool        knownOperands;
 } VM_Environment;
 
 // Runs the program from its entry point. Returns false on memory error

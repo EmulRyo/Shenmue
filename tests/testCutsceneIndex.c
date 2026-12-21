@@ -3,6 +3,7 @@
 #include <string.h>
 #include <time.h>
 #include "core/growArray.h"
+#include "core/text.h"
 #include "core/thread.h"
 #include "cutscene/cutscenePlayer.h"
 #include "cutscene/cutsceneSounds.h"
@@ -10,6 +11,7 @@
 #include "formats/map/mapinfo.h"
 #include "game/catalog.h"
 #include "game/mapProgram.h"
+#include "scenario/scnDisplay.h"
 #include "test.h"
 
 // The index of the cutscenes of the maps of Shenmue I (resources/Shenmue1Cutscenes.tsv), for the home screen: those of
@@ -31,6 +33,7 @@ typedef struct {
     char    next[64];           // The one that the program plays after it (CutsceneProgram_NextCutscenes): the number of the
                                 // SCEX chunk, or the folder and the file (e.g. "ENDAUTH/seqdata2.bin"), empty if none
     char    characters[INDEX_FIELD];
+    char    hour[8];            // At which the game plays it (CutsceneProgram_NextCutscenes), e.g. "22:00", or "any"
     char    subtitle[INDEX_FIELD];
     char    mapinfo[1024];      // Of the first scene
     char    package[32];        // Name for the sounds: the package, or the folder of the map
@@ -43,21 +46,83 @@ typedef struct {
     const char*             path;       // Its mapinfo.bin
     const char*             map;
     int                     scene;
+    uint32_t                changeCount;
+    SCNDisplay_MapChange*   changes;    // Of its program (SCNDisplay_MapChanges)
+    int                     arrivalHour; // At which Ryo arrives in the map, -1 if not known
     uint32_t                nextCount;
     CutsceneProgram_Next*   next;       // CutsceneProgram_NextCutscenes
+    int*                    hours;
 } MapJob;
 
 static struct {
     uint32_t    count;
     MapJob*     items;
     AtomicInt   next;
+    bool        changes;    // The first pass: the changes of map
 } s_jobs;
+
+static void MapChanges(MapJob* job) {
+    MAPINFO_File file;
+    if (!MAPINFO_Load(job->path, &file))
+        return;
+    MapBytecode bytecode;
+    if (MapProgram_LoadBytecode(job->path, &file, &bytecode)) {
+        SCNDisplay_MapChanges(&bytecode.program, &job->changes, &job->changeCount);
+        MapProgram_FreeBytecode(&bytecode);
+    }
+    MAPINFO_Free(&file);
+}
 
 static void RunJobs(void* arg) {
     (void)arg;
     long i;
-    while ((i = Atomic_FetchIncrement(&s_jobs.next)) < (long)s_jobs.count)
-        s_jobs.items[i].next = CutsceneProgram_NextCutscenes(s_jobs.items[i].path, &s_jobs.items[i].nextCount);
+    while ((i = Atomic_FetchIncrement(&s_jobs.next)) < (long)s_jobs.count) {
+        MapJob* job = &s_jobs.items[i];
+        if (s_jobs.changes)
+            MapChanges(job);
+        else
+            job->next = CutsceneProgram_NextCutscenes(job->path, job->arrivalHour, &job->hours, &job->nextCount);
+    }
+}
+
+static void RunAllJobs(bool changes) {
+    s_jobs.changes = changes;
+    Atomic_Store(&s_jobs.next, 0);
+    Thread threads[THREADS];
+    for (int t = 0; t < THREADS; t++)
+        threads[t] = Thread_Create(RunJobs, NULL);
+    RunJobs(NULL);
+    for (int t = 0; t < THREADS; t++) {
+        if (threads[t] != NULL)
+            Thread_Join(threads[t]);
+    }
+}
+
+// The hour at which Ryo arrives in each map: the one that the paths of the programs of the maps of the same scene set
+// before they go there, when they all set the same one
+static void ArrivalHours(void) {
+    for (uint32_t i = 0; i < s_jobs.count; i++) {
+        MapJob* job = &s_jobs.items[i];
+        job->arrivalHour = -1;
+        bool varies = false;
+        for (uint32_t j = 0; j < s_jobs.count && !varies; j++) {
+            const MapJob* from = &s_jobs.items[j];
+            for (uint32_t k = 0; from->scene == job->scene && k < from->changeCount && !varies; k++) {
+                char id[5];
+                for (int b = 0; b < 4; b++)
+                    id[b] = (char)(from->changes[k].map >> (b * 8));
+                id[4] = '\0';
+                if (!Text_EqualsIgnoreCase(id, job->map))
+                    continue;
+                int minutes = from->changes[k].minutes;
+                varies = minutes < 0 || (job->arrivalHour >= 0 && job->arrivalHour != minutes);
+                job->arrivalHour = varies ? -1 : minutes;
+            }
+        }
+        if (job->arrivalHour >= 0)
+            Test_Info("%s of scene %02d: arrival at %d:%02d", job->map, job->scene + 1, job->arrivalHour / 60,
+                job->arrivalHour % 60);
+    }
 }
 
 static Entry* g_entries;
@@ -141,9 +206,13 @@ static void FirstSubtitle(const Entry* entry, const AUTH_Sequence* sequence, cha
 
 // Adds a cutscene of a scene, or its scene to the same one of another scene
 static void AddEntry(const char* mapinfo, const char* map, int scene, const char* cutscene, const char* folder, const char* package,
-    const AUTH_Sequence* sequence, const char* next, bool subtitles) {
+    const AUTH_Sequence* sequence, const char* next, int hour, bool subtitles) {
     Entry entry = { .duration = sequence->duration };
     snprintf(entry.next, sizeof(entry.next), "%s", next);
+    if (hour == CUTSCENEPROGRAM_ANY_HOUR)
+        snprintf(entry.hour, sizeof(entry.hour), "any");
+    else
+        snprintf(entry.hour, sizeof(entry.hour), "%d:%02d", hour / 60, hour % 60);
     snprintf(entry.map, sizeof(entry.map), "%s", map);
     snprintf(entry.cutscene, sizeof(entry.cutscene), "%s", cutscene);
     snprintf(entry.folder, sizeof(entry.folder), "%s", folder);
@@ -158,7 +227,8 @@ static void AddEntry(const char* mapinfo, const char* map, int scene, const char
     for (uint32_t i = 0; i < g_count; i++) {
         Entry* same = &g_entries[i];
         if (strcmp(same->map, entry.map) == 0 && strcmp(same->cutscene, entry.cutscene) == 0 && strcmp(same->folder, entry.folder) == 0 &&
-            same->duration == entry.duration && strcmp(same->next, entry.next) == 0 && strcmp(same->characters, entry.characters) == 0) {
+            same->duration == entry.duration && strcmp(same->next, entry.next) == 0 && strcmp(same->characters, entry.characters) == 0 &&
+            strcmp(same->hour, entry.hour) == 0) {
             size_t length = strlen(same->scenes);
             snprintf(same->scenes + length, sizeof(same->scenes) - length, ",%02d", scene + 1);
             return;
@@ -201,7 +271,8 @@ static void AddMap(const MapJob* job, bool subtitles) {
     // The cutscenes that the program plays one after the other
     char nextName[64];
     const CutsceneProgram_Next* next = job->next;
-    if (next == NULL || job->nextCount != cutsceneCount) {
+    const int* hours = job->hours;
+    if (next == NULL || hours == NULL || job->nextCount != cutsceneCount) {
         CHECK(false, "%s: memory error", path);
         if (read)
             SD_FreeData(&data);
@@ -213,7 +284,8 @@ static void AddMap(const MapJob* job, bool subtitles) {
             continue;
         char number[16];
         snprintf(number, sizeof(number), "%u", i);
-        AddEntry(path, map, scene, number, "", folder, &sequence, NextName(next[i], &data, nextName, sizeof(nextName)), subtitles);
+        AddEntry(path, map, scene, number, "", folder, &sequence, NextName(next[i], &data, nextName, sizeof(nextName)), hours[i],
+            subtitles);
         AUTH_Free(&sequence);
     }
     for (uint32_t i = 0; read && i < data.count; i++) {
@@ -226,15 +298,20 @@ static void AddMap(const MapJob* job, bool subtitles) {
         char package[SD_NAME_SIZE];
         if (seen || reference->kind != SD_SEQUENCE || !CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
             continue;
-        // Loaded in several slots: the first one that plays another cutscene after it
+        // Loaded in several slots: the first one that plays another cutscene after it, and the first hour found
         CutsceneProgram_Next after = { -1, -1 };
-        for (uint32_t j = i; j < data.count && after.slot < 0; j++) {
-            if (data.references[j].kind == SD_SEQUENCE && strcmp(data.references[j].name, reference->name) == 0 &&
-                strcmp(data.references[j].folder, reference->folder) == 0)
+        int hour = CUTSCENEPROGRAM_ANY_HOUR;
+        for (uint32_t j = i; j < data.count; j++) {
+            if (data.references[j].kind != SD_SEQUENCE || strcmp(data.references[j].name, reference->name) != 0 ||
+                strcmp(data.references[j].folder, reference->folder) != 0)
+                continue;
+            if (after.slot < 0)
                 after = next[cutsceneCount + j];
+            if (hour == CUTSCENEPROGRAM_ANY_HOUR)
+                hour = hours[cutsceneCount + j];
         }
         AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence,
-            NextName(after, &data, nextName, sizeof(nextName)), subtitles);
+            NextName(after, &data, nextName, sizeof(nextName)), hour, subtitles);
         AUTH_Free(&sequence);
     }
     // Then those of the slots that the program plays and another map fills (e.g. seqdata1.bin of CHAIAUTH of MEND for
@@ -248,7 +325,8 @@ static void AddMap(const MapJob* job, bool subtitles) {
         char package[SD_NAME_SIZE];
         if (!CutscenePlayer_LoadMapSequence(path, reference, &sequence, package))
             continue;
-        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, "", subtitles);
+        AddEntry(path, map, scene, reference->name, reference->folder, package, &sequence, "", CUTSCENEPROGRAM_ANY_HOUR,
+            subtitles);
         AUTH_Free(&sequence);
     }
     SD_FreeData(&slots);
@@ -257,8 +335,8 @@ static void AddMap(const MapJob* job, bool subtitles) {
 }
 
 static void FormatEntry(const Entry* entry, bool subtitle, char* line, size_t size) {
-    snprintf(line, size, "%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
-        entry->duration, entry->next, entry->characters, subtitle ? entry->subtitle : "");
+    snprintf(line, size, "%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
+        entry->duration, entry->next, entry->characters, entry->hour, subtitle ? entry->subtitle : "");
 }
 
 void Test_CutsceneIndex(const TestContext* context) {
@@ -273,24 +351,21 @@ void Test_CutsceneIndex(const TestContext* context) {
     const CatalogItem* maps = Catalog_Items(CATALOG_MAPS, &mapCount);
     s_jobs.count = 0;
     s_jobs.items = calloc(mapCount * CATALOG_SCENES + 1, sizeof(MapJob));
-    Atomic_Store(&s_jobs.next, 0);
     for (int s = 0; s_jobs.items != NULL && s < CATALOG_SCENES; s++) {
         for (uint32_t m = 0; m < mapCount; m++) {
             if (maps[m].scenes[s] != NULL)
                 s_jobs.items[s_jobs.count++] = (MapJob) { .path = maps[m].scenes[s], .map = maps[m].detail, .scene = s };
         }
     }
-    Thread threads[THREADS];
-    for (int t = 0; t < THREADS; t++)
-        threads[t] = Thread_Create(RunJobs, NULL);
-    RunJobs(NULL);
-    for (int t = 0; t < THREADS; t++) {
-        if (threads[t] != NULL)
-            Thread_Join(threads[t]);
-    }
+    RunAllJobs(true);
+    ArrivalHours();
+    Test_Info("changes of map read in %.1f s", (double)(clock() - start) / CLOCKS_PER_SEC);
+    RunAllJobs(false);
     for (uint32_t i = 0; i < s_jobs.count; i++) {
         AddMap(&s_jobs.items[i], writing);
         free(s_jobs.items[i].next);
+        free(s_jobs.items[i].hours);
+        free(s_jobs.items[i].changes);
     }
     free(s_jobs.items);
     s_jobs.items = NULL;
@@ -302,7 +377,7 @@ void Test_CutsceneIndex(const TestContext* context) {
         FILE* file = fopen(INDEX_PATH, "w");
         CHECK(file != NULL, "can't write %s", INDEX_PATH);
         if (file != NULL) {
-            fputs("map\tscenes\tcutscene\tfolder\tduration\tnext\tcharacters\tsubtitle\n", file);
+            fputs("map\tscenes\tcutscene\tfolder\tduration\tnext\tcharacters\thour\tsubtitle\n", file);
             uint32_t titled = 0;
             for (uint32_t i = 0; i < g_count; i++) {
                 FormatEntry(&g_entries[i], true, line, sizeof(line));

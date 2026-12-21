@@ -17,8 +17,9 @@ bool MapProgram_ScnPath(const char* mapinfoPath, char* name, size_t nameSize, ch
 // Adds to the data of a program what the emulation of its bytecode finds (scnVm.h, SD_ReadEmulation). Returns false
 // on memory error
 bool MapProgram_Emulate(SD_Data* data, const SH4_Program* sh4, const BC_Program* bytecode, const SCN_Pair* pair);
-// Reads the data of the program of the SCN3 chunk of a loaded mapinfo.bin, with the emulation of its bytecode. Returns
-// false if it has no valid program or on memory error
+// Reads the data of the program of the SCN3 chunk of a loaded mapinfo.bin, with the emulation of its bytecode. The
+// cutscenes loaded by their number in a package (SD_SEQUENCE, e.g. "#0" of "DRAUTH") get the name of their file (e.g.
+// "seqdata1.bin") if the package is found. Returns false if it has no valid program or on memory error
 bool MapProgram_Read(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data);
 // The bytecode of the program of a map: its SCN3 chunk if it is one, or its SCN file. The structure isn't moved while
 // it is loaded (program points to scn)
@@ -36,6 +37,10 @@ void MapProgram_FreeBytecode(MapBytecode* bytecode);
 // of that of the cutscene that the program plays instead, so that it starts as that one (e.g. seqdataC.bin of ENDAUTH of
 // MEND in the place of seqdataE.bin: at night, over the sea). data: that of the program. Returns whether it is one
 bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode);
+// The hour (minutes since midnight) at which the game plays a cutscene of the map (GameDB_Cutscene.hour), -1 if the hour
+// doesn't decide it or it isn't known. cutscene: its number in the SCEX chunk; sequence: its load, NULL for one of the
+// SCEX chunk
+int MapProgram_CutsceneHour(const char* mapinfoPath, int cutscene, const SD_Reference* sequence);
 // The folder that contains the scene folders (e.g. content/Shenmue1 for content/Shenmue1/scene/01/d000/mapinfo.bin).
 // Returns false if the path isn't the one of a map
 bool MapProgram_ContentFolder(const char* mapinfoPath, char* folder, size_t size);

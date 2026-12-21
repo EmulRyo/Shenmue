@@ -1770,6 +1770,23 @@ void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
     }
 }
 
+void SCNMap_ForgetUnloaded(const SCNMap_Setup* setup, const BC_Program* program, SCNMap_State* state) {
+    for (uint32_t i = 0; i < program->callCount; i++) {
+        const SH4_Call* call = &program->calls[i];
+        const SH4_Value* a = call->arguments;
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_PACKAGE || call->argumentCount < 3 ||
+            a[0].kind != SH4_VALUE_CONSTANT || a[0].value != 0 || a[1].kind != SH4_VALUE_CONSTANT || a[1].value != 6 ||
+            a[2].kind != SH4_VALUE_DATA)
+            continue;
+        char text[SCNMAP_NAME_SIZE], name[SCNMAP_NAME_SIZE];
+        DataText(program, a[2].value, text, sizeof(text));
+        SCNMap_PackageName(text, name, sizeof(name));
+        int32_t package = SCNMap_FindPackage(setup, name);
+        if (package >= 0)
+            state->loaded[package / 32] &= ~(1u << (package % 32));
+    }
+}
+
 bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state) {
     uint8_t* bytes = (uint8_t*)state;
     bool known = true;

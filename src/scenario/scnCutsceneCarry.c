@@ -1,9 +1,12 @@
+#include "core/text.h"
 #include "scenario/scnCutsceneInternal.h"
 
 // The chain of the cutscenes of a program (scnCutscene.h): the run of each one, done once, when a path plays it
 #define CHAIN_NONE      0
 #define CHAIN_RUNNING   1
 #define CHAIN_DONE      2
+
+#define PACKAGE_MAP_TRIES 4     // Cutscenes run by CutsceneCarry_PackageMap
 
 struct SCNCutscene_Chain {
     const BC_Program*   program;
@@ -471,6 +474,47 @@ static int32_t ChainLoad(const Context* c, const VM_Call* call, uint32_t slot) {
             return (int32_t)i;
     }
     return -1;
+}
+
+const SD_Reference* CutsceneCarry_PackageFile(const Context* c, uint32_t slot) {
+    const SCNCutscene_Chain* chain = c->scene != NULL ? c->scene->chain : NULL;
+    const SD_Reference* found = NULL;
+    for (uint32_t i = 0; chain != NULL && c->folder != NULL && i < chain->loadCount; i++) {
+        const SD_Reference* load = &chain->loads[i];
+        if (load->kind != SD_SEQUENCE || load->number != (int32_t)slot || !Text_EqualsIgnoreCase(load->folder, c->folder))
+            continue;
+        if (found != NULL && !Text_EqualsIgnoreCase(found->name, load->name))
+            return NULL;
+        found = load;
+    }
+    return found;
+}
+
+bool CutsceneCarry_PackageMap(const Context* c, SCNMap_State* state) {
+    const SCNCutscene_Chain* chain = c->scene->chain;
+    if (chain == NULL || c->folder == NULL)
+        return false;
+    uint32_t tried = 0;
+    for (uint32_t slot = c->slot; slot-- > 0 && tried < PACKAGE_MAP_TRIES;) {
+        const SD_Reference* file = CutsceneCarry_PackageFile(c, slot);
+        if (file == NULL)
+            continue;
+        uint32_t frames = chain->loadFrames[file - chain->loads];
+        if (frames == 0)
+            continue;
+        tried++;
+        // Without the state of the start of the map: that of its path, from the entry point
+        SCNCutscene_Scene scene = { .map = c->map, .time = c->scene->time, .folder = c->folder };
+        SCNCutscene before;
+        if (!SCNCutscene_Run(c->program, slot, file->name, frames, &scene, &before))
+            return false;
+        bool entry = before.found && before.start == c->program->scn->header.entry &&
+            SCNCutscene_MapAt(&before, c->map, frames, state);
+        SCNCutscene_Free(&before);
+        if (entry)
+            return true;
+    }
+    return false;
 }
 
 void CutsceneCarry_SlotFiles(Context* c, const Carry* carry) {

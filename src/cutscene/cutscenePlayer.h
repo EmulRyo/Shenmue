@@ -415,7 +415,13 @@ CutsceneProgram_Next CutsceneProgram_FindNext(const SD_Data* data, int32_t slot,
     bool inMap);
 // The cutscenes that the program of a map plays after each one, as CutsceneProgram_Run finds them without a date: those
 // of the SCEX chunk (*count of them), then those of the references of its program (MapProgram_Read, in their order; none
-// for the references that aren't a SD_SEQUENCE). Returns NULL on memory error. Freed with free
-CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, uint32_t* count);
+// for the references that aren't a SD_SEQUENCE). Returns NULL on memory error. Freed with free.
+// And the hour at which it plays each one, in *hours (freed with free; minutes since midnight, CUTSCENEPROGRAM_ANY_HOUR
+// if the hour doesn't decide it): the one that the path to it sets (SetDate), else arrivalHour (the hour at which Ryo
+// arrives in the map, set by the maps that go there; -1 if not known), else, when the path asks for the date, the first
+// hour of the view of the maps (MapSceneDate_HourMinutes) at which the program gets to it as far up as at any other one
+// (e.g. 19:30 for those of NIGHT of scene/02/mksg, played from 19:00 on)
+#define CUTSCENEPROGRAM_ANY_HOUR (-1)
+CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, int arrivalHour, int** hours, uint32_t* count);
 
 #endif

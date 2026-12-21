@@ -344,10 +344,11 @@ void Test_ScnData(const TestContext* context) {
     CHECK_EQ(programs, 136, "programs read");
     CHECK_EQ(stats.kinds[SD_PACKAGE], 374, "packages loaded");
     CHECK_EQ(stats.packagesFound, 350, "packages loaded found in their folder");
-    CHECK_EQ(stats.kinds[SD_SEQUENCE], 204, "AUTH files loaded in the table of cutscenes");
-    CHECK_EQ(stats.sequencesFound, 184, "AUTH files whose package or file is found");
+    // 124 of them by their number in a package
+    CHECK_EQ(stats.kinds[SD_SEQUENCE], 328, "AUTH files loaded in the table of cutscenes");
+    CHECK_EQ(stats.sequencesFound, 308, "AUTH files whose package or file is found");
     CHECK_EQ(stats.kinds[SD_CUTSCENE], 764, "cutscenes played");
-    CHECK_EQ(stats.cutscenesOfMap + stats.cutscenesLoaded, 672, "cutscenes played of the map or loaded by the program");
+    CHECK_EQ(stats.cutscenesOfMap + stats.cutscenesLoaded, 750, "cutscenes played of the map or loaded by the program");
     CHECK_EQ(stats.kinds[SD_WAKE], 1567, "characters woken");
     CHECK_EQ(stats.kinds[SD_SLEEP], 1813, "characters put to sleep");
     CHECK_EQ(stats.idsMissing, 0, "character IDs not found in the files of the map");

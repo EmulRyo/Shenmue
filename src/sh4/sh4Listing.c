@@ -23,6 +23,13 @@ const char* SH4_DataString(const SH4_Program* program, uint32_t offset) {
     return length > 0 && offset + length < size ? (const char*)text : NULL;
 }
 
+bool SH4_IsEmptyString(const SH4_Program* program, uint32_t offset) {
+    if (offset >= program->dataEnd - program->dataStart)
+        return false;
+    const uint8_t* text = program->code.data + program->dataStart + offset;
+    return text[0] == '\0' && (offset == 0 || text[-1] == '\0');
+}
+
 // The string between quotes, with the control and non-ASCII characters escaped, cut after MAX_STRING characters
 void SH4_QuoteString(const char* string, char* text, size_t size) {
     size_t length = 0;

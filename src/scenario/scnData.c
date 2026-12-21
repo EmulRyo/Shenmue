@@ -31,6 +31,7 @@ typedef struct {
     bool        constant;
     uint32_t    value;
     const char* string;     // NULL if it isn't one
+    bool        empty;      // An empty string
 } Argument;
 
 typedef struct {
@@ -42,21 +43,22 @@ typedef struct {
 } Source;
 
 static Argument ValueArgument(const SH4_Value* value, const SH4_Program* sh4, const BC_Program* bytecode) {
-    Argument argument = { false, 0, NULL };
+    Argument argument = { false, 0, NULL, false };
     if (value->kind == SH4_VALUE_CONSTANT) {
         argument.constant = true;
         argument.value = value->value;
     } else if (value->kind == SH4_VALUE_DATA) {
         argument.string = sh4 != NULL ? SH4_DataString(sh4, value->value) : BC_DataString(bytecode, value->value);
+        argument.empty = sh4 != NULL ? SH4_IsEmptyString(sh4, value->value) : BC_IsEmptyString(bytecode, value->value);
     }
     return argument;
 }
 
 static Argument GetArgument(const Source* source, uint32_t index) {
-    Argument argument = { false, 0, NULL };
+    Argument argument = { false, 0, NULL, false };
     if (index < source->call->argumentCount)
         argument = ValueArgument(&source->call->arguments[index], source->sh4, source->sh4 != NULL ? NULL : source->bytecode);
-    if (!argument.constant && argument.string == NULL && source->paired != NULL && index < source->paired->argumentCount)
+    if (!argument.constant && argument.string == NULL && !argument.empty && source->paired != NULL && index < source->paired->argumentCount)
         argument = ValueArgument(&source->paired->arguments[index], NULL, source->bytecode);
     return argument;
 }
@@ -150,8 +152,12 @@ static bool ReadCall(SD_Data* data, uint32_t* capacity, const Source* source, co
     } else if (id == SCNGAME_CUTSCENE && a[0].constant && a[0].value < SD_CUTSCENE_SLOTS) {
         ok &= Add(data, capacity, source, SD_CUTSCENE, (int32_t)a[0].value, NULL, NULL);
     } else if (id == SCNGAME_SEQUENCE && IsConstant(a[0], 0) && a[1].constant && a[1].value < SD_CUTSCENE_SLOTS &&
-        a[2].string != NULL && a[3].string != NULL) {
-        ok &= Add(data, capacity, source, SD_SEQUENCE, (int32_t)a[1].value, a[2].string, a[3].string);
+        a[2].string != NULL && (a[3].string != NULL || a[3].empty)) {
+        // Without package, the argument 2 is the package and its AUTH file is the one of the number of the slot
+        char name[16];
+        snprintf(name, sizeof(name), "#%u", (unsigned)a[1].value);
+        ok &= Add(data, capacity, source, SD_SEQUENCE, (int32_t)a[1].value, a[3].empty ? name : a[2].string,
+            a[3].empty ? a[2].string : a[3].string);
         used[2] = used[3] = true;
     } else if (id == SCNGAME_ACTIVE && a[0].constant && SD_IsCharacterId(a[0].value) && a[1].constant && a[1].value <= 1) {
         ok &= AddId(data, capacity, source, a[1].value == 1 ? SD_WAKE : SD_SLEEP, a[0].value);

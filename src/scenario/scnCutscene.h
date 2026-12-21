@@ -568,6 +568,9 @@ typedef struct {
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
+    int                 hour;       // The clock of the game at the call (minutes since midnight): the hour that the path
+                                    // sets (SetDate) or SCNCutscene_Scene.arrivalHour, -1 if neither
+    bool                asksDate;   // The path asks for the date (GetDate) before the call: the hour can decide it
     bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
     SCNMap_State        mapStart;   // At the call that plays the cutscene
     uint32_t            mapCallCount;
@@ -612,10 +615,19 @@ typedef struct {
                                     // its functions instead of its entry point (e.g. the cutscene 16 of scene/01/d000,
                                     // with the ground of map0 or map1 loaded at the start by the snow); NULL: as the map
                                     // loads it, without the packages that the program loads at its start
+    const SCNMap_State* mapLoaded;  // The same with what the program loads after its first frame while the screen is
+                                    // covered (SCNDisplay.loadedMap, e.g. the ground MAPN of scene/01/jd00), for the
+                                    // paths from one of its functions that don't load packages. NULL: mapStart
     const SCNDisplay_Time* time;    // The date and the hour of the game, which the program asks for (GetDate, the events
                                     // of the day of Weather) to load the variants of the map (e.g. the ground of map0 or
                                     // map1 of scene/01/d000 in its cutscene 2); NULL if not known
-    SCNCutscene_Chain*  chain;     // The cutscenes played before carry their state into it, NULL for none
+    bool                hasArrivalHour; // The hour at which Ryo arrives in the map is known: the one that the maps that
+    int                 arrivalHour; // go there set before (minutes since midnight, e.g. 22:00 for scene/03/mfbt, set by
+                                    // mfsy), which the program has until it sets another one
+    bool                knownOperands; // The conditions joined with & are false by one of them (VM_Environment.knownOperands),
+                                    // to compare the ways of the program at several hours (with the hour, the paths of
+                                    // a condition on it and on other values follow only one way)
+    SCNCutscene_Chain*  chain;   // The cutscenes played before carry their state into it, NULL for none
     bool                next;       // Find the cutscene played after it (SCNCutscene.next)
     uint32_t            motionCount; // The motion commands of the AUTH file, in order: the program asks for the frame of
                                     // the motions (MotionFrame, e.g. to turn the pedals of the bicycles with the feet)

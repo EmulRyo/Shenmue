@@ -43,6 +43,7 @@ typedef struct {
     int64_t                 records;    // Offset of the door records in the data, -1 if none
     uint8_t                 doorStates[SCNDISPLAY_DOORS]; // Per door: bit SCNDisplay_Door, at the end of a path
     bool                    mapEnded;   // The state of the map is the one at the end of the thread of the entry point
+    bool                    mapSeen;    // The first path of the thread of the entry point showed the screen, or stopped
 } Context;
 
 static void SetSlot(SlotBits* bits, const VM_Call* call) {
@@ -267,16 +268,97 @@ static void NoteMap(Context* c, VM_Memory* memory) {
     NoteState(c->map, &state, c->display);
 }
 
-bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_Answer* answer) {
+// The thread of the entry point that covers the screen goes on loading its map after its first frame, and often doesn't
+// get to its end: it plays the events of the map (scene/01/jd00 loads its ground MAPN then) or the whole map
+// (scene/03/mend loads all its models then). Then loadedMap has the packages loaded by its first path until it stops
+// covering the screen, or before its first cutscene. The models that were already there stay as they were: the path
+// changes them for an event (scene/03/mfsy shows its slot 16 for RYUSATSU), nor does it have the packages loaded for an
+// event (SCNMap_ForgetUnloaded). The threads are run one after the other, the
+// first one before
+static void CoveredMap(Context* c, const VM_Call* call, bool yielded, const uint8_t* path, VM_Memory* memory) {
+    if (c->mapSeen || !yielded)
+        return;
+    PathSlots slots;
+    memcpy(&slots, path, sizeof(slots));
+    if (!slots.isCovered || (call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && (int32_t)call->values[0] >= 0)) {
+        c->mapSeen = true;
+        return;
+    }
+    SCNMap_State state;
+    SCNMap_Load(c->map, memory, &state);
+    SCNMap_ForgetUnloaded(c->map, c->program, &state);
+    c->display->loadedMap = c->display->map;
+    SCNMap_AddPackages(&state, &c->display->loadedMap);
+}
+
+// The clock: hour, minute, 1 if set (else 0), 1 if the path has asked for the date (else 0)
+static void ReadClock(VM_Memory* memory, uint8_t clock[SCNDISPLAY_CLOCK_SIZE]) {
+    uint32_t known = 0;
+    if (!VM_ReadMemory(memory, VM_GAME_BASE + SCNDISPLAY_CLOCK_OFFSET, SCNDISPLAY_CLOCK_SIZE, clock, &known) ||
+        (known & 0xF) != 0xF)
+        memset(clock, 0, SCNDISPLAY_CLOCK_SIZE);
+}
+
+static void WriteClock(VM_Memory* memory, const uint8_t clock[SCNDISPLAY_CLOCK_SIZE]) {
+    VM_WriteMemory(memory, VM_GAME_BASE + SCNDISPLAY_CLOCK_OFFSET, SCNDISPLAY_CLOCK_SIZE, clock, 0xF);
+}
+
+void SCNDisplay_SetClock(VM_Memory* memory, int minutes) {
+    uint8_t clock[SCNDISPLAY_CLOCK_SIZE];
+    ReadClock(memory, clock);
+    clock[0] = (uint8_t)(minutes / 60 % 24);
+    clock[1] = (uint8_t)(minutes % 60);
+    clock[2] = 1;
+    WriteClock(memory, clock);
+}
+
+int SCNDisplay_SnapshotClock(const VM_Snapshot* snapshot, bool* asked) {
+    uint8_t clock[SCNDISPLAY_CLOCK_SIZE];
+    uint32_t known = 0;
+    if (!VM_ReadSnapshotGame(snapshot, VM_GAME_BASE + SCNDISPLAY_CLOCK_OFFSET, SCNDISPLAY_CLOCK_SIZE, clock, &known) ||
+        (known & 0xF) != 0xF)
+        memset(clock, 0, sizeof(clock));
+    if (asked != NULL)
+        *asked = clock[3] != 0;
+    return clock[2] != 0 ? clock[0] * 60 + clock[1] : -1;
+}
+
+bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, VM_Memory* memory, const VM_Call* call, VM_Answer* answer) {
+    // The hour and the minute that the program sets: those of the clock until it sets them again; a value that the
+    // emulation doesn't know (e.g. 20 minutes later than an hour not known) leaves the clock unset
+    if (call->id == SCNGAME_SET_DATE && VM_Known(call, 0) && memory != NULL) {
+        uint8_t clock[SCNDISPLAY_CLOCK_SIZE], date[7];
+        uint32_t known = 0;
+        ReadClock(memory, clock);
+        bool set = VM_ReadMemory(memory, call->values[0], sizeof(date), date, &known) && (known & 0x30) == 0x30 &&
+            date[4] < 24 && date[5] < 60;
+        clock[0] = set ? date[4] : 0;
+        clock[1] = set ? date[5] : 0;
+        clock[2] = set;
+        WriteClock(memory, clock);
+        return false;
+    }
     if (call->id == SCNGAME_GET_DATE && VM_Known(call, 0)) {
-        const uint8_t bytes[7] = { (uint8_t)(time->year - 1900), (uint8_t)time->month, (uint8_t)time->day, 0,
-            (uint8_t)time->hour, (uint8_t)time->minute, 0 };
+        uint8_t clock[SCNDISPLAY_CLOCK_SIZE] = { 0 };
+        if (memory != NULL) {
+            ReadClock(memory, clock);
+            clock[3] = 1;
+            WriteClock(memory, clock);
+        }
+        if (time == NULL && !clock[2])
+            return false;
+        const uint8_t bytes[7] = { time != NULL ? (uint8_t)(time->year - 1900) : 0, time != NULL ? (uint8_t)time->month : 0,
+            time != NULL ? (uint8_t)time->day : 0, 0, clock[2] ? clock[0] : (uint8_t)time->hour,
+            clock[2] ? clock[1] : (uint8_t)time->minute, 0 };
         answer->address = call->values[0];
         answer->size = sizeof(bytes);
         memcpy(answer->bytes, bytes, sizeof(bytes));
-        answer->knownBytes = 0x77;  // The day of the week isn't given
+        // The day of the week isn't given
+        answer->knownBytes = time != NULL ? 0x77 : 0x30;
         return true;
     }
+    if (time == NULL)
+        return false;
     if (call->id == SCNGAME_WEATHER && VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == SCNDISPLAY_EVENTS_OP &&
         call->values[1] <= 5) {
         uint32_t n = call->values[1];
@@ -291,12 +373,15 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
     VM_Answer* answer) {
     Context* c = context;
     switch (call->id) {
+    case SCNGAME_SET_DATE:
+        SCNDisplay_AnswerTime(c->time, memory, call, answer);
+        break;
     case SCNGAME_GET_DATE:
-        if (SCNDisplay_AnswerTime(c->time, call, answer))
+        if (SCNDisplay_AnswerTime(c->time, memory, call, answer))
             c->display->dateQueries++;
         break;
     case SCNGAME_WEATHER:
-        if (SCNDisplay_AnswerTime(c->time, call, answer))
+        if (SCNDisplay_AnswerTime(c->time, memory, call, answer))
             c->display->eventQueries++;
         break;
     case SCNGAME_MAP_DISPLAY:
@@ -354,6 +439,7 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
             (call->id == SCNGAME_PACKAGE || call->id == SCNGAME_SCROLL || call->id == SCNGAME_SKY_WEATHER ||
             call->id == SCNGAME_WEATHER_ENABLE || call->id == SCNGAME_RAIN_SNOW))
             NoteMap(c, memory);
+        CoveredMap(c, call, yielded, path, memory);
     }
 }
 
@@ -366,6 +452,7 @@ static void SettleMap(Context* c, VM_Memory* memory) {
         return;
     display->mapFollowed = true;
     SCNMap_Load(c->map, memory, &display->map);
+    display->loadedMap = display->map;
 }
 
 static void OnSettled(void* context, uint32_t thread, const uint8_t* path, VM_Memory* memory) {
@@ -384,10 +471,12 @@ static void OnSettled(void* context, uint32_t thread, const uint8_t* path, VM_Me
 // if a path opens it (the paths of the other areas leave it as it starts, closed)
 static void OnEnded(void* context, uint32_t thread, const uint8_t* path, bool returned, VM_Memory* memory) {
     Context* c = context;
+    c->mapSeen = true;
     if (thread == 0 && returned && c->map != NULL && !c->mapEnded) {
         c->mapEnded = true;
         c->display->mapFollowed = true;
         SCNMap_Load(c->map, memory, &c->display->map);
+        c->display->loadedMap = c->display->map;
     }
     PathSlots slots;
     memcpy(&slots, path, sizeof(slots));
@@ -470,4 +559,84 @@ int SCNDisplay_SlotOfFile(const char* name) {
     if (*p != '.' || toupper((unsigned char)p[1]) != 'M' || toupper((unsigned char)p[2]) != 'T' || p[3] != '5' || p[4] != '\0')
         return -1;
     return slot < SCNDISPLAY_SLOTS ? slot : -1;
+}
+
+#define MAP_CHANGES 256
+
+typedef struct {
+    SCNDisplay_MapChange    changes[MAP_CHANGES];
+    uint32_t                count;
+} MapChanges;
+
+static void OnMapChangeCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory,
+    VM_Answer* answer) {
+    (void)yielded;
+    (void)path;
+    MapChanges* c = context;
+    if (call->id == SCNGAME_SET_DATE || call->id == SCNGAME_GET_DATE) {
+        SCNDisplay_AnswerTime(NULL, memory, call, answer);
+        return;
+    }
+    if (call->id != SCNGAME_MAP_CHANGE || !VM_Known(call, 1))
+        return;
+    uint8_t clock[SCNDISPLAY_CLOCK_SIZE];
+    ReadClock(memory, clock);
+    SCNDisplay_MapChange change = { call->values[1], clock[2] ? clock[0] * 60 + clock[1] : -1 };
+    for (uint32_t i = 0; i < c->count; i++) {
+        if (c->changes[i].map == change.map && c->changes[i].minutes == change.minutes)
+            return;
+    }
+    if (c->count < MAP_CHANGES)
+        c->changes[c->count++] = change;
+}
+
+#define MAP_CHANGE_WAITS 64     // Of a path from a function (the loops that wait for the player give way)
+
+bool SCNDisplay_MapChanges(const BC_Program* program, SCNDisplay_MapChange** changes, uint32_t* count) {
+    *changes = NULL;
+    *count = 0;
+    MapChanges* context = calloc(1, sizeof(MapChanges));
+    // The functions that change the map (e.g. func(kind, map, point) of scene/03/mfsy), and those that call them: the
+    // events, which the emulation from the entry point doesn't get to, give them the map and set the hour before
+    bool* changers = calloc(program->functionCount + 1, sizeof(bool));
+    bool* starts = calloc(program->functionCount + 1, sizeof(bool));
+    bool ok = context != NULL && changers != NULL && starts != NULL;
+    for (uint32_t c = 0; ok && c < program->callCount; c++) {
+        const SH4_Call* call = &program->calls[c];
+        int function = BC_FunctionAt(program, call->address);
+        if (function >= 0 && call->kind == SH4_CALL_GAME && call->id == SCNGAME_MAP_CHANGE)
+            changers[function] = starts[function] = true;
+    }
+    for (uint32_t c = 0; ok && c < program->callCount; c++) {
+        const SH4_Call* call = &program->calls[c];
+        int function = BC_FunctionAt(program, call->address);
+        int target = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
+        if (function >= 0 && target >= 0 && program->functions[target] == call->target && changers[target])
+            starts[function] = true;
+    }
+    VM_Environment environment = { context, OnMapChangeCall };
+    VM_Result result;
+    ok = ok && VM_RunEnvironment(program, &environment, &result);
+    if (ok)
+        VM_Free(&result);
+    environment.maxWaits = MAP_CHANGE_WAITS;
+    for (uint32_t f = 0; ok && f < program->functionCount; f++) {
+        if (!starts[f])
+            continue;
+        ok = VM_RunFrom(program, program->functions[f], &environment, &result);
+        if (ok)
+            VM_Free(&result);
+    }
+    free(changers);
+    free(starts);
+    if (ok) {
+        *changes = malloc((context->count + 1) * sizeof(SCNDisplay_MapChange));
+        ok = *changes != NULL;
+    }
+    if (ok) {
+        memcpy(*changes, context->changes, context->count * sizeof(SCNDisplay_MapChange));
+        *count = context->count;
+    }
+    free(context);
+    return ok;
 }

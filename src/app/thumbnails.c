@@ -19,7 +19,7 @@ extern char** environ;
 #endif
 
 // Changes when the pictures change, so that those of an older version are made again
-#define THUMBNAILS_VERSION "2"
+#define THUMBNAILS_VERSION "3"
 
 static struct {
     char    root[1024];     // The catalog of the folder

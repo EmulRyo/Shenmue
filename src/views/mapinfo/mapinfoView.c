@@ -327,9 +327,32 @@ bool MAPINFOView_LookFromCamera(uint32_t index) {
     return true;
 }
 
+static int g_hourBefore = -1;   // The hour of the options before that of the cutscene, -1 if it doesn't set it
+static int g_cutsceneHour;      // That of the cutscene
+
+void MAPINFOView_SetCutsceneHour(int minutes) {
+    MapScene_Options* options = &g_mapOptions.scene;
+    int hour = options->hour;
+    if (minutes >= 0 && g_map.open && g_map.scene.hasDate && options->date) {
+        if (g_hourBefore < 0)
+            g_hourBefore = hour;
+        hour = g_cutsceneHour = MapSceneDate_NearestHour(minutes);
+    } else {
+        if (g_hourBefore >= 0 && hour == g_cutsceneHour)
+            hour = g_hourBefore;
+        g_hourBefore = -1;
+    }
+    if (hour == options->hour)
+        return;
+    MapSceneDate_SetOptionsHour(options, hour);
+    if (g_map.open)
+        MapSceneDate_Set(&g_map.scene, options->gameDate);
+}
+
 bool MAPINFOView_SetDate(const WEATHER_Date* date, bool atDate) {
     if (!g_map.open)
         return false;
+    g_hourBefore = -1;
     g_mapOptions.scene.date = atDate;
     if (!atDate || !g_map.scene.hasDate)
         return true;

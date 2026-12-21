@@ -1,3 +1,4 @@
 map	scene	folder	cutscene	instead	notes
+D000	01	D0W0	seqdataB.bin	seqdata9.bin	A step of the lesson of Yamagishi: the program loads it but never asks for its number (10)
 MEND	03	ENDAUTH	seqdataC.bin	seqdataE.bin	Another take of the ship at night with Shenhua: the program plays it only for a number of cutscene that it never asks for
 MEND	03	ENDAUTH	seqdataF.bin	seqdataE.bin	Another take of the ship at night with Shenhua: the program plays it only for a number of cutscene that it never asks for

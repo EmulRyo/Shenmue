@@ -58,6 +58,10 @@ typedef struct {
     const char* next;       // The one that the program plays after it (the player goes on with it): the number of the SCEX
                             // chunk, or the folder and the file (e.g. "ENDAUTH/seqdata2.bin"); empty if none
     const char* characters; // IDs, separated by spaces
+    int         hour;       // At which the game plays it (minutes since midnight), as the programs of the maps tell it:
+                            // the one that the path to it sets, or that the maps that go to the map set before, or the
+                            // first hour of the view of the maps from which the program gets to it; -1 if the hour
+                            // doesn't decide it
     const char* subtitle;   // Its first line, in ASCII, empty if it has none
 } GameDB_Cutscene;
 
@@ -76,7 +80,7 @@ typedef struct {
 
 // A cutscene that the program of a map loads but never plays in the game (resources/Shenmue1Unused.tsv): the function that
 // plays it is only called for a number that the program never gives. It is another version of one that it plays, and is
-// played in its place
+// played in its place if the program gives the slots of both as constants
 typedef struct {
     const char* map;        // ID, e.g. "MEND"
     const char* scene;      // Its scene (disc), e.g. "03"
@@ -107,6 +111,10 @@ const GameDB_Cutscene* GameDB_Cutscenes(size_t* count);
 const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count);
 // The unused cutscene of a map with a folder and a file; scene: NULL for any. NULL if the game plays it
 const GameDB_UnusedCutscene* GameDB_FindUnused(const char* map, const char* scene, const char* folder, const char* cutscene);
+
+// A cutscene of a map in a scene (e.g. "02"): its number in the SCEX chunk (e.g. "3", folder "") or its file and its
+// folder (e.g. "seqdata0.bin" and "NIGHT"). NULL if not in the index
+const GameDB_Cutscene* GameDB_FindCutscene(const char* map, const char* scene, const char* cutscene, const char* folder);
 
 // NULL if the ID isn't in the database
 const GameDB_Character* GameDB_FindCharacter(const char* id);

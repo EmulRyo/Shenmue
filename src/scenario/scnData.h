@@ -26,7 +26,9 @@ typedef enum {
     SD_PACKAGE,         // name, folder (as given, e.g. "scene/01/JOMO" or "/scene/01/DCBN/", empty if not constant)
     SD_AFS_PACKAGE,     // name: the AFS file (e.g. "OP99.afs"), number: its entry of the PKF (the PKS is the next one)
     SD_CUTSCENE,        // number: the slot played
-    SD_SEQUENCE,        // number: the slot, name: the file (e.g. "seqdata1.bin"), folder: its package (e.g. "D0W0")
+    SD_SEQUENCE,        // number: the slot, name: the file (e.g. "seqdata1.bin"), folder: its package (e.g. "D0W0").
+                        // When the program gives the package without a file, the game loads its AUTH file number slot:
+                        // the name is "#" and that number (e.g. "#0"), which MapProgram_Read changes for its file
     SD_WAKE,            // name: the character ID
     SD_SLEEP,           // name: the character ID
     SD_CHARACTER,       // name: a character ID passed to a character function

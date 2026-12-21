@@ -168,18 +168,20 @@ static void LoadGameFunctions(void) {
     }
 }
 
-// map, scenes, cutscene, folder, duration, next, characters, subtitle
+// map, scenes, cutscene, folder, duration, next, characters, hour, subtitle
 static void LoadCutscenes(void) {
     Table table;
-    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 8, &table) ||
+    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 9, &table) ||
         (g_cutscenes = calloc(table.count + 1, sizeof(GameDB_Cutscene))) == NULL) {
         Log_Error("[GameDB]: Out of memory\n");
         return;
     }
     for (size_t i = 0; i < table.count; i++) {
         const char** cells = &table.cells[i * table.columns];
+        int hour, minute;
         g_cutscenes[g_cutsceneCount++] = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3],
-            (unsigned)strtoul(cells[4], NULL, 10), cells[5], cells[6], cells[7] };
+            (unsigned)strtoul(cells[4], NULL, 10), cells[5], cells[6],
+            sscanf(cells[7], "%d:%d", &hour, &minute) == 2 ? hour * 60 + minute : -1, cells[8] };
     }
 }
 
@@ -281,6 +283,24 @@ const GameDB_UnusedCutscene* GameDB_FindUnused(const char* map, const char* scen
         if (Text_EqualsIgnoreCase(unused->map, map) && (scene == NULL || strcmp(unused->scene, scene) == 0) &&
             Text_EqualsIgnoreCase(unused->folder, folder) && Text_EqualsIgnoreCase(unused->cutscene, cutscene))
             return unused;
+    }
+    return NULL;
+}
+
+const GameDB_Cutscene* GameDB_FindCutscene(const char* map, const char* scene, const char* cutscene, const char* folder) {
+    Load();
+    for (size_t i = 0; i < g_cutsceneCount; i++) {
+        const GameDB_Cutscene* c = &g_cutscenes[i];
+        if (!Text_EqualsIgnoreCase(c->map, map) || !Text_EqualsIgnoreCase(c->cutscene, cutscene) ||
+            !Text_EqualsIgnoreCase(c->folder, folder))
+            continue;
+        // e.g. "01,02,03"
+        for (const char* s = c->scenes; *s != '\0'; s += s[2] == ',' ? 3 : 2) {
+            if (strncmp(s, scene, 2) == 0)
+                return c;
+            if (s[2] == '\0')
+                break;
+        }
     }
     return NULL;
 }

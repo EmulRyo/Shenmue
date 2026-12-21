@@ -164,7 +164,8 @@ static Loaded LoadedBy(const Context* c, const SH4_Call* call) {
     const char* strings[2] = { NULL, NULL };
     for (uint32_t s = 0; s < 2 && s + 2 < call->argumentCount; s++) {
         if (call->arguments[s + 2].kind == SH4_VALUE_DATA)
-            strings[s] = BC_DataString(c->program, call->arguments[s + 2].value);
+            strings[s] = BC_IsEmptyString(c->program, call->arguments[s + 2].value) ? "" :
+                BC_DataString(c->program, call->arguments[s + 2].value);
     }
     return strings[0] != NULL && CutsceneCalls_IsFile(strings[0], strings[1], c->file, c->folder) ? LOADS_FILE : LOADS_OTHER;
 }
@@ -231,6 +232,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     memset(cutscene, 0, sizeof(*cutscene));
     cutscene->previous = -1;
     cutscene->next = -1;
+    cutscene->hour = -1;
     Context context = { .program = program, .slot = slot, .file = file, .frames = frames, .scene = scene,
         .cutscene = cutscene, .ok = true };
     context.map = scene != NULL ? scene->map : NULL;
@@ -245,12 +247,14 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
             LoadedAt(&context, &program->calls[c]) == LOADS_OTHER;
     uint32_t* distances = parameters != NULL && (file == NULL || skipped != NULL) ?
         SCNGoal_Distances(program, parameters, slot, skipped) : NULL;
-    free(skipped);
+    context.otherCalls = skipped;
     if (distances == NULL) {
+        free(skipped);
         free(parameters);
         return false;
     }
-    VM_Environment environment = { &context, CutsceneCalls_OnCall, NULL, CutsceneCalls_OnCapture, true, distances, SCNCUTSCENE_MAX_WAITS, CutsceneCalls_Initialize, 0, NULL };
+    VM_Environment environment = { &context, CutsceneCalls_OnCall, NULL, CutsceneCalls_OnCapture, true, distances, SCNCUTSCENE_MAX_WAITS, CutsceneCalls_Initialize, 0, NULL,
+        scene != NULL && scene->knownOperands };
     context.fromEntry = true;
     VM_Snapshot* snapshot = VM_Capture(program, &environment);
     context.fromEntry = false;
@@ -314,6 +318,8 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     }
     free(parameters);
     free(distances);
+    free(skipped);
+    context.otherCalls = NULL;
     if (snapshot == NULL) {
         free(context.setters);
         free(context.poolHands);
@@ -331,6 +337,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     }
     cutscene->found = true;
     cutscene->start = start >= 0 ? program->functions[start] : program->scn->header.entry;
+    cutscene->hour = SCNDisplay_SnapshotClock(snapshot, &cutscene->asksDate);
     cutscene->address = VM_SnapshotAddress(snapshot);
     int function = BC_FunctionAt(program, cutscene->address);
     cutscene->function = function >= 0 ? program->functions[function] : cutscene->address;
@@ -342,12 +349,23 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     // The state of the map when the program plays the cutscene, as its path to the call leaves it
     if (context.map != NULL) {
         cutscene->mapFollowed = true;
-        if (!SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart) && context.startMap)
+        bool followed = SCNMap_FromSnapshot(context.map, snapshot, &cutscene->mapStart);
+        if (!followed && context.startMap)
             cutscene->mapStart = *scene->mapStart;
+        // The path loads no model of the map: those that the program goes on loading under the covered screen are there
+        // (a path that loads its map starts without them, e.g. seqdata2 of M0W0 in scene/03/mend)
+        bool loadedMap = context.startMap && scene->mapLoaded != NULL &&
+            memcmp(cutscene->mapStart.slotPackages, scene->mapStart->slotPackages, sizeof(scene->mapStart->slotPackages)) == 0;
+        // The path doesn't change the map
+        SCNMap_State before;
+        bool packageMap = context.startMap && memcmp(&cutscene->mapStart, scene->mapStart, sizeof(SCNMap_State)) == 0 &&
+            CutsceneCarry_PackageMap(&context, &before);
+        if (packageMap)
+            cutscene->mapStart = before;
         // With the packages that the start of the map loads on the paths not followed to the cutscene (e.g. the ground
         // of map0 of scene/01/d000, loaded before the first frame on a path other than that to its cutscene 2)
-        if (scene->mapStart != NULL)
-            SCNMap_AddPackages(scene->mapStart, &cutscene->mapStart);
+        if (scene->mapStart != NULL && !packageMap)
+            SCNMap_AddPackages(loadedMap ? scene->mapLoaded : scene->mapStart, &cutscene->mapStart);
     }
     // What the cutscenes played before and the path carry to it, before its calls (those of the start of the function
     // are run again)

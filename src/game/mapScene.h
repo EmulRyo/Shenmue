@@ -203,6 +203,13 @@ void MapSceneDate_FindVariants(MapScene* scene);
 void MapSceneDate_Set(MapScene* scene, WEATHER_Date date);
 // Sets the date and its hour (the last hour of the view at or before it, the first one if none)
 void MapSceneDate_SetWithHour(MapScene* scene, WEATHER_Date date);
+// The hours of the view (MapScene_Options.hour), and one of them in minutes since midnight
+int MapSceneDate_HourCount(void);
+int MapSceneDate_HourMinutes(int hour);
+// The hour of the view (MapScene_Options.hour) nearest to one in minutes since midnight
+int MapSceneDate_NearestHour(int minutes);
+// Changes the hour of the date of the options; a scene shows it once its date is set (MapSceneDate_Set)
+void MapSceneDate_SetOptionsHour(MapScene_Options* options, int hour);
 // Back to the date of the first map (MapSceneDate_Init), as at the start
 void MapSceneDate_Reset(MapScene* scene);
 void MapSceneDate_Init(MapScene* scene);

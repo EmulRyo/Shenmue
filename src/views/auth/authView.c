@@ -338,6 +338,7 @@ static void CloseView(bool sounds) {
 void AUTHView_Close(void) {
     CancelNext();
     CloseView(true);
+    MAPINFOView_SetCutsceneHour(-1);
 }
 
 // Shows a loaded cutscene, of the AUTH file filepath or of the TRCK chunk cutscene of the SCEX chunk of the mapinfo.bin
@@ -390,7 +391,9 @@ static bool Show(const char* package, const char* soundMapinfo, CutsceneSounds_L
 // (another map for a cutscene that it loads in a slot played by the map, MapProgram_SequenceMapinfo)
 static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutscene, const char* package,
     const SD_Reference* file, const char* motionBank, const char* soundMapinfo) {
-    AUTHView_Close();
+    CancelNext();
+    CloseView(true);
+    MAPINFOView_SetCutsceneHour(MapProgram_CutsceneHour(filepath, cutscene, file));
     if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene())) {
         Log_Error("[AUTHView_Open]: Memory error\n");
         return false;
@@ -695,6 +698,11 @@ static void PrepareNextCutscene(void) {
     if (next < 0 || (next == g_next.cutscene && NextSequence() == g_next.sequence))
         return;
     CancelNext();
+    // Not at another hour, which changes the map: it is opened at the end of this one (e.g. GBTM, then NIGHT2 of
+    // scene/03/mfsy)
+    if (MapProgram_CutsceneHour(g_auth.player.path, next, NextSequence()) !=
+        MapProgram_CutsceneHour(g_auth.player.path, g_auth.player.cutscene, g_auth.sequence))
+        return;
     // The sounds are loaded in the thread with the audio device ready
     AudioOutput_Open();
     g_next.cutscene = next;

@@ -95,6 +95,8 @@ uint32_t BC_MaxFunctionLines(const BC_Program* program, uint32_t function);
 uint32_t BC_FunctionLines(const BC_Program* program, uint32_t function, SH4_Line* lines);
 // Whole string at an offset of the data, NULL if none
 const char* BC_DataString(const BC_Program* program, uint32_t offset);
+// Whether there is an empty string at an offset of the data
+bool BC_IsEmptyString(const BC_Program* program, uint32_t offset);
 // Call at an address, NULL if none
 const SH4_Call* BC_CallAt(const BC_Program* program, uint32_t address);
 // Text of a call, as SH4_DescribeCall

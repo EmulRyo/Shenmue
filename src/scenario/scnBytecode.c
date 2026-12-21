@@ -148,6 +148,14 @@ const char* BC_DataString(const BC_Program* program, uint32_t offset) {
     return length > 0 && offset + length < size ? (const char*)text : NULL;
 }
 
+bool BC_IsEmptyString(const BC_Program* program, uint32_t offset) {
+    const SCN_Header* header = &program->scn->header;
+    if (offset >= header->end - header->dataStart)
+        return false;
+    const uint8_t* text = program->scn->data + header->dataStart + offset;
+    return text[0] == '\0' && (offset == 0 || text[-1] == '\0');
+}
+
 static bool Decode(const BC_Program* program, uint32_t pc, BC_Instruction* ins) {
     return BC_Decode(program->scn->data, program->codeEnd, pc, ins);
 }

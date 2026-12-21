@@ -91,6 +91,29 @@ void MapSceneDate_SetWithHour(MapScene* scene, WEATHER_Date date) {
     MapSceneDate_Set(scene, date);
 }
 
+int MapSceneDate_HourCount(void) {
+    return MAPINFODATE_HOURS;
+}
+
+int MapSceneDate_HourMinutes(int hour) {
+    return g_hours[hour][0] * 60 + g_hours[hour][1];
+}
+
+int MapSceneDate_NearestHour(int minutes) {
+    int nearest = 0;
+    for (int h = 1; h < MAPINFODATE_HOURS; h++) {
+        if (abs(g_hours[h][0] * 60 + g_hours[h][1] - minutes) < abs(g_hours[nearest][0] * 60 + g_hours[nearest][1] - minutes))
+            nearest = h;
+    }
+    return nearest;
+}
+
+void MapSceneDate_SetOptionsHour(MapScene_Options* options, int hour) {
+    options->hour = hour;
+    options->gameDate.hour = g_hours[hour][0];
+    options->gameDate.minute = g_hours[hour][1];
+}
+
 void MapSceneDate_Reset(MapScene* scene) {
     scene->options->dateSet = false;
     MapSceneDate_Init(scene);

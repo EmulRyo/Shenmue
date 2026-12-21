@@ -1,311 +1,409 @@
-map	scenes	cutscene	folder	duration	next	characters	subtitle
-D000	01	seqdata1.bin	D0W0	3320		COP_ AKIR YAMA	Yamagishi-san...
-D000	01	seqdata2.bin	D0W0	690		AKIR YAMA	Well, OK. Please... teach me.
-D000	01	seqdata3.bin	D0W0	1260		AKIR YAMA	My compliments...
-D000	01	seqdata4.bin	D0W0	900		COP_ AKIR YAMA	No, sorry.
-D000	01	seqdata5.bin	D0W0	670		AKIR YAMA	Please... teach me.
-D000	01	seqdata6.bin	D0W0	980		AKIR YAMA	Well.
-D000	01	seqdata7.bin	D0W0	920		AKIR YAMA	Well.
-D000	01	seqdata8.bin	D0W0	1057		COP_ AKIR YAMA	No, sorry.
-D000	01	seqdata9.bin	D0W0	600		AKIR YAMA	Take one step forward and...
-D000	01	seqdataA.bin	D0W0	1040		COP_ AKIR YAMA	No, I think I've got it.
-D000	01	seqdataB.bin	D0W0	600		AKIR YAMA	quickly shift your weight forward.
-D000	01	seqdataC.bin	D0W0	1234		COP_ AKIR YAMA	No, I think I've got it.
-D000	01	seqdata0.bin	AUTH	890		AKIR	61...61...
-D000	01,02,03	seqdata1.bin	BUSS	325		BUS_ AKIR BUSS	
-D000	01,02,03	seqdata4.bin	BUSS	325		BUS_ AKIR BUSS	
-D000	01,02,03	seqdata2.bin	BUSS	246		BUS_ BUSS AKIR	
-D000	01,02,03	seqdata5.bin	BUSS	246		BUS_ BUSS AKIR	
-D000	01	seqdata1.bin	YQ14	70	YQ14/seqdata2.bin	SMTH TONY AKIR	
-D000	01	seqdata2.bin	YQ14	435		BIN_ SMTH TONY AKIR	Get outta my way...
-D000	01	seqdata0.bin	YBHN	2130		AKIR HRSK	Hi Ryo...
-D000	01,02,03	seqdata3.bin	YORU	59	YORU/seqdata4.bin	LUV2	
-D000	01,02,03	seqdata4.bin	YORU	70	YORU/seqdata5.bin	LUV2	
-D000	01,02,03	seqdata5.bin	YORU	110		LUV2	
-D000	01	seqdata1.bin	DJHN_01	380	DJHN_07/seqdata7.bin	AKIR YKHI	Hi.
-D000	01	seqdata2.bin	DJHN_02	461		AKIR YKHI	I'll buy you one, what do you want?
-D000	01	seqdata3.bin	DJHN_03	2260		AKIR YKHI	Here.
-D000	01	seqdata4.bin	DJHN_04	1593		AKIR YKHI	Here.
-D000	01	seqdata5.bin	DJHN_05	1215		AKIR YKHI	Sorry but... I don't have enough money.
-D000	01	seqdata6.bin	DJHN_06	678		AKIR YKHI	I'm sorry. I'm in a hurry.
-D000	01	seqdata7.bin	DJHN_07	765		AKIR YKHI	Sorry but... I don't have enough money.
-YQ14	01	0		70	1	SMTH TONY AKIR	
-YQ14	01	1		435		BIN_ SMTH TONY AKIR	Get outta my way...
-TOKI	01	SEQDATA2.BIN	SCENE/01/TOKI	5355		AKIR ASDA	May I help you?
-TATQ	01	0		1780		KTE1 AKIR DOOR ISU1 ISU2 NIFE HORS TONY SMTH	Gimme something tough. So no one'll mess with me.
-TATQ	01	1		40		KTE1 AKIR DOOR ISU1 ISU2 NIFE HORS	
-TATQ	01	2		1695		AKIR CHRL DOOR ITEM ISU1 ISU2 NIFE	The wrong one...
-JHD0	01	seqdata1.bin	JHW0	1600		AKIR FUKU	Fuku-san...
-JHD0	01	seqdata2.bin	JHW0	1150		AKIR FUKU	Sure, why not.
-JHD0	01	seqdata3.bin	JHW0	635		AKIR FUKU	I'm sorry.
-JHD0	01	seqdata4.bin	JHW0	830		AKIR FUKU	That's great...
-JHD0	01	seqdata5.bin	JHW0	798		AKIR FUKU	No, that's enough.
-JHD0	01	seqdata6.bin	JHW0	500		AKIR FUKU	That looks good.
-JHD0	01	seqdata7.bin	JHW0	830		AKIR FUKU	That was great.
-JHD0	01	seqdata8.bin	JHW0	910		AKIR FUKU	I guess that's enough for now.
-JOMO	01	2		1320		NIMR JAKR IWAO	Ryo, while you're still sleeping in bed, farmers are working hard in the fields,
-JOMO	01	5		850		AKIR	61...61...
-JOMO	01	7		1851		AKIR TEGA	Dear Ryo...
-JOMO	01,02,03	8		395		KAWA AKID	
-JOMO	01,02,03	9		395		TOKE AKID	
-JOMO	01,02,03	16		600		AKIR FUKU	Just take it easy and rest today.
-JOMO	01	18		2016		MAIL TTMI AKIR INE_	...A letter to my father?
-JOMO	01,02,03	20		175		TOKE AKID	
-JOMO	01,02,03	21		245		TOKE AKID	
-JOMO	01,02,03	22		138		AKID	
-JOMO	01,02,03	23		160		AKID KAWA	
-JOMO	01,02,03	24		138		AKID KAWA	
-JOMO	01,02,03	25		173		AKID	
-JOMO	01,02,03	26		100		AKID	
-JOMO	01,02,03	27		190		TOKE AKID	
-JOMO	01,02,03	28		215		TOKE AKID	
-JOMO	01,02,03	29		275		TOKE AKID	
-JOMO	01	34		1051		AKIR FUKU MEMO	Ryo-san?
-JOMO	01	35		1696		dor0 KOZU AKIR INE_	Ryo-san! You should still be resting.
-JOMO	01,02	44		700		TEL_ AKIR	Hello.
-JOMO	01,02,03	45		380		TOKE AKID	
-JOMO	01,02,03	seqdata0.bin	BEBF	260	BEBF/seqdata1.bin	AKID	
-JOMO	01,02,03	seqdata1.bin	BEBF	700	BEBF/seqdata2.bin	SINF	When the cherry blossoms fall
-JOMO	01,02,03	seqdata2.bin	BEBF	370		AKID	A dream?
-JOMO	01,02,03	seqdata3.bin	BEBF	700	BEBF/seqdata2.bin	SINF	When the cherry blossoms fall
-OP00	01	0		846	1	KNBU KNBS MNLF RMJN AKIR	
-OP00	01	1		870	2	AKIR INE_	Huh? Ine-san!
-OP00	01	2		629	3	AKIR	
-OP00	01	3		956	4	AKIR ODR1 ODR2 FUKU	Ahhh...
-OP00	01	4		825	18	AKIR ODR2 IWAO KURA KURB SORY	Father!
-OP00	01	5		350	6	IWAO SORY	Now then...
-OP00	01	6		284	7	AKIR SORY	
-OP00	01	7		155	8	AKIR KURA KURB SORY	
-OP00	01	8		180	9	AKIR IWAO SORY	No...don't!
-OP00	01	9		228	10	AKIR SORY	Or else...your son...
-OP00	01	10		240	11	AKIR IWAO SORY	The mirror...it's-it's buried... under the cherry tree...
-OP00	01	11		110	12	AKIR IWAO SORY	
-OP00	01	12		133	13	AKIR SORY	
-OP00	01	13		250	22	KURA KURB SORY	Do you remember Zhao Sun Ming?
-OP00	01	14		143	15	AKIR IWAO SORY	
-OP00	01	15		40	16	KURA	
-OP00	01	16		47	17	SORY	Lan Di-sama...
-OP00	01	17		450	20	AKIR KURA SORY	
-OP00	01	18		933	19	IWAO SORY	
-OP00	01	19		200	5	AKIR IWAO KURA KURB SORY	Father!
-OP00	01	20		430	21	ODR2 KURA KURB SORY	
-OP00	01	21		1632	24	AKIR IWAO	Father...
-OP00	01	22		150	23	IWAO SORY	...Zhao?
-OP00	01	23		560	14	AKIR IWAO SORY	It can't be... you...?
-OP00	01	24		500	26	THN1 THN2 THN3 THN4 AKIR	
-OP00	01	25		710	28	PSTH INE_ FUTO	A letter, for Hazuki-sensei...
-OP00	01	26		180	27	AKIR	
-OP00	01	27		116	25	KWMT MNLF BIKE	
-OP00	01	28		295	30	IWAO AKI_	
-OP00	01	29		330		IWAO AKI_	
-OP00	01	30		42	31	SORY	
-OP00	01	31		49	32	SORY	
-OP00	01	32		41	33	SORY	
-OP00	01	33		88	34	SORY	
-OP00	01	34		33	35	SORY	
-OP00	01	35		67	36	SORY	
-OP00	01	36		155	37	SORY	
-OP00	01	37		76	38	IWAO SORY	
-OP00	01	38		15	39	SORY	
-OP00	01	39		14	40	SORY	
-OP00	01	40		12	41	SORY	
-OP00	01	41		19	42	SORY	
-OP00	01	42		23	43	SORY	
-OP00	01	43		45	44	IWAO	
-OP00	01	44		169	45	IWAO	
-OP00	01	45		193	46	SORY	
-OP00	01	46		124	29	IWAO	
-DNOZ	01	SEQDATA4.BIN	SCENE/01/DNOZ	830	SCENE/01/DNOZ/SEQDATA5.BIN	AKIR HRSK	Ryo...
-DNOZ	01	SEQDATA5.BIN	SCENE/01/DNOZ	3074		AKIR HRSK	Yes... but...I can't stay long.
-DNOZ	01	SEQDATA2.BIN	SCENE/01/DNOZ	1920	SCENE/01/DNOZ/SEQDATA3.BIN	AKIR HRSK	Nozomi...
-DNOZ	01	SEQDATA3.BIN	SCENE/01/DNOZ	1560		AKIR HRSK	Christmas is already over.
-BETD	01,02,03	0		265	1	AKIR	
-BETD	01,02,03	1		193	2	AKIR FUKU	I'll never tell you where Ryo-san is.
-BETD	01,02,03	2		995		KURA AKIR FUKU SORY	Lan Di!!
-JU00	01	seqdata0.bin	CATA1	3150		NBOX CATM AKIR MEGM	Hey, Ryo!
-JU00	01	seqdata1.bin	CATA1	2391		NBOX CATM NBO1 NBO2 NBO3 BNB1 BNB2 BNB3 MEGM AKIR	Do this...so it's easier to eat.
-JU00	01	seqdata2.bin	CATA1	1370		NBOX MEGM CATM AKIR	Here.
-OP02	01	0		450	1	HAWK AKIR	
-OP02	01	1		350	2	HAWK SINF	
-OP02	01	2		147	3	HAWK SINF	
-OP02	01	3		580	6	HAWK SINF	
-OP02	01	4		530	5	HAWK SINF	
-OP02	01	5		57		SINF	
-OP02	01	6		243	4	SINF HAWK	
-YD01	01	seqdata0.bin	SAKR	1559		IWAO JAKR	Keep your balance...that's right.
-YD8S	01	SEQDATA2.BIN	SCENE/01/YD8S	930		KEBJ AKIR KEBK GORO NGSM	Hey, hey, HEY!
-ARAR	02	0		2082		AKIR JIMY KJHS MNWA	Help you?
-ARAR	02	1		2005		AKIR JIMY	I'm sorry!
-ARAR	02	2		1135		AKIR JIMY	I'm sorry!
-ARAR	02	3		2129		INF1 INF2 MAGA AKIR ETKO	Be right there.
-ARAR	02	4		1998		INF3 MONY PURS TRAY AKIR ETKO	Be right there.
-DSKI	02	0		1470		DOOR TYOB TIRA SPEN SIND AKIR	Ahh, please come in.
-DSKI	02	1		1470		TYOB DOOR SIND AKIR	Ahh, please come in.
-TOKI	02	SEQDATA0.BIN	SCENE/02/TOKI	3910		SEZ1 SEZ2 HOSI PNXM GAKU SINF AKIR ASDA	Hello.
-TOKI	02	SEQDATA1.BIN	SCENE/02/TOKI	3760		SEZ1 SEZ2 PNXM HOSI GAKU SINF AKIR ASDA	Hello.
-TOKI	02	SEQDATA2.BIN	SCENE/02/TOKI	3760		SEZ1 SEZ2 HOSI PNXM GAKU SINF AKIR ASDA	Hello.
-GMCT	02	0		1300		JIMY AKIR	
-GMCT	02	1		2200	3	AKIR CHAI	Heeggh.
-GMCT	02	2		1150		DOOR SLOT AKIR CHAI NITO	Heeggh!
-GMCT	02	3		437		DOOR SLOT AKIR CHAI FUKU	Ryo-san!
-MFSY	02	seqdata0.bin	HISA	1650	HISA/seqdata2.bin	NMNO HINA ISYM AKIR JOE_ HISA MIHO	Big sis!
-MFSY	02	seqdata1.bin	HISA	330		AKIR HISA	I'll try.
-MFSY	02	seqdata2.bin	HISA	170		AKIR HISA	I'm sorry, but...
-MFSY	02	seqdata4.bin	HISA	10		HISA	
-MFSY	02	seqdata3.bin	HISA	260		AKIR HISA	How did it go, Ryo?
-MFSY	02,03	SEQDATA4.BIN	NIGHT	265		dumy	
-MS08	02	SEQDATA0.BIN	MS08	140	MS08/SEQDATA6.BIN	SARA AKIR	
-MS08	02	SEQDATA1.BIN	MS08	1320	MS08/SEQDATA3.BIN	AKIR TAIJ KISY	This Zhu Yuan Da. How does he know my father?
-MS08	02	SEQDATA3.BIN	MS08	1830		AKIR TAIJ KISY	What does this mean? Please tell me why my father...
-MS08	02	SEQDATA6.BIN	MS08	2360	MS08/SEQDATA1.BIN	SARA AKIR TAIJ KISY	Who's there?!
-JOMO	02	4		1600		TEL_ FUKU AKIR	Hello, Hazuki Dojo.
-JOMO	02	10		756		BANK AKIR	Guess Hong Kong's out!
-JOMO	02	12		1860		AKIR INE_	Ah, Ine-san...
-JOMO	02	13		2660		AKIR FUKU PIG_ COIN PANF	The Hong Kong fare... pretty expensive eh?
-JOMO	02	15		1600		AKIR INE_	This was at the antique shop.
-JOMO	02	17		2467		AKIR INE_ FUKU	Ine-san, do you have a minute?
-JOMO	02	19		650	10	AKIR FUKU	So, the Chi You Men?
-JOMO	02	30		1030	48	AKIR ITOH SKRD	Yo.
-JOMO	02	31		400		AKIR ITOH SKRD	Seriously...don't forget!
-JOMO	02	32		800	30	AKIR FUKU	I'm back.
-JOMO	02	33		317	30	AKIR FUKU	I'm back.
-JOMO	02	36		1248		AKIR HANA INE_	Nozomi-san was nice enough to bring those flowers.
-JOMO	02	37		1070	17	AKIR FUKU	Fuku-san.
-JOMO	02	40		1450		dor0 AKIR FUKU	Ryo-san! How'd it go?
-JOMO	02	48		120	31	AKIR ITOH SKRD	
-JOMO	02	seqdata1.bin	KKYB	900		RYMR HAWK HOMR	
-JOMO	02	seqdata2.bin	KKYC	1100		SINF	
-DNOZ	02	SEQDATA4.BIN	SCENE/02/DNOZ	830	SCENE/02/DNOZ/SEQDATA5.BIN	AKIR HRSK	Ryo...
-DNOZ	02	SEQDATA5.BIN	SCENE/02/DNOZ	3074		AKIR HRSK	Yes... but...I can't stay long.
-DNOZ	02	SEQDATA2.BIN	SCENE/02/DNOZ	1920	SCENE/02/DNOZ/SEQDATA3.BIN	AKIR HRSK	Nozomi...
-DNOZ	02	SEQDATA3.BIN	SCENE/02/DNOZ	1560		AKIR HRSK	Christmas is already over.
-JU00	02	seqdata0.bin	CATA2	1617		AKIR CATM HRSK	You and I have a lot in common, our parents died on the same day.
-JU00	02	seqdata3.bin	CATA2	1650		NBOX CATM YASU AKIR KAYO	Hiya.
-ARAR	03	0		2005		AKIR JIMY	I'm sorry!
-DXMS	03	0		690	1	AKIR	
-DXMS	03	1		409	2	GAK2 ETC2 ETC1 ETB1 GAK1 CHA1 AKIR ETC5	
-DXMS	03	2		330	3	YOSE MASR ETB4 ETB1 AKIR CHA1	
-DXMS	03	3		600	4	CHA1 ETB4 AKIR	
-DXMS	03	4		1380		CAR2 ETB2 ETB5 ETC6 CHA1 CHA2 AKIR CAR1 DOG_	
-MEND	03	seqdataB.bin	BUSAUTH	310		BUS_ AKIR	
-MEND	03	seqdata3.bin	CHAIAUTH	772		AKIR CHAI KISY TAIJ TKOT	Look out!
-MEND	03	seqdata0.bin	CHAIAUTH	574	YARN/seqdata0.bin	AKIR CHAI	What are you doing here? Where is Lan Di?!
-MEND	03	seqdata1.bin	CHAIAUTH	158		AKIR CHAI	
-MEND	03	seqdata5.bin	CHAIAUTH	65	CHAIAUTH/seqdata6.bin	CHAI AKIR	
-MEND	03	seqdata6.bin	CHAIAUTH	148	CHAIAUTH/seqdata4.bin	AKIR CHAI	
-MEND	03	seqdata4.bin	CHAIAUTH	2638	TRAPAUTH/seqdata1.bin	BAG0 AKIR CHAI KISY TAIJ	Gui Zhang!
-MEND	03	seqdata1.bin	TRAPAUTH	464	NZOM/seqdata0.bin	AKIR	
-MEND	03	seqdata0.bin	NZOM	4187	ENDAUTH/seqdataT.bin	AKIR HRSK	Nozomi.
-MEND	03	seqdata1.bin	ENDAUTH	200	ENDAUTH/seqdata2.bin	SHIP AKIR	
-MEND	03	seqdata2.bin	ENDAUTH	101	ENDAUTH/seqdata4.bin	SHIP	
-MEND	03	seqdata3.bin	ENDAUTH	180	ENDAUTH/seqdata5.bin	SHIP EXT3 EXT2 EXT1	
-MEND	03	seqdata4.bin	ENDAUTH	89	ENDAUTH/seqdata3.bin	SHIP EXT2 EXT3 EXT1	
-MEND	03	seqdata5.bin	ENDAUTH	90	ENDAUTH/seqdata6.bin	SHIP EXT2 EXT3 EXT1	
-MEND	03	seqdata6.bin	ENDAUTH	90	ENDAUTH/seqdata7.bin	SHIP	
-MEND	03	seqdata7.bin	ENDAUTH	690	ENDAUTH/seqdataD.bin	KAM1 SHIP AKIR	
-MEND	03	seqdata8.bin	ENDAUTH	760	ENDAUTH/seqdata9.bin	SHIP AKIR TAIJ	
-MEND	03	seqdata9.bin	ENDAUTH	930	ENDAUTH/seqdataA.bin	SHIP	
-MEND	03	seqdataA.bin	ENDAUTH	210	ENDAUTH/seqdataB.bin	SHIP	
-MEND	03	seqdataB.bin	ENDAUTH	180	ENDAUTH/seqdataE.bin	SHIP	
-MEND	03	seqdataC.bin	ENDAUTH	1125		FILS SHIP SINF	
-MEND	03	seqdataD.bin	ENDAUTH	81	ENDAUTH/seqdata8.bin	SHIP AKIR	
-MEND	03	seqdataE.bin	ENDAUTH	1045		FILS SHIP SINF	
-MEND	03	seqdataF.bin	ENDAUTH	1045		FILS SHIP SINF	
-MEND	03	seqdataT.bin	ENDAUTH	531	ENDAUTH/seqdata1.bin	AKIR BAG0	
-MEND	03	seqdata0.bin	YARN	1500	CHAIAUTH/seqdata1.bin	BOT1 BOT2 KURB SORY	
-MA00	03	seqdata2.bin	PK_9QTE	661		FOKE TONY GORO AKIR YHAO	Goro! What happened?!
-MFSY	03	SEQDATA1.BIN	GOROCOOP	2330		AKIR GORO	Yo Dude!
-MFSY	03	SEQDATA0.BIN	MGOR	1960		AKIR HINA GORO DOOR HAKO	Yo Bro!
-MFSY	03	SEQDATA1.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 AKIR YOHI TYMK TAKE MARK HTSI	
-MFSY	03	SEQDATA2.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 AKIR YOHI TYMK TAKE MARK HTSI	
-MFSY	03	SEQDATA3.BIN	HIRUAUTH	450		AKIR YOHI TYMK TAKE MARK HTSI	
-MFSY	03	SEQDATA4.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 YOHI TYMK TAKE MARK HTSI AKIR	
-MFSY	03	SEQDATA5.BIN	HIRUAUTH	450		AKIR YOHI TYMK TAKE MARK HTSI BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6	
-MFSY	03	SEQDATA6.BIN	HIRUAUTH	100	GOROKEKN/SEQDATA0.BIN	BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 YOHI TYMK TAKE MARK HTSI AKIR	
-MFSY	03	SEQDATA1.BIN	NZMPHOTO	1220	NZMPHOTO/SEQDATA2.BIN	PHT1 PHT2 BLC0 BLC1 AKIR TJMA HRSK POLA	Ryo!
-MFSY	03	SEQDATA2.BIN	NZMPHOTO	1940		AKIR TJMA HRSK PHT2 POLA PHT1	Oh, this one.
-MFSY	03	SEQDATA0.BIN	GOROKEKN	1234		HINA AKIR GORO	Hey Bro!
-MFSY	03	SEQDATA2.BIN	GOROMA	2410		DOOR AKIR GORO	Yo Bro!
-MFSY	03	seqdataD.bin	scene/03/MFSY	1535		AKIR KISY	Why teach me that move?
-MFSY	03	seqdata1.bin	TOMOGORI	713		AKIR TOM_	Tom.
-MFSY	03	seqdata0.bin	GBTM	932	NIGHT2/SEQDATA0.BIN	JET_ AKIR	My friend...Tom.
-MFSY	03	SEQDATA0.BIN	NIGHT2	447		AKIR	
-MFSY	03	seqdata0.bin	MARU	830	MARU/seqdata1.bin	AKIR TMRA DOOR	Excuse me.
-MFSY	03	seqdata1.bin	MARU	1934		FORK AKIR TMRA ETC2 ETC1 MARK	You uh...ever drive a forklift?
-MFSY	03	seqdata3.bin	MARU_LET	1400		AKIR TMRA	Got your pay.
-MFSY	03	seqdata2.bin	MARU_KUB	1720		DOOR AKIR TMRA	Young man, have a seat...
-MFSY	03	seqdata1.bin	MIZUMARK	1120		BENB AKIR MRSK MARK OKYS	Hey? My lunch!?
-MFSY	03	seqdata2.bin	MIZUMARK	1050		AKIR OKYS MRSK MARK	I'll remember this!
-MFSY	03	seqdata2.bin	BOKOMARK	520		AKIR DEB1 DEB2 MARK MRSK OKYS BTC_	Cut it out!
-MFSY	03	seqdata3.bin	BOKOMARK	700	BOKOMARK/seqdata4.bin	AKIR MARK MRSK OKYS	Umm...We won't forget this!
-MFSY	03	seqdata4.bin	BOKOMARK	1961		AKIR MARK	So, looking for your brother?
-MFSY	03	seqdata0.bin	M0W4	3308	M0W4/seqdata2.bin	SYZU AKIR	Been waitin' for ya'.
-MFSY	03	seqdata1.bin	M0W4	650	M0W4/seqdata8.bin	SYZU AKIR	Yes, please teach me.
-MFSY	03	seqdata8.bin	M0W4	920		SYZU AKIR	Whilst ya' step forward...
-MFSY	03	seqdata2.bin	M0W4	1300		SYZU AKIR	No, thanks, I'll pass.
-MFSY	03	seqdata3.bin	M0W4	690	M0W4/seqdata5.bin	SYZU AKIR	Hmmm...look at that.
-MFSY	03	seqdata4.bin	M0W4	330		SYZU AKIR	No, I think I'm all right.
-MFSY	03	seqdata5.bin	M0W4	420	M0W4/seqdata7.bin	SYZU AKIR	No, I think I'm all right.
-MFSY	03	seqdata6.bin	M0W4	580	M0W4/seqdata7.bin	SYZU AKIR	Sorry.
-MFSY	03	seqdata7.bin	M0W4	2507		AKIR SYZU	Perhaps we'll meet again.
-MFSY	03	seqdata0.bin	BAT_MBQC	1560		AKIR BTK_ BTH_ CHRL BTA_	How are the Mad Angels and Chi You Men connected?
-M3FB	03	seqdata1.bin	M3FB	1590	M3FB/seqdata2.bin	FORK BAKO DOR1 DOR3 DOR2 AKIR HARY JONZ	Hey look! It's schoolboy!
-M3FB	03	seqdata2.bin	M3FB	1076		SHUT AKIR FORK BAKO DOOR DICK RBRT JONZ HARY BOB_	Hey! Cut it out!
-TERY	03	seqdata2.bin	BIKE	99	BIKE/seqdata3.bin	AKIR SUJI HIKA BIKE	
-TERY	03	seqdata3.bin	BIKE	133	BIKE/seqdata4.bin	AKIR BIKE SUJI HIKA	
-TERY	03	seqdata4.bin	BIKE	98	BIKE/seqdata5.bin	AKIR SUJI HIKA BIKE	
-TERY	03	seqdata5.bin	BIKE	159	BIKE/seqdata6.bin	AKIR BIKE SUJI HIKA	
-TERY	03	seqdata6.bin	BIKE	172	BIKE/seqdata7.bin	AKIR SUJI HIKA BIKE	
-TERY	03	seqdata7.bin	BIKE	90	BIKE/seqdata8.bin	AKIR SUJI HIKA BIKE	
-TERY	03	seqdata8.bin	BIKE	127	BIKE/seqdata9.bin	AKIR SUJI HIKA BIKE	
-TERY	03	seqdata9.bin	BIKE	38	BIKE/seqdataA.bin	AKIR BIKE SUJI HIKA	
-TERY	03	seqdataA.bin	BIKE	255	BIKE/seqdataB.bin	AKIR BIKE SUJI HIKA	
-TERY	03	seqdataB.bin	BIKE	240		AKIR SUJI HIKA BIKE HTNK TDSI	
-TERY	03	seqdataC	TER2	1985	TER2/seqdataD	MRSK AKIR STSI HRSK PEDR TERY	I gotcha now!
-TERY	03	seqdataD	TER2	3870	TER2/seqdataE	MRSK AKIR STSI HRSK PEDR TERY	You're the one trying to get information about the Long Zha?
-TERY	03	seqdataE	TER2	180		CHAI AKIR HRSK	
-MC5Q	03	seqdata1.bin	scene/03/MEND/CHAIAUTH	158		AKIR CHAI	
-MB9Q	03	seqdata1.bin	MPK00	880		TONY AKIR JONZ SMTH RBRT	You're gonna pay for beating up Goro!
-MBQC	03	seqdata0.bin	scene/03/MBQC	1560		BIKE BIKT TUTU AKIR BTK_ BTH_ CHRL BTA_ YUKT TUTT YUJI	How are the Mad Angels and Chi You Men connected?
-MS08	03	SEQDATA5.BIN	MS08	4120		HAK0 AKIR KISY TAIJ	Hazuki!
-JOMO	03	14		2420		INE_ TEL_ AKIR	Were you just with Nozomi-san?
-JOMO	03	38		1060		dor0 AKIR FUKU	,
-JOMO	03	39		280		dor4 FUKU	
-JOMO	03	41		1150		AKIR FUKU dor0	You're home. I was worried...
-JOMO	03	42		420		TOKE AKID	Morning... My new job starts today.
-JOMO	03	43		373		TOKE AKID	Woah, gotta get going...
-JOMO	03	46		2265		TEL_ INE_ AKIR	Were you just with Nozomi-san?
-JOMO	03	47		119		TOKE AKID	
-JOMO	03	seqdata0.bin	KKYA	1100		HOMR	
-JOMO	03	seqdata3.bin	KKYD	1260		SEIZ SINF	
-JOMO	03	seqdata4.bin	KKYE	1000		HAWK MOON SINF	
-JOMO	03	seqdata5.bin	KKYF	240		RYMR SORY	
-MSBS	03	0		1150	1	KATA SAYA IWAO AKIR	
-MSBS	03	1		325		BUS_ AKI2 BUSS	
-YDMA	03	0		2328	1	ABAG AKIR FUKU INE_	Ryo-san!
-YDMA	03	1		831		AKIR	
-JU00	03	seqdata0.bin	CATA3	1157	CATA3/seqdata1.bin	AKIR MEGM CATM	Oh! Hi, Ryo.
-JU00	03	seqdata1.bin	CATA3	870		DRUG HRSK CATM AKIR MEGM	Nozomi.
-NBIK	03	0		933	1	AKIR SUJI HIKA HRSK BIKE	Thanks, for saving me.
-NBIK	03	1		385	2	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	2		133	3	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	3		252	4	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	4		599	5	YELL GREE PINK MOON BIKE SUJI HIKA AKIR HRSK BLUE	
-NBIK	03	5		135	6	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	6		110	7	MOON BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	7		115	8	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	8		29	9	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	9		70	10	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	10		151	11	BLUE GREE PINK BIKE SUJI HIKA AKIR HRSK YELL	
-NBIK	03	11		230	12	BLUE GREE CAR4 CAR7 BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	12		40	13	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	13		34	14	BIKE SUJI HIKA AKIR HRSK GREE	
-NBIK	03	14		21	15	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	15		61	16	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	16		48	17	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	17		42	18	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	18		98	19	BIKE SUJI HIKA AKIR HRSK	
-NBIK	03	19		131	20	HRSK BIKE SUJI HIKA AKIR	
-NBIK	03	20		190	21	BIKE SUJI HIKA AKIR HRSK BLUE GREE PINK YELL	
-NBIK	03	21		464	22	HIKA MOON BIKE AKIR HRSK SUJI	
-NBIK	03	22		390		BIKE SUJI HIKA AKIR HRSK	
+map	scenes	cutscene	folder	duration	next	characters	hour	subtitle
+D000	01	seqdata1.bin	D0W0	3320		COP_ AKIR YAMA	any	Yamagishi-san...
+D000	01	seqdata2.bin	D0W0	690		AKIR YAMA	any	Well, OK. Please... teach me.
+D000	01	seqdata3.bin	D0W0	1260		AKIR YAMA	any	My compliments...
+D000	01	seqdata4.bin	D0W0	900		COP_ AKIR YAMA	any	No, sorry.
+D000	01	seqdata5.bin	D0W0	670		AKIR YAMA	any	Please... teach me.
+D000	01	seqdata6.bin	D0W0	980		AKIR YAMA	any	Well.
+D000	01	seqdata7.bin	D0W0	920		AKIR YAMA	any	Well.
+D000	01	seqdata8.bin	D0W0	1057		COP_ AKIR YAMA	any	No, sorry.
+D000	01	seqdata9.bin	D0W0	600		AKIR YAMA	any	Take one step forward and...
+D000	01	seqdataA.bin	D0W0	1040		COP_ AKIR YAMA	any	No, I think I've got it.
+D000	01	seqdataB.bin	D0W0	600		AKIR YAMA	any	quickly shift your weight forward.
+D000	01	seqdataC.bin	D0W0	1234		COP_ AKIR YAMA	any	No, I think I've got it.
+D000	01	seqdata0.bin	AUTH	890		AKIR	any	61...61...
+D000	01,02,03	seqdata1.bin	BUSS	325		BUS_ AKIR BUSS	any	
+D000	01,02,03	seqdata4.bin	BUSS	325		BUS_ AKIR BUSS	any	
+D000	01,02,03	seqdata2.bin	BUSS	246		BUS_ BUSS AKIR	any	
+D000	01,02,03	seqdata5.bin	BUSS	246		BUS_ BUSS AKIR	any	
+D000	01	seqdata1.bin	YQ14	70	YQ14/seqdata2.bin	SMTH TONY AKIR	any	
+D000	01	seqdata2.bin	YQ14	435		BIN_ SMTH TONY AKIR	any	Get outta my way...
+D000	01	seqdata0.bin	YBHN	2130		AKIR HRSK	any	Hi Ryo...
+D000	01,02,03	seqdata3.bin	YORU	59	YORU/seqdata4.bin	LUV2	19:30	
+D000	01,02,03	seqdata4.bin	YORU	70	YORU/seqdata5.bin	LUV2	19:30	
+D000	01,02,03	seqdata5.bin	YORU	110		LUV2	19:30	
+D000	01	seqdata1.bin	DRAUTH	1330	DRAUTH/seqdata2.bin	AKIR SMTH HARY TONY SERA JONZ	any	Yo, pal! What's up?
+D000	01	seqdata2.bin	DRAUTH	500		AKIR SMTH HARY TONY SERA JONZ	any	Hahahaha! We gotcha. C'mon tough guy. Show us what you got.
+D000	01	seqdata1.bin	DJHN_01	380	DJHN_07/seqdata7.bin	AKIR YKHI	any	Hi.
+D000	01	seqdata2.bin	DJHN_02	461		AKIR YKHI	any	I'll buy you one, what do you want?
+D000	01	seqdata3.bin	DJHN_03	2260		AKIR YKHI	any	Here.
+D000	01	seqdata4.bin	DJHN_04	1593		AKIR YKHI	any	Here.
+D000	01	seqdata5.bin	DJHN_05	1215		AKIR YKHI	any	Sorry but... I don't have enough money.
+D000	01	seqdata6.bin	DJHN_06	678		AKIR YKHI	any	I'm sorry. I'm in a hurry.
+D000	01	seqdata7.bin	DJHN_07	765		AKIR YKHI	any	Sorry but... I don't have enough money.
+YQ14	01	0		70	1	SMTH TONY AKIR	any	
+YQ14	01	1		435		BIN_ SMTH TONY AKIR	any	Get outta my way...
+TOKI	01	SEQDATA2.BIN	SCENE/01/TOKI	5355		AKIR ASDA	any	May I help you?
+TATQ	01	0		1780		KTE1 AKIR DOOR ISU1 ISU2 NIFE HORS TONY SMTH	any	Gimme something tough. So no one'll mess with me.
+TATQ	01	1		40		KTE1 AKIR DOOR ISU1 ISU2 NIFE HORS	any	
+TATQ	01	2		1695		AKIR CHRL DOOR ITEM ISU1 ISU2 NIFE	any	The wrong one...
+JHD0	01	seqdata5.bin	HIHY	2210		MOON IWAO JAKR	any	That boy you fought with...what is he to you?
+JHD0	01	seqdata2.bin	MSKA	775		AKIR FUKU	any	Ryo, where are you going? You're not going after them?
+JHD0	01	SEQDATK0.bin	KAKG	190	KAKG/SEQDATK1.bin	AKIR KAWA	any	
+JHD0	01,02,03	SEQDATK1.bin	KAKG	110		AKIR	any	
+JHD0	01	SEQDATK2.bin	KAKG	2000		AKIR FUKU	any	It's been a while since we practiced together.
+JHD0	01	SEQDATK3.bin	KAKG	1031		AKIR INE_	any	Ine-san... You overheard ?
+JHD0	01	seqdata1.bin	JHW0	1600		AKIR FUKU	any	Fuku-san...
+JHD0	01	seqdata2.bin	JHW0	1150		AKIR FUKU	any	Sure, why not.
+JHD0	01	seqdata3.bin	JHW0	635		AKIR FUKU	any	I'm sorry.
+JHD0	01	seqdata4.bin	JHW0	830		AKIR FUKU	any	That's great...
+JHD0	01	seqdata5.bin	JHW0	798		AKIR FUKU	any	No, that's enough.
+JHD0	01	seqdata6.bin	JHW0	500		AKIR FUKU	any	That looks good.
+JHD0	01	seqdata7.bin	JHW0	830		AKIR FUKU	any	That was great.
+JHD0	01	seqdata8.bin	JHW0	910		AKIR FUKU	any	I guess that's enough for now.
+JHD0	01	seqdata4.bin	TGMA	954		AKIR FUKU	any	Ryo-san.
+JHD0	01,02,03	seqdata3.bin	MPM2	335		AKIR	any	
+JHD0	01,02,03	seqdata3.bin	MPM1	335		AKIR	any	
+JOMO	01	2		1320		NIMR JAKR IWAO	7:35	Ryo, while you're still sleeping in bed, farmers are working hard in the fields,
+JOMO	01	5		850		AKIR	any	61...61...
+JOMO	01	7		1851		AKIR TEGA	any	Dear Ryo...
+JOMO	01,02,03	8		395		KAWA AKID	any	
+JOMO	01,02,03	9		395		TOKE AKID	any	
+JOMO	01,02,03	16		600		AKIR FUKU	any	Just take it easy and rest today.
+JOMO	01	18		2016		MAIL TTMI AKIR INE_	any	...A letter to my father?
+JOMO	01,02,03	20		175		TOKE AKID	16:00	
+JOMO	01,02,03	21		245		TOKE AKID	any	
+JOMO	01,02,03	22		138		AKID	any	
+JOMO	01,02,03	23		160		AKID KAWA	any	
+JOMO	01,02,03	24		138		AKID KAWA	any	
+JOMO	01,02,03	25		173		AKID	any	
+JOMO	01,02,03	26		100		AKID	any	
+JOMO	01,02,03	27		190		TOKE AKID	16:00	
+JOMO	01,02,03	28		215		TOKE AKID	16:00	
+JOMO	01,02,03	29		275		TOKE AKID	16:00	
+JOMO	01	34		1051		AKIR FUKU MEMO	any	Ryo-san?
+JOMO	01	35		1696		dor0 KOZU AKIR INE_	any	Ryo-san! You should still be resting.
+JOMO	01,02	44		700		TEL_ AKIR	any	Hello.
+JOMO	01,02,03	45		380		TOKE AKID	any	
+JOMO	01,02,03	seqdata0.bin	BEBF	260	BEBF/seqdata1.bin	AKID	any	
+JOMO	01,02,03	seqdata1.bin	BEBF	700	BEBF/seqdata2.bin	SINF	any	When the cherry blossoms fall
+JOMO	01,02,03	seqdata2.bin	BEBF	370		AKID	any	A dream?
+JOMO	01,02,03	seqdata3.bin	BEBF	700	BEBF/seqdata2.bin	SINF	any	When the cherry blossoms fall
+OP00	01	0		846	1	KNBU KNBS MNLF RMJN AKIR	any	
+OP00	01	1		870	2	AKIR INE_	any	Huh? Ine-san!
+OP00	01	2		629	3	AKIR	any	
+OP00	01	3		956	4	AKIR ODR1 ODR2 FUKU	any	Ahhh...
+OP00	01	4		825	18	AKIR ODR2 IWAO KURA KURB SORY	any	Father!
+OP00	01	5		350	6	IWAO SORY	any	Now then...
+OP00	01	6		284	7	AKIR SORY	any	
+OP00	01	7		155	8	AKIR KURA KURB SORY	any	
+OP00	01	8		180	9	AKIR IWAO SORY	any	No...don't!
+OP00	01	9		228	10	AKIR SORY	any	Or else...your son...
+OP00	01	10		240	11	AKIR IWAO SORY	any	The mirror...it's-it's buried... under the cherry tree...
+OP00	01	11		110	12	AKIR IWAO SORY	any	
+OP00	01	12		133	13	AKIR SORY	any	
+OP00	01	13		250	22	KURA KURB SORY	any	Do you remember Zhao Sun Ming?
+OP00	01	14		143	15	AKIR IWAO SORY	any	
+OP00	01	15		40	16	KURA	any	
+OP00	01	16		47	17	SORY	any	Lan Di-sama...
+OP00	01	17		450	20	AKIR KURA SORY	any	
+OP00	01	18		933	19	IWAO SORY	any	
+OP00	01	19		200	5	AKIR IWAO KURA KURB SORY	any	Father!
+OP00	01	20		430	21	ODR2 KURA KURB SORY	any	
+OP00	01	21		1632	24	AKIR IWAO	any	Father...
+OP00	01	22		150	23	IWAO SORY	any	...Zhao?
+OP00	01	23		560	14	AKIR IWAO SORY	any	It can't be... you...?
+OP00	01	24		500	26	THN1 THN2 THN3 THN4 AKIR	any	
+OP00	01	25		710	28	PSTH INE_ FUTO	8:30	A letter, for Hazuki-sensei...
+OP00	01	26		180	27	AKIR	8:30	
+OP00	01	27		116	25	KWMT MNLF BIKE	8:30	
+OP00	01	28		295	30	IWAO AKI_	8:30	
+OP00	01	29		330		IWAO AKI_	8:30	
+OP00	01	30		42	31	SORY	8:30	
+OP00	01	31		49	32	SORY	8:30	
+OP00	01	32		41	33	SORY	8:30	
+OP00	01	33		88	34	SORY	8:30	
+OP00	01	34		33	35	SORY	8:30	
+OP00	01	35		67	36	SORY	8:30	
+OP00	01	36		155	37	SORY	8:30	
+OP00	01	37		76	38	IWAO SORY	8:30	
+OP00	01	38		15	39	SORY	8:30	
+OP00	01	39		14	40	SORY	8:30	
+OP00	01	40		12	41	SORY	8:30	
+OP00	01	41		19	42	SORY	8:30	
+OP00	01	42		23	43	SORY	8:30	
+OP00	01	43		45	44	IWAO	8:30	
+OP00	01	44		169	45	IWAO	8:30	
+OP00	01	45		193	46	SORY	8:30	
+OP00	01	46		124	29	IWAO	8:30	
+DNOZ	01	SEQDATA4.BIN	SCENE/01/DNOZ	830	SCENE/01/DNOZ/SEQDATA5.BIN	AKIR HRSK	any	Ryo...
+DNOZ	01	SEQDATA5.BIN	SCENE/01/DNOZ	3074		AKIR HRSK	any	Yes... but...I can't stay long.
+DNOZ	01	SEQDATA2.BIN	SCENE/01/DNOZ	1920	SCENE/01/DNOZ/SEQDATA3.BIN	AKIR HRSK	any	Nozomi...
+DNOZ	01	SEQDATA3.BIN	SCENE/01/DNOZ	1560		AKIR HRSK	any	Christmas is already over.
+JD00	01,02,03	seqdata2.bin	JDYA	200	JDYA/seqdata3.bin	AKIR	any	
+JD00	01,02,03	seqdata3.bin	JDYA	200		AKIR	any	
+JD00	01,02,03	seqdata2.bin	DNOZ	1920	DNOZ/seqdata3.bin	AKIR HRSK	any	Nozomi...
+JD00	01,02,03	seqdata3.bin	DNOZ	1560		AKIR HRSK	any	Christmas is already over.
+JD00	01	seqdata1.bin	EVSN	230	EVSN/seqdata2.bin	AKIR ENKI HRSK	10:00	Stop it!
+JD00	01	seqdata2.bin	EVSN	1671	EVSN/seqdata3.bin	NGSM HRSK AKIR ENKI AIRO KKEN	any	Well aren't we brave!
+JD00	01	seqdata3.bin	EVSN	1080		NGSM HRSK AKIR ENKI KKEN	10:00	Both of you, stay away from her. Understood?!
+JD00	01	seqdata4.bin	EVSN	220	EVSN/seqdata2.bin	AKIR ENKI HRSK	any	Stop it!
+BETD	01,02,03	0		265	1	AKIR	any	
+BETD	01,02,03	1		193	2	AKIR FUKU	any	I'll never tell you where Ryo-san is.
+BETD	01,02,03	2		995		KURA AKIR FUKU SORY	any	Lan Di!!
+JU00	01	seqdata0.bin	CATA1	3150		NBOX CATM AKIR MEGM	any	Hey, Ryo!
+JU00	01	seqdata1.bin	CATA1	2391		NBOX CATM NBO1 NBO2 NBO3 BNB1 BNB2 BNB3 MEGM AKIR	any	Do this...so it's easier to eat.
+JU00	01	seqdata2.bin	CATA1	1370		NBOX MEGM CATM AKIR	any	Here.
+JU00	01,02,03	seqdata5.bin	JYUU	200	JYUU/seqdata6.bin	AKIR	any	
+JU00	01,02,03	seqdata6.bin	JYUU	200		AKIR	any	
+OP02	01	0		450	1	HAWK AKIR	any	
+OP02	01	1		350	2	HAWK SINF	any	
+OP02	01	2		147	3	HAWK SINF	any	
+OP02	01	3		580	6	HAWK SINF	any	
+OP02	01	4		530	5	HAWK SINF	any	
+OP02	01	5		57		SINF	any	
+OP02	01	6		243	4	SINF HAWK	any	
+YD01	01	seqdata0.bin	SAKR	1559		IWAO JAKR	any	Keep your balance...that's right.
+YD8S	01	SEQDATA2.BIN	SCENE/01/YD8S	930		KEBJ AKIR KEBK GORO NGSM	any	Hey, hey, HEY!
+DKTY	02	seqdata0.bin	PACK	3660		TOKE AKIR OISI	any	Excuse me...
+DKTY	02	seqdata1.bin	TUBA	2950	TUBA/seqdata2.bin	HAKO TUBA TOKE AKIR OISI	any	Excuse me...
+DKTY	02	seqdata2.bin	TUBA	590	TUBA/seqdata4.bin	TOKE TUBA AKIR OISI	any	Father...
+DKTY	02	seqdata4.bin	TUBA	960		TOKE TUBA AKIR OISI	any	Was there anything else that he asked you to hold for him?
+ARAR	02	0		2082		AKIR JIMY KJHS MNWA	any	Help you?
+ARAR	02	1		2005		AKIR JIMY	any	I'm sorry!
+ARAR	02	2		1135		AKIR JIMY	any	I'm sorry!
+ARAR	02	3		2129		INF1 INF2 MAGA AKIR ETKO	any	Be right there.
+ARAR	02	4		1998		INF3 MONY PURS TRAY AKIR ETKO	any	Be right there.
+D000	02	seqdata1.bin	CTERMO1	650		CAR_ JIMY AKIR	any	I'm sorry! Forgive me.
+D000	02	seqdata2.bin	CTERMO1	310		CAR_ JIMY AKIR	any	Damn, he got away.
+D000	02	seqdata3.bin	CTERMO1	550		DOR1 JIMY AKIR DOR2	any	Who the hell is it...!
+DSKI	02	0		1470		DOOR TYOB TIRA SPEN SIND AKIR	any	Ahh, please come in.
+DSKI	02	1		1470		TYOB DOOR SIND AKIR	any	Ahh, please come in.
+TOKI	02	SEQDATA0.BIN	SCENE/02/TOKI	3910		SEZ1 SEZ2 HOSI PNXM GAKU SINF AKIR ASDA	any	Hello.
+TOKI	02	SEQDATA1.BIN	SCENE/02/TOKI	3760		SEZ1 SEZ2 PNXM HOSI GAKU SINF AKIR ASDA	any	Hello.
+TOKI	02	SEQDATA2.BIN	SCENE/02/TOKI	3760		SEZ1 SEZ2 HOSI PNXM GAKU SINF AKIR ASDA	any	Hello.
+GMCT	02	0		1300		JIMY AKIR	any	
+GMCT	02	1		2200	3	AKIR CHAI	any	Heeggh.
+GMCT	02	2		1150		DOOR SLOT AKIR CHAI NITO	any	Heeggh!
+GMCT	02	3		437		DOOR SLOT AKIR CHAI FUKU	any	Ryo-san!
+MFSY	02	seqdata0.bin	HISA	1650	HISA/seqdata2.bin	NMNO HINA ISYM AKIR JOE_ HISA MIHO	any	Big sis!
+MFSY	02	seqdata1.bin	HISA	330		AKIR HISA	any	I'll try.
+MFSY	02	seqdata2.bin	HISA	170		AKIR HISA	any	I'm sorry, but...
+MFSY	02	seqdata4.bin	HISA	10		HISA	any	
+MFSY	02	seqdata3.bin	HISA	260		AKIR HISA	any	How did it go, Ryo?
+MFSY	02	seqdata1.bin	FSJH	923	FSJH/seqdata2.bin	DOOR KBAK KEBB KEBC SYZU	any	I keep telling you...stay outta here!
+MFSY	02	seqdata2.bin	FSJH	790		JHAN KBAK AKIR SYZU	any	Are you all right?
+MFSY	02	seqdata3.bin	FSJH	1300		AKIR SYZU	any	Here...
+MFSY	02	seqdata4.bin	FSJH	734		KBAK AKIR SYZU	any	Here...
+MFSY	02	seqdata2.bin	GKYU	930		KEBJ AKIR KEBK GORO NGSM	any	Hey, hey, HEY!
+MFSY	02,03	SEQDATA4.BIN	NIGHT	265		dumy	19:30	
+MKSG	02,03	seqdata0.bin	NIGHT	230		AKIR	19:30	
+MS08	02	SEQDATA0.BIN	MS08	140	MS08/SEQDATA6.BIN	SARA AKIR	any	
+MS08	02	SEQDATA1.BIN	MS08	1320	MS08/SEQDATA3.BIN	AKIR TAIJ KISY	any	This Zhu Yuan Da. How does he know my father?
+MS08	02	SEQDATA3.BIN	MS08	1830		AKIR TAIJ KISY	any	What does this mean? Please tell me why my father...
+MS08	02	SEQDATA6.BIN	MS08	2360	MS08/SEQDATA1.BIN	SARA AKIR TAIJ KISY	any	Who's there?!
+MS8A	02	seqdata0.bin	MS8A	166	MS8A/seqdata1.bin	AKIR KAGA CLE1 CLE2 CHAI KISY TAIJ	any	Heeggh, heeggh!
+MS8A	02	seqdata1.bin	MS8A	90	MS8A/seqdata2.bin	AKIR KAGA CLE1 CLE2 CHAI KISY TAIJ	any	Heeggh, heeggh!
+MS8A	02	seqdata2.bin	MS8A	273	MS8A/seqdata3.bin	AKIR CLE1 CLE2 CHAI KISY TAIJ	any	Two mirrors...Lan Di-sama will be pleased.
+MS8A	02	seqdata3.bin	MS8A	195	MS8A/seqdata4.bin	AKIR KAGA CHAI CLE1 CLE2 KISY TAIJ	any	Gui Zhang!
+MS8A	02	seqdata4.bin	MS8A	316		AKIR KAGA CLE1 CLE2 CHAI KISY TAIJ	any	With this, I can join the Chi You Men. Heeggh!
+MS8A	02	seqdata5.bin	MS8A	536		AKIR KAGA CLE1 CLE2 CHAI KISY TAIJ	any	Heeggh! Ahhh, nooo!
+MS8A	02	seqdata6.bin	MS8A	2263	MS8A/seqdata0.bin	AKIR KAGA KISY TAIJ	any	Ah the Phoenix Mirror.
+MS8A	02	seqdata7.bin	MS8A	3710		AKIR KISY TAIJ	any	Thanks.
+JHD0	02	SEQDATS0.bin	SORA	280	SORA/SEQDATS1.bin	AKIR FUKU	any	Fuku-san!
+JHD0	02	SEQDATS1.bin	SORA	1630	INEK/seqdata1.bin	AKIR FUKU	any	Umm, Ryo-san, I...
+JHD0	02	seqdata1.bin	INEK	2460		AKIR INE_	any	Ah, Ine-san...
+JHD0	02,03	SEQDATK0.bin	KAKG	190		AKIR KAWA	any	
+JHD0	02	seqdataD.bin	HOUO	1810		AKIR FUKU MIRR	any	Ryo-san, you found the mirror?
+JOMO	02	4		1600		TEL_ FUKU AKIR	any	Hello, Hazuki Dojo.
+JOMO	02	10		756		BANK AKIR	any	Guess Hong Kong's out!
+JOMO	02	12		1860		AKIR INE_	any	Ah, Ine-san...
+JOMO	02	13		2660		AKIR FUKU PIG_ COIN PANF	any	The Hong Kong fare... pretty expensive eh?
+JOMO	02	15		1600		AKIR INE_	any	This was at the antique shop.
+JOMO	02	17		2467		AKIR INE_ FUKU	any	Ine-san, do you have a minute?
+JOMO	02	19		650	10	AKIR FUKU	any	So, the Chi You Men?
+JOMO	02	30		1030	48	AKIR ITOH SKRD	any	Yo.
+JOMO	02	31		400		AKIR ITOH SKRD	any	Seriously...don't forget!
+JOMO	02	32		800	30	AKIR FUKU	any	I'm back.
+JOMO	02	33		317	30	AKIR FUKU	any	I'm back.
+JOMO	02	36		1248		AKIR HANA INE_	any	Nozomi-san was nice enough to bring those flowers.
+JOMO	02	37		1070	17	AKIR FUKU	any	Fuku-san.
+JOMO	02	40		1450		dor0 AKIR FUKU	any	Ryo-san! How'd it go?
+JOMO	02	48		120	31	AKIR ITOH SKRD	any	
+JOMO	02	seqdata1.bin	KKYB	900		RYMR HAWK HOMR	any	
+JOMO	02	seqdata2.bin	KKYC	1100		SINF	any	
+DNOZ	02	SEQDATA4.BIN	SCENE/02/DNOZ	830	SCENE/02/DNOZ/SEQDATA5.BIN	AKIR HRSK	any	Ryo...
+DNOZ	02	SEQDATA5.BIN	SCENE/02/DNOZ	3074		AKIR HRSK	any	Yes... but...I can't stay long.
+DNOZ	02	SEQDATA2.BIN	SCENE/02/DNOZ	1920	SCENE/02/DNOZ/SEQDATA3.BIN	AKIR HRSK	any	Nozomi...
+DNOZ	02	SEQDATA3.BIN	SCENE/02/DNOZ	1560		AKIR HRSK	any	Christmas is already over.
+JD00	02	seqdata7.bin	INYO	2742		AKIR YAMA COP_	any	Excuse me...
+JD00	02	seqdata0.bin	KSBT	950		AKIR KISY	10:00	No way...you're working with Lan Di?
+JD00	02	seqdata1.bin	KSBT	2070		AKIR CHAI KISY	any	If I continue, then I'll fail as your bodyguard.
+JU00	02	seqdata0.bin	CATA2	1617		AKIR CATM HRSK	any	You and I have a lot in common, our parents died on the same day.
+JU00	02	seqdata3.bin	CATA2	1650		NBOX CATM YASU AKIR KAYO	any	Hiya.
+ARAR	03	0		2005		AKIR JIMY	any	I'm sorry!
+DXMS	03	0		690	1	AKIR	any	
+DXMS	03	1		409	2	GAK2 ETC2 ETC1 ETB1 GAK1 CHA1 AKIR ETC5	any	
+DXMS	03	2		330	3	YOSE MASR ETB4 ETB1 AKIR CHA1	any	
+DXMS	03	3		600	4	CHA1 ETB4 AKIR	any	
+DXMS	03	4		1380		CAR2 ETB2 ETB5 ETC6 CHA1 CHA2 AKIR CAR1 DOG_	any	
+MFBT	03	seqdata2.bin	TLYE	1520		KISY AKIR	23:30	After all that, still didn't get Lan Di.
+MFBT	03	seqdata0.bin	TERY	575		PIPE AKIR KISY TERY	23:30	Hazuki, stand back! This one is mine!
+MFBT	03	seqdata1.bin	TERY	997	TERY/seqdata2.bin	PIPE AKIR KISY TERY	23:30	I'll take this.
+MFBT	03	seqdata2.bin	TERY	1200	TLYE/seqdata2.bin	PIPE AKIR KISY TERY	23:30	Now... Where is Lan Di?!
+MFBT	03	seqdata1.bin	TLYA	1945		AKIR KISY STSI	any	I'm here.
+MFBT	03	seqdata2.bin	TLYB	410	TLYC/seqdata3.bin	AKIR KISY TERY	any	That's low, Terry.
+MFBT	03	seqdata3.bin	TLYC	1020		KISY BTA_ BTD_ BTB_ BTC_ BTE_ BTF_ AKIR	0:00	Is trouble your middle name?
+MEND	03	seqdataB.bin	BUSAUTH	310	M0W0/seqdata0.bin	BUS_ AKIR	any	
+MEND	03	seqdata3.bin	CHAIAUTH	772		AKIR CHAI KISY TAIJ TKOT	any	Look out!
+MEND	03	seqdata0.bin	CHAIAUTH	574	YARN/seqdata0.bin	AKIR CHAI	any	What are you doing here? Where is Lan Di?!
+MEND	03	seqdata1.bin	CHAIAUTH	158		AKIR CHAI	any	
+MEND	03	seqdata5.bin	CHAIAUTH	65	CHAIAUTH/seqdata6.bin	CHAI AKIR	any	
+MEND	03	seqdata6.bin	CHAIAUTH	148	CHAIAUTH/seqdata4.bin	AKIR CHAI	any	
+MEND	03	seqdata4.bin	CHAIAUTH	2638	TRAPAUTH/seqdata1.bin	BAG0 AKIR CHAI KISY TAIJ	any	Gui Zhang!
+MEND	03	seqdata1.bin	TRAPAUTH	464	NZOM/seqdata0.bin	AKIR	any	
+MEND	03	seqdata0.bin	NZOM	4187	ENDAUTH/seqdataT.bin	AKIR HRSK	19:30	Nozomi.
+MEND	03	seqdata1.bin	ENDAUTH	200	ENDAUTH/seqdata2.bin	SHIP AKIR	any	
+MEND	03	seqdata2.bin	ENDAUTH	101	ENDAUTH/seqdata4.bin	SHIP	any	
+MEND	03	seqdata3.bin	ENDAUTH	180	ENDAUTH/seqdata5.bin	SHIP EXT3 EXT2 EXT1	any	
+MEND	03	seqdata4.bin	ENDAUTH	89	ENDAUTH/seqdata3.bin	SHIP EXT2 EXT3 EXT1	any	
+MEND	03	seqdata5.bin	ENDAUTH	90	ENDAUTH/seqdata6.bin	SHIP EXT2 EXT3 EXT1	any	
+MEND	03	seqdata6.bin	ENDAUTH	90	ENDAUTH/seqdata7.bin	SHIP	any	
+MEND	03	seqdata7.bin	ENDAUTH	690	ENDAUTH/seqdataD.bin	KAM1 SHIP AKIR	any	
+MEND	03	seqdata8.bin	ENDAUTH	760	ENDAUTH/seqdata9.bin	SHIP AKIR TAIJ	any	
+MEND	03	seqdata9.bin	ENDAUTH	930	ENDAUTH/seqdataA.bin	SHIP	any	
+MEND	03	seqdataA.bin	ENDAUTH	210	ENDAUTH/seqdataB.bin	SHIP	any	
+MEND	03	seqdataB.bin	ENDAUTH	180	ENDAUTH/seqdataE.bin	SHIP	any	
+MEND	03	seqdataC.bin	ENDAUTH	1125		FILS SHIP SINF	any	
+MEND	03	seqdataD.bin	ENDAUTH	81	ENDAUTH/seqdata8.bin	SHIP AKIR	any	
+MEND	03	seqdataE.bin	ENDAUTH	1045		FILS SHIP SINF	any	
+MEND	03	seqdataF.bin	ENDAUTH	1045		FILS SHIP SINF	any	
+MEND	03	seqdataT.bin	ENDAUTH	531	ENDAUTH/seqdata1.bin	AKIR BAG0	any	
+MEND	03	seqdata0.bin	YARN	1500	CHAIAUTH/seqdata1.bin	BOT1 BOT2 KURB SORY	any	
+MEND	03	seqdata0.bin	M0W0	3110	M0W0/seqdata1.bin	BAG0 BAG_ AKIR KISY TETU TAIJ	any	Your foolishness knows no bounds, heh?
+MEND	03	seqdata1.bin	M0W0	1076		BAG_ AKIR KISY TETU TAIJ	any	You take one step backwards to parry the opponent's attack.
+MEND	03	seqdata2.bin	M0W0	1260		BAG_ AKIR KISY TETU TAIJ	any	I was correct in my judgement of you.
+MEND	03	seqdata3.bin	M0W0	440		AKIR KISY TETU TAIJ BAG_	any	Yes, please.
+MEND	03	seqdata4.bin	M0W0	1050		BAG_ AKIR KISY TETU TAIJ	any	Yes. That's the proper form.
+MEND	03	seqdata5.bin	M0W0	330	M0W0/seqdata6.bin	AKIR KISY TAIJ TETU	any	
+MEND	03	seqdata6.bin	M0W0	820	M0W0/seqdata8.bin	AKIR BAG_ KISY TETU TAIJ	any	Excellent. Well executed.
+MEND	03	seqdata7.bin	M0W0	560	M0W0/seqdata8.bin	AKIR KISY TETU TAIJ BAG_	any	It seems you've learned the attack.
+MEND	03	seqdata8.bin	M0W0	570		AKIR KISY TETU BAG_ TAIJ	any	No thank you. I think I can manage now.
+MEND	03	seqdata9.bin	M0W0	700		AKIR BAG_ KISY TETU TAIJ	any	Yes. I will practice on my own.
+MEND	03	seqdataA.bin	M0W0	1076		BAG_ AKIR KISY TETU TAIJ	any	You take one step backwards to parry the opponent's attack.
+MA00	03	seqdata2.bin	PK_9QTE	661	PK_9QTE/seqdata0.bin	FOKE TONY GORO AKIR YHAO	15:00	Goro! What happened?!
+MA00	03	seqdata0.bin	PK_9QTE	170		TONY SMTH AKIR	any	Hey, over here!
+MA00	03	seqdata0.bin	PK_CTS	1140		FORK AKIR SMTH TONY	any	It's them...
+MA00	03	seqdata0.bin	PK_CTS2	1500		AKIR SMTH	any	He...Help!
+MA00	03	seqdata1.bin	PK_CTS2	1500		AKIR TONY	any	He..., Help!
+MA00	03	seqdata0.bin	PK_TOU	1780		BOX_ FORK DOOR SHAT AKIR RBRT BOB_ PAUR	6:30	Hey...Boy...! You working hard, eh!?
+MFSY	03	SEQDATA1.BIN	GOROCOOP	2330		AKIR GORO	any	Yo Dude!
+MFSY	03	SEQDATA0.BIN	MGOR	1960		AKIR HINA GORO DOOR HAKO	any	Yo Bro!
+MFSY	03	SEQDATA1.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 AKIR YOHI TYMK TAKE MARK HTSI	any	
+MFSY	03	SEQDATA2.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 AKIR YOHI TYMK TAKE MARK HTSI	any	
+MFSY	03	SEQDATA3.BIN	HIRUAUTH	450		AKIR YOHI TYMK TAKE MARK HTSI	any	
+MFSY	03	SEQDATA4.BIN	HIRUAUTH	450		BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 YOHI TYMK TAKE MARK HTSI AKIR	any	
+MFSY	03	SEQDATA5.BIN	HIRUAUTH	450		AKIR YOHI TYMK TAKE MARK HTSI BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6	any	
+MFSY	03	SEQDATA6.BIN	HIRUAUTH	100	GOROKEKN/SEQDATA0.BIN	BTF1 BTS1 BTF2 BTS2 BTF3 BTS3 BTF4 BTS4 BTF5 BTS5 BTF6 BTS6 YOHI TYMK TAKE MARK HTSI AKIR	any	
+MFSY	03	SEQDATA1.BIN	NZMPHOTO	1220	NZMPHOTO/SEQDATA2.BIN	PHT1 PHT2 BLC0 BLC1 AKIR TJMA HRSK POLA	any	Ryo!
+MFSY	03	SEQDATA2.BIN	NZMPHOTO	1940		AKIR TJMA HRSK PHT2 POLA PHT1	any	Oh, this one.
+MFSY	03	SEQDATA0.BIN	GOROKEKN	1234		HINA AKIR GORO	any	Hey Bro!
+MFSY	03	SEQDATA2.BIN	GOROMA	2410		DOOR AKIR GORO	15:00	Yo Bro!
+MFSY	03	seqdata1.bin	RYUSATSU	1000		AKIR MARK	15:00	Hey, Ryo. I overheard some information.
+MFSY	03	seqdataD.bin	scene/03/MFSY	1535		AKIR KISY	any	Why teach me that move?
+MFSY	03	seqdata1.bin	TOMOGORI	713		AKIR TOM_	any	Tom.
+MFSY	03	seqdata0.bin	GBTM	932	NIGHT2/SEQDATA0.BIN	JET_ AKIR	17:00	My friend...Tom.
+MFSY	03	SEQDATA0.BIN	NIGHT2	447		AKIR	22:00	
+MFSY	03	seqdata0.bin	MARU	830	MARU/seqdata1.bin	AKIR TMRA DOOR	15:00	Excuse me.
+MFSY	03	seqdata1.bin	MARU	1934		FORK AKIR TMRA ETC2 ETC1 MARK	15:00	You uh...ever drive a forklift?
+MFSY	03	seqdata3.bin	MARU_LET	1400		AKIR TMRA	any	Got your pay.
+MFSY	03	seqdata2.bin	MARU_KUB	1720		DOOR AKIR TMRA	15:00	Young man, have a seat...
+MFSY	03	seqdata1.bin	RACE	1270		LINT LPOS BIK1 BIK2 SYZU AKIR LGT1 LGT2 BIKB BIKA REF1 REF2	any	I told you to stay outta here, Old man!
+MFSY	03	seqdata1.bin	MIZUMARK	1120		BENB AKIR MRSK MARK OKYS	any	Hey? My lunch!?
+MFSY	03	seqdata2.bin	MIZUMARK	1050		AKIR OKYS MRSK MARK	any	I'll remember this!
+MFSY	03	seqdata2.bin	BOKOMARK	520		AKIR DEB1 DEB2 MARK MRSK OKYS BTC_	any	Cut it out!
+MFSY	03	seqdata3.bin	BOKOMARK	700	BOKOMARK/seqdata4.bin	AKIR MARK MRSK OKYS	any	Umm...We won't forget this!
+MFSY	03	seqdata4.bin	BOKOMARK	1961		AKIR MARK	any	So, looking for your brother?
+MFSY	03	seqdata0.bin	M0W1	1099		AKIR RADI TOM_ BTL1	any	Hey, Ryo.
+MFSY	03	seqdata1.bin	M0W1	432	M0W1/seqdataB.bin	AKIR TOM_ RADI BTL1	any	No thanks, but I appreciate the offer.
+MFSY	03	seqdata2.bin	M0W1	589	M0W1/seqdata4.bin	TOM_ AKIR BTL1 RADI	any	Uh, yeah. Teach me OK?
+MFSY	03	seqdata3.bin	M0W1	589		TOM_ AKIR BTL1 RADI	any	Yeah, teach me.
+MFSY	03	seqdata4.bin	M0W1	553		RADI AKIR BTL1 TOM_	any	Step forward, step again.
+MFSY	03	seqdata5.bin	M0W1	961		RADI AKIR BTL2 TOM_ BTL1	any	Unbelievable, man!
+MFSY	03	seqdata6.bin	M0W1	961		AKIR BTL2 TOM_ RADI BTL1	any	OK! Very good!
+MFSY	03	seqdata7.bin	M0W1	416		AKIR BTL2 TOM_ RADI	any	Two steps forward, then. first kick...
+MFSY	03	seqdata8.bin	M0W1	742		RADI AKIR TOM_	any	No, that's OK.
+MFSY	03	seqdata9.bin	M0W1	432	M0W1/seqdataB.bin	TOM_ AKIR RADI	any	Sorry. I can't practice anymore.
+MFSY	03	seqdataA.bin	M0W1	3134		AKIR TOM_ RADI	any	No, that's OK.
+MFSY	03	seqdataB.bin	M0W1	2849	GBTM/seqdata0.bin	AKIR TOM_ RADI	any	What's wrong?
+MFSY	03	seqdata0.bin	M8W0	1895		AKIR KISY	any	Gui Zhang!
+MFSY	03	seqdata1.bin	M8W0	640		AKIR KISY	any	Yes.
+MFSY	03	seqdata2.bin	M8W0	456		AKIR KISY	any	One step back, shift your weight...
+MFSY	03	seqdata3.bin	M8W0	794		AKIR KISY	any	Well, if you're so eager to teach me, OK.
+MFSY	03	seqdata4.bin	M8W0	400	M8W0/seqdata7.bin	AKIR KISY	any	Hmn, that's fine.
+MFSY	03	seqdata5.bin	M8W0	970	M8W0/seqdata7.bin	AKIR KISY	any	Hmm, pretty good.
+MFSY	03	seqdata6.bin	M8W0	930	M8W0/seqdata7.bin	AKIR KISY	any	You've finally got it.
+MFSY	03	seqdata7.bin	M8W0	390		AKIR KISY	any	No, that's enough.
+MFSY	03	seqdata8.bin	M8W0	490		AKIR KISY	any	No, that's enough.
+MFSY	03	seqdata9.bin	M8W0	600		AKIR KISY	any	Yeah, I can't go on.
+MFSY	03	seqdata0.bin	M0W4	3308	M0W4/seqdata2.bin	SYZU AKIR	any	Been waitin' for ya'.
+MFSY	03	seqdata1.bin	M0W4	650	M0W4/seqdata8.bin	SYZU AKIR	any	Yes, please teach me.
+MFSY	03	seqdata8.bin	M0W4	920		SYZU AKIR	any	Whilst ya' step forward...
+MFSY	03	seqdata2.bin	M0W4	1300		SYZU AKIR	any	No, thanks, I'll pass.
+MFSY	03	seqdata3.bin	M0W4	690	M0W4/seqdata5.bin	SYZU AKIR	any	Hmmm...look at that.
+MFSY	03	seqdata4.bin	M0W4	330		SYZU AKIR	any	No, I think I'm all right.
+MFSY	03	seqdata5.bin	M0W4	420	M0W4/seqdata7.bin	SYZU AKIR	any	No, I think I'm all right.
+MFSY	03	seqdata6.bin	M0W4	580	M0W4/seqdata7.bin	SYZU AKIR	any	Sorry.
+MFSY	03	seqdata7.bin	M0W4	2507		AKIR SYZU	any	Perhaps we'll meet again.
+MFSY	03	seqdata0.bin	BAT_MBQC	1560		AKIR BTK_ BTH_ CHRL BTA_	any	How are the Mad Angels and Chi You Men connected?
+M3FB	03	seqdata1.bin	M3FB	1590	M3FB/seqdata2.bin	FORK BAKO DOR1 DOR3 DOR2 AKIR HARY JONZ	any	Hey look! It's schoolboy!
+M3FB	03	seqdata2.bin	M3FB	1076		SHUT AKIR FORK BAKO DOOR DICK RBRT JONZ HARY BOB_	any	Hey! Cut it out!
+TERY	03	seqdata2.bin	BIKE	99	BIKE/seqdata3.bin	AKIR SUJI HIKA BIKE	any	
+TERY	03	seqdata3.bin	BIKE	133	BIKE/seqdata4.bin	AKIR BIKE SUJI HIKA	any	
+TERY	03	seqdata4.bin	BIKE	98	BIKE/seqdata5.bin	AKIR SUJI HIKA BIKE	any	
+TERY	03	seqdata5.bin	BIKE	159	BIKE/seqdata6.bin	AKIR BIKE SUJI HIKA	any	
+TERY	03	seqdata6.bin	BIKE	172	BIKE/seqdata7.bin	AKIR SUJI HIKA BIKE	any	
+TERY	03	seqdata7.bin	BIKE	90	BIKE/seqdata8.bin	AKIR SUJI HIKA BIKE	any	
+TERY	03	seqdata8.bin	BIKE	127	BIKE/seqdata9.bin	AKIR SUJI HIKA BIKE	any	
+TERY	03	seqdata9.bin	BIKE	38	BIKE/seqdataA.bin	AKIR BIKE SUJI HIKA	any	
+TERY	03	seqdataA.bin	BIKE	255	BIKE/seqdataB.bin	AKIR BIKE SUJI HIKA	any	
+TERY	03	seqdataB.bin	BIKE	240		AKIR SUJI HIKA BIKE HTNK TDSI	any	
+TERY	03	seqdataC	TER2	1985	TER2/seqdataD	MRSK AKIR STSI HRSK PEDR TERY	any	I gotcha now!
+TERY	03	seqdataD	TER2	3870	TER2/seqdataE	MRSK AKIR STSI HRSK PEDR TERY	any	You're the one trying to get information about the Long Zha?
+TERY	03	seqdataE	TER2	180		CHAI AKIR HRSK	any	
+MC5Q	03	seqdata1.bin	scene/03/MEND/CHAIAUTH	158		AKIR CHAI	any	
+MB9Q	03	seqdata1.bin	MPK00	880		TONY AKIR JONZ SMTH RBRT	any	You're gonna pay for beating up Goro!
+MBQC	03	seqdata0.bin	scene/03/MBQC	1560		BIKE BIKT TUTU AKIR BTK_ BTH_ CHRL BTA_ YUKT TUTT YUJI	any	How are the Mad Angels and Chi You Men connected?
+MS08	03	SEQDATA5.BIN	MS08	4120		HAK0 AKIR KISY TAIJ	any	Hazuki!
+JOMO	03	14		2420		INE_ TEL_ AKIR	any	Were you just with Nozomi-san?
+JOMO	03	38		1060		dor0 AKIR FUKU	any	,
+JOMO	03	39		280		dor4 FUKU	any	
+JOMO	03	41		1150		AKIR FUKU dor0	any	You're home. I was worried...
+JOMO	03	42		420		TOKE AKID	16:00	Morning... My new job starts today.
+JOMO	03	43		373		TOKE AKID	16:00	Woah, gotta get going...
+JOMO	03	46		2265		TEL_ INE_ AKIR	any	Were you just with Nozomi-san?
+JOMO	03	47		119		TOKE AKID	any	
+JOMO	03	seqdata0.bin	KKYA	1100		HOMR	any	
+JOMO	03	seqdata3.bin	KKYD	1260		SEIZ SINF	any	
+JOMO	03	seqdata4.bin	KKYE	1000		HAWK MOON SINF	any	
+JOMO	03	seqdata5.bin	KKYF	240		RYMR SORY	any	
+JD00	03	seqdata1.bin	BIKE	1640		HIKA BIKE HELM TAIL AKIR ITOH SUJI	any	Yes. Who is it?
+MSBS	03	0		1150	1	KATA SAYA IWAO AKIR	10:00	
+MSBS	03	1		325		BUS_ AKI2 BUSS	10:00	
+YDMA	03	0		2328	1	ABAG AKIR FUKU INE_	any	Ryo-san!
+YDMA	03	1		831		AKIR	any	
+JU00	03	seqdata0.bin	CATA3	1157	CATA3/seqdata1.bin	AKIR MEGM CATM	any	Oh! Hi, Ryo.
+JU00	03	seqdata1.bin	CATA3	870		DRUG HRSK CATM AKIR MEGM	any	Nozomi.
+NBIK	03	0		933	1	AKIR SUJI HIKA HRSK BIKE	any	Thanks, for saving me.
+NBIK	03	1		385	2	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	2		133	3	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	3		252	4	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	4		599	5	YELL GREE PINK MOON BIKE SUJI HIKA AKIR HRSK BLUE	any	
+NBIK	03	5		135	6	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	6		110	7	MOON BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	7		115	8	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	8		29	9	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	9		70	10	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	10		151	11	BLUE GREE PINK BIKE SUJI HIKA AKIR HRSK YELL	any	
+NBIK	03	11		230	12	BLUE GREE CAR4 CAR7 BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	12		40	13	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	13		34	14	BIKE SUJI HIKA AKIR HRSK GREE	any	
+NBIK	03	14		21	15	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	15		61	16	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	16		48	17	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	17		42	18	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	18		98	19	BIKE SUJI HIKA AKIR HRSK	any	
+NBIK	03	19		131	20	HRSK BIKE SUJI HIKA AKIR	any	
+NBIK	03	20		190	21	BIKE SUJI HIKA AKIR HRSK BLUE GREE PINK YELL	any	
+NBIK	03	21		464	22	HIKA MOON BIKE AKIR HRSK SUJI	any	
+NBIK	03	22		390		BIKE SUJI HIKA AKIR HRSK	any	

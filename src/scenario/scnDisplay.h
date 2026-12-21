@@ -104,6 +104,8 @@ typedef struct {
     bool        mapFollowed;                // The state of the map is followed:
     SCNMap_State map;                       // At the end of the thread of the entry point (its first path that ends),
                                             // else at its first frame
+    SCNMap_State loadedMap;                 // The same, with the packages that the thread goes on loading after its
+                                            // first frame while it covers the screen
     int8_t      modelSlots[SCNMAP_PACKAGES][SCNMAP_SLOTS]; // Slot of each model of each package of the setup the first
                                             // time its package is loaded, -1 if never
     int8_t      firstScroll;                // The first scroll that the program shows (SCNMAP_SCROLL_*: a number or the
@@ -120,9 +122,32 @@ typedef struct {
 // The path given to a character, NULL if none
 const SCNDisplay_Walk* SCNDisplay_FindWalk(const SCNDisplay* display, uint32_t character);
 
-// Answers a call to GetDate (0x059) or to the events of the day of Weather (0x176, operation 12) at a time. Returns false
-// if the call isn't one of them or its arguments aren't known
-bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, const VM_Call* call, VM_Answer* answer);
+// The clock of the game on a path, in the memory of the game of the emulation (VM_GAME_BASE): the hour and the minute that
+// the program sets with SetDate (0x058, e.g. 22:00 in scene/03/mfsy before the cutscenes of NIGHT2), or that the path
+// starts with (SCNDisplay_SetClock), and whether the path has asked for the date (GetDate)
+#define SCNDISPLAY_CLOCK_OFFSET 0xFF0
+#define SCNDISPLAY_CLOCK_SIZE   4
+
+// Sets the clock of the path (minutes since midnight)
+void SCNDisplay_SetClock(VM_Memory* memory, int minutes);
+// The clock of the path of a snapshot (minutes since midnight), -1 if the path hasn't set it. asked: it has asked for
+// the date. Can be NULL
+int SCNDisplay_SnapshotClock(const VM_Snapshot* snapshot, bool* asked);
+// Answers a call to GetDate (0x059) or to the events of the day of Weather (0x176, operation 12) at a time (NULL if not
+// known: then only the hour of the clock of the path is known), and keeps the hour that SetDate (0x058) sets in the
+// clock of the path. Returns false if the call isn't answered (SetDate isn't), or its arguments aren't known
+bool SCNDisplay_AnswerTime(const SCNDisplay_Time* time, VM_Memory* memory, const VM_Call* call, VM_Answer* answer);
+
+// A change of map of a program (MapChange, 0x030) and the clock of its path then
+typedef struct {
+    uint32_t    map;        // ID, e.g. 'MFBT'
+    int         minutes;    // Since midnight, -1 if the path hasn't set the clock
+} SCNDisplay_MapChange;
+
+// The changes of map of a program, as the emulation from its entry point finds them, each map and clock once (e.g.
+// scene/03/mfsy sets 22:00 before it goes to MFBT, whose cutscenes play at night). Returns false on memory error.
+// *changes freed with free
+bool SCNDisplay_MapChanges(const BC_Program* program, SCNDisplay_MapChange** changes, uint32_t* count);
 
 // Runs the program at a time. map: what the map loads at its start, NULL not to follow the state of the map. Returns
 // false on memory error

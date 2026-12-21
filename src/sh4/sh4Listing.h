@@ -56,6 +56,8 @@ void SH4_DescribeValue(const SH4_Program* program, const SH4_Value* value, char*
 // Whole null-terminated string that starts at an offset of the data, NULL if there is none (the previous byte isn't null
 // or the text isn't printable)
 const char* SH4_DataString(const SH4_Program* program, uint32_t offset);
+// Whether there is an empty string at an offset of the data
+bool SH4_IsEmptyString(const SH4_Program* program, uint32_t offset);
 // Writes the listing of all the functions
 void SH4_WriteListing(const SH4_Program* program, FILE* file);
 

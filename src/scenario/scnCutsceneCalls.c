@@ -222,6 +222,11 @@ static void CharacterCall(Context* c, VM_Memory* memory, const VM_Call* call, bo
 
 bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* path) {
     const Context* c = context;
+    if (c->otherCalls != NULL && path[0] == PATH_NOT_LOADED) {
+        const SH4_Call* own = BC_CallAt(c->program, call->address);
+        if (own != NULL && c->otherCalls[own - c->program->calls])
+            return false;
+    }
     return call->id == SCNGAME_CUTSCENE && VM_Known(call, 0) && call->values[0] == c->slot && path[0] != PATH_OTHER &&
         (!c->waitFirst || path[1] != 0) && (c->loadFirst ? path[0] == PATH_FILE || (c->replaced && path[0] == PATH_REPLACED) :
         path[0] != PATH_REPLACED);
@@ -280,6 +285,8 @@ void CutsceneCalls_Initialize(void* context, VM_Memory* memory) {
         VM_WriteMemory(memory, VM_VARIABLES_BASE + offset, count, zeros, count == 32 ? 0xFFFFFFFFu : (1u << count) - 1);
     }
     NotSkipped(c->program, memory);
+    if (c->scene != NULL && c->scene->hasArrivalHour)
+        SCNDisplay_SetClock(memory, c->scene->arrivalHour);
     if (c->scene == NULL || !c->scene->ryo)
         return;
     for (uint32_t i = 0; i < c->program->callCount; i++) {
@@ -314,7 +321,7 @@ void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory) {
 // The state of the map (scnMap.h): changed by the calls on the path and during the cutscene, whose calls are kept. The
 // date of the game, for the variants of the map that the program loads by it
 static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
-    if (c->scene != NULL && c->scene->time != NULL && SCNDisplay_AnswerTime(c->scene->time, call, answer))
+    if (SCNDisplay_AnswerTime(c->scene != NULL ? c->scene->time : NULL, memory, call, answer))
         return;
     if (c->map == NULL)
         return;
@@ -368,6 +375,9 @@ static bool SameName(const char* a, const char* b) {
 }
 
 bool CutsceneCalls_IsFile(const char* loaded, const char* loadedFolder, const char* file, const char* folder) {
+    // A package without file: its AUTH file number slot, so the one of that package in the slot
+    if (loadedFolder != NULL && loadedFolder[0] == '\0')
+        return folder != NULL && SameName(loaded, folder);
     if (!SameName(loaded, file) || folder == NULL || loadedFolder == NULL)
         return SameName(loaded, file);
     char name[64], expected[64];
@@ -1247,7 +1257,7 @@ static bool PlaysNext(Context* c, const VM_Call* call) {
         c->left = true;
     if (c->cutscene->next < 0 && !c->left) {
         c->cutscene->next = (int32_t)slot;
-        c->cutscene->nextFile = file;
+        c->cutscene->nextFile = file != NULL ? file : CutsceneCarry_PackageFile(c, slot);
     }
     return true;
 }
