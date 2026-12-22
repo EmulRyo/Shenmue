@@ -264,8 +264,9 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         // A package that the program loads, which the map hides at the date: drawn if the program of the cutscene has
         // loaded it, unless a character with its ID is drawn before it
         if (leftToCutscene && !CutsceneLoads(scene, changes, i))
-            fade = 1.0f;        if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
-            fade = changes->characterFade(character->info.id);
+            fade = 1.0f;
+        if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
+            fade = changes->characterFade(&character->info);
         if (fade < 1.0f) {
             scene->visibleInstances[count] = scene->instances[instance];
             WalkInstance(character, frame, &scene->visibleInstances[count]);

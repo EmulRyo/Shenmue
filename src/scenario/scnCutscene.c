@@ -415,6 +415,44 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     return true;
 }
 
+// The program shows (1) or hides (2) the character in a call with its ID
+static bool DisplaysById(const BC_Program* program, uint32_t character, uint32_t value) {
+    for (uint32_t i = 0; i < program->callCount; i++) {
+        const SH4_Call* call = &program->calls[i];
+        if (call->kind == SH4_CALL_GAME && call->id == SCNGAME_CHARACTER_DISPLAY && call->argumentCount >= 2 &&
+            call->arguments[0].kind == SH4_VALUE_CONSTANT && call->arguments[0].value == character &&
+            call->arguments[1].kind == SH4_VALUE_CONSTANT && call->arguments[1].value == value)
+            return true;
+    }
+    return false;
+}
+
+static bool IsInData(const BC_Program* program, uint32_t character) {
+    const SCN_Header* header = &program->scn->header;
+    for (uint32_t offset = header->dataStart; offset + 4 <= header->end; offset++) {
+        if (memcmp(program->scn->data + offset, &character, 4) == 0)
+            return true;
+    }
+    return false;
+}
+
+bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene) {
+    cutscene->propCount = 0;
+    for (uint32_t i = 0; i < program->callCount; i++) {
+        const SH4_Call* call = &program->calls[i];
+        if (call->kind != SH4_CALL_GAME || call->id != SCNGAME_CHARACTER_DISPLAY || call->argumentCount < 2 ||
+            call->arguments[0].kind != SH4_VALUE_CONSTANT || call->arguments[1].kind != SH4_VALUE_CONSTANT ||
+            call->arguments[1].value != 1)
+            continue;
+        uint32_t character = call->arguments[0].value;
+        if (SCNCutscene_IsProp(cutscene, character) || !DisplaysById(program, character, 2) || IsInData(program, character))
+            continue;
+        if (!GROWARRAY_PUSH(cutscene->props, cutscene->propCount, 16, character))
+            return false;
+    }
+    return true;
+}
+
 void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->nodes);
     free(cutscene->sounds);
@@ -440,6 +478,7 @@ void SCNCutscene_Free(SCNCutscene* cutscene) {
     free(cutscene->images);
     free(cutscene->sources);
     free(cutscene->screens);
+    free(cutscene->props);
     free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));
 }

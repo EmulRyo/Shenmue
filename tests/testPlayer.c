@@ -2224,6 +2224,42 @@ static void CheckImages(const TestContext* context) {
     }
 }
 
+// The two quilts of the bed of Ryo in scene/01/jomo, both hidden by their script (Flags without DISP): FUT2, of the made
+// bed, is in the lists of the rooms of the program, and FUT1 is a prop of the scene where he wakes up, not drawn in the
+// cutscenes that don't show it, e.g. 16 (Ryo lies dressed on the bed, and the program puts FUT2 under the ground)
+static void CheckProps(const TestContext* context) {
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/jomo/mapinfo.bin", context->content);
+    AUTH_Sequence sequence;
+    CutscenePlayer player;
+    bool ran;
+    if (!CutscenePlayer_LoadMapCutscene(path, 16, &sequence) ||
+        !CutscenePlayer_Open(&player, &sequence, path, 16, NULL, NULL, NULL, NULL, &ran)) {
+        CHECK(false, "jomo: cutscene 16 opened");
+        return;
+    }
+    // The furniture of the list of the room (the clock TOKE) stays
+    static const struct {
+        const char* id;
+        bool        hidden;
+    } characters[] = { { "FUT1", true }, { "FUT2", false }, { "TOKE", false } };
+    for (uint32_t i = 0; i < sizeof(characters) / sizeof(characters[0]); i++) {
+        CHRT_Character character = { .flags = true };
+        snprintf(character.id, sizeof(character.id), "%s", characters[i].id);
+        CHECK(CutscenePose_MapCharacterHidden(&player, &character) == characters[i].hidden, "jomo cutscene 16: %s %s",
+            characters[i].id, characters[i].hidden ? "hidden" : "not hidden");
+        character.display = true;
+        CHECK(!CutscenePose_MapCharacterHidden(&player, &character), "jomo cutscene 16: %s drawn if its script shows it",
+            characters[i].id);
+    }
+    float position[3] = { 0 }, angle[3] = { 0 };
+    uint32_t quilt;
+    memcpy(&quilt, "FUT2", 4);
+    CHECK(SCNCutscene_PlaceAt(&player.program, quilt, 0, position, angle) && position[1] == -10.0f,
+        "jomo cutscene 16: FUT2 at y %g, expected -10", position[1]);
+    CutscenePlayer_Close(&player);
+}
+
 static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
     float values[3] = { 0 };
     *found = false;
@@ -2610,6 +2646,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckMirroredPart(context);
     CheckWalkingDog(context);
     CheckImages(context);
+    CheckProps(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

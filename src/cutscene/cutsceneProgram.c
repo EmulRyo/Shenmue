@@ -407,6 +407,7 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         scene.folder = file != NULL ? file->folder : NULL;
         ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene,
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
+        ok = ok && (!player->program.found || SCNCutscene_ReadProps(&bytecode.program, &player->program));
         SCNCutscene_FreeChain(scene.chain);
         free(loadFrames);
         free(frames);

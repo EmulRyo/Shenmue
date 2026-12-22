@@ -457,18 +457,19 @@ static float ProgramFade(uint32_t idValue) {
 
 // The characters of the map that are in the cutscene aren't drawn with the map: the cutscene places them; nor those that
 // the program of the map has placed at the current frame, drawn by the cutscene, nor those that it hides or puts to
-// sleep (e.g. the machine VM_0 of scene/01/d000, replaced by JIHN for the cutscene 22 of its vending machine). The
+// sleep (e.g. the machine VM_0 of scene/01/d000, replaced by JIHN for the cutscene 22 of its vending machine), nor the
+// props of other scenes (e.g. the quilt FUT1 of scene/01/jomo, over Ryo on his bed in the cutscene 16). The
 // others are drawn with the opacity that the program gives them (e.g. the picture GAKU and the doors DOOR and DOR2 of
 // scene/02/toki, which fade out from the frame 1800 to 1900 of the cutscene of seqdata0.bin)
-static float MapCharacterFade(const char* id) {
+static float MapCharacterFade(const CHRT_Character* character) {
+    const char* id = character->id;
     for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
         if (strcmp(g_auth.player.sequence.characters[i].id, id) == 0)
             return 1.0f;
     }
     uint32_t idValue = 0;
     memcpy(&idValue, id, strlen(id) < 4 ? strlen(id) : 4);
-    bool shown = true;
-    if (SCNCutscene_ShownAt(&g_auth.player.program, idValue, CutscenePlayer_Frame(&g_auth.player), &shown) && !shown)
+    if (CutscenePose_MapCharacterHidden(&g_auth.player, character))
         return 1.0f;
     for (uint32_t i = 0; i < g_auth.player.placedCount; i++) {
         if (strcmp(g_auth.player.placed[i].id, id) == 0 && g_auth.player.placed[i].model >= 0 && CutscenePose_PlacedDrawn(&g_auth.player, &g_auth.player.placed[i], CutscenePlayer_Frame(&g_auth.player)))

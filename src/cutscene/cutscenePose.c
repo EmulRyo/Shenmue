@@ -504,6 +504,14 @@ static bool PlacedAt(CutscenePlayer* player, const CutscenePlayer_Placed* placed
     return SCNCutscene_PlaceAt(&player->program, placed->idValue, frame, position, angle);
 }
 
+bool CutscenePose_MapCharacterHidden(const CutscenePlayer* player, const CHRT_Character* character) {
+    uint32_t idValue = 0;
+    memcpy(&idValue, character->id, strlen(character->id) < 4 ? strlen(character->id) : 4);
+    bool shown = !character->flags || character->display || !SCNCutscene_IsProp(&player->program, idValue);
+    SCNCutscene_ShownAt(&player->program, idValue, CutscenePlayer_Frame(player), &shown);
+    return !shown;
+}
+
 // Placed or attached by the program up to a frame, or a character whose nodes it moves (from the frame 0)
 bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame) {
     float position[3], angle[3];

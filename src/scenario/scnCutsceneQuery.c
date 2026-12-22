@@ -128,6 +128,14 @@ const SCNCutscene_Package* SCNCutscene_PackageOf(const SCNCutscene* cutscene, ui
     return NULL;
 }
 
+bool SCNCutscene_IsProp(const SCNCutscene* cutscene, uint32_t character) {
+    for (uint32_t i = 0; i < cutscene->propCount; i++) {
+        if (cutscene->props[i] == character)
+            return true;
+    }
+    return false;
+}
+
 bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t character) {
     for (uint32_t i = 0; i < cutscene->displayCount; i++) {
         if (cutscene->displays[i].character == character)

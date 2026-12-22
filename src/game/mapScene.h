@@ -252,7 +252,7 @@ bool MapSceneDate_Fog(MapScene* scene, MAPINFO_Fog* fog);
 // What another view changes of the map it draws (the program of the map during a cutscene). Each function can be NULL
 typedef struct {
     // Fade of a character (MT5Render_Instance.fade): 0 drawn as the map draws it, 1 not drawn
-    float   (*characterFade)(const char* id);
+    float   (*characterFade)(const CHRT_Character* character);
     // The MAP model of a slot (MapModelDisplay): changes shown, whether the map shows it at its date, and sets its fade
     void    (*mapModel)(int slot, bool* shown, float* fade);
     // Its place (MapModelPosition): changes whether it is moved, its translation and its angle around Y in radians, as

@@ -390,6 +390,9 @@ const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index); //
 Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index);
 Vector3 CutscenePose_CurvePosition(CutscenePlayer* player, uint32_t index, uint32_t frame); // Of its curves at a frame
 float CutscenePose_CharacterHeight(CutscenePlayer* player, uint32_t index);
+// The program hides a character of the map at the current frame: by its calls, or a prop of another scene that its script
+// hides and that the program hasn't shown (SCNCutscene_ReadProps)
+bool CutscenePose_MapCharacterHidden(const CutscenePlayer* player, const CHRT_Character* character);
 bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame);
 bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform);
 void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed* placed);

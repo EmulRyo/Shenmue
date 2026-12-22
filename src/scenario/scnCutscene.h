@@ -569,6 +569,8 @@ typedef struct {
     SCNCutscene_Source* sources;    // In the order of the calls (those before the cutscene at the frame 0)
     uint32_t            screenCount;
     SCNCutscene_Screen* screens;    // In the order of the calls
+    uint32_t            propCount;  // SCNCutscene_ReadProps
+    uint32_t*           props;      // Character IDs
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
     int                 hour;       // The clock of the game at the call (minutes since midnight): the hour that the path
@@ -653,6 +655,13 @@ typedef struct {
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene);
 void SCNCutscene_Free(SCNCutscene* cutscene);
+// Finds the props of the scenes of the map (SCNCutscene.props): the characters that the program both shows and hides one
+// by one, by their ID in the call (CharacterDisplay), and whose ID isn't in its data. A character whose CHRT script
+// has Flags without DISP is hidden until the program shows it: the furniture is shown by the lists of IDs of each room
+// in the data, when Ryo is in it, but a prop only by the scenes that use it (e.g. in scene/01/jomo the quilt FUT1, where
+// Ryo wakes up, and not FUT2, the one of the made bed). Returns false on memory error
+bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene);
+bool SCNCutscene_IsProp(const SCNCutscene* cutscene, uint32_t character);
 // A chain of the cutscenes of a program: frames[slot] the frames of the AUTH file of each slot of the table (0 if not
 // known: the cutscene isn't carried), files[slot] its load (SD_SEQUENCE) if the program loads it there, NULL if the map has
 // it (its SCEX chunk); files can be NULL. A cutscene played after the path loads another file in its slot isn't carried (e.g.
