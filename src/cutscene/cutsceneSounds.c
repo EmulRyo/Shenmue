@@ -27,7 +27,9 @@
 #define CUTSCENESOUNDS_SEQUENCE_EVENTS 16   // Events read of an effect sequence
 #define CUTSCENESOUNDS_TAIL         0.498f  // Seconds that the length of a sound command adds to its sample
 #define CUTSCENESOUNDS_TAIL_ERROR   0.02f
-#define CUTSCENESOUNDS_JUMP         0.25f   // Seconds: a bigger step of the time is a jump
+// Seconds: a bigger step of the time is a jump. More than the longest frame (Scene3D_FrameTime) from the time before the
+// start, or a slow first frame would skip the sounds of the start
+#define CUTSCENESOUNDS_JUMP         0.3f
 
 // A voice clip or an effect, played by one or more commands
 typedef struct {

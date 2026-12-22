@@ -384,6 +384,8 @@ static bool Show(const char* package, const char* soundMapinfo, CutsceneSounds_L
     g_auth.playing = true;
     // Played on from the previous cutscene: the music goes on
     g_auth.jumped = sounds == NULL || !carry;
+    // The time of the loading, which is in that of one of the next two frames, isn't played: it would skip the start
+    g_auth.heldFrames = g_auth.jumped ? 2 : 0;
     return true;
 }
 
@@ -620,6 +622,9 @@ static void Seek(float time) {
     g_auth.player.time = Clamp(time, 0.0f, Duration());
     g_auth.after = 0.0f;
     g_auth.jumped = true;
+    // The sounds at the new time are played from it, so it is drawn before it advances
+    if (g_auth.heldFrames < 1)
+        g_auth.heldFrames = 1;
 }
 
 static void SeekFrame(uint32_t frame) {
@@ -927,7 +932,9 @@ static void UpdateInput(Rectangle scene) {
     if (!g_options.cutsceneCamera)
         FreeCamera_Update(&g_auth.camera, scene, 0.1f);
 
-    if (g_auth.playing && !g_auth.seeking) {
+    if (g_auth.heldFrames > 0)
+        g_auth.heldFrames--;
+    else if (g_auth.playing && !g_auth.seeking) {
         if (g_auth.player.time >= Duration())
             g_auth.after += Scene3D_FrameTime();
         else

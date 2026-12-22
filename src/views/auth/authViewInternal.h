@@ -64,6 +64,7 @@ typedef struct {
     bool            playing;
     bool            seeking;    // Dragging on the timeline
     bool            jumped;     // The time was changed by a seek, not by playing
+    int             heldFrames; // Frames drawn before the time advances, after a seek or the opening
     Vector3         center;     // Of the scene
     float           radius;
     FreeCamera     camera;     // Free camera
