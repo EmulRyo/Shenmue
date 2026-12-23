@@ -201,5 +201,10 @@ bool VM_IsDataString(const BC_Program* program, uint32_t value, const char* name
 static inline bool VM_Known(const VM_Call* call, uint32_t argument) {
     return argument < call->count && (call->known & (1u << argument));
 }
+// count arguments of the call from first are known
+static inline bool VM_KnownAll(const VM_Call* call, uint32_t first, uint32_t count) {
+    uint32_t mask = ((1u << count) - 1) << first;
+    return first + count <= call->count && (call->known & mask) == mask;
+}
 
 #endif

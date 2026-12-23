@@ -111,6 +111,10 @@ set(SRC_CORE
     src/scenario/scnGoal.h
     src/scenario/scnMap.c
     src/scenario/scnMap.h
+    src/scenario/scnMapEffects.c
+    src/scenario/scnMapInternal.h
+    src/scenario/scnMapSetup.c
+    src/scenario/scnMapWeather.c
     src/scenario/scnPair.c
     src/scenario/scnPair.h
     src/scenario/scnSky.c
