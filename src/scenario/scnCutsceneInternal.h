@@ -122,7 +122,7 @@ typedef struct {
 #define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
 #define CARRY_ATTACHES  8
 #define CARRY_PARTS     4
-#define CARRY_IMAGES    16
+#define CARRY_IMAGES    32      // The 16 lamps of jomo, 10 doors and Ryo
 #define CARRY_SCALES    8
 #define CARRY_CLOTHS    8
 #define CARRY_CLOTH_FLAGS 32
@@ -158,6 +158,8 @@ typedef struct {
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
     int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
     uint32_t    itemList;               // Address of the names of the models of ItemModel, 0 if not known
+    uint32_t    door;                   // Record of the door whose placement the program has asked for, plus 1, until it
+                                        // gives its model to a character, 0 if none
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
     int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
@@ -220,6 +222,11 @@ void CutsceneCalls_FindLoaders(Context* c);
 bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* path);
 void CutsceneCalls_Initialize(void* context, VM_Memory* memory);
 void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory, VM_Answer* answer);
+void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory);
+// CharacterImage with the model of a door (the image isn't known), and the scale of the door: its character is 0 if it
+// is 1. False if the program hasn't asked for a door before
+bool CutsceneCalls_ReadDoorImage(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
+    SCNCutscene_Image* image, SCNCutscene_Scale* scale);
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer);
 
@@ -227,6 +234,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry);
 // The list of names of ItemModel after a call to it, which can set it
 uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory);
+// Carry.door: sets it, and returns it leaving 0
+void CutsceneCarry_SetDoor(VM_Memory* memory, uint32_t door);
+uint32_t CutsceneCarry_TakeDoor(VM_Memory* memory);
 // A call of the path (without time) that changes what is carried to the cutscene. Returns the frames that pass during
 // it (a cutscene played before, run by the chain)
 uint32_t CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);

@@ -2224,6 +2224,64 @@ static void CheckImages(const TestContext* context) {
     }
 }
 
+// The doors that move in the cutscenes of the house (jomo): characters that the program creates (dor0 to dor9), with the
+// model of the door of a record of the door table, at its place in the table. The program doesn't play the cutscenes 38
+// and 39 of scene/03/jomo: their doors are told by their place
+static void CheckDoors(const TestContext* context) {
+    static const struct {
+        const char* map;
+        int         cutscene;
+        const char* character;
+        uint32_t    record;
+        const char* model;
+    } doors[] = { { "scene/01/jomo", 35, "dor0", 11, "DR01_015" }, { "scene/02/jomo", 40, "dor0", 11, "DR01_015" },
+        { "scene/03/jomo", 41, "dor0", 11, "DR01_015" }, { "scene/03/jomo", 38, "dor0", 11, "DR01_015" },
+        { "scene/03/jomo", 39, "dor4", 2, "DR15_026" } };
+    for (uint32_t d = 0; d < sizeof(doors) / sizeof(doors[0]); d++) {
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/%s/mapinfo.bin", context->content, doors[d].map);
+        AUTH_Sequence sequence;
+        CutscenePlayer player;
+        MAPINFO_File mapinfo;
+        bool ran;
+        if (!CutscenePlayer_LoadMapCutscene(path, doors[d].cutscene, &sequence) ||
+            !CutscenePlayer_Open(&player, &sequence, path, doors[d].cutscene, NULL, NULL, NULL, NULL, &ran)) {
+            CHECK(false, "%s: cutscene %d opened", doors[d].map, doors[d].cutscene);
+            continue;
+        }
+        uint32_t c = 0;
+        while (c < player.sequence.characterCount && strcmp(player.sequence.characters[c].id, doors[d].character) != 0)
+            c++;
+        const SCNCutscene_Image* image = c < player.sequence.characterCount ?
+            SCNCutscene_ImageAt(&player.program, player.sequence.characters[c].idValue, 0) : NULL;
+        CHECK(image != NULL && image->door, "%s cutscene %d: %s is a door", doors[d].map, doors[d].cutscene, doors[d].character);
+        if (image != NULL && image->door) {
+            CHECK(image->record == doors[d].record && strcmp(image->name, doors[d].model) == 0,
+                "%s cutscene %d: %s is %s of the record %u, expected %s of %u", doors[d].map, doors[d].cutscene,
+                doors[d].character, image->name, image->record, doors[d].model, doors[d].record);
+            CHECK(player.characterModels[c].model >= 0, "%s cutscene %d: model %s of %s loaded", doors[d].map, doors[d].cutscene,
+                image->name, doors[d].character);
+            bool loaded = MAPINFO_Load(path, &mapinfo);
+            for (uint32_t i = 0; loaded && i < mapinfo.doorCount; i++) {
+                const MAPINFO_Door* door = &mapinfo.doors[i];
+                if (door->record != (int32_t)image->record)
+                    continue;
+                player.time = 0.0f;
+                Matrix transform = CutscenePose_CharacterTransform(&player, c);
+                float distance = hypotf(transform.m12 - door->position[0], transform.m14 - door->position[2]);
+                printf("  %s cutscene %d: %s is %s of the record %u, scale %g %g %g, %.3f m from its place\n", doors[d].map,
+                    doors[d].cutscene, doors[d].character, image->name, image->record, door->scale[0], door->scale[1],
+                    door->scale[2], distance);
+                CHECK(distance < 0.1f, "%s cutscene %d: %s at %g m from its place", doors[d].map, doors[d].cutscene,
+                    doors[d].character, distance);
+            }
+            if (loaded)
+                MAPINFO_Free(&mapinfo);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The two quilts of the bed of Ryo in scene/01/jomo, both hidden by their script (Flags without DISP): FUT2, of the made
 // bed, is in the lists of the rooms of the program, and FUT1 is a prop of the scene where he wakes up, not drawn in the
 // cutscenes that don't show it, e.g. 16 (Ryo lies dressed on the bed, and the program puts FUT2 under the ground)
@@ -2647,6 +2705,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckWalkingDog(context);
     CheckImages(context);
     CheckProps(context);
+    CheckDoors(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

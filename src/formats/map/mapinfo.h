@@ -156,6 +156,8 @@ typedef struct {
 bool MAPINFO_FindDoorTable(const uint8_t* scn, uint32_t size, MAPINFO_DoorTable* table);
 // The record of a placement of the table, -1 if none
 int32_t MAPINFO_DoorRecord(const uint8_t* scn, const MAPINFO_DoorTable* table, uint32_t placement);
+// The door (MAPINFO_DOOR_DOOR) of a record of the table, its model pointing into scn. Returns false if it has none
+bool MAPINFO_FindRecordDoor(const uint8_t* scn, const MAPINFO_DoorTable* table, uint32_t record, MAPINFO_Door* door);
 
 // A TRCK chunk of the SCEX chunk: an AUTH cutscene, or an empty chunk (only the header) that keeps its number
 typedef struct {

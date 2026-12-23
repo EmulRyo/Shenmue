@@ -481,10 +481,10 @@ static void LoadImages(CutscenePlayer* player, uint32_t index, const CHRT_Charac
     }
 }
 
-// Whether the program creates the character (ItemModel)
+// Whether the program creates the character (ItemModel, or one of those of the doors)
 static bool HasItem(const SCNCutscene* program, uint32_t character) {
     for (uint32_t i = 0; i < program->imageCount; i++) {
-        if (program->images[i].character == character && program->images[i].item)
+        if (program->images[i].character == character && (program->images[i].item || program->images[i].door))
             return true;
     }
     return false;
@@ -641,7 +641,8 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
         if (source == NULL && image != NULL && image->item && !placed->shownOnly)
             source = CUTSCENEMODELS_PROGRAM;
         if (source == NULL) {
-            if (!placed->shownOnly)
+            // The doors that the cutscene doesn't move are drawn with the map
+            if (!placed->shownOnly && (image == NULL || !image->door))
                 Log_Warning("[AUTHView_Open]: No model for %s, placed by the program (not found)\n", placed->id);
             continue;
         }

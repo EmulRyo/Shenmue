@@ -489,6 +489,10 @@ typedef struct {
                             // ('$' of the map, '#' model/item of the scene, '@' model/chara of the scene, '%' model/item,
                             // none model/chara), e.g. MAIL of scene/01/jomo, "$MALS501G.MT5"
     bool        carried;    // Changed before the cutscene, at the frame 0
+    bool        door;       // The model of the door of a record of the door table (MAPINFO_DoorTable), given to one of the
+                            // characters dor0 to dor9 that the code of the doors creates for the doors near Ryo, e.g. dor0
+                            // in the cutscene 35 of scene/01/jomo
+    uint32_t    record;     // Of the door
 } SCNCutscene_Image;
 
 // A call that plays a sampled motion on a character (ObjectMotion), with its arguments known

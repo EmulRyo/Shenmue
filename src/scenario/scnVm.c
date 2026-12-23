@@ -806,9 +806,9 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
     return answer.known ? Known(answer.value) : g_unknown;
 }
 
-// A call to the game: its arguments are the values on the stack, dropped by the next instruction (sp += 4 * count).
-// Returns its result
-static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins) {
+// The call of an instruction: its arguments are the values on the stack, dropped by the next instruction
+// (sp += 4 * count)
+static VM_Call ReadCall(Machine* machine, State* state, const BC_Instruction* ins, Value arguments[VM_MAX_ARGUMENTS]) {
     const BC_Program* program = machine->program;
     BC_Instruction next;
     uint32_t count = 0;
@@ -820,7 +820,6 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
     call.address = state->pc;
     call.id = ins->operand;
     call.count = count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS;
-    Value arguments[VM_MAX_ARGUMENTS];
     for (uint32_t i = 0; i < call.count; i++) {
         arguments[i] = Load(machine, state, Known(state->sp + 4 * i), 4);
         if (arguments[i].known) {
@@ -828,6 +827,29 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
             call.known |= (uint16_t)(1u << i);
         }
     }
+    return call;
+}
+
+// A call to a service of ctx[0x30]: only told to the environment
+static void ServiceCall(Machine* machine, State* state, const BC_Instruction* ins) {
+    const VM_Environment* environment = machine->timeline == NULL ? machine->environment : NULL;
+    const VM_TimedEnvironment* timed = machine->timeline != NULL && !machine->timeline->ahead ? machine->timeline->environment : NULL;
+    if ((environment == NULL || environment->service == NULL) && (timed == NULL || timed->service == NULL))
+        return;
+    Value arguments[VM_MAX_ARGUMENTS];
+    VM_Call call = ReadCall(machine, state, ins, arguments);
+    VM_Memory memory = { machine, state };
+    if (timed != NULL)
+        timed->service(timed->context, &call, &memory);
+    else
+        environment->service(environment->context, &call, &memory);
+}
+
+// A call to the game. Returns its result
+static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins) {
+    const BC_Program* program = machine->program;
+    Value arguments[VM_MAX_ARGUMENTS];
+    VM_Call call = ReadCall(machine, state, ins, arguments);
     if (machine->timeline != NULL)
         return TimedGameCall(machine, state, &call, arguments);
     const VM_Environment* environment = machine->environment;
@@ -1127,9 +1149,12 @@ static void RunPath(Machine* machine, State* state) {
             if (!RunWait(machine, state, &ins, next))
                 return;
             break;
+        case BC_SERVICE30:
+            ServiceCall(machine, state, &ins);
+            state->result = g_unknown;
+            break;
         case BC_NATIVE:
         case BC_NATIVE4:
-        case BC_SERVICE30:
             state->result = g_unknown;
             break;
         default:

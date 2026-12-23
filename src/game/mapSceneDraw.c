@@ -243,6 +243,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             count++;
     }
     for (uint32_t i = 0; i < scene->file.doorCount && MapScene_Visible(scene, MAPSCENE_DOOR, -1); i++) {
+        if (changes != NULL && changes->doorHidden != NULL && changes->doorHidden(&scene->file.doors[i]))
+            continue;
         if (scene->doorInstances[i] >= 0 && MapScene_Visible(scene, MAPSCENE_DOOR, (int32_t)i) &&
             MT5Render_InView(scene->instances[scene->doorInstances[i]].model, scene->instances[scene->doorInstances[i]].transform)) {
             scene->visibleInstances[count] = scene->instances[scene->doorInstances[i]];

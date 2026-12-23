@@ -20,7 +20,7 @@
 #define VM_STACK_BASE       0x30000000  // Of the stack of a thread
 #define VM_STACK_SIZE       0x4000
 #define VM_GAME_BASE        0x40000000  // Of the memory of the game kept by the environment (VM_GAME_SIZE bytes)
-#define VM_GAME_SIZE        0x2000
+#define VM_GAME_SIZE        0x2100
 #define VM_DISTANCE_NONE    0xFFFFFFFFu // VM_Environment.distances
 #define VM_DISTANCE_RETURN  0xFFFFFFFEu
 #define VM_MAX_STEPS        200000      // Per thread
@@ -120,6 +120,8 @@ typedef struct {
     // condition when the emulation knows only a part of it (the variables that the program leaves at 0 at its start
     // aren't always 0 in the game)
     bool        knownOperands;
+    // At each call to a service of ctx[0x30] (its ID in call), whose result stays unknown. Can be NULL
+    void        (*service)(void* context, const VM_Call* call, VM_Memory* memory);
 } VM_Environment;
 
 // Runs the program from its entry point. Returns false on memory error
@@ -168,6 +170,8 @@ typedef struct {
     // answer starts unknown (StartThread and KillThread are answered by the machine). Can be NULL
     void        (*call)(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
                     VM_Answer* answer);
+    // As VM_Environment.service
+    void        (*service)(void* context, const VM_Call* call, VM_Memory* memory);
 } VM_TimedEnvironment;
 
 typedef struct {

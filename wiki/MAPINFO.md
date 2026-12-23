@@ -705,6 +705,8 @@ Before the door table, the data has the records that the code of the doors keeps
 
 The 97 files have 528 records: 1 in the shops (the door seen from inside), up to 65 in `scene/0x/d000`. Each record lists the placements of its door and of its dark box (333 records) or of its door alone (195): e.g. the record 0 of `scene/01/d000` has the placements 98 and 99 (`DR00_003` and `DR28_001`, the door of the jazz bar). 3 records have two doors (in `scene/0x/dmaj`, whose second record starts at the second placement of the first one). 528 of the 531 doors have a record; one door of each `jomo` has none.
 
+The doors that move are characters: when the map starts, the code of the doors creates ten, `dor0` to `dor9` (`0x008`, CreateCharacter), which no [CHRT](CHRT) script declares, and gives them the place, the scale and the model (`0x08F`, CharacterImage) of doors of the table. The function 1 of `ctx[0x30]` with the arguments (3, record, 2) returns the placement of type 2 (door) of a record. Three cutscenes of the `jomo` maps (35, 40 and 41) set them again before they start, with the doors of the records 11, 13, 5, 3, 4, 6, 7, 10, 2 and 0 in this order, and their [AUTH](AUTH) sequence moves `dor0`, the `DR01_015` of the record 11: its first key is less than 4 cm from the placement of the table. The cutscenes 38 (`dor0`) and 39 (`dor4`) of `scene/03/jomo`, which the program doesn't play, also have a door, at the place of one of the table: `dor0` at (16.3, 0, 1.8), as in the cutscene 41 (the record 11), and `dor4` exactly at (21.882, 0, −0.014), the `DR15_026` of the record 2. The number of the character doesn't tell the door: the list above gives the record 2 to `dor8`.
+
 #### Door record (52 bytes)
 
 | Offset | Size | Type      | Name      | Description |

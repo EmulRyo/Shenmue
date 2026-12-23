@@ -1,6 +1,9 @@
+#include "core/growArray.h"
 #include "core/log.h"
 #include "core/thread.h"
 #include "cutscene/cutscenePlayer.h"
+
+#define DOOR_DISTANCE   0.1f    // At most, from the start of the curves of a door to its place in the door table
 
 const SD_Reference* CutsceneProgram_SlotSequence(const SD_Data* data, uint32_t slot) {
     const SD_Reference* found = NULL;
@@ -360,6 +363,45 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, int
     return next;
 }
 
+// The doors of a cutscene (dor0 to dor9) to which the program gives no model, as it doesn't play the cutscene (38 and 39 of
+// scene/03/jomo): the one of the door table where the curves of the character start, whose position they repeat (dor4 of
+// the cutscene 39 exactly, dor0 of 38 at 0.03 m, with the values of the cutscene 41, whose program gives that door). The ID
+// doesn't tell it: the code of the doors gives each door near Ryo the first free character. Returns false on memory error
+static bool FindDoors(CutscenePlayer* player, const MAPINFO_File* mapinfo) {
+    SCNCutscene* program = &player->program;
+    for (uint32_t c = 0; c < player->sequence.characterCount; c++) {
+        const AUTH_Character* character = &player->sequence.characters[c];
+        const AUTH_Curve* x = &character->curves[AUTH_CHARACTER_X];
+        const AUTH_Curve* z = &character->curves[AUTH_CHARACTER_Z];
+        bool given = strncmp(character->id, "dor", 3) != 0 || character->id[3] < '0' || character->id[3] > '9' || x->count == 0 ||
+            z->count == 0;
+        for (uint32_t i = 0; i < program->imageCount && !given; i++)
+            given = program->images[i].character == character->idValue;
+        const MAPINFO_Door* found = NULL;
+        float nearest = DOOR_DISTANCE;
+        for (uint32_t d = 0; d < mapinfo->doorCount && !given; d++) {
+            const MAPINFO_Door* door = &mapinfo->doors[d];
+            float distance = hypotf(x->values[0] - door->position[0], z->values[0] - door->position[2]);
+            if (door->type == MAPINFO_DOOR_DOOR && door->record >= 0 && distance < nearest) {
+                nearest = distance;
+                found = door;
+            }
+        }
+        if (found == NULL)
+            continue;
+        SCNCutscene_Image image = { .character = character->idValue, .door = true, .record = (uint32_t)found->record };
+        snprintf(image.name, sizeof(image.name), "%s", found->model);
+        if (!GROWARRAY_PUSH(program->images, program->imageCount, 8, image))
+            return false;
+        // The images are in the order of their frames
+        memmove(program->images + 1, program->images, (program->imageCount - 1) * sizeof(*program->images));
+        program->images[0] = image;
+        Log_Info("[AUTHView_Open]: %s is the door %s of the record %d, %.3f m from its place\n", character->id, image.name,
+            found->record, nearest);
+    }
+    return true;
+}
+
 // Runs the program of the map for a cutscene of its table: the slot cutscene, loaded from file (NULL for a cutscene of
 // the SCEX chunk), after those that the program plays before it (their hands, music and map go on in it)
 bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map, bool* ran) {
@@ -407,7 +449,8 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         scene.folder = file != NULL ? file->folder : NULL;
         ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene,
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
-        ok = ok && (!player->program.found || SCNCutscene_ReadProps(&bytecode.program, &player->program));
+        ok = ok && (!player->program.found || SCNCutscene_ReadProps(&bytecode.program, &player->program)) &&
+            FindDoors(player, &mapinfo);
         SCNCutscene_FreeChain(scene.chain);
         free(loadFrames);
         free(frames);

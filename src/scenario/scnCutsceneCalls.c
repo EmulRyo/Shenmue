@@ -1,4 +1,10 @@
+#include <stdio.h>
+#include "formats/map/mapinfo.h"
 #include "scenario/scnCutsceneInternal.h"
+
+// The service of ctx[0x30] with the code of the doors: with (3, record, type), the placement of that type of the record
+#define DOOR_SERVICE            1
+#define DOOR_SERVICE_PLACEMENT  3
 
 #define START_INSTRUCTION       1       // BC_Program.starts
 #define START_TARGET            2
@@ -784,6 +790,36 @@ void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
     c->ok &= GROWARRAY_PUSH(cutscene->images, cutscene->imageCount, 8, *image);
 }
 
+void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory) {
+    (void)context;
+    if (call->id == DOOR_SERVICE)
+        CutsceneCarry_SetDoor(memory, call->count >= 3 && (call->known & 7) == 7 && call->values[0] == DOOR_SERVICE_PLACEMENT &&
+            call->values[2] == MAPINFO_DOOR_DOOR ? call->values[1] + 1 : 0);
+}
+
+// The program reads the model and the scale from the door table through the variables that the code of the doors sets at
+// the start of the map, with the placement that the service has given it
+bool CutsceneCalls_ReadDoorImage(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
+    SCNCutscene_Image* image, SCNCutscene_Scale* scale) {
+    if (call->count < 2 || !VM_Known(call, 0) || VM_Known(call, 1))
+        return false;
+    uint32_t asked = CutsceneCarry_TakeDoor(memory);
+    const SCN_Program* scn = c->program->scn;
+    MAPINFO_DoorTable table;
+    MAPINFO_Door door;
+    if (asked == 0 || !MAPINFO_FindDoorTable(scn->data, scn->header.size, &table) ||
+        !MAPINFO_FindRecordDoor(scn->data, &table, asked - 1, &door))
+        return false;
+    *image = (SCNCutscene_Image) { .frame = frame, .address = call->address, .character = call->values[0], .door = true,
+        .record = asked - 1 };
+    snprintf(image->name, sizeof(image->name), "%s", door.model);
+    *scale = (SCNCutscene_Scale) { .frame = frame, .address = call->address };
+    memcpy(scale->scale, door.scale, sizeof(scale->scale));
+    if (door.scale[0] != 1.0f || door.scale[1] != 1.0f || door.scale[2] != 1.0f)
+        scale->character = call->values[0];
+    return true;
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -1440,6 +1476,14 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         SCNCutscene_Image image;
         if (CutsceneCalls_ReadImage(c, frame, call, &image))
             CutsceneCalls_AddImage(c, &image);
+        else {
+            SCNCutscene_Scale scale;
+            if (CutsceneCalls_ReadDoorImage(c, frame, call, memory, &image, &scale)) {
+                CutsceneCalls_AddImage(c, &image);
+                if (scale.character != 0)
+                    CutsceneCalls_AddScale(c, &scale);
+            }
+        }
         break;
     }
     case SCNGAME_ITEM_MODEL: {

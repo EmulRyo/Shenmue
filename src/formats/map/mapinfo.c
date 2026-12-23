@@ -400,6 +400,30 @@ int32_t MAPINFO_DoorRecord(const uint8_t* scn, const MAPINFO_DoorTable* table, u
     return -1;
 }
 
+// A placement of the table, without its record
+static void ReadDoor(const uint8_t* scn, const MAPINFO_DoorTable* table, uint32_t placement, MAPINFO_Door* door) {
+    uint32_t pos = table->offset + table->modelCount * MAPINFO_DOOR_MODEL_SIZE + placement * MAPINFO_DOOR_SIZE;
+    door->model = (const char*)scn + Bytes_ReadU32(scn + table->offset + Bytes_ReadU32(scn + pos + 4) * MAPINFO_DOOR_MODEL_SIZE);
+    door->type = Bytes_ReadU32(scn + pos);
+    for (int i = 0; i < 3; i++) {
+        door->scale[i] = Bytes_ReadF32(scn + pos + 8 + i * 4);
+        door->position[i] = Bytes_ReadF32(scn + pos + 20 + i * 4);
+    }
+    door->angle = (int32_t)Bytes_ReadU32(scn + pos + 32) * 360.0f / 65536.0f;
+    door->record = -1;
+}
+
+bool MAPINFO_FindRecordDoor(const uint8_t* scn, const MAPINFO_DoorTable* table, uint32_t record, MAPINFO_Door* door) {
+    for (uint32_t p = 0; record < table->recordCount && p < table->placementCount; p++) {
+        ReadDoor(scn, table, p, door);
+        if (door->type == MAPINFO_DOOR_DOOR && MAPINFO_DoorRecord(scn, table, p) == (int32_t)record) {
+            door->record = (int32_t)record;
+            return true;
+        }
+    }
+    return false;
+}
+
 // The doors of the door table of the data of the scene program. Reads them, or only counts them if the array is NULL
 static void ReadDoors(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
     const uint8_t* scn = file->data + chunk->offset;
@@ -408,15 +432,8 @@ static void ReadDoors(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
         return;
     for (uint32_t p = 0; p < table.placementCount; p++) {
         if (file->doors != NULL) {
-            uint32_t pos = table.offset + table.modelCount * MAPINFO_DOOR_MODEL_SIZE + p * MAPINFO_DOOR_SIZE;
             MAPINFO_Door* door = &file->doors[file->doorCount];
-            door->model = (const char*)scn + Bytes_ReadU32(scn + table.offset + Bytes_ReadU32(scn + pos + 4) * MAPINFO_DOOR_MODEL_SIZE);
-            door->type = Bytes_ReadU32(scn + pos);
-            for (int i = 0; i < 3; i++) {
-                door->scale[i] = Bytes_ReadF32(scn + pos + 8 + i * 4);
-                door->position[i] = Bytes_ReadF32(scn + pos + 20 + i * 4);
-            }
-            door->angle = (int32_t)Bytes_ReadU32(scn + pos + 32) * 360.0f / 65536.0f;
+            ReadDoor(scn, &table, p, door);
             door->record = door->type == MAPINFO_DOOR_DOOR ? MAPINFO_DoorRecord(scn, &table, p) : -1;
         }
         file->doorCount++;

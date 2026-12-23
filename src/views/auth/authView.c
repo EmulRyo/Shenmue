@@ -478,6 +478,17 @@ static float MapCharacterFade(const CHRT_Character* character) {
     return ProgramFade(idValue);
 }
 
+// The door that a character of the cutscene is at the current frame (e.g. dor0 in the cutscene 35 of scene/01/jomo)
+static bool MapDoorHidden(const MAPINFO_Door* door) {
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount && door->record >= 0; i++) {
+        const SCNCutscene_Image* image = SCNCutscene_ImageAt(&g_auth.player.program, g_auth.player.sequence.characters[i].idValue,
+            CutscenePlayer_Frame(&g_auth.player));
+        if (image != NULL && image->door && image->record == (uint32_t)door->record && g_auth.player.characterModels[i].model >= 0)
+            return true;
+    }
+    return false;
+}
+
 // The MAP models that the program of the map shows or hides (MapModelDisplay) and fades (MapModelOpacity) up to the
 // current frame (e.g. map.mt5 of scene/02/toki, faded out from the frame 1800 to 1900 of the cutscene of seqdata0.bin,
 // hidden until 2520 and faded in up to 2580)
@@ -524,7 +535,7 @@ static bool PackageLoaded(const char* package, bool* loaded) {
 }
 
 static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
-    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded };
+    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded, .doorHidden = MapDoorHidden };
 
 bool AUTHView_MapState(SCNMap_State* state) {
     return g_auth.player.hasMapSetup && g_auth.player.program.found &&

@@ -254,7 +254,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         return false;
     }
     VM_Environment environment = { &context, CutsceneCalls_OnCall, NULL, CutsceneCalls_OnCapture, true, distances, SCNCUTSCENE_MAX_WAITS, CutsceneCalls_Initialize, 0, NULL,
-        scene != NULL && scene->knownOperands };
+        scene != NULL && scene->knownOperands, CutsceneCalls_OnService };
     context.fromEntry = true;
     VM_Snapshot* snapshot = VM_Capture(program, &environment);
     context.fromEntry = false;
@@ -343,7 +343,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     cutscene->function = function >= 0 ? program->functions[function] : cutscene->address;
     // From the start of the function, so that what it does before the cutscene is kept (e.g. the doors of the bus
     // opened); from the call if the run doesn't reach it that way
-    VM_TimedEnvironment timed = { &context, CutsceneCalls_OnTimedCall };
+    VM_TimedEnvironment timed = { &context, CutsceneCalls_OnTimedCall, CutsceneCalls_OnService };
     CutsceneCalls_FindLoaders(&context);
     CutsceneCalls_AddSnapshotCharacters(&context, snapshot);
     // The state of the map when the program plays the cutscene, as its path to the call leaves it

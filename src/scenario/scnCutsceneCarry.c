@@ -213,6 +213,22 @@ static void CarryPartCall(Context* c, Carry* carry, const SCNCutscene_PartMotion
         carry->parts[slot] = POOL(c, poolParts, poolPartCount, part);
 }
 
+void CutsceneCarry_SetDoor(VM_Memory* memory, uint32_t door) {
+    Carry carry;
+    CutsceneCarry_Load(memory, NULL, &carry);
+    if (carry.door == door)
+        return;
+    carry.door = door;
+    StoreCarry(memory, &carry);
+}
+
+uint32_t CutsceneCarry_TakeDoor(VM_Memory* memory) {
+    Carry carry;
+    CutsceneCarry_Load(memory, NULL, &carry);
+    CutsceneCarry_SetDoor(memory, 0);
+    return carry.door;
+}
+
 uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory) {
     Carry carry;
     CutsceneCarry_Load(memory, NULL, &carry);
@@ -642,12 +658,15 @@ static void CarryCall(Context* c, const VM_Call* call, VM_Memory* memory) {
     case SCNGAME_CHARACTER_IMAGE:
     case SCNGAME_ITEM_MODEL: {
         SCNCutscene_Image image;
+        SCNCutscene_Scale scale = { 0 };
         if (call->id == SCNGAME_ITEM_MODEL ? !CutsceneCalls_ReadItem(c, 0, call, CutsceneCarry_ItemList(call, memory), &image) :
-            !CutsceneCalls_ReadImage(c, 0, call, &image))
+            !CutsceneCalls_ReadImage(c, 0, call, &image) && !CutsceneCalls_ReadDoorImage(c, 0, call, memory, &image, &scale))
             return;
         Carry carry;
         CutsceneCarry_Load(memory, NULL, &carry);
         CarryImageCall(c, &carry, &image);
+        if (scale.character != 0)
+            CarryScaleCall(c, &carry, &scale);
         StoreCarry(memory, &carry);
         return;
     }
