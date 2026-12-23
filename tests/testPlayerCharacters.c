@@ -1,0 +1,580 @@
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <raylib.h>
+#include <raymath.h>
+#include "core/fileSystem.h"
+#include "core/text.h"
+#include "cutscene/cutsceneSounds.h"
+#include "formats/animation/motn.h"
+#include "formats/archive/pks.h"
+#include "render/mt5Pose.h"
+#include "render/mt5Render.h"
+#include "testPlayer.h"
+
+// The characters of the cutscenes: their models, their motions and what the programs do with them
+
+// The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
+// and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
+// before the cutscene
+static void CheckTerry(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "03/mfbt", "seqdata1.bin", "TERY", NULL, &player))
+        return;
+    SCNMap_State state;
+    CHECK(player.hasMapSetup && SCNCutscene_MapAt(&player.program, &player.mapSetup, 405, &state) && state.lightGroup == 6,
+        "mfbt: the group of lights 6");
+    int checked = 0;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (strcmp(player.sequence.characters[c].id, "TERY") != 0 || player.characterModels[c].model < 0 || player.hands == NULL)
+            continue;
+        const MT5Mesh* body = &player.models[player.characterModels[c].model].model.mesh;
+        for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
+            const CutscenePlayer_Hand* hand = &player.hands[c].hands[side];
+            CHECK(hand->loaded && (body->nodes[hand->node].id & 0xFFFF) == (side == 0 ? 0xFFBEu : 0xFFBFu) &&
+                (body->nodes[hand->arm].id & 0xFFFF) == (side == 0 ? 0x0Cu : 0x07u), "mfbt: the hand %d of TERY", side);
+            checked++;
+        }
+    }
+    CHECK_EQ(checked, 2, "mfbt: hands of TERY");
+    CutscenePlayer_Close(&player);
+}
+
+// The hawk of the cutscene 0 of scene/01/op02 beats its wings: the program plays the sampled motion 0xE002 of M_TORI on
+// it in a loop (ObjectMotion), the AUTH file has no motion
+static void CheckHawk(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "01/op02", 0, NULL, &player))
+        return;
+    int32_t hawk = TestPlayer_FindCharacter(&player, "HAWK");
+    CHECK(player.ran && hawk >= 0, "op02 cutscene 0: the hawk HAWK with its model");
+    if (hawk < 0) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    // The tips of the wings move up and down between the frames
+    const CutscenePlayer_Model* model = &player.models[player.characterModels[hawk].model];
+    uint32_t posed = 0;
+    float low = INFINITY, high = -INFINITY;
+    for (uint32_t frame = 180; frame < 200; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)hawk);
+        posed += model->posed;
+        const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)hawk);
+        float y = world[model->model.mesh.nodeCount - 1].m13 - world[0].m13;
+        low = fminf(low, y);
+        high = fmaxf(high, y);
+    }
+    CHECK(posed == 20 && high - low > 0.01f, "op02 cutscene 0: wings of the hawk posed %u/20, moved %.3f", posed, high - low);
+    CutscenePlayer_Close(&player);
+}
+
+// The kitten of the cutscene seqdata1.bin of CATA1 in scene/01/ju00 lies in its box and eats a dried fish
+// (KCT_YOKOTAWARU_TABERU): a keyframe motion of the cats (type 20), with their own skeleton
+static void CheckKitten(const TestContext* context) {
+    const char* what = "ju00 seqdata1.bin of CATA1";
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "01/ju00", "seqdata1.bin", "CATA1", NULL, &player))
+        return;
+    int32_t kitten = TestPlayer_FindCharacter(&player, "CATM");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, kitten);
+    CHECK(model != NULL && model->body, "%s: the kitten CATM with the body of a cat", what);
+    if (model == NULL || !model->body) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    // Lying: the torso low, the head down to the fish on the floor, the paws on the floor and the hind legs folded
+    const MT5Pose_Body* body = &model->bodyNodes;
+    uint32_t posed = 0, lying = 0;
+    float headHigh = -INFINITY, pawHigh = -INFINITY, legLong = 0.0f;
+    for (uint32_t frame = 520; frame < 560; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)kitten);
+        if (!model->posed)
+            continue;
+        posed++;
+        const Matrix* pose = model->pose;
+        lying += pose[body->torso].m13 < 0.08f;
+        headHigh = fmaxf(headHigh, pose[body->head].m13);
+        for (int side = 0; side < 2; side++) {
+            pawHigh = fmaxf(pawHigh, pose[body->arms[side][3]].m13);
+            Vector3 thigh = { pose[body->legs[side][0]].m12, pose[body->legs[side][0]].m13, pose[body->legs[side][0]].m14 };
+            Vector3 foot = { pose[body->legs[side][2]].m12, pose[body->legs[side][2]].m13, pose[body->legs[side][2]].m14 };
+            legLong = fmaxf(legLong, Vector3Distance(thigh, foot));
+        }
+    }
+    CHECK(posed == 40 && lying == 40, "%s: kitten posed %u/40, lying %u/40", what, posed, lying);
+    CHECK(headHigh < 0.06f && pawHigh < 0.03f && legLong < 0.05f,
+        "%s: head at most %.3f high, paws %.3f, hind legs %.3f long (folded: 0.066 stretched)", what, headHigh, pawHigh, legLong);
+    Test_Info("%s: kitten head at most %.3f high, paws %.3f, hind legs %.3f", what, headHigh, pawHigh, legLong);
+    CutscenePlayer_Close(&player);
+}
+
+// The pedals of the bicycles of scene/03/dxms (the node 1 of CHA1 and CHA2) turn with the feet of their riders, who
+// repeat a turn of 35 frames: the program reads the frame of their motion (MotionFrame) to put the pedals back at their
+// start each time that it starts again. In the cutscene 2, it stops them at the frame 211 to follow another rider
+static void CheckPedals(const TestContext* context) {
+    static const struct { int32_t cutscene; const char* bicycle; const char* rider; } bicycles[] = {
+        { 1, "CHA1", "ETB1" }, { 2, "CHA1", "ETB1" }, { 3, "CHA1", "ETB4" }, { 4, "CHA1", "ETB2" }, { 4, "CHA2", "ETB5" },
+    };
+    for (int b = 0; b < (int)(sizeof(bicycles) / sizeof(bicycles[0])); b++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, "03/dxms", bicycles[b].cutscene, NULL, &player))
+            continue;
+        uint32_t bicycle, rider, turns = 0;
+        memcpy(&bicycle, bicycles[b].bicycle, sizeof(bicycle));
+        memcpy(&rider, bicycles[b].rider, sizeof(rider));
+        for (uint32_t i = 0; i < player.sequence.commandCount; i++) {
+            const AUTH_Command* command = &player.sequence.commands[i];
+            if (command->opcode != AUTH_COMMAND_MOTION || Arg(command, 0) != rider || command->frame == 0)
+                continue;
+            for (uint32_t k = 0; k < 35 && command->frame + k < player.sequence.duration; k++) {
+                if (bicycles[b].cutscene == 2 && command->frame + k == 211)
+                    continue;
+                SCNCutscene_Transform transform = { 0 };
+                bool moved = SCNCutscene_NodeAt(&player.program, bicycle, 1, command->frame + k - SCNCUTSCENE_PROGRAM_DELAY,
+                    &transform);
+                CHECK(moved && transform.rotation[0] == -1875 * (int32_t)k, "dxms cutscene %d: pedals of %s at %d at the frame %u, "
+                    "expected %d", bicycles[b].cutscene, bicycles[b].bicycle, transform.rotation[0], command->frame + k,
+                    -1875 * (int32_t)k);
+            }
+            turns++;
+        }
+        CHECK(turns > 8, "dxms cutscene %d: %u turns of the pedals of %s", bicycles[b].cutscene, turns, bicycles[b].bicycle);
+        CutscenePlayer_Close(&player);
+    }
+}
+
+static Vector3 NodePosition(const Matrix* pose, int32_t node) {
+    return (Vector3) { pose[node].m12, pose[node].m13, pose[node].m14 };
+}
+
+// When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
+// motion 657 of the left arm mirrored on the right one (PartMotion, last argument)
+static void CheckMirroredPart(const TestContext* context) {
+    const char* what = "mend seqdataB.bin of BUSAUTH";
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "03/mend", "seqdatab.bin", "BUSAUTH", NULL, &player))
+        return;
+    int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ryo);
+    CHECK(model != NULL && model->body, "%s: Ryo", what);
+    if (model != NULL && model->body) {
+        player.time = 108.0f / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        float shoulder = NodePosition(model->pose, model->bodyNodes.arms[1][1]).y;
+        float right = NodePosition(model->pose, model->bodyNodes.arms[1][3]).y;
+        float left = NodePosition(model->pose, model->bodyNodes.arms[0][3]).y;
+        CHECK(fabsf(right - shoulder) < 0.2f && left < shoulder - 0.4f, "%s: hands at %.3f and %.3f, shoulder at %.3f", what,
+            left, right, shoulder);
+        Test_Info("%s: right hand at %.3f, left one at %.3f, shoulder at %.3f", what, right, left, shoulder);
+    }
+    CutscenePlayer_Close(&player);
+}
+
+// At the end of the cutscene 5 of scene/03/dxms, Ryo turns to his right with the turn to the left AKI_AKI_WALK090_L
+// mirrored (last argument of the command at the frame 1072), and goes on walking from where it leaves him at 1090
+static void CheckMirroredTurn(const TestContext* context) {
+    const char* what = "dxms cutscene 4";
+    char path[1024];
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "03/dxms", 4, NULL, &player))
+        return;
+    int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ryo);
+    const MOTN_Motion* turn = CutsceneMotions_Find(&player, 0x25C);
+    MOTN_Motion mirrored;
+    CHECK(model != NULL && model->body && turn != NULL, "%s: Ryo and his turn", what);
+    if (model == NULL || !model->body || turn == NULL || !MT5Pose_Mirror(turn, &mirrored)) {
+        CHECK(false, "%s: turn mirrored", what);
+        CutscenePlayer_Close(&player);
+        return;
+    }
+
+    // The body goes where it would go seen in a mirror, its left and right changed
+    const MT5Mesh* mesh = &model->model.mesh;
+    const MT5Pose_Body* body = &model->bodyNodes;
+    Matrix* straight = malloc(mesh->nodeCount * sizeof(Matrix));
+    Matrix* other = malloc(mesh->nodeCount * sizeof(Matrix));
+    float worst = 0.0f;
+    for (uint32_t frame = 0; straight != NULL && other != NULL && frame <= turn->frames; frame++) {
+        CHECK(MT5Pose_Compute(mesh, body, turn, (float)frame, straight) &&
+            MT5Pose_Compute(mesh, body, &mirrored, (float)frame, other), "%s: turn at %u", what, frame);
+        int32_t pairs[][2] = {
+            { body->torso, body->torso }, { body->head, body->head },
+            { body->legs[0][0], body->legs[1][0] }, { body->legs[0][1], body->legs[1][1] }, { body->legs[0][2], body->legs[1][2] },
+            { body->arms[0][1], body->arms[1][1] }, { body->arms[0][2], body->arms[1][2] }, { body->arms[0][3], body->arms[1][3] },
+        };
+        for (size_t i = 0; i < 2 * sizeof(pairs) / sizeof(pairs[0]); i++) {
+            const int32_t* pair = pairs[i / 2];
+            Vector3 expected = NodePosition(straight, pair[i % 2]);
+            expected.x = -expected.x;
+            worst = fmaxf(worst, Vector3Distance(expected, NodePosition(other, pair[1 - i % 2])));
+        }
+    }
+    CHECK(worst < 0.02f, "%s: joints of the turn at %.3f of their mirror image", what, worst);
+
+    // AKI_AKI_WALK090_R has the data of AKI_AKI_WALK090_L and the attribute of the motions that are played mirrored. The
+    // walk 0x2DF also has it, but the commands ignore it
+    MOTN_Bank bank;
+    MOTN_Motion right;
+    snprintf(path, sizeof(path), "%s/motion/motion.bin", context->content);
+    bool loaded = MOTN_Load(path, &bank);
+    bool read = loaded && MT5Pose_ReadMotion(&bank, (uint32_t)MOTN_FindMotion(&bank, 0x260), &right);
+    CHECK(read && right.mirrored && !turn->mirrored, "%s: attribute of the mirrored motions", what);
+    for (uint32_t frame = 0; read && straight != NULL && other != NULL && frame <= right.frames; frame++) {
+        MT5Pose_Compute(mesh, body, &right, (float)frame, straight);
+        MT5Pose_Compute(mesh, body, &mirrored, (float)frame, other);
+        CHECK(memcmp(straight, other, mesh->nodeCount * sizeof(Matrix)) == 0, "%s: turn to the right at %u", what, frame);
+    }
+    for (uint32_t i = 0; i < player.sequence.commandCount; i++) {
+        const AUTH_Command* command = &player.sequence.commands[i];
+        if (command->opcode == AUTH_COMMAND_MOTION && Arg(command, 1) == 0x2DF) {
+            const MOTN_Motion* walk = CutsceneMotions_FindOfCommand(&player, command);
+            CHECK(walk != NULL && walk->mirrored && walk != CutsceneMotions_Find(&player, 0x2DF), "%s: walk at %u", what,
+                command->frame);
+        }
+    }
+    if (read)
+        MOTN_FreeMotion(&right);
+    if (loaded)
+        MOTN_Free(&bank);
+    free(straight);
+    free(other);
+    MOTN_FreeMotion(&mirrored);
+
+    // Where his body is before and after the jump of his curves to his next walk
+    Vector3 places[2];
+    for (int i = 0; i < 2; i++) {
+        player.time = (1089.5f + i * 0.5f) / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+        places[i] = Vector3Transform(NodePosition(model->pose, body->torso), CutscenePose_CharacterTransform(&player, (uint32_t)ryo));
+    }
+    float jump = Vector3Distance(places[0], places[1]);
+    CHECK(jump < 0.2f, "%s: Ryo jumps %.3f at the end of his turn", what, jump);
+    Test_Info("%s: turn mirrored within %.4f, Ryo moves %.3f at its end", what, worst, jump);
+    CutscenePlayer_Close(&player);
+}
+
+// The dog DOG_ of the cutscene 5 of scene/03/dxms walks: the program plays on it DOG_DOG_WALK3_LP (PlayMotion 0xEA05, of
+// the MOTN of xmas.pks) at 0.4 times its speed, without any motion command; its model DG1_M has no shoulders
+static void CheckWalkingDog(const TestContext* context) {
+    const char* what = "dxms cutscene 4";
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "03/dxms", 4, NULL, &player))
+        return;
+    int32_t dog = TestPlayer_FindCharacter(&player, "DOG_");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, dog);
+    CHECK(model != NULL && model->body, "%s: the dog DOG_ with the body of a dog", what);
+    if (model == NULL || !model->body) {
+        CutscenePlayer_Close(&player);
+        return;
+    }
+    // The front paws move along the body (the motion lasts 31 frames, 78 frames of the cutscene at 0.4)
+    const MT5Pose_Body* body = &model->bodyNodes;
+    uint32_t posed = 0;
+    float least = INFINITY, most = -INFINITY;
+    for (uint32_t frame = 400; frame < 480; frame += 4) {
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)dog);
+        if (!model->posed)
+            continue;
+        posed++;
+        const Matrix* pose = model->pose;
+        Vector3 paw = Vector3Subtract((Vector3) { pose[body->arms[0][3]].m12, pose[body->arms[0][3]].m13, pose[body->arms[0][3]].m14 },
+            (Vector3) { pose[body->torso].m12, pose[body->torso].m13, pose[body->torso].m14 });
+        float along = Vector3Length((Vector3) { paw.x, 0.0f, paw.z });
+        least = fminf(least, along);
+        most = fmaxf(most, along);
+    }
+    CHECK(posed == 20 && most - least > 0.03f, "%s: dog posed %u/20, front paw from %.3f to %.3f of the torso", what, posed,
+        least, most);
+    Test_Info("%s: front paw of the dog from %.3f to %.3f of the torso", what, least, most);
+    CutscenePlayer_Close(&player);
+}
+
+// The models that the programs give to the characters (CharacterImage): the hawk of the cutscene 1 of scene/01/op02 is
+// KAKU from the frame 152 to 281, and the man ETC1 of the cutscene 1 of scene/03/dxms Santa Claus at Christmas. The
+// program of scene/01/jomo creates the letter of its cutscene 18 and its envelope (ItemModel), which no script declares
+static void CheckImages(const TestContext* context) {
+    static const struct {
+        const char* map;
+        int         cutscene;
+        const char* character;
+        WEATHER_Date date;
+        uint32_t    frame;
+        const char* model;
+    } images[] = {
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 100, "TAK02M7G" },
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 200, "TAK02M8G" },
+        { "01/op02", 1, "HAWK", { 1986, 12, 3, 0, 0 }, 300, "TAK02M7G" },
+        { "03/dxms", 1, "ETC1", { 1986, 12, 3, 0, 0 }, 0, "SCA_L" },
+        { "03/dxms", 1, "ETC1", { 1986, 12, 20, 0, 0 }, 0, "SNT_L" },
+        { "01/jomo", 18, "MAIL", { 1986, 12, 3, 0, 0 }, 720, "MALS501G" },
+        { "01/jomo", 18, "TTMI", { 1986, 12, 3, 0, 0 }, 720, "TTMS246G" },
+    };
+    for (uint32_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+        char path[1024];
+        TestPlayer_MapPath(context, images[i].map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .date = true, .hour = 1 };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            CHECK(false, "%s: map loaded", images[i].map);
+            continue;
+        }
+        MapSceneDate_Set(&scene, images[i].date);
+        TestPlayer_WaitDate();
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, images[i].map, images[i].cutscene, &scene, &player)) {
+            MapScene_Free(&scene);
+            continue;
+        }
+        player.time = images[i].frame / AUTH_FRAME_RATE;
+        CutsceneModels_Update(&player);
+        const CutscenePlayer_Model* loaded = TestPlayer_ModelOf(&player, TestPlayer_FindCharacter(&player, images[i].character));
+        const char* model = loaded != NULL ? GetFileNameWithoutExt(loaded->path) : "";
+        CHECK(Text_EqualsIgnoreCase(model, images[i].model), "%s, frame %u, %d December: %s is %s, expected %s", images[i].map,
+            images[i].frame, images[i].date.day, images[i].character, model, images[i].model);
+        CutscenePlayer_Close(&player);
+        MapScene_Free(&scene);
+    }
+}
+
+// The doors that move in the cutscenes of the house (jomo): characters that the program creates (dor0 to dor9), with the
+// model of the door of a record of the door table, at its place in the table. The program doesn't play the cutscenes 38
+// and 39 of scene/03/jomo: their doors are told by their place
+static void CheckDoors(const TestContext* context) {
+    static const struct {
+        const char* map;
+        int         cutscene;
+        const char* character;
+        uint32_t    record;
+        const char* model;
+    } doors[] = { { "01/jomo", 35, "dor0", 11, "DR01_015" }, { "02/jomo", 40, "dor0", 11, "DR01_015" },
+        { "03/jomo", 41, "dor0", 11, "DR01_015" }, { "03/jomo", 38, "dor0", 11, "DR01_015" },
+        { "03/jomo", 39, "dor4", 2, "DR15_026" } };
+    for (uint32_t d = 0; d < sizeof(doors) / sizeof(doors[0]); d++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, doors[d].map, doors[d].cutscene, NULL, &player))
+            continue;
+        uint32_t c = 0;
+        while (c < player.sequence.characterCount && strcmp(player.sequence.characters[c].id, doors[d].character) != 0)
+            c++;
+        const SCNCutscene_Image* image = c < player.sequence.characterCount ?
+            SCNCutscene_ImageAt(&player.program, player.sequence.characters[c].idValue, 0) : NULL;
+        CHECK(image != NULL && image->door, "%s cutscene %d: %s is a door", doors[d].map, doors[d].cutscene, doors[d].character);
+        if (image != NULL && image->door) {
+            CHECK(image->record == doors[d].record && strcmp(image->name, doors[d].model) == 0,
+                "%s cutscene %d: %s is %s of the record %u, expected %s of %u", doors[d].map, doors[d].cutscene,
+                doors[d].character, image->name, image->record, doors[d].model, doors[d].record);
+            CHECK(player.characterModels[c].model >= 0, "%s cutscene %d: model %s of %s loaded", doors[d].map, doors[d].cutscene,
+                image->name, doors[d].character);
+            MAPINFO_File mapinfo;
+            bool loaded = MAPINFO_Load(player.path, &mapinfo);
+            for (uint32_t i = 0; loaded && i < mapinfo.doorCount; i++) {
+                const MAPINFO_Door* door = &mapinfo.doors[i];
+                if (door->record != (int32_t)image->record)
+                    continue;
+                player.time = 0.0f;
+                Matrix transform = CutscenePose_CharacterTransform(&player, c);
+                float distance = hypotf(transform.m12 - door->position[0], transform.m14 - door->position[2]);
+                printf("  %s cutscene %d: %s is %s of the record %u, scale %g %g %g, %.3f m from its place\n", doors[d].map,
+                    doors[d].cutscene, doors[d].character, image->name, image->record, door->scale[0], door->scale[1],
+                    door->scale[2], distance);
+                CHECK(distance < 0.1f, "%s cutscene %d: %s at %g m from its place", doors[d].map, doors[d].cutscene,
+                    doors[d].character, distance);
+            }
+            if (loaded)
+                MAPINFO_Free(&mapinfo);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
+// The two quilts of the bed of Ryo in scene/01/jomo, both hidden by their script (Flags without DISP): FUT2, of the made
+// bed, is in the lists of the rooms of the program, and FUT1 is a prop of the scene where he wakes up, not drawn in the
+// cutscenes that don't show it, e.g. 16 (Ryo lies dressed on the bed, and the program puts FUT2 under the ground)
+static void CheckProps(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "01/jomo", 16, NULL, &player))
+        return;
+    // The furniture of the list of the room (the clock TOKE) stays
+    static const struct {
+        const char* id;
+        bool        hidden;
+    } characters[] = { { "FUT1", true }, { "FUT2", false }, { "TOKE", false } };
+    for (uint32_t i = 0; i < sizeof(characters) / sizeof(characters[0]); i++) {
+        CHRT_Character character = { .flags = true };
+        snprintf(character.id, sizeof(character.id), "%s", characters[i].id);
+        CHECK(CutscenePose_MapCharacterHidden(&player, &character) == characters[i].hidden, "jomo cutscene 16: %s %s",
+            characters[i].id, characters[i].hidden ? "hidden" : "not hidden");
+        character.display = true;
+        CHECK(!CutscenePose_MapCharacterHidden(&player, &character), "jomo cutscene 16: %s drawn if its script shows it",
+            characters[i].id);
+    }
+    float position[3] = { 0 }, angle[3] = { 0 };
+    uint32_t quilt;
+    memcpy(&quilt, "FUT2", 4);
+    CHECK(SCNCutscene_PlaceAt(&player.program, quilt, 0, position, angle) && position[1] == -10.0f,
+        "jomo cutscene 16: FUT2 at y %g, expected -10", position[1]);
+    CutscenePlayer_Close(&player);
+}
+
+static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
+    float values[3] = { 0 };
+    *found = false;
+    for (int axis = 0; axis < 3; axis++) {
+        const MOTN_Channel* channel = MOTN_FindChannel(motion, bone, (MOTN_Axis)(MOTN_POSITION_X + axis));
+        if (channel != NULL) {
+            values[axis] = MOTN_ChannelValue(channel, frame);
+            *found = true;
+        }
+    }
+    return (Vector3) { values[0], values[1], values[2] };
+}
+
+// Every motion of a dog or a cat in a MOTN file poses its model: the feet and the paws end at the positions of the
+// motion when they are within reach (bones 8 and 14 the hind feet, 35 and 41 the front paws, numbered as in the
+// skeleton of the type, whose first hind leg is on the +Z side of the dogs and on the -Z side of the cats)
+static void CheckAnimalMotions(const TestContext* context, const char* motions, const char* package, const char* modelName,
+    uint32_t type) {
+    char path[1024];
+    const char* what = TextFormat("%s on %s", motions, modelName);
+    char title[128];
+    snprintf(title, sizeof(title), "%s", what);
+    MT5Render_Model model = { 0 };
+    MT5Pose_Body body;
+    bool loaded, isBody = false;
+    IPAC_FileList files = { 0 };
+    if (package != NULL) {
+        // The first model of the package with a whole body (the packages of the dogs also have one without paws)
+        snprintf(path, sizeof(path), "%s/scene/01/%s", context->content, package);
+        loaded = false;
+        if (PKS_LoadFiles(path, &files)) {
+            for (uint32_t i = 0; i < files.count && !isBody; i++) {
+                if (strcmp(files.files[i].type, "CHRM") != 0 || !MT5Render_LoadPackedModel(&files.files[i], &files, &model))
+                    continue;
+                isBody = MT5Pose_FindBody(&model.mesh, &body);
+                if (isBody)
+                    snprintf(title, sizeof(title), "%s on %s", motions, files.files[i].filename);
+                else
+                    MT5Render_FreeModel(&model);
+            }
+            loaded = isBody;
+        }
+    }
+    else {
+        snprintf(path, sizeof(path), "%s/scene/01/%s", context->content, modelName);
+        loaded = MT5Render_LoadModel(path, &model);
+        isBody = loaded && MT5Pose_FindBody(&model.mesh, &body);
+    }
+    IPAC_FreeFiles(&files);
+    CHECK(isBody && body.neck >= 0 && body.hips[0] >= 0 && body.hips[1] >= 0 && body.tail[2] >= 0,
+        "%s: the model has the body of an animal", title);
+    MOTN_Bank bank;
+    snprintf(path, sizeof(path), "%s/%s", context->content, motions);
+    if (!isBody || !MOTN_Load(path, &bank)) {
+        CHECK(isBody, "%s: motions", title);
+        if (loaded)
+            MT5Render_FreeModel(&model);
+        return;
+    }
+    Matrix* world = malloc((model.mesh.nodeCount + 1) * sizeof(Matrix));
+    // The ends of the legs: the hind feet of the body (legs, +Z side first) and the front paws (arms, -Z side first)
+    const uint32_t ends[4] = { type == 18 ? 8u : 14u, type == 18 ? 14u : 8u, 35, 41 };
+    int32_t nodes[4] = { body.legs[0][2], body.legs[1][2], body.arms[0][3], body.arms[1][3] };
+    uint32_t count = 0, posed = 0, reached = 0, targets = 0;
+    float worst = 0.0f;
+    for (uint32_t m = 0; m < bank.count && world != NULL; m++) {
+        MOTN_Motion motion;
+        if (!MOTN_ReadMotion(&bank, m, &motion))
+            continue;
+        if (motion.type == type && motion.kind == MOTN_KEYFRAME) {
+            count++;
+            bool all = MT5Pose_CanPose(&motion);
+            for (int k = 0; k <= 4 && all; k++) {
+                float frame = motion.frames * k / 4.0f;
+                all = MT5Pose_Compute(&model.mesh, &body, &motion, frame, world);
+                for (int e = 0; e < 4 && all; e++) {
+                    bool found;
+                    Vector3 target = ChannelPosition(&motion, ends[e], frame, &found);
+                    if (!found)
+                        continue;
+                    float distance = Vector3Distance(target, (Vector3) { world[nodes[e]].m12, world[nodes[e]].m13, world[nodes[e]].m14 });
+                    targets++;
+                    reached += distance < 0.005f;
+                    worst = fmaxf(worst, distance);
+                }
+            }
+            posed += all;
+        }
+        MOTN_FreeMotion(&motion);
+    }
+    free(world);
+    MOTN_Free(&bank);
+    MT5Render_FreeModel(&model);
+    // Out of reach, the leg points to its target: a few feet stop short
+    CHECK(count > 0 && posed == count && reached >= targets * 9 / 10, "%s: %u/%u motions posed, %u/%u ends of the legs at their "
+        "target (at most %.3f away)", title, posed, count, reached, targets, worst);
+    Test_Info("%s: %u motions posed, %u/%u ends of the legs at their target (at most %.3f away)", title, posed, reached,
+        targets, worst);
+}
+
+// Wang Guang Ji has no detailed face: in the cutscene seqdata7.bin of DJHN_07 of scene/01/d000 his voices open and close
+// the jaw of his body (KHI_L.chrm), which is closed again at the end
+static void CheckJaws(const TestContext* context) {
+    const char* what = "d000 seqdata7.bin of DJHN_07";
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "01/d000", "seqdata7.bin", "DJHN_07", NULL, &player))
+        return;
+    CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "d000", &player.sequence, player.program.found ? &player.program : NULL);
+    int32_t wang = -1, ryo = -1;
+    for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+        if (memcmp(&player.sequence.characters[c].idValue, "YKHI", 4) == 0)
+            wang = (int32_t)c;
+        if (memcmp(&player.sequence.characters[c].idValue, "AKIR", 4) == 0)
+            ryo = (int32_t)c;
+    }
+    CHECK(wang >= 0 && player.faces[wang].jawCount > 0 && !player.faces[wang].loaded, "%s: jaws of the body of YKHI", what);
+    CHECK(ryo >= 0 && player.faces[ryo].loaded && player.faces[ryo].jawCount == 0, "%s: detailed face of AKIR, no jaws", what);
+    uint32_t open = 0, moved = 0, changes = 0;
+    float last = 0.0f;
+    for (uint32_t frame = 0; wang >= 0 && player.faces[wang].jawCount > 0 && frame <= player.sequence.duration; frame++) {
+        player.time = frame / AUTH_FRAME_RATE;
+        const MT5Mesh_Replaced* replaced = NULL;
+        uint32_t count = CutsceneFaces_Jaw(&player, (uint32_t)wang, &replaced, 0);
+        float jaw = player.faces[wang].jawOpen;
+        open += jaw > 0.99f;
+        moved += count == 1 && replaced != NULL && replaced[0].node == player.faces[wang].jaw;
+        changes += (jaw > 0.5f) != (last > 0.5f);
+        last = jaw;
+    }
+    CHECK(open > 20 && changes > 20 && moved > open, "%s: YKHI jaw open at %u frames, %u changes, moved at %u", what, open,
+        changes, moved);
+    CHECK(last == 0.0f, "%s: YKHI jaw closed at the end (%.2f open)", what, last);
+    Test_Info("%s: YKHI jaw open at %u of %u frames, %u changes, moved at %u", what, open, player.sequence.duration, changes, moved);
+    CutsceneSounds_Free();
+    CutscenePlayer_Close(&player);
+}
+
+void Test_PlayerCharacters(const TestContext* context) {
+    if (!TestPlayer_Start(context))
+        return;
+    CheckTerry(context);
+    CheckHawk(context);
+    CheckKitten(context);
+    CheckPedals(context);
+    CheckMirroredTurn(context);
+    CheckMirroredPart(context);
+    CheckWalkingDog(context);
+    CheckImages(context);
+    CheckProps(context);
+    CheckDoors(context);
+    CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
+    CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
+    CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);
+    CheckAnimalMotions(context, "scene/01/djaz/m_mobj.bin", "stream/humans.afs/DOGA.pks", "", 18);
+    CheckJaws(context);
+}

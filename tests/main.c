@@ -1,5 +1,6 @@
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "app/filenameDB.h"
 #include "core/log.h"
@@ -37,6 +38,10 @@ void Test_Hands(const TestContext* context);
 void Test_MapState(const TestContext* context);
 void Test_MapScene(const TestContext* context);
 void Test_CutscenePlayer(const TestContext* context);
+void Test_PlayerCharacters(const TestContext* context);
+void Test_PlayerCloth(const TestContext* context);
+void Test_PlayerEffects(const TestContext* context);
+void Test_PlayerSound(const TestContext* context);
 void Test_TADMount(const TestContext* context);
 void Test_GameInstall(const TestContext* context);
 void Test_Settings(const TestContext* context);
@@ -68,6 +73,10 @@ static const Test s_tests[] = {
     { "map_state",      Test_MapState,      true },
     { "map_scene",      Test_MapScene,      true },
     { "cutscene_player", Test_CutscenePlayer, true },
+    { "player_characters", Test_PlayerCharacters, true },
+    { "player_cloth",   Test_PlayerCloth,   true },
+    { "player_effects", Test_PlayerEffects, true },
+    { "player_sound",   Test_PlayerSound,   true },
     { "tad_mount",      Test_TADMount,      true },
     { "game_install",   Test_GameInstall,   false },
     { "settings",       Test_Settings,      false },
@@ -78,14 +87,24 @@ static const Test s_tests[] = {
 
 static int s_checks;
 static int s_failures;
+// Every check is printed with its values, not only the failed ones (SHENMUE_PRINT_CHECKS=1): the outputs of two builds can
+// then be compared
+static bool s_printChecks;
 
 void Test_Check(bool condition, const char* file, int line, const char* format, ...) {
+    va_list args;
     s_checks++;
+    if (s_printChecks) {
+        fputs(condition ? "  ok: " : "  failed: ", stdout);
+        va_start(args, format);
+        vprintf(format, args);
+        va_end(args);
+        fputc('\n', stdout);
+    }
     if (condition)
         return;
     s_failures++;
     fprintf(stderr, "%s(%d): FAILED: ", file, line);
-    va_list args;
     va_start(args, format);
     vfprintf(stderr, format, args);
     va_end(args);
@@ -122,6 +141,7 @@ int main(int argc, char** argv) {
         fputc('\n', stderr);
         return 1;
     }
+    s_printChecks = getenv("SHENMUE_PRINT_CHECKS") != NULL;
     TestContext context = { argv[1] };
     if (TADMount_HasArchives(context.content)) {
         HashTable filenameDB = FilenameDB_Load();
