@@ -82,7 +82,7 @@ typedef struct {
                                     // not known or if the map has it
     uint32_t            random;     // State of the random numbers answered to FloatMath (0x009) 16
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if the state of the map isn't followed
-    // The calls carried to the cutscene by the paths (their before: the clock at the call)
+    // The calls carried to the cutscene by the paths (their before: the clock at the call), freed by FreeContext
     uint32_t            poolHandCount;
     SCNCutscene_Hand*   poolHands;
     uint32_t            poolSoundCount;
@@ -189,10 +189,13 @@ void CutsceneCalls_Attaches(VM_Memory* memory, const VM_Call* call);
 bool CutsceneCalls_ReadAttach(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Attach* attach);
 void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach);
 bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutscene_PartMotion* part);
+// The same motion on the same part of the body
+bool CutsceneCalls_SamePartMotion(const SCNCutscene_PartMotion* a, const SCNCutscene_PartMotion* b);
 void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part);
-bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image);
-// A call that creates a character with a model of the list of names at the address list (ItemModel)
-bool CutsceneCalls_ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image);
+// The model that a CharacterImage or an ItemModel gives to a character, and the scale of the model of a door: its character
+// is 0 if there is none. Both can change the carried state in the memory (its list of items and its door)
+bool CutsceneCalls_ReadModel(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
+    SCNCutscene_Image* image, SCNCutscene_Scale* scale);
 void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image);
 bool CutsceneCalls_ReadScale(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Scale* scale);
 void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale);
@@ -203,6 +206,7 @@ void CutsceneCalls_AddClothFlags(Context* c, const SCNCutscene_ClothFlags* cloth
 bool CutsceneCalls_ReadClothReset(uint32_t frame, const VM_Call* call, SCNCutscene_ClothReset* reset);
 void CutsceneCalls_AddClothReset(Context* c, const SCNCutscene_ClothReset* reset);
 void CutsceneCalls_StartMap(const Context* c, VM_Memory* memory);
+bool CutsceneCalls_ReadSound(uint32_t frame, const VM_Call* call, SCNCutscene_Sound* sound);
 void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound);
 void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank);
 // The sound commands of an AmbientControl that plays the ambient sound. Returns their number
@@ -223,10 +227,6 @@ bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* 
 void CutsceneCalls_Initialize(void* context, VM_Memory* memory);
 void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* path, VM_Memory* memory, VM_Answer* answer);
 void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory);
-// CharacterImage with the model of a door (the image isn't known), and the scale of the door: its character is 0 if it
-// is 1. False if the program hasn't asked for a door before
-bool CutsceneCalls_ReadDoorImage(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
-    SCNCutscene_Image* image, SCNCutscene_Scale* scale);
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer);
 

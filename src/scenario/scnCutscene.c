@@ -7,31 +7,36 @@
 #define SCNCUTSCENE_MAX_SETTERS 8       // Functions run to know where a character is
 #define SCNCUTSCENE_SETTER_STEPS 100000 // Of each one
 
+// The arrays of the calls recorded in a cutscene, with their counts: a new kind of call is added here
+#define CUTSCENE_CALLS(X) \
+    X(nodes, nodeCount) X(sounds, soundCount) X(banks, bankCount) X(places, placeCount) X(displays, displayCount) \
+    X(attaches, attachCount) X(reaches, reachCount) X(fades, fadeCount) X(lights, lightCount) X(faces, faceCount) \
+    X(hands, handCount) X(shakes, shakeCount) X(poems, poemCount) X(scales, scaleCount) \
+    X(clothTypes, clothTypeCount) X(clothFlags, clothFlagCount) X(clothResets, clothResetCount) \
+    X(objectMotions, objectMotionCount) X(playMotions, playMotionCount) X(partMotions, partMotionCount) \
+    X(images, imageCount) X(sources, sourceCount) X(screens, screenCount) X(mapCalls, mapCallCount)
+
+// The memory is kept for the next calls (core/growArray.h)
 static void ClearCalls(SCNCutscene* cutscene) {
-    cutscene->nodeCount = 0;
-    cutscene->soundCount = 0;
-    cutscene->bankCount = 0;
-    cutscene->placeCount = 0;
-    cutscene->displayCount = 0;
-    cutscene->attachCount = 0;
-    cutscene->reachCount = 0;
-    cutscene->fadeCount = 0;
-    cutscene->lightCount = 0;
-    cutscene->faceCount = 0;
-    cutscene->handCount = 0;
-    cutscene->shakeCount = 0;
-    cutscene->poemCount = 0;
-    cutscene->scaleCount = 0;
-    cutscene->clothTypeCount = 0;
-    cutscene->clothFlagCount = 0;
-    cutscene->clothResetCount = 0;
-    cutscene->objectMotionCount = 0;
-    cutscene->playMotionCount = 0;
-    cutscene->partMotionCount = 0;
-    cutscene->imageCount = 0;
-    cutscene->sourceCount = 0;
-    cutscene->screenCount = 0;
-    cutscene->mapCallCount = 0;
+#define CLEAR(calls, count) cutscene->count = 0;
+    CUTSCENE_CALLS(CLEAR)
+#undef CLEAR
+}
+
+static void FreeContext(Context* c) {
+    free(c->setters);
+    free(c->loaders);
+    free(c->poolHands);
+    free(c->poolSounds);
+    free(c->poolBanks);
+    free(c->poolAttaches);
+    free(c->poolParts);
+    free(c->poolImages);
+    free(c->poolScales);
+    free(c->poolClothTypes);
+    free(c->poolClothFlags);
+    free(c->poolClothResets);
+    free(c->poolSources);
 }
 
 // The run of a function that places a character
@@ -321,18 +326,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     free(skipped);
     context.otherCalls = NULL;
     if (snapshot == NULL) {
-        free(context.setters);
-        free(context.poolHands);
-        free(context.poolSounds);
-        free(context.poolBanks);
-        free(context.poolAttaches);
-        free(context.poolParts);
-    free(context.poolImages);
-    free(context.poolScales);
-    free(context.poolClothTypes);
-    free(context.poolClothFlags);
-    free(context.poolClothResets);
-        free(context.poolSources);
+        FreeContext(&context);
         return context.ok;
     }
     cutscene->found = true;
@@ -395,19 +389,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     if (cutscene->run.frames > frames)
         cutscene->run.frames = frames;
     VM_FreeSnapshot(snapshot);
-    free(context.setters);
-    free(context.loaders);
-    free(context.poolHands);
-    free(context.poolSounds);
-    free(context.poolBanks);
-    free(context.poolAttaches);
-    free(context.poolParts);
-    free(context.poolImages);
-    free(context.poolScales);
-    free(context.poolClothTypes);
-    free(context.poolClothFlags);
-    free(context.poolClothResets);
-    free(context.poolSources);
+    FreeContext(&context);
     if (!ok || !context.ok) {
         SCNCutscene_Free(cutscene);
         return false;
@@ -454,31 +436,10 @@ bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene) {
 }
 
 void SCNCutscene_Free(SCNCutscene* cutscene) {
-    free(cutscene->nodes);
-    free(cutscene->sounds);
-    free(cutscene->banks);
-    free(cutscene->places);
-    free(cutscene->displays);
-    free(cutscene->attaches);
-    free(cutscene->reaches);
+#define FREE(calls, count) free(cutscene->calls);
+    CUTSCENE_CALLS(FREE)
+#undef FREE
     free(cutscene->packages);
-    free(cutscene->fades);
-    free(cutscene->lights);
-    free(cutscene->faces);
-    free(cutscene->hands);
-    free(cutscene->shakes);
-    free(cutscene->poems);
-    free(cutscene->scales);
-    free(cutscene->clothTypes);
-    free(cutscene->clothFlags);
-    free(cutscene->clothResets);
-    free(cutscene->objectMotions);
-    free(cutscene->playMotions);
-    free(cutscene->partMotions);
-    free(cutscene->images);
-    free(cutscene->sources);
-    free(cutscene->screens);
     free(cutscene->props);
-    free(cutscene->mapCalls);
     memset(cutscene, 0, sizeof(*cutscene));
 }

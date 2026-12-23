@@ -9,6 +9,10 @@
 #define START_INSTRUCTION       1       // BC_Program.starts
 #define START_TARGET            2
 
+// Adds a call to an array of the cutscene
+#define ADD_CALL(c, calls, count, first, call) \
+    ((c)->ok &= GROWARRAY_PUSH((c)->cutscene->calls, (c)->cutscene->count, first, call))
+
 // A call to a function of the program that loads the package of a character (SCNGAME_PACKAGE until
 // SCNGAME_EXISTS), with two variables of the program as the arguments of the character and of the name
 typedef struct LoaderCall {
@@ -357,8 +361,7 @@ static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* m
     if (mapCall.follows != 0 && mapCall.follows == c->positionRead.character && mapCall.values[0] ==
         (mapCall.id == SCNGAME_WATER ? SCNMAP_WATER_POSITION : SCNMAP_SMOKE_PLACE))
         c->positionRead = (NodeRead) { 0 };
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->mapCalls, cutscene->mapCallCount, 32, mapCall);
+    ADD_CALL(c, mapCalls, mapCallCount, 32, mapCall);
 }
 
 // The last folder of a path, without the slash at its end
@@ -420,18 +423,24 @@ void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint
 }
 
 static void AddNode(Context* c, const SCNCutscene_Node* node) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->nodes, cutscene->nodeCount, 64, *node);
+    ADD_CALL(c, nodes, nodeCount, 64, *node);
+}
+
+// Sound: false if its command isn't known
+bool CutsceneCalls_ReadSound(uint32_t frame, const VM_Call* call, SCNCutscene_Sound* sound) {
+    if (!VM_Known(call, 0))
+        return false;
+    *sound = (SCNCutscene_Sound) { frame, call->address, call->values[0], call->values[1], call->values[2],
+        (uint8_t)((VM_Known(call, 1) ? 1 : 0) | (VM_Known(call, 2) ? 2 : 0)) };
+    return true;
 }
 
 void CutsceneCalls_AddSound(Context* c, const SCNCutscene_Sound* sound) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->sounds, cutscene->soundCount, 16, *sound);
+    ADD_CALL(c, sounds, soundCount, 16, *sound);
 }
 
 void CutsceneCalls_AddBank(Context* c, const SCNCutscene_Bank* bank) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->banks, cutscene->bankCount, 8, *bank);
+    ADD_CALL(c, banks, bankCount, 8, *bank);
 }
 
 // Copies a string of the data of the program (a known argument). Returns false if it isn't one or doesn't fit
@@ -467,6 +476,12 @@ uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call
         }
     }
     return count;
+}
+
+static void SoundCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Sound sound;
+    if (CutsceneCalls_ReadSound(frame, call, &sound))
+        CutsceneCalls_AddSound(c, &sound);
 }
 
 static void BankCall(Context* c, uint32_t frame, const VM_Call* call) {
@@ -521,8 +536,7 @@ bool CutsceneCalls_ReadSource(uint32_t frame, const VM_Call* call, VM_Memory* me
 }
 
 void CutsceneCalls_AddSource(Context* c, const SCNCutscene_Source* source) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->sources, cutscene->sourceCount, 16, *source);
+    ADD_CALL(c, sources, sourceCount, 16, *source);
 }
 
 static void AmbientCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
@@ -543,18 +557,19 @@ static void AmbientCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memo
 }
 
 static void AddPlace(Context* c, const SCNCutscene_Place* place) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->places, cutscene->placeCount, 16, *place);
+    ADD_CALL(c, places, placeCount, 16, *place);
 }
 
 static void AddDisplay(Context* c, const SCNCutscene_Display* display) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->displays, cutscene->displayCount, 16, *display);
+    ADD_CALL(c, displays, displayCount, 16, *display);
 }
 
-static void AddShake(Context* c, const SCNCutscene_Shake* shake) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->shakes, cutscene->shakeCount, 8, *shake);
+static void ShakeCall(Context* c, uint32_t frame, const VM_Call* call) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1) || !VM_Known(call, 2))
+        return;
+    SCNCutscene_Shake shake = { frame, call->address, Bytes_FloatFromBits(call->values[0]), Bytes_FloatFromBits(call->values[1]),
+        Bytes_FloatFromBits(call->values[2]) };
+    ADD_CALL(c, shakes, shakeCount, 8, shake);
 }
 
 // A call of the poem of the ending (Poem) with its arguments known
@@ -566,8 +581,7 @@ static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
         poem.x = Bytes_FloatFromBits(call->values[1]);
         poem.y = Bytes_FloatFromBits(call->values[2]);
     }
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->poems, cutscene->poemCount, 16, poem);
+    ADD_CALL(c, poems, poemCount, 16, poem);
 }
 
 // A call that fades the screen (Fade) with its arguments known, or that asks whether the last fade is going (-1)
@@ -588,7 +602,7 @@ static void ScreenCall(Context* c, uint32_t frame, const VM_Call* call, VM_Answe
             return;
         (i < 4 ? screen.from : screen.to)[i & 3] = (uint8_t)call->values[1 + i];
     }
-    c->ok &= GROWARRAY_PUSH(cutscene->screens, cutscene->screenCount, 8, screen);
+    ADD_CALL(c, screens, screenCount, 8, screen);
 }
 
 // Whether the last fade of the screen ends with it covered (opaque)
@@ -607,8 +621,13 @@ bool CutsceneCalls_ReadScale(uint32_t frame, const VM_Call* call, VM_Memory* mem
 }
 
 void CutsceneCalls_AddScale(Context* c, const SCNCutscene_Scale* scale) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->scales, cutscene->scaleCount, 8, *scale);
+    ADD_CALL(c, scales, scaleCount, 8, *scale);
+}
+
+static void ScaleCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Scale scale;
+    if (CutsceneCalls_ReadScale(frame, call, memory, &scale))
+        CutsceneCalls_AddScale(c, &scale);
 }
 
 // A call that chooses how the cloth panels of a character move: false if its arguments aren't known
@@ -621,8 +640,13 @@ bool CutsceneCalls_ReadClothType(uint32_t frame, const VM_Call* call, SCNCutscen
 }
 
 void CutsceneCalls_AddClothType(Context* c, const SCNCutscene_ClothType* cloth) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->clothTypes, cutscene->clothTypeCount, 8, *cloth);
+    ADD_CALL(c, clothTypes, clothTypeCount, 8, *cloth);
+}
+
+static void ClothTypeCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_ClothType cloth;
+    if (CutsceneCalls_ReadClothType(frame, call, &cloth))
+        CutsceneCalls_AddClothType(c, &cloth);
 }
 
 // A call that sets or clears flags of the cloth panels of a character: false if its arguments aren't known
@@ -635,8 +659,13 @@ bool CutsceneCalls_ReadClothFlags(uint32_t frame, const VM_Call* call, SCNCutsce
 }
 
 void CutsceneCalls_AddClothFlags(Context* c, const SCNCutscene_ClothFlags* cloth) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->clothFlags, cutscene->clothFlagCount, 8, *cloth);
+    ADD_CALL(c, clothFlags, clothFlagCount, 8, *cloth);
+}
+
+static void ClothFlagsCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_ClothFlags cloth;
+    if (CutsceneCalls_ReadClothFlags(frame, call, &cloth))
+        CutsceneCalls_AddClothFlags(c, &cloth);
 }
 
 // A call that starts again the hair and the cloth of a character: false if the character isn't known
@@ -651,7 +680,13 @@ void CutsceneCalls_AddClothReset(Context* c, const SCNCutscene_ClothReset* reset
     SCNCutscene* cutscene = c->cutscene;
     if (SCNCutscene_ClothResetAt(cutscene, reset->character, reset->frame))
         return;
-    c->ok &= GROWARRAY_PUSH(cutscene->clothResets, cutscene->clothResetCount, 8, *reset);
+    ADD_CALL(c, clothResets, clothResetCount, 8, *reset);
+}
+
+static void ClothResetCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_ClothReset reset;
+    if (CutsceneCalls_ReadClothReset(frame, call, &reset))
+        CutsceneCalls_AddClothReset(c, &reset);
 }
 
 // A call that plays a sampled motion on a character, with all its arguments known
@@ -670,8 +705,7 @@ static void ObjectMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     }
     SCNCutscene_ObjectMotion motion = { frame, call->address, call->values[0], call->values[1], values[0], values[1],
         values[2], values[3], (int32_t)call->values[6] };
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->objectMotions, cutscene->objectMotionCount, 8, motion);
+    ADD_CALL(c, objectMotions, objectMotionCount, 8, motion);
 }
 
 // A call that plays a motion of the banks on a character (PlayMotion), or that changes its speed (MotionSpeed), with the
@@ -685,8 +719,7 @@ static void PlayMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
     if (!isfinite(speed))
         speed = 1.0f;
     SCNCutscene_PlayMotion motion = { frame, call->address, call->values[0], play ? call->values[1] : 0, speed };
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->playMotions, cutscene->playMotionCount, 8, motion);
+    ADD_CALL(c, playMotions, playMotionCount, 8, motion);
 }
 
 // MotionFrame: the frame of the motion that the cutscene plays on a character. At each frame, the game poses the
@@ -740,6 +773,10 @@ bool CutsceneCalls_ReadPartMotion(uint32_t frame, const VM_Call* call, SCNCutsce
     return true;
 }
 
+bool CutsceneCalls_SamePartMotion(const SCNCutscene_PartMotion* a, const SCNCutscene_PartMotion* b) {
+    return a->motion == b->motion && a->bone == b->bone && a->first == b->first && a->mirrored == b->mirrored;
+}
+
 // Unless the same motion already plays there: the game doesn't play it again (0x0C10D700)
 void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part) {
     SCNCutscene* cutscene = c->cutscene;
@@ -748,15 +785,20 @@ void CutsceneCalls_AddPartMotion(Context* c, const SCNCutscene_PartMotion* part)
         if (cutscene->partMotions[i].character == part->character)
             last = &cutscene->partMotions[i];
     }
-    if (part->motion != 0 && last != NULL && last->motion == part->motion && last->bone == part->bone &&
-        last->first == part->first && last->mirrored == part->mirrored)
+    if (part->motion != 0 && last != NULL && CutsceneCalls_SamePartMotion(last, part))
         return;
-    c->ok &= GROWARRAY_PUSH(cutscene->partMotions, cutscene->partMotionCount, 8, *part);
+    ADD_CALL(c, partMotions, partMotionCount, 8, *part);
+}
+
+static void PartMotionCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_PartMotion part;
+    if (CutsceneCalls_ReadPartMotion(frame, call, &part))
+        CutsceneCalls_AddPartMotion(c, &part);
 }
 
 // A call that changes the model of a character (CharacterImage): its image, a string of the data of the program. False if
 // the call doesn't tell them, or only removes the model (0), as the programs do just before setting another one
-bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image) {
+static bool ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image) {
     if (call->count < 2 || !VM_Known(call, 0) || !VM_Known(call, 1))
         return false;
     *image = (SCNCutscene_Image) { .frame = frame, .address = call->address, .character = call->values[0] };
@@ -764,7 +806,7 @@ bool CutsceneCalls_ReadImage(const Context* c, uint32_t frame, const VM_Call* ca
 }
 
 // The names of the list follow each other, up to an empty one
-bool CutsceneCalls_ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image) {
+static bool ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image) {
     if (list == 0 || call->count < 3 || !VM_Known(call, 0) || (call->values[0] != 1 && call->values[0] != 5) || !VM_Known(call, 1) ||
         !VM_Known(call, 2))
         return false;
@@ -787,7 +829,7 @@ void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
             return;
         }
     }
-    c->ok &= GROWARRAY_PUSH(cutscene->images, cutscene->imageCount, 8, *image);
+    ADD_CALL(c, images, imageCount, 8, *image);
 }
 
 void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory) {
@@ -797,9 +839,11 @@ void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memo
             call->values[2] == MAPINFO_DOOR_DOOR ? call->values[1] + 1 : 0);
 }
 
-// The program reads the model and the scale from the door table through the variables that the code of the doors sets at
-// the start of the map, with the placement that the service has given it
-bool CutsceneCalls_ReadDoorImage(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
+// CharacterImage with the model of a door (the image isn't known), and the scale of the door: its character is 0 if it is 1.
+// False if the program hasn't asked for a door before. The program reads the model and the scale from the door table
+// through the variables that the code of the doors sets at the start of the map, with the placement that the service has
+// given it
+static bool ReadDoorImage(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
     SCNCutscene_Image* image, SCNCutscene_Scale* scale) {
     if (call->count < 2 || !VM_Known(call, 0) || VM_Known(call, 1))
         return false;
@@ -820,6 +864,24 @@ bool CutsceneCalls_ReadDoorImage(const Context* c, uint32_t frame, const VM_Call
     return true;
 }
 
+bool CutsceneCalls_ReadModel(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory,
+    SCNCutscene_Image* image, SCNCutscene_Scale* scale) {
+    *scale = (SCNCutscene_Scale) { 0 };
+    if (call->id == SCNGAME_ITEM_MODEL)
+        return ReadItem(c, frame, call, CutsceneCarry_ItemList(call, memory), image);
+    return ReadImage(c, frame, call, image) || ReadDoorImage(c, frame, call, memory, image, scale);
+}
+
+static void ModelCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Image image;
+    SCNCutscene_Scale scale;
+    if (!CutsceneCalls_ReadModel(c, frame, call, memory, &image, &scale))
+        return;
+    CutsceneCalls_AddImage(c, &image);
+    if (scale.character != 0)
+        CutsceneCalls_AddScale(c, &scale);
+}
+
 // A call that sets an opacity or shows a MAP model, unless the last call for the same target leaves the same value
 static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
     SCNCutscene* cutscene = c->cutscene;
@@ -831,7 +893,7 @@ static void AddFade(Context* c, const SCNCutscene_Fade* fade) {
             break;
         }
     }
-    c->ok &= GROWARRAY_PUSH(cutscene->fades, cutscene->fadeCount, 16, *fade);
+    ADD_CALL(c, fades, fadeCount, 16, *fade);
 }
 
 // CharacterOpacity, MapModelOpacity (at most 1, as the game keeps it) and MapModelDisplay with known arguments
@@ -872,8 +934,7 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
             face.known |= isfinite(face.point[0]) && isfinite(face.point[1]) && isfinite(face.point[2]) ? 8 : 0;
         }
     }
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->faces, cutscene->faceCount, 16, face);
+    ADD_CALL(c, faces, faceCount, 16, face);
 }
 
 // A call that changes a hand of a character, with all its arguments known
@@ -945,8 +1006,7 @@ bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memo
 }
 
 void CutsceneCalls_AddHand(Context* c, const SCNCutscene_Hand* hand) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->hands, cutscene->handCount, 16, *hand);
+    ADD_CALL(c, hands, handCount, 16, *hand);
 }
 
 // A BodyHand of both hands as two calls, one per hand. Returns the number of calls
@@ -981,7 +1041,7 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
             break;
         }
     }
-    c->ok &= GROWARRAY_PUSH(cutscene->lights, cutscene->lightCount, 16, *light);
+    ADD_CALL(c, lights, lightCount, 16, *light);
 }
 
 // LightGroup and LightControl with known arguments, AmbientColor with the values it points to
@@ -1059,8 +1119,7 @@ void CutsceneCalls_AddSnapshotCharacters(Context* c, const VM_Snapshot* snapshot
 }
 
 void CutsceneCalls_AddAttach(Context* c, const SCNCutscene_Attach* attach) {
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->attaches, cutscene->attachCount, 16, *attach);
+    ADD_CALL(c, attaches, attachCount, 16, *attach);
 }
 
 static void AddPackage(Context* c, const SCNCutscene_Package* package) {
@@ -1069,7 +1128,7 @@ static void AddPackage(Context* c, const SCNCutscene_Package* package) {
         if (cutscene->packages[i].character == package->character)
             return;     // The first call
     }
-    c->ok &= GROWARRAY_PUSH(cutscene->packages, cutscene->packageCount, 4, *package);
+    ADD_CALL(c, packages, packageCount, 4, *package);
 }
 
 // A Reach of a position of the map: the vector, and the node of the last GetPosition that wrote it during the cutscene
@@ -1091,8 +1150,7 @@ static void ReachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
             break;
         }
     }
-    SCNCutscene* cutscene = c->cutscene;
-    c->ok &= GROWARRAY_PUSH(cutscene->reaches, cutscene->reachCount, 16, reach);
+    ADD_CALL(c, reaches, reachCount, 16, reach);
 }
 
 // Attach and Detach: the vectors of Attach, relative to the node. False if the call doesn't tell the characters
@@ -1293,6 +1351,21 @@ static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
     }
 }
 
+static void DisplayCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    int on = SetsDisplay(memory, call);
+    if (on >= 0)
+        AddDisplay(c, &(SCNCutscene_Display) { frame, call->address, call->values[0], call->id == SCNGAME_ACTIVE, on == 1 });
+}
+
+// A random float from 0 to the maximum, from the generator of the game (its state in the game isn't known)
+static void RandomCall(Context* c, const VM_Call* call, VM_Answer* answer) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1) || call->values[0] != SCNCUTSCENE_RANDOM)
+        return;
+    float value = SCNGame_RandomFloat(&c->random) * Bytes_FloatFromBits(call->values[1]);
+    *answer = (VM_Answer) { .known = true };
+    memcpy(&answer->value, &value, sizeof(value));
+}
+
 // The program plays another cutscene after this one, or over it before its end: the first one is the next one, unless the
 // program leaves the map before
 static bool PlaysNext(Context* c, const VM_Call* call) {
@@ -1390,9 +1463,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         AttachCall(c, frame, call, memory);
         break;
     case SCNGAME_SOUND:
-        if (VM_Known(call, 0))
-            CutsceneCalls_AddSound(c, &(SCNCutscene_Sound) { frame, call->address, call->values[0], call->values[1], call->values[2],
-                (uint8_t)((VM_Known(call, 1) ? 1 : 0) | (VM_Known(call, 2) ? 2 : 0)) });
+        SoundCall(c, frame, call);
         break;
     case SCNGAME_SOUND_BANK:
     case SCNGAME_SOUND_BANKS:
@@ -1427,34 +1498,20 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         HandCall(c, frame, call, memory);
         break;
     case SCNGAME_SHAKE:
-        if (VM_Known(call, 0) && VM_Known(call, 1) && VM_Known(call, 2))
-            AddShake(c, &(SCNCutscene_Shake) { frame, call->address, Bytes_FloatFromBits(call->values[0]), Bytes_FloatFromBits(call->values[1]),
-                Bytes_FloatFromBits(call->values[2]) });
+        ShakeCall(c, frame, call);
         break;
-    case SCNGAME_CHARACTER_SCALE: {
-        SCNCutscene_Scale scale;
-        if (CutsceneCalls_ReadScale(frame, call, memory, &scale))
-            CutsceneCalls_AddScale(c, &scale);
+    case SCNGAME_CHARACTER_SCALE:
+        ScaleCall(c, frame, call, memory);
         break;
-    }
-    case SCNGAME_CLOTH_TYPE: {
-        SCNCutscene_ClothType cloth;
-        if (CutsceneCalls_ReadClothType(frame, call, &cloth))
-            CutsceneCalls_AddClothType(c, &cloth);
+    case SCNGAME_CLOTH_TYPE:
+        ClothTypeCall(c, frame, call);
         break;
-    }
-    case SCNGAME_CLOTH_FLAGS: {
-        SCNCutscene_ClothFlags cloth;
-        if (CutsceneCalls_ReadClothFlags(frame, call, &cloth))
-            CutsceneCalls_AddClothFlags(c, &cloth);
+    case SCNGAME_CLOTH_FLAGS:
+        ClothFlagsCall(c, frame, call);
         break;
-    }
-    case SCNGAME_CLOTH_RESET: {
-        SCNCutscene_ClothReset reset;
-        if (CutsceneCalls_ReadClothReset(frame, call, &reset))
-            CutsceneCalls_AddClothReset(c, &reset);
+    case SCNGAME_CLOTH_RESET:
+        ClothResetCall(c, frame, call);
         break;
-    }
     case SCNGAME_OBJECT_MOTION:
         ObjectMotionCall(c, frame, call);
         break;
@@ -1466,32 +1523,13 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         MotionFrameCall(c, frame, call, answer);
         break;
     case SCNGAME_PART_MOTION:
-    case SCNGAME_PART_MOTION_STOP: {
-        SCNCutscene_PartMotion part;
-        if (CutsceneCalls_ReadPartMotion(frame, call, &part))
-            CutsceneCalls_AddPartMotion(c, &part);
+    case SCNGAME_PART_MOTION_STOP:
+        PartMotionCall(c, frame, call);
         break;
-    }
-    case SCNGAME_CHARACTER_IMAGE: {
-        SCNCutscene_Image image;
-        if (CutsceneCalls_ReadImage(c, frame, call, &image))
-            CutsceneCalls_AddImage(c, &image);
-        else {
-            SCNCutscene_Scale scale;
-            if (CutsceneCalls_ReadDoorImage(c, frame, call, memory, &image, &scale)) {
-                CutsceneCalls_AddImage(c, &image);
-                if (scale.character != 0)
-                    CutsceneCalls_AddScale(c, &scale);
-            }
-        }
+    case SCNGAME_CHARACTER_IMAGE:
+    case SCNGAME_ITEM_MODEL:
+        ModelCall(c, frame, call, memory);
         break;
-    }
-    case SCNGAME_ITEM_MODEL: {
-        SCNCutscene_Image image;
-        if (CutsceneCalls_ReadItem(c, frame, call, CutsceneCarry_ItemList(call, memory), &image))
-            CutsceneCalls_AddImage(c, &image);
-        break;
-    }
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);
         break;
@@ -1499,22 +1537,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         PoemCall(c, frame, call);
         break;
     case SCNGAME_FLOAT_MATH:
-        // A random float from 0 to the maximum, from the generator of the game (its state in the game isn't known)
-        if (VM_Known(call, 0) && VM_Known(call, 1) && call->values[0] == SCNCUTSCENE_RANDOM) {
-            float value = SCNGame_RandomFloat(&c->random) * Bytes_FloatFromBits(call->values[1]);
-            uint32_t bits;
-            memcpy(&bits, &value, sizeof(bits));
-            *answer = (VM_Answer) { .known = true, .value = bits };
-        }
+        RandomCall(c, call, answer);
         break;
     case SCNGAME_CHARACTER_DISPLAY:
-    case SCNGAME_ACTIVE: {
-        int on = SetsDisplay(memory, call);
-        if (on >= 0)
-            AddDisplay(c, &(SCNCutscene_Display) { frame, call->address, call->values[0], call->id == SCNGAME_ACTIVE,
-                on == 1 });
+    case SCNGAME_ACTIVE:
+        DisplayCall(c, frame, call, memory);
         break;
-    }
     default:
         break;
     }

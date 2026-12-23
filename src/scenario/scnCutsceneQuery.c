@@ -1,9 +1,13 @@
 #include "scenario/scnCutsceneInternal.h"
 
+// Goes over the calls of an array of the cutscene (sorted by frame) up to a frame, or a time in frames
+#define CALLS_UNTIL(call, type, calls, count, time) \
+    for (const type* call = cutscene->calls, * end = call + cutscene->count; call < end && call->frame <= (time); call++)
+
 bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]) {
     const SCNCutscene_Shake* shake = NULL;
-    for (uint32_t i = 0; i < cutscene->shakeCount && cutscene->shakes[i].frame <= frame; i++)
-        shake = &cutscene->shakes[i];
+    CALLS_UNTIL(call, SCNCutscene_Shake, shakes, shakeCount, frame)
+        shake = call;
     if (shake == NULL || shake->damping <= 0.0f)
         return false;
     // The frames of the game since the call (0x0C09F586), with random numbers that depend only on the call
@@ -35,8 +39,7 @@ bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place
     bool drawn = false;
     place[0] = -256.0f;
     place[1] = 0.0f;
-    for (uint32_t i = 0; i < cutscene->poemCount && cutscene->poems[i].frame <= frame; i++) {
-        const SCNCutscene_Poem* poem = &cutscene->poems[i];
+    CALLS_UNTIL(poem, SCNCutscene_Poem, poems, poemCount, frame) {
         if (poem->operation == 0) {
             place[0] = -256.0f;
             place[1] = 0.0f;
@@ -54,9 +57,9 @@ bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place
 
 int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const char** name) {
     const SCNCutscene_Bank* stream = NULL;
-    for (uint32_t i = 0; i < cutscene->bankCount && cutscene->banks[i].frame <= frame; i++) {
-        if (cutscene->banks[i].slot == SCNCUTSCENE_STREAM_SLOT)
-            stream = &cutscene->banks[i];
+    CALLS_UNTIL(bank, SCNCutscene_Bank, banks, bankCount, frame) {
+        if (bank->slot == SCNCUTSCENE_STREAM_SLOT)
+            stream = bank;
     }
     if (stream == NULL)
         return -1;
@@ -67,8 +70,8 @@ int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const 
 
 bool SCNCutscene_ScreenAt(const SCNCutscene* cutscene, uint32_t frame, uint8_t color[4]) {
     const SCNCutscene_Screen* screen = NULL;
-    for (uint32_t i = 0; i < cutscene->screenCount && cutscene->screens[i].frame <= frame; i++)
-        screen = &cutscene->screens[i];
+    CALLS_UNTIL(call, SCNCutscene_Screen, screens, screenCount, frame)
+        screen = call;
     if (screen == NULL)
         return false;
     // The game adds the step every frame from the one of the call (0x0C17451C), the second color at the last one
@@ -104,18 +107,18 @@ bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t charact
 
 const SCNCutscene_Reach* SCNCutscene_ReachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t bone, uint32_t frame) {
     const SCNCutscene_Reach* last = NULL;
-    for (uint32_t i = 0; i < cutscene->reachCount && cutscene->reaches[i].frame <= frame; i++) {
-        if (cutscene->reaches[i].character == character && cutscene->reaches[i].bone == bone)
-            last = &cutscene->reaches[i];
+    CALLS_UNTIL(call, SCNCutscene_Reach, reaches, reachCount, frame) {
+        if (call->character == character && call->bone == bone)
+            last = call;
     }
     return last;
 }
 
 const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     const SCNCutscene_Attach* last = NULL;
-    for (uint32_t i = 0; i < cutscene->attachCount && cutscene->attaches[i].frame <= frame; i++) {
-        if (cutscene->attaches[i].character == character)
-            last = &cutscene->attaches[i];
+    CALLS_UNTIL(call, SCNCutscene_Attach, attaches, attachCount, frame) {
+        if (call->character == character)
+            last = call;
     }
     return last;
 }
@@ -146,8 +149,7 @@ bool SCNCutscene_DisplaysCharacter(const SCNCutscene* cutscene, uint32_t charact
 
 bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, bool* shown) {
     bool found = false;
-    for (uint32_t i = 0; i < cutscene->displayCount && cutscene->displays[i].frame <= frame; i++) {
-        const SCNCutscene_Display* d = &cutscene->displays[i];
+    CALLS_UNTIL(d, SCNCutscene_Display, displays, displayCount, frame) {
         if (d->character != character || d->active)
             continue;
         found = true;
@@ -158,8 +160,7 @@ bool SCNCutscene_ShownAt(const SCNCutscene* cutscene, uint32_t character, uint32
 
 bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float* opacity) {
     bool found = false;
-    for (uint32_t i = 0; i < cutscene->fadeCount && cutscene->fades[i].frame <= frame; i++) {
-        const SCNCutscene_Fade* f = &cutscene->fades[i];
+    CALLS_UNTIL(f, SCNCutscene_Fade, fades, fadeCount, frame) {
         if (f->kind == SCNCUTSCENE_FADE_CHARACTER && f->target == character) {
             *opacity = f->value;
             found = true;
@@ -170,9 +171,9 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
 
 int32_t SCNCutscene_ClothTypeAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     int32_t type = -1;
-    for (uint32_t i = 0; i < cutscene->clothTypeCount && cutscene->clothTypes[i].frame <= frame; i++) {
-        if (cutscene->clothTypes[i].character == character)
-            type = cutscene->clothTypes[i].type;
+    CALLS_UNTIL(call, SCNCutscene_ClothType, clothTypes, clothTypeCount, frame) {
+        if (call->character == character)
+            type = call->type;
     }
     return type;
 }
@@ -182,8 +183,7 @@ void SCNCutscene_ClothFlagsAt(const SCNCutscene* cutscene, uint32_t character, u
     const SCNCutscene_Image* image = frame >= SCNCUTSCENE_CLOTH_SETUP ?
         SCNCutscene_ImageAt(cutscene, character, frame - SCNCUTSCENE_CLOTH_SETUP) : NULL;
     uint32_t from = image != NULL && !image->carried ? image->frame + SCNCUTSCENE_CLOTH_SETUP : 0;
-    for (uint32_t i = 0; i < cutscene->clothFlagCount && cutscene->clothFlags[i].frame <= frame; i++) {
-        const SCNCutscene_ClothFlags* call = &cutscene->clothFlags[i];
+    CALLS_UNTIL(call, SCNCutscene_ClothFlags, clothFlags, clothFlagCount, frame) {
         if (call->character != character || call->frame < from)
             continue;
         *set = call->on ? *set | call->bits : *set & ~call->bits;
@@ -192,8 +192,8 @@ void SCNCutscene_ClothFlagsAt(const SCNCutscene* cutscene, uint32_t character, u
 }
 
 bool SCNCutscene_ClothResetAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
-    for (uint32_t i = 0; i < cutscene->clothResetCount && cutscene->clothResets[i].frame <= frame; i++) {
-        if (cutscene->clothResets[i].character == character && cutscene->clothResets[i].frame == frame)
+    CALLS_UNTIL(call, SCNCutscene_ClothReset, clothResets, clothResetCount, frame) {
+        if (call->character == character && call->frame == frame)
             return true;
     }
     return false;
@@ -201,9 +201,9 @@ bool SCNCutscene_ClothResetAt(const SCNCutscene* cutscene, uint32_t character, u
 
 bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, float scale[3]) {
     bool found = false;
-    for (uint32_t i = 0; i < cutscene->scaleCount && cutscene->scales[i].frame <= frame; i++) {
-        if (cutscene->scales[i].character == character) {
-            memcpy(scale, cutscene->scales[i].scale, sizeof(cutscene->scales[i].scale));
+    CALLS_UNTIL(call, SCNCutscene_Scale, scales, scaleCount, frame) {
+        if (call->character == character) {
+            memcpy(scale, call->scale, sizeof(call->scale));
             found = true;
         }
     }
@@ -213,8 +213,7 @@ bool SCNCutscene_ScaleAt(const SCNCutscene* cutscene, uint32_t character, uint32
 bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,
     SCNCutscene_ObjectState* state) {
     bool found = false;
-    for (uint32_t i = 0; i < cutscene->objectMotionCount && cutscene->objectMotions[i].frame <= frame; i++) {
-        const SCNCutscene_ObjectMotion* call = &cutscene->objectMotions[i];
+    CALLS_UNTIL(call, SCNCutscene_ObjectMotion, objectMotions, objectMotionCount, frame) {
         if (call->character != character || (!found && call->motion == 0))
             continue;
         if (found)
@@ -242,8 +241,7 @@ bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, f
     bool found = false;
     float speed = 1.0f;
     uint32_t from = 0;
-    for (uint32_t i = 0; i < cutscene->playMotionCount && (float)cutscene->playMotions[i].frame <= time; i++) {
-        const SCNCutscene_PlayMotion* call = &cutscene->playMotions[i];
+    CALLS_UNTIL(call, SCNCutscene_PlayMotion, playMotions, playMotionCount, time) {
         if (call->character != character || (!found && call->motion == 0))
             continue;
         if (call->motion != 0) {
@@ -309,8 +307,8 @@ static int SourcePan(const SCNCutscene_Source* source, const SCNCutscene_Listene
 void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCutscene_Listener* listener,
     int volumes[SCNCUTSCENE_SOURCES], int pans[SCNCUTSCENE_SOURCES]) {
     const SCNCutscene_Source* sources[SCNCUTSCENE_SOURCES] = { NULL };
-    for (uint32_t i = 0; i < cutscene->sourceCount && (float)cutscene->sources[i].frame <= time; i++)
-        sources[cutscene->sources[i].source - 1] = &cutscene->sources[i];
+    CALLS_UNTIL(call, SCNCutscene_Source, sources, sourceCount, time)
+        sources[call->source - 1] = call;
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++) {
         bool active = sources[s] != NULL && sources[s]->active;
         volumes[s] = active ? (int)SourceVolume(sources[s], listener) : 0;
@@ -321,9 +319,9 @@ void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCut
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
     float* current) {
     const SCNCutscene_PartMotion* last = NULL;
-    for (uint32_t i = 0; i < cutscene->partMotionCount && (float)cutscene->partMotions[i].frame <= time; i++) {
-        if (cutscene->partMotions[i].character == character)
-            last = &cutscene->partMotions[i];
+    CALLS_UNTIL(call, SCNCutscene_PartMotion, partMotions, partMotionCount, time) {
+        if (call->character == character)
+            last = call;
     }
     if (last == NULL || last->motion == 0)
         return NULL;
@@ -333,9 +331,9 @@ const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutsce
 
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     const SCNCutscene_Image* last = NULL;
-    for (uint32_t i = 0; i < cutscene->imageCount && cutscene->images[i].frame <= frame; i++) {
-        if (cutscene->images[i].character == character)
-            last = &cutscene->images[i];
+    CALLS_UNTIL(call, SCNCutscene_Image, images, imageCount, frame) {
+        if (call->character == character)
+            last = call;
     }
     return last;
 }
@@ -352,8 +350,7 @@ bool SCNCutscene_MapAt(const SCNCutscene* cutscene, const SCNMap_Setup* setup, u
 
 bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t frame, bool* shown, float* opacity) {
     bool found = false;
-    for (uint32_t i = 0; i < cutscene->fadeCount && cutscene->fades[i].frame <= frame; i++) {
-        const SCNCutscene_Fade* f = &cutscene->fades[i];
+    CALLS_UNTIL(f, SCNCutscene_Fade, fades, fadeCount, frame) {
         if (f->kind == SCNCUTSCENE_FADE_CHARACTER || f->target != slot)
             continue;
         if (f->kind == SCNCUTSCENE_SHOW_MAP_MODEL)
@@ -388,8 +385,7 @@ bool SCNCutscene_PlaceAt(const SCNCutscene* cutscene, uint32_t character, uint32
 int SCNCutscene_PlaceFrom(const SCNCutscene* cutscene, uint32_t character, uint32_t first, uint32_t frame, float position[3],
     float angle[3]) {
     int placed = 0;
-    for (uint32_t i = 0; i < cutscene->placeCount && cutscene->places[i].frame <= frame; i++) {
-        const SCNCutscene_Place* p = &cutscene->places[i];
+    CALLS_UNTIL(p, SCNCutscene_Place, places, placeCount, frame) {
         if (p->character != character || p->frame < first)
             continue;
         placed |= p->angle ? SCNCUTSCENE_PLACED_ANGLE : SCNCUTSCENE_PLACED_POSITION;
@@ -412,8 +408,7 @@ int SCNCutscene_PlaceFrom(const SCNCutscene* cutscene, uint32_t character, uint3
 bool SCNCutscene_NodeAt(const SCNCutscene* cutscene, uint32_t character, uint16_t node, uint32_t frame,
     SCNCutscene_Transform* transform) {
     bool moved = false;
-    for (uint32_t i = 0; i < cutscene->nodeCount && cutscene->nodes[i].frame <= frame; i++) {
-        const SCNCutscene_Node* n = &cutscene->nodes[i];
+    CALLS_UNTIL(n, SCNCutscene_Node, nodes, nodeCount, frame) {
         if (n->character != character || n->node != node)
             continue;
         moved = true;
