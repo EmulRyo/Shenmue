@@ -229,271 +229,370 @@ static bool AddKeySteps(char* keys, int frames) {
     return true;
 }
 
-static void PrintStatus(void) {
-    ViewStatus status;
-    const char* text = "no view open";
-    if (Views_Status(&status))
-        text = TextFormat("file=%s | info=%s | hint=%s", status.file, status.info, status.hint);
-    printf("[Headless] Status: %s\n", text);
+// Prints what a command answers, after what it is of, and replies it
+static void Answer(const char* what, const char* text) {
+    printf("[Headless] %s%s\n", what, text);
     fflush(stdout);
     AddReply(text);
 }
 
-// Prints the frame of the open cutscene, its duration and whether it plays (after cutscene, seek, play and pause)
-static void PrintPlayback(int line) {
+// ---------------------------------------------------------------------------------------------------------------------
+// The commands
+
+#define MAX_WORDS   6
+
+// A command with its arguments
+typedef struct {
+    int         line;       // In the script, 0 for the commands of the pipe
+    const char* name;
+    char*       argument;   // The rest of the line, which lives until the steps of the command run
+    int         count;      // Words of the argument, at most MAX_WORDS
+    char*       words[MAX_WORDS];   // In copy, NULL those missing
+    char        copy[LINE_SIZE];
+} Command;
+
+// The rest of the line from a word: a path or a name, which can have spaces
+static const char* RestFrom(const Command* c, int word) {
+    return c->argument + (c->words[word] - c->copy);
+}
+
+// The functions of the commands return false if the arguments are wrong
+
+// With a file, or the item selected in the home screen, at the next frame
+static bool RunOpen(const Command* c) {
+    if (*c->argument != '\0')
+        FileOpen_Open(c->argument);
+    else if (!Shell_HomeOpen())
+        Fail(c->line, "No item of the home screen is selected (see select)");
+    return true;
+}
+
+static bool RunClose(const Command* c) {
+    (void)c;
+    Views_CloseAll();
+    return true;
+}
+
+// Shows the tab, which reads the catalog, then makes the pictures
+static bool RunThumbs(const Command* c) {
+    static const char* const kinds[] = { "maps", "characters", "cutscenes" };
+    static const CatalogKind values[] = { CATALOG_MAPS, CATALOG_CHARACTERS, CATALOG_CUTSCENES };
+    int kind = 0;
+    while (kind < 3 && strcmp(kinds[kind], c->words[0]) != 0)
+        kind++;
+    int made = kind < 3 && Shell_Home(c->words[0]) >= 0 ? Thumbnails_Make(values[kind], (uint32_t)atoi(c->words[1])) : -1;
+    if (made < 0)
+        Fail(c->line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes)", c->words[0]));
+    else
+        Answer("", TextFormat("%d pictures asked", made));
+    return true;
+}
+
+static bool RunHome(const Command* c) {
+    int items = Shell_Home(c->words[0]);
+    if (items < 0)
+        Fail(c->line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes, sounds, files)", c->words[0]));
+    else
+        Answer(TextFormat("Home %s: ", c->words[0]), TextFormat("%d items", items));
+    return true;
+}
+
+static bool RunMapKind(const Command* c) {
+    int items = Shell_HomeMapKind(c->words[0]);
+    if (items < 0)
+        Fail(c->line, TextFormat("No game folder, or unknown kind of map %s (playable, cutscene, event, beta, test, duplicate, "
+            "unknown, all)", c->words[0]));
+    else
+        Answer(TextFormat("Maps %s: ", c->words[0]), TextFormat("%d maps", items));
+    return true;
+}
+
+static bool RunEntry(const Command* c) {
+    const char* name = Shell_HomeEntry(c->argument);
+    if (name == NULL)
+        Fail(c->line, TextFormat("The selected item isn't an archive with an entry %s", c->argument));
+    else
+        Answer("Selected the entry ", name);
+    return true;
+}
+
+static bool RunSelect(const Command* c) {
+    const char* title = Shell_HomeSelect(c->argument);
+    if (title == NULL)
+        Fail(c->line, TextFormat("Nothing of the home screen matches %s", c->argument));
+    else
+        Answer("Selected ", title);
+    return true;
+}
+
+static bool RunFrames(const Command* c) {
+    g_script.wait = atoi(c->argument) > 0 ? atoi(c->argument) : 0;
+    return true;
+}
+
+static bool RunShot(const Command* c) {
+    AddStep(STEP_SHOT, 0, 0, 0, 1);
+    g_script.steps[g_script.stepCount - 1].path = c->argument;
+    return true;
+}
+
+static bool RunThumb(const Command* c) {
+    int width = atoi(c->words[0]), height = atoi(c->words[1]);
+    if (width <= 0 || height <= 0)
+        return false;
+    AddStep(STEP_SHOT, width, height, 0, 1);
+    g_script.steps[g_script.stepCount - 1].path = RestFrom(c, 2);
+    return true;
+}
+
+// The ID, then the scene folder
+static bool RunCharacter(const Command* c) {
+    const char* folder = RestFrom(c, 1);
+    if (!MT5View_OpenCharacter(folder, c->words[0]))
+        Fail(c->line, TextFormat("No model of %s in %s", c->words[0], folder));
+    else
+        Views_CloseOthers(&MT5View_View);
+    return true;
+}
+
+static bool RunPortrait(const Command* c) {
+    if (!MT5View_Portrait())
+        Fail(c->line, "No model is open");
+    return true;
+}
+
+static bool RunStatus(const Command* c) {
+    (void)c;
+    ViewStatus status;
+    Answer("Status: ", Views_Status(&status) ? TextFormat("file=%s | info=%s | hint=%s", status.file, status.info, status.hint) :
+        "no view open");
+    return true;
+}
+
+static bool RunMove(const Command* c) {
+    AddStep(STEP_MOVE, atoi(c->words[0]), atoi(c->words[1]), 0, 1);
+    return true;
+}
+
+// The mouse goes to the point a frame before the button is pressed: in the frame of the press, the views that drag
+// with it (the cameras) would take the jump of the mouse to the point as a movement of the drag
+static bool RunClick(const Command* c) {
+    int button;
+    if (!ParseButton(c->words[2], &button))
+        return false;
+    AddStep(STEP_MOVE, atoi(c->words[0]), atoi(c->words[1]), 0, 1);
+    AddStep(STEP_BUTTON, button, GLFW_PRESS, 0, 1);
+    AddStep(STEP_BUTTON, button, GLFW_RELEASE, 0, 1);
+    return true;
+}
+
+static bool RunDrag(const Command* c) {
+    int button;
+    if (!ParseButton(c->words[4], &button))
+        return false;
+    int x1 = atoi(c->words[0]), y1 = atoi(c->words[1]), x2 = atoi(c->words[2]), y2 = atoi(c->words[3]);
+    AddStep(STEP_MOVE, x1, y1, 0, 1);
+    AddStep(STEP_BUTTON, button, GLFW_PRESS, 0, 1);
+    for (int i = 1; i <= 8; i++)
+        AddStep(STEP_MOVE, x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8, 0, 1);
+    AddStep(STEP_BUTTON, button, GLFW_RELEASE, 0, 1);
+    return true;
+}
+
+static bool RunWheel(const Command* c) {
+    AddStep(STEP_MOVE, atoi(c->words[0]), atoi(c->words[1]), 0, 0);
+    AddStep(STEP_SCROLL, -atoi(c->words[2]), 0, 0, 1);
+    return true;
+}
+
+// key and hold, with the frames that they are held
+static bool RunKey(const Command* c) {
+    int frames = c->count > 1 && atoi(c->words[1]) > 0 ? atoi(c->words[1]) : 1;
+    if (!AddKeySteps(c->words[0], frames))
+        Fail(c->line, TextFormat("Unknown key %s", c->words[0]));
+    return true;
+}
+
+static bool RunType(const Command* c) {
+    for (const char* text = c->argument; *text != '\0';) {
+        int size = 0;
+        int codepoint = GetCodepointNext(text, &size);
+        AddStep(STEP_CHAR, codepoint, 0, 0, 1);
+        text += size > 0 ? size : 1;
+    }
+    return true;
+}
+
+// on or off, then the name
+static bool RunLayer(const Command* c) {
+    bool on = strcmp(c->words[0], "on") == 0;
+    if (!on && strcmp(c->words[0], "off") != 0)
+        return false;
+    if (!MAPINFOView_ShowLayer(RestFrom(c, 1), on))
+        Fail(c->line, TextFormat("No layer %s in the map view", RestFrom(c, 1)));
+    return true;
+}
+
+static bool RunMapCamera(const Command* c) {
+    if (!MAPINFOView_LookFromCamera((uint32_t)strtoul(c->words[0], NULL, 10)))
+        Fail(c->line, "No map is open, or it has no such camera");
+    return true;
+}
+
+// The date of the open map: "date 1986-12-02 10:00", "date off" (without date) or "date default" (as at the start)
+static bool RunDate(const Command* c) {
+    WEATHER_Date date = { 0 };
+    bool off = strcmp(c->words[0], "off") == 0, byDefault = strcmp(c->words[0], "default") == 0;
+    bool valid = off || byDefault || (c->count == 2 && sscanf(c->words[0], "%d-%d-%d", &date.year, &date.month, &date.day) == 3 &&
+        sscanf(c->words[1], "%d:%d", &date.hour, &date.minute) == 2);
+    if (!valid)
+        Fail(c->line, "Use date <yyyy-mm-dd> <hh:mm>, date off or date default");
+    else if (!MAPINFOView_SetDate(off || byDefault ? NULL : &date, !off))
+        Fail(c->line, "No map is open");
+    return true;
+}
+
+static bool RunCamera(const Command* c) {
+    float v[6];
+    for (int i = 0; i < 6; i++)
+        v[i] = (float)atof(c->words[i]);
+    if (!Views_Look((Vector3) { v[0], v[1], v[2] }, (Vector3) { v[3], v[4], v[5] }))
+        Fail(c->line, "The open view has no free camera");
+    return true;
+}
+
+// The cutscenes of the open map, one per line
+static bool RunCutscenes(const Command* c) {
+    uint32_t count = MAPINFOView_CutsceneCount();
+    if (count == 0)
+        Fail(c->line, MAPINFOView_IsOpen() ? "The map has no cutscenes" : "No map is open");
+    for (uint32_t i = 0; i < count; i++)
+        Answer("", MAPINFOView_CutsceneText(i));
+    return true;
+}
+
+// The references of the calls of the program of the open map, one per line
+static bool RunProgram(const Command* c) {
+    uint32_t count = MAPINFOView_ProgramCount();
+    if (count == 0)
+        Fail(c->line, MAPINFOView_IsOpen() ? "The map has no program" : "No map is open");
+    for (uint32_t i = 0; i < count; i++)
+        Answer("", MAPINFOView_ProgramText(i));
+    return true;
+}
+
+// The frame of the open cutscene, its duration and whether it plays (after cutscene, seek, play and pause)
+static void PrintPlayback(const Command* c) {
     uint32_t frame, duration;
     bool playing;
-    if (!AUTHView_Playback(&frame, &duration, &playing)) {
-        Fail(line, "No cutscene is open");
-        return;
-    }
-    const char* text = TextFormat("frame %u/%u %s", frame, duration, playing ? "playing" : "paused");
-    printf("[Headless] Cutscene: %s\n", text);
-    fflush(stdout);
-    AddReply(text);
+    if (AUTHView_Playback(&frame, &duration, &playing))
+        Answer("Cutscene: ", TextFormat("frame %u/%u %s", frame, duration, playing ? "playing" : "paused"));
+    else
+        Fail(c->line, "No cutscene is open");
 }
 
-// Lists the cutscenes of the open map, one per line
-static void PrintCutscenes(int line) {
-    uint32_t count = MAPINFOView_CutsceneCount();
-    if (count == 0) {
-        Fail(line, MAPINFOView_IsOpen() ? "The map has no cutscenes" : "No map is open");
-        return;
+// Opens a cutscene of the map paused at its first frame: the number of one of the SCEX chunk, or the name (and the
+// folder) of one loaded by the program
+static bool RunCutscene(const Command* c) {
+    if (!MAPINFOView_IsOpen())
+        Fail(c->line, "No map is open");
+    else if (!MAPINFOView_PlayCutscene(c->words[0], c->words[1]))
+        Fail(c->line, TextFormat("Cutscene %s not found or not loaded (see cutscenes)", c->argument));
+    else {
+        AUTHView_SetPlaying(false);
+        AUTHView_Seek(0);
+        PrintPlayback(c);
     }
-    for (uint32_t i = 0; i < count; i++) {
-        const char* text = MAPINFOView_CutsceneText(i);
-        printf("[Headless] %s\n", text);
-        AddReply(text);
-    }
-    fflush(stdout);
+    return true;
 }
 
-// Lists the references of the calls of the program of the open map, one per line
-static void PrintProgram(int line) {
-    uint32_t count = MAPINFOView_ProgramCount();
-    if (count == 0) {
-        Fail(line, MAPINFOView_IsOpen() ? "The map has no program" : "No map is open");
-        return;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        const char* text = MAPINFOView_ProgramText(i);
-        printf("[Headless] %s\n", text);
-        AddReply(text);
-    }
-    fflush(stdout);
+static bool RunSeek(const Command* c) {
+    AUTHView_Seek((uint32_t)strtoul(c->words[0], NULL, 10));
+    PrintPlayback(c);
+    return true;
 }
+
+// play and pause
+static bool RunPlay(const Command* c) {
+    AUTHView_SetPlaying(strcmp(c->name, "play") == 0);
+    PrintPlayback(c);
+    return true;
+}
+
+// The image is of the first frame drawn before the mouse is released
+static bool RunResize(const Command* c) {
+    g_script.shot = c->words[3];
+    if (!WindowFrame_SimulateResize(atoi(c->words[0]), atoi(c->words[1]), atoi(c->words[2])))
+        Fail(c->line, "The window has no title bar of its own");
+    g_script.shot = NULL;
+    return true;
+}
+
+static bool RunDialog(const Command* c) {
+    Dialog_Answer(c->argument);
+    return true;
+}
+
+// The commands with the number of words of their arguments, but quit
+static const struct {
+    const char* name;
+    int         least, most;
+    bool        (*run)(const Command* command);
+} g_commands[] = {
+    { "open", 0, MAX_WORDS, RunOpen },
+    { "close", 0, MAX_WORDS, RunClose },
+    { "home", 1, 1, RunHome },
+    { "mapkind", 1, 1, RunMapKind },
+    { "select", 1, MAX_WORDS, RunSelect },
+    { "entry", 1, MAX_WORDS, RunEntry },
+    { "thumbs", 2, 2, RunThumbs },
+    { "frames", 0, MAX_WORDS, RunFrames },
+    { "shot", 0, MAX_WORDS, RunShot },
+    { "thumb", 3, MAX_WORDS, RunThumb },
+    { "character", 2, MAX_WORDS, RunCharacter },
+    { "portrait", 0, MAX_WORDS, RunPortrait },
+    { "status", 0, MAX_WORDS, RunStatus },
+    { "move", 2, 2, RunMove },
+    { "click", 2, MAX_WORDS, RunClick },
+    { "drag", 4, MAX_WORDS, RunDrag },
+    { "wheel", 3, 3, RunWheel },
+    { "key", 1, 1, RunKey },
+    { "hold", 2, 2, RunKey },
+    { "type", 0, MAX_WORDS, RunType },
+    { "layer", 2, MAX_WORDS, RunLayer },
+    { "mapcamera", 1, 1, RunMapCamera },
+    { "date", 1, MAX_WORDS, RunDate },
+    { "camera", 6, 6, RunCamera },
+    { "cutscenes", 0, MAX_WORDS, RunCutscenes },
+    { "program", 0, MAX_WORDS, RunProgram },
+    { "cutscene", 1, MAX_WORDS, RunCutscene },
+    { "seek", 1, 1, RunSeek },
+    { "play", 0, 0, RunPlay },
+    { "pause", 0, 0, RunPlay },
+    { "resize", 3, MAX_WORDS, RunResize },
+    { "dialog", 1, MAX_WORDS, RunDialog },
+};
 
 // Runs a command, or turns it into steps. line is its line in the script, or 0 if it comes from the pipe. Returns false
 // to end the application
-static bool RunCommand(int line, char* command, char* argument) {
-    char* words[6] = { 0 };
-    int count = 0;
-    char copy[1024];
-    snprintf(copy, sizeof(copy), "%s", argument);
-    for (char* word = strtok(copy, " \t"); word != NULL && count < 6; word = strtok(NULL, " \t"))
-        words[count++] = word;
-    int button;
-
-    if (strcmp(command, "open") == 0 && *argument != '\0')
-        FileOpen_Open(argument);
-    // Without a file: the item selected in the home screen, at the next frame
-    else if (strcmp(command, "open") == 0) {
-        if (!Shell_HomeOpen())
-            Fail(line, "No item of the home screen is selected (see select)");
-    }
-    // Shows the tab, which reads the catalog, then makes the pictures
-    else if (strcmp(command, "thumbs") == 0 && count == 2) {
-        static const char* const kinds[] = { "maps", "characters", "cutscenes" };
-        static const CatalogKind values[] = { CATALOG_MAPS, CATALOG_CHARACTERS, CATALOG_CUTSCENES };
-        int kind = 0;
-        while (kind < 3 && strcmp(kinds[kind], words[0]) != 0)
-            kind++;
-        int made = kind < 3 && Shell_Home(words[0]) >= 0 ? Thumbnails_Make(values[kind], (uint32_t)atoi(words[1])) : -1;
-        if (made < 0)
-            Fail(line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes)", words[0]));
-        else {
-            const char* text = TextFormat("%d pictures asked", made);
-            printf("[Headless] %s\n", text);
-            fflush(stdout);
-            AddReply(text);
-        }
-    }
-    else if (strcmp(command, "home") == 0 && count == 1) {
-        int items = Shell_Home(words[0]);
-        if (items < 0)
-            Fail(line, TextFormat("No game folder, or unknown kind %s (maps, characters, cutscenes, sounds, files)", words[0]));
-        else {
-            const char* text = TextFormat("%d items", items);
-            printf("[Headless] Home %s: %s\n", words[0], text);
-            fflush(stdout);
-            AddReply(text);
-        }
-    }
-    else if (strcmp(command, "mapkind") == 0 && count == 1) {
-        int items = Shell_HomeMapKind(words[0]);
-        if (items < 0)
-            Fail(line, TextFormat("No game folder, or unknown kind of map %s (playable, cutscene, event, beta, test, duplicate, "
-                "unknown, all)", words[0]));
-        else {
-            const char* text = TextFormat("%d maps", items);
-            printf("[Headless] Maps %s: %s\n", words[0], text);
-            fflush(stdout);
-            AddReply(text);
-        }
-    }
-    else if (strcmp(command, "entry") == 0 && *argument != '\0') {
-        const char* name = Shell_HomeEntry(argument);
-        if (name == NULL)
-            Fail(line, TextFormat("The selected item isn't an archive with an entry %s", argument));
-        else {
-            printf("[Headless] Selected the entry %s\n", name);
-            fflush(stdout);
-            AddReply(name);
-        }
-    }
-    else if (strcmp(command, "select") == 0 && *argument != '\0') {
-        const char* title = Shell_HomeSelect(argument);
-        if (title == NULL)
-            Fail(line, TextFormat("Nothing of the home screen matches %s", argument));
-        else {
-            printf("[Headless] Selected %s\n", title);
-            fflush(stdout);
-            AddReply(title);
-        }
-    }
-    else if (strcmp(command, "frames") == 0)
-        g_script.wait = atoi(argument) > 0 ? atoi(argument) : 0;
-    else if (strcmp(command, "shot") == 0) {
-        AddStep(STEP_SHOT, 0, 0, 0, 1);
-        g_script.steps[g_script.stepCount - 1].path = argument;
-    }
-    else if (strcmp(command, "close") == 0)
-        Views_CloseAll();
-    // The path is the rest of the line, which lives until the step runs (it can have spaces)
-    else if (strcmp(command, "thumb") == 0 && count >= 3 && atoi(words[0]) > 0 && atoi(words[1]) > 0) {
-        AddStep(STEP_SHOT, atoi(words[0]), atoi(words[1]), 0, 1);
-        g_script.steps[g_script.stepCount - 1].path = argument + (words[2] - copy);
-    }
-    // The scene folder is the rest of the line after the ID
-    else if (strcmp(command, "character") == 0 && count >= 2) {
-        const char* folder = argument + (words[1] - copy);
-        if (!MT5View_OpenCharacter(folder, words[0]))
-            Fail(line, TextFormat("No model of %s in %s", words[0], folder));
-        else
-            Views_CloseOthers(&MT5View_View);
-    }
-    else if (strcmp(command, "portrait") == 0) {
-        if (!MT5View_Portrait())
-            Fail(line, "No model is open");
-    }
-    else if (strcmp(command, "status") == 0)
-        PrintStatus();
-    else if (strcmp(command, "move") == 0 && count == 2)
-        AddStep(STEP_MOVE, atoi(words[0]), atoi(words[1]), 0, 1);
-    // The mouse goes to the point a frame before the button is pressed: in the frame of the press, the views that drag
-    // with it (the cameras) would take the jump of the mouse to the point as a movement of the drag
-    else if (strcmp(command, "click") == 0 && count >= 2 && ParseButton(words[2], &button)) {
-        AddStep(STEP_MOVE, atoi(words[0]), atoi(words[1]), 0, 1);
-        AddStep(STEP_BUTTON, button, GLFW_PRESS, 0, 1);
-        AddStep(STEP_BUTTON, button, GLFW_RELEASE, 0, 1);
-    }
-    else if (strcmp(command, "drag") == 0 && count >= 4 && ParseButton(words[4], &button)) {
-        int x1 = atoi(words[0]), y1 = atoi(words[1]), x2 = atoi(words[2]), y2 = atoi(words[3]);
-        AddStep(STEP_MOVE, x1, y1, 0, 1);
-        AddStep(STEP_BUTTON, button, GLFW_PRESS, 0, 1);
-        for (int i = 1; i <= 8; i++)
-            AddStep(STEP_MOVE, x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8, 0, 1);
-        AddStep(STEP_BUTTON, button, GLFW_RELEASE, 0, 1);
-    }
-    else if (strcmp(command, "wheel") == 0 && count == 3) {
-        AddStep(STEP_MOVE, atoi(words[0]), atoi(words[1]), 0, 0);
-        AddStep(STEP_SCROLL, -atoi(words[2]), 0, 0, 1);
-    }
-    else if (strcmp(command, "key") == 0 && count == 1) {
-        if (!AddKeySteps(words[0], 1))
-            Fail(line, TextFormat("Unknown key %s", words[0]));
-    }
-    else if (strcmp(command, "hold") == 0 && count == 2) {
-        if (!AddKeySteps(words[0], atoi(words[1]) > 0 ? atoi(words[1]) : 1))
-            Fail(line, TextFormat("Unknown key %s", words[0]));
-    }
-    else if (strcmp(command, "type") == 0) {
-        for (const char* c = argument; *c != '\0';) {
-            int size = 0;
-            int codepoint = GetCodepointNext(c, &size);
-            AddStep(STEP_CHAR, codepoint, 0, 0, 1);
-            c += size > 0 ? size : 1;
-        }
-    }
-    // The name is the rest of the line after on or off
-    else if (strcmp(command, "layer") == 0 && count >= 2 && (strcmp(words[0], "on") == 0 || strcmp(words[0], "off") == 0)) {
-        if (!MAPINFOView_ShowLayer(argument + (words[1] - copy), strcmp(words[0], "on") == 0))
-            Fail(line, TextFormat("No layer %s in the map view", argument + (words[1] - copy)));
-    }
-    else if (strcmp(command, "mapcamera") == 0 && count == 1) {
-        if (!MAPINFOView_LookFromCamera((uint32_t)strtoul(words[0], NULL, 10)))
-            Fail(line, "No map is open, or it has no such camera");
-    }
-    // The date of the open map: "date 1986-12-02 10:00", "date off" (without date) or "date default" (as at the start)
-    else if (strcmp(command, "date") == 0 && count >= 1) {
-        WEATHER_Date date = { 0 };
-        bool off = strcmp(words[0], "off") == 0, byDefault = strcmp(words[0], "default") == 0;
-        bool valid = off || byDefault || (count == 2 && sscanf(words[0], "%d-%d-%d", &date.year, &date.month, &date.day) == 3 &&
-            sscanf(words[1], "%d:%d", &date.hour, &date.minute) == 2);
-        if (!valid)
-            Fail(line, "Use date <yyyy-mm-dd> <hh:mm>, date off or date default");
-        else if (!MAPINFOView_SetDate(off || byDefault ? NULL : &date, !off))
-            Fail(line, "No map is open");
-    }
-    else if (strcmp(command, "camera") == 0 && count == 6) {
-        Vector3 position = { (float)atof(words[0]), (float)atof(words[1]), (float)atof(words[2]) };
-        if (!Views_Look(position, (Vector3) { (float)atof(words[3]), (float)atof(words[4]), (float)atof(words[5]) }))
-            Fail(line, "The open view has no free camera");
-    }
-    else if (strcmp(command, "cutscenes") == 0)
-        PrintCutscenes(line);
-    else if (strcmp(command, "program") == 0)
-        PrintProgram(line);
-    // Opens a cutscene of the map paused at its first frame: the number of one of the SCEX chunk, or the name (and the
-    // folder) of one loaded by the program
-    else if (strcmp(command, "cutscene") == 0 && count >= 1) {
-        if (!MAPINFOView_IsOpen())
-            Fail(line, "No map is open");
-        else if (!MAPINFOView_PlayCutscene(words[0], words[1]))
-            Fail(line, TextFormat("Cutscene %s not found or not loaded (see cutscenes)", argument));
-        else {
-            AUTHView_SetPlaying(false);
-            AUTHView_Seek(0);
-            PrintPlayback(line);
-        }
-    }
-    else if (strcmp(command, "seek") == 0 && count == 1) {
-        if (AUTHView_Seek((uint32_t)strtoul(words[0], NULL, 10)))
-            PrintPlayback(line);
-        else
-            Fail(line, "No cutscene is open");
-    }
-    else if ((strcmp(command, "play") == 0 || strcmp(command, "pause") == 0) && count == 0) {
-        if (AUTHView_SetPlaying(strcmp(command, "play") == 0))
-            PrintPlayback(line);
-        else
-            Fail(line, "No cutscene is open");
-    }
-    // The image is of the first frame drawn before the mouse is released
-    else if (strcmp(command, "resize") == 0 && count >= 3) {
-        g_script.shot = count > 3 ? words[3] : NULL;
-        if (!WindowFrame_SimulateResize(atoi(words[0]), atoi(words[1]), atoi(words[2])))
-            Fail(line, "The window has no title bar of its own");
-        g_script.shot = NULL;
-    }
-    else if (strcmp(command, "dialog") == 0 && *argument != '\0')
-        Dialog_Answer(argument);
-    else if (strcmp(command, "quit") == 0)
+static bool RunCommand(int line, char* name, char* argument) {
+    if (strcmp(name, "quit") == 0)
         return false;
-    else
-        Fail(line, TextFormat("Unknown command or wrong arguments: %s %s", command, argument));
+    Command command = { .line = line, .name = name, .argument = argument };
+    snprintf(command.copy, sizeof(command.copy), "%s", argument);
+    for (char* word = strtok(command.copy, " \t"); word != NULL && command.count < MAX_WORDS; word = strtok(NULL, " \t"))
+        command.words[command.count++] = word;
+    for (size_t i = 0; i < sizeof(g_commands) / sizeof(g_commands[0]); i++) {
+        if (strcmp(g_commands[i].name, name) == 0 && command.count >= g_commands[i].least && command.count <= g_commands[i].most &&
+            g_commands[i].run(&command))
+            return true;
+    }
+    Fail(line, TextFormat("Unknown command or wrong arguments: %s %s", name, argument));
     return true;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The steps
 
 static void RunStep(const Step* step) {
     switch (step->type) {

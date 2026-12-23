@@ -242,19 +242,29 @@ static bool HasScenes(int tab) {
 
 // The path of the file that the item opens: for a map or a cutscene, the mapinfo.bin of the chosen scene, and for a
 // character, the folder of the scene
+static const char* ScenePath(int tab, const CatalogItem& item, int scene) {
+    return HasScenes(tab) && scene >= 0 && scene < CATALOG_SCENES && item.scenes[scene] != nullptr ? item.scenes[scene] : item.path;
+}
+
 static const char* OpenPath(int tab, const CatalogItem& item) {
-    if (HasScenes(tab)) {
-        int scene = g_home.scene[tab];
-        if (scene >= 0 && scene < CATALOG_SCENES && item.scenes[scene] != nullptr)
-            return item.scenes[scene];
-    }
-    return item.path;
+    return ScenePath(tab, item, g_home.scene[tab]);
 }
 
 // The item can be opened: the characters and the cutscenes always, the files if a viewer opens them
 static bool CanOpen(int tab, const CatalogItem& item) {
     CatalogKind kind = g_tabs[tab].kind;
     return kind == CATALOG_CHARACTERS || kind == CATALOG_CUTSCENES || item.archive || FileOpen_FormatOfName(OpenPath(tab, item)) != nullptr;
+}
+
+// An item of a tab by its index in its kind, nullptr if there is none
+static const CatalogItem* ItemAt(int tab, int64_t index) {
+    uint32_t count;
+    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
+    return index >= 0 && index < (int64_t)count ? &items[index] : nullptr;
+}
+
+static const CatalogItem* SelectedItem(int tab) {
+    return ItemAt(tab, g_home.selected[tab]);
 }
 
 // The first scene that has the item
@@ -284,10 +294,9 @@ static void ReadEntries(const CatalogItem* item) {
 
 static void Select(int tab, int64_t index) {
     g_home.selected[tab] = index;
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
-    if (index >= 0 && index < (int64_t)count && HasScenes(tab))
-        g_home.scene[tab] = FirstScene(items[index]);
+    const CatalogItem* item = ItemAt(tab, index);
+    if (item != nullptr && HasScenes(tab))
+        g_home.scene[tab] = FirstScene(*item);
 }
 
 // Shows the maps of a kind (in g_mapKinds), the selected one unselected if it is of another
@@ -296,10 +305,8 @@ static void SetMapKind(int mapKind) {
     int tab = 0;
     while (tab < TAB_COUNT && g_tabs[tab].kind != CATALOG_MAPS)
         tab++;
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
-    int64_t selected = g_home.selected[tab];
-    if (selected >= 0 && selected < (int64_t)count && !IsMapOfKind(items[selected], mapKind))
+    const CatalogItem* selected = SelectedItem(tab);
+    if (selected != nullptr && !IsMapOfKind(*selected, mapKind))
         Select(tab, -1);
 }
 
@@ -368,7 +375,7 @@ struct Thumb {
 };
 
 static ImVector<Thumb> g_thumbs[CATALOG_KINDS];
-// A loading screen: the name of the place in the middle of a transparent texture
+// A loading screen: the name of the place in the middle of a transparent texture.
 // Its strokes are one pixel thin: reduced by the GPU (bilinear, or trilinear with mipmaps), some of them are skipped
 // or blurred. It is reduced instead by the CPU with a Lanczos filter to the size it is drawn at, in pixels, then
 // drawn one texel per pixel; the two sizes last drawn (the cards, the details) are kept.
@@ -453,8 +460,6 @@ static const Thumb* GetThumb(int tab, uint32_t index) {
     return &thumb;
 }
 
-// A loading screen of the game, in English (sprite/<name>.gz; the .spr files are the Japanese ones), NULL if it can't be
-// loaded
 // The weights of a Lanczos filter of 3 lobes from size texels to count pixels: for each pixel, its first texel and
 // its weights (taps of them), normalized
 static void LanczosWeights(int size, int count, ImVector<int>* first, ImVector<float>* weights, int* taps) {
@@ -542,6 +547,8 @@ static unsigned ScreenTexture(Screen* screen, int width, int height) {
     return slot->texture;
 }
 
+// A loading screen of the game, in English (sprite/<name>.gz; the .spr files are the Japanese ones), NULL if it can't be
+// loaded
 static Screen* GetScreen(const char* name) {
     if (name == nullptr || name[0] == '\0')
         return nullptr;
@@ -829,148 +836,173 @@ static void Field(const char* label, const char* value, float width) {
     ImGui::Dummy(ImVec2(0.0f, S(8.0f)));
 }
 
-// The card of the selected item, with what is known of it and the button that opens it. Returns true to open it
+// What is known of a map
+static void MapFields(const CatalogItem& item, float width) {
+    Field("ID", item.detail, width);
+    if (item.map != nullptr)
+        Field("Notes", item.map->notes, width);
+}
+
+static void CharacterFields(const CatalogItem& item, float width) {
+    Field("ID", item.id, width);
+    if (item.character == nullptr)
+        return;
+    Field("Place", GameDB_CharacterPlace(item.character->id), width);
+    Field("Maps", item.character->maps, width);
+    Field("Wiki", item.character->wiki, width);
+}
+
+static void CutsceneFields(const CatalogItem& item, float width) {
+    const GameDB_Cutscene* cutscene = item.cutscene;
+    if (cutscene == nullptr)
+        return;
+    if (item.subtitle[0] != '\0')
+        Field("First line", item.subtitle, width);
+    // The names of the characters, with their IDs
+    char text[256] = "";
+    const char* id = item.characters;
+    while (*id != '\0') {
+        size_t length = std::strcspn(id, " ");
+        char key[16];
+        std::snprintf(key, sizeof(key), "%.*s", (int)length, id);
+        size_t used = std::strlen(text);
+        const char* name = GameDB_CharacterName(key);
+        std::snprintf(text + used, sizeof(text) - used, "%s%s%s%s%s", used > 0 ? ", " : "", name != nullptr ? name : key,
+            name != nullptr ? " (" : "", name != nullptr ? key : "", name != nullptr ? ")" : "");
+        id += length;
+        while (*id == ' ')
+            id++;
+    }
+    Field("Characters", text, width);
+    Field("Duration", item.note, width);
+    // Those that the program plays one after the other, which the player plays on
+    std::snprintf(text, sizeof(text), "%s %s%s%s", cutscene->map, item.chain, cutscene->folder[0] != '\0' ? " of " : "",
+        cutscene->folder);
+    Field(item.chainCount > 1 ? "Cutscenes" : "Cutscene", text, width);
+}
+
+// The scenes that have the item: the one opened is chosen if there are several
+static void SceneChoice(int tab, const CatalogItem& item, float width) {
+    static const char* const names[CATALOG_SCENES] = { "Disc 1", "Disc 2", "Disc 3" };
+    const char* labels[CATALOG_SCENES];
+    int scenes[CATALOG_SCENES], sceneCount = 0, chosen = 0;
+    for (int s = 0; s < CATALOG_SCENES; s++) {
+        if (item.scenes[s] == nullptr)
+            continue;
+        if (s == g_home.scene[tab])
+            chosen = sceneCount;
+        labels[sceneCount] = names[s];
+        scenes[sceneCount++] = s;
+    }
+    if (sceneCount > 1) {
+        Ui::Heading("Scene");
+        if (Ui::Segmented("scene", labels, sceneCount, &chosen, 0, "The disc of the game whose files are opened"))
+            g_home.scene[tab] = scenes[chosen];
+        ImGui::Dummy(ImVec2(0.0f, S(8.0f)));
+    }
+    else if (sceneCount == 1)
+        Field("Scene", names[scenes[0]], width);
+}
+
+// The file or the folder that the item opens, from the game folder
+static void PathField(const char* label, const char* path, float width) {
+    const char* root = Catalog_Root();
+    size_t length = root != nullptr ? std::strlen(root) : 0;
+    bool inside = root != nullptr && std::strncmp(path, root, length) == 0 && path[length] != '\0';
+    Field(label, inside ? path + length + 1 : path, width);
+}
+
+// The entries of the selected archive, in a list down to bottom. Returns true to open the selected one
+static bool ArchiveEntries(float width, float bottom) {
+    bool open = false;
+    char text[32];
+    std::snprintf(text, sizeof(text), "%u entries", g_home.entryCount);
+    Ui::Heading(text);
+    ImGui::BeginChild("entries", ImVec2(width, ImMax(S(60.0f), bottom - ImGui::GetCursorScreenPos().y)), 0,
+        ImGuiWindowFlags_NoBackground);
+    ImGuiListClipper clipper;
+    float rowHeight = S(30.0f);
+    clipper.Begin((int)g_home.entryCount, rowHeight);
+    if (g_home.revealEntry && g_home.entry >= 0) {
+        clipper.IncludeItemByIndex((int)g_home.entry);
+        ImGui::SetScrollY(rowHeight * (float)g_home.entry - ImGui::GetWindowHeight() * 0.4f);
+        g_home.revealEntry = false;
+    }
+    while (clipper.Step()) {
+        for (int e = clipper.DisplayStart; e < clipper.DisplayEnd; e++) {
+            ImGui::PushID(e);
+            if (Ui::Row("entry", g_home.entries + (size_t)e * AFS_NAME_SIZE, "", "", e == g_home.entry, rowHeight))
+                g_home.entry = e;
+            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                g_home.entry = e;
+                open = true;
+            }
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    return open;
+}
+
+// What is known of the selected item, with its picture, and the button that opens it at the bottom of the panel, which
+// ends at bottom. Returns true to open it
+static bool ItemDetails(int tab, const CatalogItem& item, float bottom) {
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    float width = ImGui::GetContentRegionAvail().x;
+    ImVec2 min = ImGui::GetCursorScreenPos();
+    if (g_tabs[tab].cards) {
+        ImVec2 max(min.x + width, min.y + std::floor(width * 9.0f / 16.0f));
+        float reveal = Ui::Animate(ImGui::GetID("reveal"), ImGui::IsMouseHoveringRect(min, max) ? 1.0f : 0.0f, 0.35f);
+        Picture(draw, tab, (uint32_t)g_home.selected[tab], item, min, max, S(10.0f), 0.0f, &reveal);
+        ImGui::Dummy(ImVec2(width, max.y - min.y + S(12.0f)));
+    }
+    min = ImGui::GetCursorScreenPos();
+    Ui::TextCut(draw, Ui::fontBold, 20.0f, min, width, Ui::Color(TitleColor(item)), item.title);
+    Ui::TextCut(draw, Ui::fontText, 13.0f, ImVec2(min.x, min.y + S(27.0f)), width, Ui::Color(Ui::theme.muted), item.group);
+    ImGui::Dummy(ImVec2(width, S(54.0f)));
+
+    CatalogKind kind = g_tabs[tab].kind;
+    if (kind == CATALOG_MAPS)
+        MapFields(item, width);
+    else if (kind == CATALOG_CHARACTERS)
+        CharacterFields(item, width);
+    else if (kind == CATALOG_CUTSCENES)
+        CutsceneFields(item, width);
+    // Before the choice of the scene, which changes it at the next frame
+    const char* path = OpenPath(tab, item);
+    if (HasScenes(tab))
+        SceneChoice(tab, item, width);
+    else {
+        const char* format = item.archive ? "AFS archive" : FileOpen_FormatOfName(path);
+        Field("Format", format == nullptr ? "No viewer for this file" : format[0] != '\0' ? format : "Known by its content", width);
+    }
+    if (kind != CATALOG_CUTSCENES)
+        PathField(kind == CATALOG_CHARACTERS ? "Folder" : "File", path, width);
+
+    bottom -= S(36.0f);     // The button
+    ReadEntries(&item);
+    bool open = item.archive && ArchiveEntries(width, bottom - S(8.0f));
+    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, ImMax(ImGui::GetCursorScreenPos().y + S(8.0f), bottom)));
+    ImGui::BeginDisabled(!CanOpen(tab, item) || (item.archive && g_home.entry < 0));
+    const char* action = kind == CATALOG_CUTSCENES ? "Play" : item.archive ? "Open the entry" : "Open";
+    if (Ui::Button("open", kind == CATALOG_CUTSCENES ? GLYPH_PLAY : GLYPH_OPEN, action, width, "Open it (Enter or double click)"))
+        open = true;
+    ImGui::EndDisabled();
+    return open;
+}
+
+// The panel of the selected item. Returns true to open it
 static bool Details(int tab, ImVec2 position, ImVec2 size) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16.0f), S(16.0f)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(6.0f), S(4.0f)));
     Ui::BeginPanel("home details", position, size, 0, S(14.0f));
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
-    int64_t index = g_home.selected[tab];
+    const CatalogItem* item = SelectedItem(tab);
     bool open = false;
-    ImDrawList* draw = ImGui::GetWindowDrawList();
-    if (index < 0 || index >= (int64_t)count) {
-        Ui::TextCentered(draw, Ui::fontText, 14.0f, ImVec2(position.x + size.x * 0.5f, position.y + size.y * 0.5f), Ui::Color(Ui::theme.muted),
-            g_tabs[tab].select);
-    }
-    else {
-        const CatalogItem& item = items[index];
-        float width = ImGui::GetContentRegionAvail().x;
-        ImVec2 min = ImGui::GetCursorScreenPos();
-        if (g_tabs[tab].cards) {
-            ImVec2 max(min.x + width, min.y + std::floor(width * 9.0f / 16.0f));
-            float reveal = Ui::Animate(ImGui::GetID("reveal"), ImGui::IsMouseHoveringRect(min, max) ? 1.0f : 0.0f, 0.35f);
-            Picture(draw, tab, (uint32_t)index, item, min, max, S(10.0f), 0.0f, &reveal);
-            ImGui::Dummy(ImVec2(width, max.y - min.y + S(12.0f)));
-        }
-        min = ImGui::GetCursorScreenPos();
-        Ui::TextCut(draw, Ui::fontBold, 20.0f, min, width, Ui::Color(TitleColor(item)), item.title);
-        Ui::TextCut(draw, Ui::fontText, 13.0f, ImVec2(min.x, min.y + S(27.0f)), width, Ui::Color(Ui::theme.muted), item.group);
-        ImGui::Dummy(ImVec2(width, S(54.0f)));
-
-        const char* path = OpenPath(tab, item);
-        const char* format = item.archive ? "AFS archive" : FileOpen_FormatOfName(path);
-        CatalogKind kind = g_tabs[tab].kind;
-        char text[256];
-        if (kind == CATALOG_MAPS) {
-            Field("ID", item.detail, width);
-            if (item.map != nullptr)
-                Field("Notes", item.map->notes, width);
-        }
-        else if (kind == CATALOG_CHARACTERS) {
-            Field("ID", item.id, width);
-            if (item.character != nullptr) {
-                Field("Place", GameDB_CharacterPlace(item.character->id), width);
-                Field("Maps", item.character->maps, width);
-                Field("Wiki", item.character->wiki, width);
-            }
-        }
-        else if (kind == CATALOG_CUTSCENES && item.cutscene != nullptr) {
-            const GameDB_Cutscene* cutscene = item.cutscene;
-            if (item.subtitle[0] != '\0')
-                Field("First line", item.subtitle, width);
-            // The names of the characters, with their IDs
-            text[0] = '\0';
-            const char* id = item.characters;
-            while (*id != '\0') {
-                size_t length = std::strcspn(id, " ");
-                char key[16];
-                std::snprintf(key, sizeof(key), "%.*s", (int)length, id);
-                size_t used = std::strlen(text);
-                const char* name = GameDB_CharacterName(key);
-                std::snprintf(text + used, sizeof(text) - used, "%s%s%s%s%s", used > 0 ? ", " : "", name != nullptr ? name : key,
-                    name != nullptr ? " (" : "", name != nullptr ? key : "", name != nullptr ? ")" : "");
-                id += length;
-                while (*id == ' ')
-                    id++;
-            }
-            Field("Characters", text, width);
-            Field("Duration", item.note, width);
-            // Those that the program plays one after the other, which the player plays on
-            std::snprintf(text, sizeof(text), "%s %s%s%s", cutscene->map, item.chain, cutscene->folder[0] != '\0' ? " of " : "",
-                cutscene->folder);
-            Field(item.chainCount > 1 ? "Cutscenes" : "Cutscene", text, width);
-        }
-        if (HasScenes(tab)) {
-            // The scenes that have the item
-            const char* labels[CATALOG_SCENES];
-            int scenes[CATALOG_SCENES], sceneCount = 0, chosen = 0;
-            static const char* const names[CATALOG_SCENES] = { "Disc 1", "Disc 2", "Disc 3" };
-            for (int s = 0; s < CATALOG_SCENES; s++) {
-                if (item.scenes[s] == nullptr)
-                    continue;
-                if (s == g_home.scene[tab])
-                    chosen = sceneCount;
-                labels[sceneCount] = names[s];
-                scenes[sceneCount++] = s;
-            }
-            if (sceneCount > 1) {
-                Ui::Heading("Scene");
-                if (Ui::Segmented("scene", labels, sceneCount, &chosen, 0, "The disc of the game whose files are opened"))
-                    g_home.scene[tab] = scenes[chosen];
-                ImGui::Dummy(ImVec2(0.0f, S(8.0f)));
-            }
-            else if (sceneCount == 1)
-                Field("Scene", names[scenes[0]], width);
-        }
-        else
-            Field("Format", format == nullptr ? "No viewer for this file" : format[0] != '\0' ? format : "Known by its content", width);
-        const char* root = Catalog_Root();
-        size_t rootLength = root != nullptr ? std::strlen(root) : 0;
-        if (kind != CATALOG_CUTSCENES)
-            Field(kind == CATALOG_CHARACTERS ? "Folder" : "File", root != nullptr && std::strncmp(path, root, rootLength) == 0 &&
-                path[rootLength] != '\0' ? path + rootLength + 1 : path, width);
-
-        float height = S(36.0f);
-        float bottom = position.y + size.y - S(16.0f) - height;
-        // The entries of an archive, in a list that fills the panel to the button
-        ReadEntries(&item);
-        if (item.archive) {
-            std::snprintf(text, sizeof(text), "%u entries", g_home.entryCount);
-            Ui::Heading(text);
-            ImGui::BeginChild("entries", ImVec2(width, ImMax(S(60.0f), bottom - S(8.0f) - ImGui::GetCursorScreenPos().y)), 0,
-                ImGuiWindowFlags_NoBackground);
-            ImGuiListClipper clipper;
-            float rowHeight = S(30.0f);
-            clipper.Begin((int)g_home.entryCount, rowHeight);
-            if (g_home.revealEntry && g_home.entry >= 0) {
-                clipper.IncludeItemByIndex((int)g_home.entry);
-                ImGui::SetScrollY(rowHeight * (float)g_home.entry - ImGui::GetWindowHeight() * 0.4f);
-                g_home.revealEntry = false;
-            }
-            while (clipper.Step()) {
-                for (int e = clipper.DisplayStart; e < clipper.DisplayEnd; e++) {
-                    ImGui::PushID(e);
-                    if (Ui::Row("entry", g_home.entries + (size_t)e * AFS_NAME_SIZE, "", "", e == g_home.entry, rowHeight))
-                        g_home.entry = e;
-                    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        g_home.entry = e;
-                        open = true;
-                    }
-                    ImGui::PopID();
-                }
-            }
-            ImGui::EndChild();
-        }
-
-        // The button at the bottom of the panel
-        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, ImMax(ImGui::GetCursorScreenPos().y + S(8.0f), bottom)));
-        ImGui::BeginDisabled(!CanOpen(tab, item) || (item.archive && g_home.entry < 0));
-        const char* action = kind == CATALOG_CUTSCENES ? "Play" : item.archive ? "Open the entry" : "Open";
-        if (Ui::Button("open", kind == CATALOG_CUTSCENES ? GLYPH_PLAY : GLYPH_OPEN, action, width, "Open it (Enter or double click)"))
-            open = true;
-        ImGui::EndDisabled();
-    }
+    if (item != nullptr)
+        open = ItemDetails(tab, *item, position.y + size.y - S(16.0f));
+    else
+        Ui::TextCentered(ImGui::GetWindowDrawList(), Ui::fontText, 14.0f, ImVec2(position.x + size.x * 0.5f, position.y + size.y * 0.5f),
+            Ui::Color(Ui::theme.muted), g_tabs[tab].select);
     Ui::EndPanel();
     ImGui::PopStyleVar(2);
     return open;
@@ -1021,11 +1053,10 @@ static void Loading(ImVec2 display) {
 
 // Asks to open the item (Home_Open), after a frame that says so
 static HomeRequest Open(int tab, int64_t index, ImVec2 display) {
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
-    if (index < 0 || index >= (int64_t)count || !CanOpen(tab, items[index]))
+    const CatalogItem* found = ItemAt(tab, index);
+    if (found == nullptr || !CanOpen(tab, *found))
         return HOME_NONE;
-    const CatalogItem& item = items[index];
+    const CatalogItem& item = *found;
     g_home.pending.tab = tab;
     g_home.pending.index = index;
     g_home.pending.scene = g_home.scene[tab];
@@ -1045,14 +1076,11 @@ static HomeRequest Open(int tab, int64_t index, ImVec2 display) {
 
 bool Home_Open(void) {
     int tab = g_home.pending.tab;
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
-    int64_t index = g_home.pending.index;
-    if (index < 0 || index >= (int64_t)count)
+    const CatalogItem* found = ItemAt(tab, g_home.pending.index);
+    if (found == nullptr)
         return false;
-    const CatalogItem& item = items[index];
-    int scene = g_home.pending.scene;
-    const char* path = HasScenes(tab) && scene >= 0 && scene < CATALOG_SCENES && item.scenes[scene] != nullptr ? item.scenes[scene] : item.path;
+    const CatalogItem& item = *found;
+    const char* path = ScenePath(tab, item, g_home.pending.scene);
     switch (g_tabs[tab].kind) {
     case CATALOG_CHARACTERS:
         // The model as the cutscenes load it
@@ -1076,6 +1104,54 @@ bool Home_Open(void) {
     }
 }
 
+// The selector of the kind of the maps shown, with the number of maps of each
+static void MapKinds(void) {
+    int counts[MAP_KIND_COUNT] = {};
+    uint32_t count;
+    const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
+    for (uint32_t i = 0; i < count; i++) {
+        for (int k = 0; k < MAP_KIND_COUNT; k++)
+            counts[k] += IsMapOfKind(items[i], k);
+    }
+    static const char* names[MAP_KIND_COUNT];
+    for (int k = 0; k < MAP_KIND_COUNT; k++)
+        names[k] = g_mapKinds[k].name;
+    int mapKind = g_home.mapKind;
+    if (Ui::Dropdown("map kind", names, counts, MAP_KIND_COUNT, &mapKind, S(MAP_KIND_WIDTH), S(BAR_HEIGHT),
+        "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..."))
+        SetMapKind(mapKind);
+}
+
+// The tabs, the kind of the maps shown and the filter, then the cursor under them
+static void Bar(bool ready) {
+    ImVec2 start = ImGui::GetCursorScreenPos();
+    float width = ImGui::GetContentRegionAvail().x;
+    static const char* labels[TAB_COUNT];
+    for (int i = 0; i < TAB_COUNT; i++)
+        labels[i] = g_tabs[i].name;
+    ImGui::BeginChild("tabs", ImVec2(S(TAB_WIDTH) * TAB_COUNT, S(BAR_HEIGHT)), 0, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
+    ImGui::SetCursorPosY(std::floor((S(BAR_HEIGHT) - S(32.0f)) * 0.5f));
+    Ui::Segmented("kind", labels, TAB_COUNT, &g_home.tab);
+    ImGui::EndChild();
+    bool maps = g_tabs[g_home.tab].kind == CATALOG_MAPS;
+    float kindWidth = maps ? S(MAP_KIND_WIDTH) + S(8.0f) : 0.0f;
+    // The kind and the filter at the right of the tabs, or under them at the left when they don't fit
+    float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f) - kindWidth);
+    float right = start.x + width;  // Of the filter
+    if (filterWidth < S(FILTER_MIN_WIDTH)) {
+        start.y += S(BAR_HEIGHT) + S(8.0f);
+        filterWidth = ImMax(ImMin(S(300.0f), width - kindWidth), 0.0f);
+        right = start.x + kindWidth + filterWidth;
+    }
+    if (maps && ready) {
+        ImGui::SetCursorScreenPos(ImVec2(right - filterWidth - kindWidth, start.y));
+        MapKinds();
+    }
+    ImGui::SetCursorScreenPos(ImVec2(right - filterWidth, start.y));
+    Ui::Filter("filter", g_home.filter, (int)sizeof(g_home.filter), "Filter", filterWidth, S(BAR_HEIGHT));
+    ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + S(BAR_HEIGHT) + S(10.0f)));
+}
+
 HomeRequest Home_Draw(ImVec2 display, float top) {
     g_home.loading[0] = '\0';
     ImU32 high = IM_COL32(30, 34, 40, 255), low = IM_COL32(16, 17, 20, 255);
@@ -1094,55 +1170,14 @@ HomeRequest Home_Draw(ImVec2 display, float top) {
     if (ready)
         Thumbnails_Start(g_tabs[g_home.tab].kind);
 
-    int tab = g_home.tab;
     float margin = S(MARGIN);
     top += S(4.0f);
     ImVec2 detailsSize(S(DETAILS_WIDTH), display.y - top - margin);
     ImVec2 listSize(std::floor(display.x - margin * 3.0f - detailsSize.x), detailsSize.y);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16.0f), S(14.0f)));
     Ui::BeginPanel("home", ImVec2(margin, top), listSize, 0, S(14.0f));
-    ImVec2 start = ImGui::GetCursorScreenPos();
-    float width = ImGui::GetContentRegionAvail().x;
-    // The tabs and the filter
-    static const char* labels[TAB_COUNT];
-    for (int i = 0; i < TAB_COUNT; i++)
-        labels[i] = g_tabs[i].name;
-    ImGui::BeginChild("tabs", ImVec2(S(TAB_WIDTH) * TAB_COUNT, S(BAR_HEIGHT)), 0, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
-    ImGui::SetCursorPosY(std::floor((S(BAR_HEIGHT) - S(32.0f)) * 0.5f));
-    Ui::Segmented("kind", labels, TAB_COUNT, &g_home.tab);
-    ImGui::EndChild();
-    bool maps = g_tabs[g_home.tab].kind == CATALOG_MAPS;
-    float kindWidth = maps ? S(MAP_KIND_WIDTH) + S(8.0f) : 0.0f;
-    // The kind and the filter at the right of the tabs, or under them at the left when they don't fit
-    float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f) - kindWidth);
-    float right = start.x + width;  // Of the filter
-    if (filterWidth < S(FILTER_MIN_WIDTH)) {
-        start.y += S(BAR_HEIGHT) + S(8.0f);
-        filterWidth = ImMax(ImMin(S(300.0f), width - kindWidth), 0.0f);
-        right = start.x + kindWidth + filterWidth;
-    }
-    // The kind of the maps shown, left of the filter, with the number of maps of each
-    if (maps && ready) {
-        int counts[MAP_KIND_COUNT] = {};
-        uint32_t count;
-        const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
-        for (uint32_t i = 0; i < count; i++) {
-            for (int k = 0; k < MAP_KIND_COUNT; k++)
-                counts[k] += IsMapOfKind(items[i], k);
-        }
-        static const char* names[MAP_KIND_COUNT];
-        for (int k = 0; k < MAP_KIND_COUNT; k++)
-            names[k] = g_mapKinds[k].name;
-        ImGui::SetCursorScreenPos(ImVec2(right - filterWidth - kindWidth, start.y));
-        int mapKind = g_home.mapKind;
-        if (Ui::Dropdown("map kind", names, counts, MAP_KIND_COUNT, &mapKind, S(MAP_KIND_WIDTH), S(BAR_HEIGHT),
-            "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..."))
-            SetMapKind(mapKind);
-    }
-    ImGui::SetCursorScreenPos(ImVec2(right - filterWidth, start.y));
-    Ui::Filter("filter", g_home.filter, (int)sizeof(g_home.filter), "Filter", filterWidth, S(BAR_HEIGHT));
-    ImGui::SetCursorScreenPos(ImVec2(start.x, start.y + S(BAR_HEIGHT) + S(10.0f)));
-    tab = g_home.tab;
+    Bar(ready);
+    int tab = g_home.tab;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
@@ -1243,12 +1278,10 @@ extern "C" const char* Shell_HomeEntry(const char* text) {
     if (!ReadyCatalog())
         return nullptr;
     int tab = g_home.tab;
-    uint32_t count;
-    const CatalogItem* items = Catalog_Items(g_tabs[tab].kind, &count);
-    int64_t index = g_home.selected[tab];
-    if (index < 0 || index >= (int64_t)count || !items[index].archive)
+    const CatalogItem* item = SelectedItem(tab);
+    if (item == nullptr || !item->archive)
         return nullptr;
-    ReadEntries(&items[index]);
+    ReadEntries(item);
     for (uint32_t e = 0; e < g_home.entryCount; e++) {
         const char* name = g_home.entries + (size_t)e * AFS_NAME_SIZE;
         if (ImStristr(name, nullptr, text, nullptr) != nullptr) {

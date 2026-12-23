@@ -90,22 +90,30 @@ static bool ReadTable(const unsigned char* data, size_t size, int columns, Table
     return true;
 }
 
-// id, model, name, jpname, area, place, maps, scenes, wiki
-static void LoadCharacters(void) {
+// Fills a row of a table from its cells, whose texts stay loaded
+typedef void (*RowReader)(const char** cells, void* row);
+
+// Loads the rows of an embedded table, each one of rowSize bytes. Returns NULL, with an error, on memory error
+static void* LoadRows(const unsigned char* data, size_t size, int columns, size_t rowSize, RowReader read, size_t* count) {
     Table table;
-    if (!ReadTable(g_shenmue1Characters, g_shenmue1CharactersSize, 9, &table) ||
-        (g_characters = calloc(table.count + 1, sizeof(GameDB_Character))) == NULL) {
+    char* rows = ReadTable(data, size, columns, &table) ? calloc(table.count + 1, rowSize) : NULL;
+    if (rows == NULL) {
         Log_Error("[GameDB]: Out of memory\n");
-        return;
+        free(table.text);
     }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        // Some places are "N/A": unknown
-        if (strcmp(cells[5], "N/A") == 0)
-            cells[5] = "";
-        g_characters[g_characterCount++] = (GameDB_Character) { cells[0], cells[1], cells[2], cells[4], cells[5], cells[3],
-            cells[6], cells[7], cells[8] };
-    }
+    for (size_t i = 0; rows != NULL && i < table.count; i++)
+        read(&table.cells[i * columns], rows + i * rowSize);
+    *count = rows != NULL ? table.count : 0;
+    free((void*)table.cells);
+    return rows;
+}
+
+// id, model, name, jpname, area, place, maps, scenes, wiki
+static void ReadCharacter(const char** cells, void* row) {
+    // Some places are "N/A": unknown
+    const char* place = strcmp(cells[5], "N/A") == 0 ? "" : cells[5];
+    *(GameDB_Character*)row = (GameDB_Character) { cells[0], cells[1], cells[2], cells[4], place, cells[3], cells[6], cells[7],
+        cells[8] };
 }
 
 #define GAMEDB_MAP_VIEW_COLUMN  8
@@ -139,106 +147,52 @@ static void WriteView(const GameDB_Map* map, char* cell, size_t size) {
 }
 
 // id, ipac, scenes, name, area, kind, notes, loading, view
-static void LoadMaps(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1Maps, g_shenmue1MapsSize, 9, &table) || (g_maps = calloc(table.count + 1, sizeof(GameDB_Map))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        GameDB_Map* map = &g_maps[g_mapCount++];
-        *map = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6], cells[7] };
-        ReadView(cells[GAMEDB_MAP_VIEW_COLUMN], map);
-    }
+static void ReadMap(const char** cells, void* row) {
+    GameDB_Map* map = row;
+    *map = (GameDB_Map) { cells[0], cells[1], cells[3], cells[4], cells[2], cells[5], cells[6], cells[7] };
+    ReadView(cells[GAMEDB_MAP_VIEW_COLUMN], map);
 }
 
 // id (hexadecimal), handler, arguments, name, description, character ("yes")
-static void LoadGameFunctions(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1GameFunctions, g_shenmue1GameFunctionsSize, 6, &table) ||
-        (g_gameFunctions = calloc(table.count + 1, sizeof(GameDB_GameFunction))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        g_gameFunctions[g_gameFunctionCount++] = (GameDB_GameFunction) { (int)strtol(cells[0], NULL, 16), cells[1],
-            cells[2], cells[3], cells[4], strcmp(cells[5], "yes") == 0 };
-    }
+static void ReadGameFunction(const char** cells, void* row) {
+    *(GameDB_GameFunction*)row = (GameDB_GameFunction) { (int)strtol(cells[0], NULL, 16), cells[1], cells[2], cells[3], cells[4],
+        strcmp(cells[5], "yes") == 0 };
 }
 
 // map, scenes, cutscene, folder, duration, next, characters, hour, subtitle
-static void LoadCutscenes(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 9, &table) ||
-        (g_cutscenes = calloc(table.count + 1, sizeof(GameDB_Cutscene))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        int hour, minute;
-        g_cutscenes[g_cutsceneCount++] = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3],
-            (unsigned)strtoul(cells[4], NULL, 10), cells[5], cells[6],
-            sscanf(cells[7], "%d:%d", &hour, &minute) == 2 ? hour * 60 + minute : -1, cells[8] };
-    }
+static void ReadCutscene(const char** cells, void* row) {
+    int hour, minute;
+    *(GameDB_Cutscene*)row = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3], (unsigned)strtoul(cells[4], NULL, 10),
+        cells[5], cells[6], sscanf(cells[7], "%d:%d", &hour, &minute) == 2 ? hour * 60 + minute : -1, cells[8] };
 }
 
 // map, scene, slot, source, package, file, notes
-static void LoadSlots(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1Slots, g_shenmue1SlotsSize, 7, &table) ||
-        (g_slots = calloc(table.count + 1, sizeof(GameDB_SlotCutscene))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        g_slots[g_slotCount++] = (GameDB_SlotCutscene) { cells[0], cells[1], atoi(cells[2]), cells[3], cells[4], cells[5],
-            cells[6] };
-    }
+static void ReadSlot(const char** cells, void* row) {
+    *(GameDB_SlotCutscene*)row = (GameDB_SlotCutscene) { cells[0], cells[1], atoi(cells[2]), cells[3], cells[4], cells[5], cells[6] };
 }
 
 // map, scene, folder, cutscene, instead, notes
-static void LoadUnused(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1Unused, g_shenmue1UnusedSize, 6, &table) ||
-        (g_unused = calloc(table.count + 1, sizeof(GameDB_UnusedCutscene))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        g_unused[g_unusedCount++] = (GameDB_UnusedCutscene) { cells[0], cells[1], cells[2], cells[3], cells[4], cells[5] };
-    }
+static void ReadUnused(const char** cells, void* row) {
+    *(GameDB_UnusedCutscene*)row = (GameDB_UnusedCutscene) { cells[0], cells[1], cells[2], cells[3], cells[4], cells[5] };
 }
 
 // map, scene, point, from
-static void LoadArrivals(void) {
-    Table table;
-    if (!ReadTable(g_shenmue1Arrivals, g_shenmue1ArrivalsSize, 4, &table) ||
-        (g_arrivals = calloc(table.count + 1, sizeof(GameDB_Arrival))) == NULL) {
-        Log_Error("[GameDB]: Out of memory\n");
-        return;
-    }
-    for (size_t i = 0; i < table.count; i++) {
-        const char** cells = &table.cells[i * table.columns];
-        g_arrivals[g_arrivalCount++] = (GameDB_Arrival) { cells[0], cells[1], atoi(cells[2]), cells[3] };
-    }
+static void ReadArrival(const char** cells, void* row) {
+    *(GameDB_Arrival*)row = (GameDB_Arrival) { cells[0], cells[1], atoi(cells[2]), cells[3] };
 }
 
 static void Load(void) {
     if (g_loaded)
         return;
     g_loaded = true;
-    LoadCharacters();
-    LoadMaps();
-    LoadGameFunctions();
-    LoadCutscenes();
-    LoadSlots();
-    LoadUnused();
-    LoadArrivals();
+    g_characters = LoadRows(g_shenmue1Characters, g_shenmue1CharactersSize, 9, sizeof(GameDB_Character), ReadCharacter, &g_characterCount);
+    g_maps = LoadRows(g_shenmue1Maps, g_shenmue1MapsSize, 9, sizeof(GameDB_Map), ReadMap, &g_mapCount);
+    g_gameFunctions = LoadRows(g_shenmue1GameFunctions, g_shenmue1GameFunctionsSize, 6, sizeof(GameDB_GameFunction), ReadGameFunction,
+        &g_gameFunctionCount);
+    g_cutscenes = LoadRows(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 9, sizeof(GameDB_Cutscene), ReadCutscene, &g_cutsceneCount);
+    g_slots = LoadRows(g_shenmue1Slots, g_shenmue1SlotsSize, 7, sizeof(GameDB_SlotCutscene), ReadSlot, &g_slotCount);
+    g_unused = LoadRows(g_shenmue1Unused, g_shenmue1UnusedSize, 6, sizeof(GameDB_UnusedCutscene), ReadUnused, &g_unusedCount);
+    g_arrivals = LoadRows(g_shenmue1Arrivals, g_shenmue1ArrivalsSize, 4, sizeof(GameDB_Arrival), ReadArrival, &g_arrivalCount);
 }
 
 const GameDB_Arrival* GameDB_Arrivals(const char* map, const char* scene, size_t* count) {

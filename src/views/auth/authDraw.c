@@ -1,0 +1,505 @@
+// The scene of the cutscene: its camera, its characters, the map around them with what its program changes, and what is
+// drawn over it (the poem, the fades of the screen, the labels and the subtitles)
+#include "app/gameDB.h"
+#include "core/growArray.h"
+#include "render/mt5Render.h"
+#include "render/particlesRender.h"
+#include "render/scene3D.h"
+#include "scenario/scnCutscene.h"
+#include "views/auth/authView.h"
+#include "views/auth/authViewInternal.h"
+#include "views/mapinfo/mapinfoView.h"
+#include "views/views.h"
+
+#define AUTHVIEW_NEAR           0.05    // Planes of the camera of the cutscene, and of the free camera with the map
+#define AUTHVIEW_FAR            2000.0
+#define AUTHVIEW_CAMERA_FOV     55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
+
+// The camera of the cutscene at the current time, with its roll, and shaken by the program of the map (CameraShake, e.g.
+// by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
+Camera3D AUTHDraw_Camera(void) {
+    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time, AUTHVIEW_CAMERA_FOV);
+    float shake[2];
+    if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_Frame(&g_auth.player), shake)) {
+        Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+        Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
+        Vector3 up = Vector3CrossProduct(right, forward);
+        Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
+        camera.position = Vector3Add(camera.position, move);
+        camera.target = Vector3Add(camera.target, move);
+    }
+    return camera;
+}
+
+// Aspect ratio of the screen of the camera of the cutscene in a view
+static float ScreenAspect(Rectangle area) {
+    switch (g_authOptions.screen) {
+    case AUTHVIEW_SCREEN_WIDE: return 16.0f / 9.0f;
+    case AUTHVIEW_SCREEN_FILL: return area.height > 0.0f ? area.width / area.height : SCENE3D_GAME_ASPECT;
+    default: return SCENE3D_GAME_ASPECT;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the program of the map changes in the map
+
+// The fade that the program of the map gives to a character at the current frame (CharacterOpacity): 0 if none
+static float ProgramFade(uint32_t idValue) {
+    float opacity = 1.0f;
+    return SCNCutscene_OpacityAt(&g_auth.player.program, idValue, CutscenePlayer_Frame(&g_auth.player), &opacity) ? 1.0f - opacity : 0.0f;
+}
+
+// The characters of the map that are in the cutscene aren't drawn with the map: the cutscene places them; nor those that
+// the program of the map has placed at the current frame, drawn by the cutscene, nor those that it hides or puts to
+// sleep (e.g. the machine VM_0 of scene/01/d000, replaced by JIHN for the cutscene 22 of its vending machine), nor the
+// props of other scenes (e.g. the quilt FUT1 of scene/01/jomo, over Ryo on his bed in the cutscene 16). The
+// others are drawn with the opacity that the program gives them (e.g. the picture GAKU and the doors DOOR and DOR2 of
+// scene/02/toki, which fade out from the frame 1800 to 1900 of the cutscene of seqdata0.bin)
+static float MapCharacterFade(const CHRT_Character* character) {
+    const char* id = character->id;
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        if (strcmp(g_auth.player.sequence.characters[i].id, id) == 0)
+            return 1.0f;
+    }
+    uint32_t idValue = 0;
+    memcpy(&idValue, id, strlen(id) < 4 ? strlen(id) : 4);
+    if (CutscenePose_MapCharacterHidden(&g_auth.player, character))
+        return 1.0f;
+    for (uint32_t i = 0; i < g_auth.player.placedCount; i++) {
+        if (strcmp(g_auth.player.placed[i].id, id) == 0 && g_auth.player.placed[i].model >= 0 && CutscenePose_PlacedDrawn(&g_auth.player, &g_auth.player.placed[i], CutscenePlayer_Frame(&g_auth.player)))
+            return 1.0f;
+    }
+    return ProgramFade(idValue);
+}
+
+// The door that a character of the cutscene is at the current frame (e.g. dor0 in the cutscene 35 of scene/01/jomo)
+static bool MapDoorHidden(const MAPINFO_Door* door) {
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount && door->record >= 0; i++) {
+        const SCNCutscene_Image* image = SCNCutscene_ImageAt(&g_auth.player.program, g_auth.player.sequence.characters[i].idValue,
+            CutscenePlayer_Frame(&g_auth.player));
+        if (image != NULL && image->door && image->record == (uint32_t)door->record && g_auth.player.characterModels[i].model >= 0)
+            return true;
+    }
+    return false;
+}
+
+// The MAP models that the program of the map shows or hides (MapModelDisplay) and fades (MapModelOpacity) up to the
+// current frame (e.g. map.mt5 of scene/02/toki, faded out from the frame 1800 to 1900 of the cutscene of seqdata0.bin,
+// hidden until 2520 and faded in up to 2580)
+static void MapModelChange(int slot, bool* shown, float* fade) {
+    float opacity = 1.0f - *fade;
+    SCNMap_State state;
+    if (AUTHView_MapState(&state)) {
+        // As the path of the program to the cutscene and the cutscene leave it (scnMap.h): the slots it doesn't set
+        // are as the map shows them
+        uint32_t bit = 1u << slot;
+        if ((state.displaySet & bit) && !(state.displayVaries & bit))
+            *shown = (state.shown & bit) != 0;
+        if (state.opacitySet & bit)
+            *fade = 1.0f - state.opacity[slot];
+        return;
+    }
+    if (SCNCutscene_MapModelAt(&g_auth.player.program, (uint32_t)slot, CutscenePlayer_Frame(&g_auth.player), shown, &opacity))
+        *fade = 1.0f - opacity;
+}
+
+// The place of a MAP model (MapModelPosition) as the path of the program to the cutscene and the cutscene leave it
+static void MapModelPlace(int slot, bool* placed, float translation[3], float* angle) {
+    SCNMap_State state;
+    if (AUTHView_MapState(&state))
+        *placed = SCNMap_SlotPlace(&state, slot, translation, angle);
+}
+
+// The slot of a MAP model of a package that the program loads, as the state of the map at the current frame has it
+static bool MapModelSlot(const char* package, const char* model, int* slot) {
+    SCNMap_State state;
+    if (!AUTHView_MapState(&state))
+        return false;
+    int index = SCNMap_FindPackage(&g_auth.player.mapSetup, package);
+    if (index < 0 || SCNMap_ModelIndex(&g_auth.player.mapSetup, index, model) < 0)
+        return false;
+    *slot = SCNMap_SlotOf(&g_auth.player.mapSetup, &state, index, model);
+    return true;
+}
+
+// Whether a package of the map is loaded, as the state of the map at the current frame has it
+static bool PackageLoaded(const char* package, bool* loaded) {
+    SCNMap_State state;
+    return AUTHView_MapState(&state) && SCNMap_IsPackageKnown(&g_auth.player.mapSetup, &state, package, loaded);
+}
+
+static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
+    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded, .doorHidden = MapDoorHidden };
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The lights
+
+// The lights of the map at the current frame, as the program of the map changes them
+static struct {
+    uint32_t            capacity;
+    MT5Render_Light*    lights;
+    uint16_t*           ids;
+    MT5Render_Lighting  lighting;
+    MT5Render_Lighting  objectLighting; // The same without the light of the people, for the objects
+} g_lights;
+
+// The lighting of a character of the cutscene: the objects (e.g. the constellations SEZ1 and SEZ2 of the cutscene of
+// seqdata0.bin of scene/02/toki) aren't lit by the light that the game gives to the people
+static const MT5Render_Lighting* CharacterLighting(bool human) {
+    const MT5Render_Lighting* lighting = g_mapChanges.lighting;
+    if (human || lighting == NULL || !lighting->fromCamera)
+        return lighting;
+    g_lights.objectLighting = *lighting;
+    g_lights.objectLighting.fromCamera = false;
+    memset(g_lights.objectLighting.sunColor, 0, sizeof(g_lights.objectLighting.sunColor));
+    return &g_lights.objectLighting;
+}
+
+// The lights that light the characters at the current frame, NULL if from the camera (the Lights toggle is off, the
+// map has no lights, or they are of an exterior, which the game also lights by the hour and the weather): the group of
+// lights of the map chosen by the last call to LightGroup, before the cutscene (e.g. the group 6 of scene/03/mfbt for
+// those of TERY) or in it, with the ambient color and the intensities that the calls to AmbientColor and LightControl
+// after it give (e.g. the blue light 4 of the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of
+// the cutscene of seqdata0.bin)
+static const MT5Render_Lighting* CutsceneLighting(void) {
+    uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
+    if (!g_authOptions.lights || !AUTHView_UsesMap() || total == 0)
+        return NULL;
+    if (total > g_lights.capacity) {
+        MT5Render_Light* lights = realloc(g_lights.lights, total * sizeof(MT5Render_Light));
+        if (lights != NULL)
+            g_lights.lights = lights;
+        uint16_t* ids = realloc(g_lights.ids, total * sizeof(uint16_t));
+        if (ids != NULL)
+            g_lights.ids = ids;
+        if (lights == NULL || ids == NULL)
+            return NULL;
+        g_lights.capacity = total;
+    }
+    // As the path of the program to the cutscene and the cutscene leave them
+    SCNMap_State mapState;
+    bool hasState = AUTHView_MapState(&mapState);
+    uint32_t group = hasState ? mapState.lightGroup : 0;
+    if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
+        return NULL;
+    // The weather module sets its light over the one of the group at every frame (e.g. the day of the harbor of
+    // scene/03/mend, whose groups are of the night), unless the program switched it off (the night of the shrine of the
+    // cutscene of seqdata0.bin of NZOM there)
+    bool airOff = hasState && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
+    const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene());
+    if (air != NULL)
+        return air;
+    MT5Render_Lighting* lighting = &g_lights.lighting;
+    lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);
+    lighting->lights = g_lights.lights;
+    // The light that the game gives to each character, from the camera
+    float characterColor[3] = { 0.0f, 0.0f, 0.0f };
+    lighting->fromCamera = MapScene_CharacterLight(MAPINFOView_Scene(), group, characterColor);
+    memcpy(lighting->sunColor, characterColor, sizeof(characterColor));
+    if (hasState && mapState.ambientSet == SCNMAP_SET)
+        memcpy(lighting->ambient, mapState.ambient, sizeof(lighting->ambient));
+    for (uint32_t l = 0; hasState && l < lighting->lightCount; l++) {
+        if (g_lights.ids[l] < SCNMAP_LIGHTS && (mapState.intensitySet & (1u << g_lights.ids[l])))
+            g_lights.lights[l].intensity = mapState.intensities[g_lights.ids[l]];
+    }
+    return lighting;
+}
+
+static bool ShowsMap(void) {
+    return g_authOptions.map && AUTHView_UsesMap();
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The characters
+
+// With movement, shown in the tree, and not hidden nor put to sleep by the program of the map at the current frame (e.g.
+// SINF, HOSI, SEZ1, SEZ2 and PNXM, hidden at the frame 1 of the cutscene of seqdata0.bin of scene/02/toki), nor made
+// invisible by it (CharacterOpacity 0)
+bool AUTHDraw_IsCharacterShown(uint32_t character) {
+    const AUTH_Character* c = &g_auth.player.sequence.characters[character];
+    bool shown = g_auth.player.characterModels[character].displayed;
+    SCNCutscene_ShownAt(&g_auth.player.program, c->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
+    return HasMovement(c) && g_authOptions.charactersShown && g_auth.shownCharacters[character] && shown &&
+        ProgramFade(c->idValue) < 1.0f;
+}
+
+// Direction a character faces: rotation Y of 0 faces -Z
+static Vector3 CharacterForward(const AUTH_Character* character) {
+    float yaw = AUTH_CurveValue(&character->curves[AUTH_CHARACTER_ROTATION_Y], g_auth.player.time, 0.0f) * DEG2RAD;
+    return (Vector3) { -sinf(yaw), 0.0f, -cosf(yaw) };
+}
+
+// Copies of instances moved by the transform of the mirror, added to *reflected
+static void Reflect(const MT5Render_Instance* instances, uint32_t count, Matrix mirror, MT5Render_Instance** reflected,
+    uint32_t* reflectedCount) {
+    for (uint32_t i = 0; i < count; i++) {
+        MT5Render_Instance copy = instances[i];
+        copy.transform = MatrixMultiply(copy.transform, mirror);
+        copy.center = Vector3Transform(copy.center, mirror);
+        if (!GROWARRAY_PUSH(*reflected, *reflectedCount, 16, copy))
+            return;
+    }
+}
+
+// With their model, or as cylinders with a line to the direction they face if it wasn't found; then the characters placed
+// or attached by the program, from the first call that places or attaches them. With the mirror of the map (Mirror), those
+// without the NOTMIRRORED flag drawn again reflected in it, as the game draws each character a second time with the
+// transform of the mirror after its own (code at 0x0C11D9DA)
+static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
+    uint32_t count = 0;
+    Matrix mirror;
+    bool reflects = MapScene_MirrorTransform(mapState, &mirror);
+    MT5Render_Instance* reflected = NULL;
+    uint32_t reflectedCount = 0;
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        uint32_t first = count;
+        int model = g_auth.player.characterModels[i].model;
+        if (!AUTHDraw_IsCharacterShown(i) || model < 0)
+            continue;
+        CutscenePose_PoseCharacter(&g_auth.player, i);
+        Matrix transform = CutscenePose_CharacterTransform(&g_auth.player, i);
+        MT5Render_Model* instanced = &g_auth.player.models[model].model;
+        Vector3 center = Vector3Transform(instanced->mesh.center, transform);
+        float fade = ProgramFade(g_auth.player.sequence.characters[i].idValue);
+        const MT5Render_Lighting* lighting = CharacterLighting(g_auth.player.characterModels[i].human);
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, center, 0, fade, lighting };
+        MT5Render_Model* face = CutsceneFaces_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), transform);
+        if (face != NULL)
+            g_auth.player.instances[count++] = (MT5Render_Instance) { face, transform, center, 0, fade, lighting };
+        MT5Render_Model* hands[CUTSCENEPLAYER_HAND_SIDES];
+        uint32_t handCount = CutsceneHands_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), hands);
+        for (uint32_t h = 0; h < handCount; h++)
+            g_auth.player.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
+        if (reflects && g_auth.player.characterModels[i].mirrored)
+            Reflect(g_auth.player.instances + first, count - first, mirror, &reflected, &reflectedCount);
+    }
+    for (uint32_t i = 0; i < g_auth.player.placedCount && g_authOptions.charactersShown; i++) {
+        const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
+        bool shown = placed->displayed;
+        Matrix transform;
+        SCNCutscene_ShownAt(&g_auth.player.program, placed->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
+        // One that the program only shows is drawn with the map, unless its script places it out of the map
+        if (placed->shownOnly && MapScene_HasCharacter(MAPINFOView_Scene(), placed->id))
+            continue;
+        if (placed->model < 0 || !shown ||
+            !CutscenePose_ProgramTransform(&g_auth.player, placed, &transform))
+            continue;
+        float fade = ProgramFade(placed->idValue);
+        if (fade >= 1.0f)
+            continue;
+        // Along the path that the program gives it, at the height where it places it (e.g. the carps of scene/01/op00)
+        if (!placed->human)
+            MapScene_WalkTransform(placed->idValue, transform.m13, g_auth.player.time * AUTH_FRAME_RATE, &transform);
+        CutscenePose_PosePlaced(&g_auth.player, placed);
+        MT5Render_Model* instanced = &g_auth.player.models[placed->model].model;
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
+            fade, CharacterLighting(placed->human) };
+        if (reflects && placed->mirrored)
+            Reflect(g_auth.player.instances + count - 1, 1, mirror, &reflected, &reflectedCount);
+    }
+    // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
+    MT5Render_SetFog(&g_auth.player.render, ShowsMap() ? MapScene_Fog(MAPINFOView_Scene()) : NULL);
+    MT5Render_DrawInstances(&g_auth.player.render, g_auth.player.instances, count, camera);
+    if (reflectedCount > 0)
+        MT5Render_DrawReflected(&g_auth.player.render, reflected, reflectedCount, camera);
+    free(reflected);
+
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        const AUTH_Character* character = &g_auth.player.sequence.characters[i];
+        if (!AUTHDraw_IsCharacterShown(i) || g_auth.player.characterModels[i].model >= 0)
+            continue;
+        Color color = AUTHTimeline_CharacterColor((int)i);
+        Vector3 position = CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time);
+        DrawCylinder(position, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_HEIGHT, 12, Fade(color, 0.6f));
+        DrawCylinderWires(position, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_RADIUS, SCENE3D_CHARACTER_HEIGHT, 12, color);
+        Vector3 eyes = Vector3Add(position, (Vector3) { 0.0f, SCENE3D_CHARACTER_HEIGHT * 0.9f, 0.0f });
+        Vector3 front = Vector3Add(eyes, Vector3Scale(CharacterForward(character), 0.6f));
+        DrawLine3D(eyes, front, color);
+        DrawSphere(front, 0.06f, color);
+    }
+}
+
+// Name, sound and motion of the characters, over the 3D view
+static void DrawCharacterLabels(Camera3D camera, Rectangle area, Font font, float fontSize) {
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        const AUTH_Character* character = &g_auth.player.sequence.characters[i];
+        if (!AUTHDraw_IsCharacterShown(i))
+            continue;
+        Vector3 head = Vector3Add(CurvePoint(&character->curves[AUTH_CHARACTER_X], g_auth.player.time), (Vector3) { 0.0f, CutscenePose_CharacterHeight(&g_auth.player, i) + 0.15f, 0.0f });
+        Vector2 point;
+        if (!Scene3D_ScreenPoint(camera, area, head, &point))
+            continue;
+
+        const char* lines[3] = { GameDB_CharacterDisplay(character->id), AUTHTimeline_CharacterSound(character->idValue), NULL };
+        const AUTH_Command* motion = AUTHTimeline_CharacterMotion(character->idValue);
+        if (motion != NULL) {
+            const char* name = AUTHTimeline_MotionName(Arg(motion, 1));
+            lines[2] = name != NULL ? name : TextFormat("motion 0x%X", Arg(motion, 1));
+        }
+        // Stacked upwards, from a line over the head
+        Vector2 bottom = { point.x, point.y - fontSize * 0.2f };
+        for (int l = 0; l < 3; l++) {
+            if (lines[l] == NULL)
+                continue;
+            Scene3D_DrawLabel(bottom, lines[l], font, fontSize, l == 0 ? AUTHTimeline_CharacterColor((int)i) : l == 1 ? AUTHVIEW_VOICE_COLOR : LIGHTGRAY);
+            bottom.y -= fontSize * 1.2f;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The scene
+
+// Time of the first jump (a key with the same time as the next one) of the three curves after a time, INFINITY if none
+static float NextJump(const AUTH_Curve* curves, float after) {
+    float next = INFINITY;
+    for (int c = 0; c < 3; c++) {
+        for (uint32_t k = 0; k + 1 < curves[c].count; k++) {
+            if (curves[c].times[k] == curves[c].times[k + 1] && curves[c].times[k] > after) {
+                next = fminf(next, curves[c].times[k]);
+                break;
+            }
+        }
+    }
+    return next;
+}
+
+// Path of a position over the whole cutscene, one point per frame, broken at the jumps
+static void DrawPath(const AUTH_Curve* curves, Color color) {
+    if (curves[0].count == 0)
+        return;
+    float step = 1.0f / AUTH_FRAME_RATE;
+    Vector3 previous = CurvePoint(curves, 0.0f);
+    float jump = NextJump(curves, 0.0f);
+    for (float time = step; time <= Duration() + step * 0.5f; time += step) {
+        Vector3 point = CurvePoint(curves, time);
+        if (time >= jump)
+            jump = NextJump(curves, time);
+        else
+            DrawLine3D(previous, point, color);
+        previous = point;
+    }
+}
+
+static void DrawCameraGizmo(float aspect) {
+    Camera3D camera = AUTHDraw_Camera();
+    Scene3D_DrawCameraGizmo(camera, fmaxf(g_auth.radius * 0.15f, 0.5f), aspect, true, AUTHVIEW_CAMERA_COLOR);
+    DrawLine3D(camera.position, camera.target, Fade(AUTHVIEW_CAMERA_COLOR, 0.3f));
+    DrawSphere(camera.target, 0.05f, AUTHVIEW_CAMERA_COLOR);
+}
+
+static void DrawGround(void) {
+    int half = (int)ceilf(g_auth.radius) + 2;
+    float x0 = floorf(g_auth.center.x), z0 = floorf(g_auth.center.z);
+    Color color = { 70, 70, 75, 255 };
+    for (int i = -half; i <= half; i++) {
+        DrawLine3D((Vector3) { x0 + i, 0.0f, z0 - half }, (Vector3) { x0 + i, 0.0f, z0 + half }, color);
+        DrawLine3D((Vector3) { x0 - half, 0.0f, z0 + i }, (Vector3) { x0 + half, 0.0f, z0 + i }, color);
+    }
+}
+
+// Over the scene: the poem, the color of the screen, the labels of the characters and the subtitles. view: the scene inside
+// area, with the letterbox of the camera of the cutscene
+static void DrawOverlay(Rectangle area, Camera3D camera, Rectangle view, Font font, float fontSize) {
+    // The poem that the program of the ending moves over the screen, and the color it puts over it (Fade), seen with
+    // the camera of the cutscene
+    if (g_authOptions.cutsceneCamera)
+        CutscenePoem_Draw(&g_auth.player, ProgramFrame(), view);
+    uint8_t color[4];
+    if (g_authOptions.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
+        DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
+    if (g_authOptions.labels) {
+        // Clipped to the rendered view, inside the letterbox of the cutscene camera
+        BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);
+        DrawCharacterLabels(camera, view, font, fontSize);
+        EndScissorMode();
+    }
+    if (g_authOptions.subtitles) {
+        // Over the panel at the bottom of the window, if it reaches them
+        float covered = view.y + view.height - (area.y + area.height - Views_BottomInset());
+        Rectangle shown = view;
+        shown.y -= fmaxf(covered, 0.0f);
+        float left = area.x + Views_LeftInset(), right = area.x + area.width - Views_RightInset();
+        CutsceneSubtitles_Draw(&g_auth.player, g_auth.player.time + g_auth.after, shown, left, right);
+    }
+}
+
+void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
+    DrawRectangleRec(area, (Color) { 45, 45, 48, 255 });
+    CutsceneModels_Update(&g_auth.player);
+    Camera3D camera;
+    Rectangle view = area;
+    bool map = ShowsMap();
+    // The sky of the map behind it, as the game draws it in the cutscenes (e.g. the night sky of the vision of the
+    // cutscene of seqdata0.bin of scene/02/toki, where the program fades the room out)
+    // The sky, the colors of the background and the fog as the program of the map leaves them at the current frame
+    SCNMap_State mapState;
+    bool hasState = map && AUTHView_MapState(&mapState);
+    MAPINFO_Fog fog = { 0 };
+    g_mapChanges.fog = NULL;
+    if (hasState && mapState.fogEnabled == SCNMAP_SET && (!mapState.fogOn || mapState.fog == SCNMAP_SET)) {
+        fog = (MAPINFO_Fog) { mapState.fogOn != 0, mapState.fogValues[0], mapState.fogValues[1], mapState.fogValues[2],
+            mapState.fogColor };
+        g_mapChanges.fog = &fog;
+    }
+    if (g_authOptions.cutsceneCamera) {
+        camera = AUTHDraw_Camera();
+        view = Scene3D_Letterbox(area, ScreenAspect(area));
+        if (hasState)
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
+        else if (map)
+            MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
+        FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
+    }
+    else if (map) {
+        // The planes of the free camera are those of the cutscene, which can be much smaller than the map
+        camera = FreeCamera_Camera3D(&g_auth.camera);
+        if (hasState)
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
+        else
+            MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
+        FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
+    }
+    else
+        camera = FreeCamera_Begin3D(&g_auth.camera, view);
+
+    g_mapChanges.lighting = CutsceneLighting();
+    g_mapChanges.frame = g_auth.player.time * AUTH_FRAME_RATE;
+    if (map) {
+        // The water as the program leaves it (e.g. the sea of the harbor of scene/03/mend, created on the way to the fight
+        // with Chai, after the first frame of the map), under the ship that leaves in the ending
+        if (hasState)
+            CutscenePlayer_PlaceWaters(&g_auth.player, &mapState);
+        g_mapChanges.waters = hasState ? mapState.waters : NULL;
+        g_mapChanges.waterAfter = true;
+        MapScene_DrawMap(MAPINFOView_Scene(), camera, &g_mapChanges);
+        // The rain and the snow move with the time of the cutscene (not while it is paused), 60 frames of the game per second
+        static float lastTime = -1.0f;
+        float frames = lastTime < 0.0f ? 0.0f : (g_auth.player.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
+        lastTime = g_auth.player.time + g_auth.after;
+        MapScene_DrawWeather(MAPINFOView_Scene(), camera, view, hasState ? &mapState : NULL, CutscenePlayer_Frame(&g_auth.player), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
+    }
+    else
+        DrawGround();
+    if (!g_authOptions.cutsceneCamera) {
+        DrawPath(&g_auth.player.sequence.camera[AUTH_CAMERA_X], Fade(AUTHVIEW_CAMERA_COLOR, 0.5f));
+        for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+            if (AUTHDraw_IsCharacterShown(i))
+                DrawPath(&g_auth.player.sequence.characters[i].curves[AUTH_CHARACTER_X], Fade(AUTHTimeline_CharacterColor((int)i), 0.5f));
+        }
+        DrawCameraGizmo(ScreenAspect(area));
+    }
+    DrawCharacters(camera, hasState ? &mapState : NULL);
+    // The water of the map over the characters under it, before the particles over it
+    if (map) {
+        MapScene_DrawWater(MAPINFOView_Scene(), &g_mapChanges);
+        g_mapChanges.waters = NULL;
+    }
+    // The particles of the program (e.g. the splash of Chai falling into the sea of scene/03/mend), over the characters
+    const SCNMap_State* particleState = NULL;
+    const Particles* particles = map ? CutscenePlayer_Particles(&g_auth.player, &particleState) : NULL;
+    if (particles != NULL)
+        ParticlesRender_Draw(particles, particleState, camera);
+    FreeCamera_End3D();
+    DrawOverlay(area, camera, view, font, fontSize);
+}

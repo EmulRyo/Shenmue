@@ -299,7 +299,10 @@ set(SRC
     src/views/xwmView.c
     src/views/xwmView.h
 
+    src/views/auth/authDraw.c
+    src/views/auth/authNext.c
     src/views/auth/authProgram.c
+    src/views/auth/authTimeline.c
     src/views/auth/authView.c
     src/views/auth/authView.h
     src/views/auth/authViewInternal.h
