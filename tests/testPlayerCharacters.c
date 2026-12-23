@@ -342,6 +342,39 @@ static void CheckImages(const TestContext* context) {
     }
 }
 
+// The door that the program searches by a position in the cutscene 36 of scene/02/jomo: it leaves it open for Ryo, who
+// comes in through it, and closes it from the frame 1140 to 1195
+static void CheckOpenDoor(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "02/jomo", 36, NULL, &player))
+        return;
+    const CutscenePlayer_Placed* door = NULL;
+    for (uint32_t i = 0; i < player.placedCount && door == NULL; i++) {
+        if (strncmp(player.placed[i].id, "dor", 3) == 0 && player.placed[i].model >= 0)
+            door = &player.placed[i];
+    }
+    CHECK(door != NULL, "02/jomo cutscene 36: a door placed by the program");
+    if (door != NULL) {
+        const SCNCutscene_Image* image = SCNCutscene_ImageAt(&player.program, door->idValue, 0);
+        CHECK(image != NULL && image->door && strcmp(image->name, "DR15_026") == 0, "02/jomo cutscene 36: %s is the door %s of the record %d",
+            door->id, image != NULL ? image->name : "", image != NULL ? (int)image->record : -1);
+        float position[3] = { 0 }, angle[3] = { 0 };
+        CHECK(SCNCutscene_PlaceAt(&player.program, door->idValue, 0, position, angle) &&
+            hypotf(position[0] - 4.0f, position[2] + 2.2f) < 1.0f, "02/jomo cutscene 36: %s at %g, %g", door->id, position[0], position[2]);
+        static const struct {
+            uint32_t    frame;
+            float       least, most;
+        } moves[] = { { 0, 0.75f, 0.75f }, { 1100, 0.75f, 0.75f }, { 1170, 0.1f, 0.65f }, { 1210, 0.0f, 0.0f } };
+        for (uint32_t i = 0; i < sizeof(moves) / sizeof(moves[0]); i++) {
+            SCNCutscene_Transform leaf = { 0 };
+            CHECK(SCNCutscene_NodeAt(&player.program, door->idValue, 7, moves[i].frame, &leaf) &&
+                leaf.position[0] >= moves[i].least && leaf.position[0] <= moves[i].most,
+                "02/jomo cutscene 36, frame %u: the leaf of %s moved %g m", moves[i].frame, door->id, leaf.position[0]);
+        }
+    }
+    CutscenePlayer_Close(&player);
+}
+
 // The doors that move in the cutscenes of the house (jomo): characters that the program creates (dor0 to dor9), with the
 // model of the door of a record of the door table, at its place in the table. The program doesn't play the cutscenes 38
 // and 39 of scene/03/jomo: their doors are told by their place
@@ -572,6 +605,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckImages(context);
     CheckProps(context);
     CheckDoors(context);
+    CheckOpenDoor(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

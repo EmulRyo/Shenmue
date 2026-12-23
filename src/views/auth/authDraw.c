@@ -71,12 +71,25 @@ static float MapCharacterFade(const CHRT_Character* character) {
     return ProgramFade(idValue);
 }
 
-// The door that a character of the cutscene is at the current frame (e.g. dor0 in the cutscene 35 of scene/01/jomo)
+// Whether a character is the door at a frame
+static bool IsDoor(uint32_t idValue, const MAPINFO_Door* door, uint32_t frame) {
+    const SCNCutscene_Image* image = SCNCutscene_ImageAt(&g_auth.player.program, idValue, frame);
+    return image != NULL && image->door && image->record == (uint32_t)door->record;
+}
+
+// The door that a character of the cutscene is at the current frame (e.g. dor0 in the cutscene 35 of scene/01/jomo), or
+// one whose nodes the program moves (that of the cutscene 36 of scene/02/jomo)
 static bool MapDoorHidden(const MAPINFO_Door* door) {
-    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount && door->record >= 0; i++) {
-        const SCNCutscene_Image* image = SCNCutscene_ImageAt(&g_auth.player.program, g_auth.player.sequence.characters[i].idValue,
-            CutscenePlayer_Frame(&g_auth.player));
-        if (image != NULL && image->door && image->record == (uint32_t)door->record && g_auth.player.characterModels[i].model >= 0)
+    uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
+    if (door->record < 0)
+        return false;
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
+        if (g_auth.player.characterModels[i].model >= 0 && IsDoor(g_auth.player.sequence.characters[i].idValue, door, frame))
+            return true;
+    }
+    for (uint32_t i = 0; i < g_auth.player.placedCount; i++) {
+        const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
+        if (placed->model >= 0 && IsDoor(placed->idValue, door, frame) && CutscenePose_PlacedDrawn(&g_auth.player, placed, frame))
             return true;
     }
     return false;

@@ -638,7 +638,9 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             if (program->images[m].character == placed->idValue && program->images[m].item)
                 image = &program->images[m];
         }
-        if (source == NULL && image != NULL && image->item && !placed->shownOnly)
+        // And the doors whose nodes it moves (e.g. dor0 in the cutscene 36 of scene/02/jomo)
+        if (source == NULL && image != NULL && !placed->shownOnly &&
+            (image->item || (image->door && SCNCutscene_MovesCharacter(program, placed->idValue))))
             source = CUTSCENEMODELS_PROGRAM;
         if (source == NULL) {
             // The doors that the cutscene doesn't move are drawn with the map

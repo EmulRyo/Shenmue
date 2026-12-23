@@ -160,6 +160,8 @@ typedef struct {
     uint32_t    itemList;               // Address of the names of the models of ItemModel, 0 if not known
     uint32_t    door;                   // Record of the door whose placement the program has asked for, plus 1, until it
                                         // gives its model to a character, 0 if none
+    uint32_t    nearDoor;               // Record of the last door that the program has searched by a position, plus 1,
+                                        // 0 if none
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
     int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
@@ -237,6 +239,9 @@ uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory);
 // Carry.door: sets it, and returns it leaving 0
 void CutsceneCarry_SetDoor(VM_Memory* memory, uint32_t door);
 uint32_t CutsceneCarry_TakeDoor(VM_Memory* memory);
+// Carry.nearDoor
+void CutsceneCarry_SetNearDoor(VM_Memory* memory, uint32_t door);
+uint32_t CutsceneCarry_NearDoor(VM_Memory* memory);
 // A call of the path (without time) that changes what is carried to the cutscene. Returns the frames that pass during
 // it (a cutscene played before, run by the chain)
 uint32_t CutsceneCarry_Call(Context* c, const VM_Call* call, VM_Memory* memory);

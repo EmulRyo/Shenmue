@@ -242,6 +242,19 @@ uint32_t CutsceneCarry_TakeDoor(VM_Memory* memory) {
     return carry.door;
 }
 
+void CutsceneCarry_SetNearDoor(VM_Memory* memory, uint32_t door) {
+    Carry carry;
+    CutsceneCarry_Load(memory, NULL, &carry);
+    carry.nearDoor = door;
+    StoreCarry(memory, &carry);
+}
+
+uint32_t CutsceneCarry_NearDoor(VM_Memory* memory) {
+    Carry carry;
+    CutsceneCarry_Load(memory, NULL, &carry);
+    return carry.nearDoor;
+}
+
 uint32_t CutsceneCarry_ItemList(const VM_Call* call, VM_Memory* memory) {
     Carry carry;
     CutsceneCarry_Load(memory, NULL, &carry);

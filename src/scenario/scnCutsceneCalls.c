@@ -1,3 +1,5 @@
+#include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include "core/text.h"
 #include "formats/map/mapinfo.h"
@@ -6,6 +8,9 @@
 // The service of ctx[0x30] with the code of the doors: with (3, record, type), the placement of that type of the record
 #define DOOR_SERVICE            1
 #define DOOR_SERVICE_PLACEMENT  3
+// With (5, &position), the index of the character (0 for dor0) of the door nearest to the position
+#define DOOR_SERVICE_NEAREST    5
+#define DOOR_CHARACTERS         10
 
 #define START_INSTRUCTION       1       // BC_Program.starts
 #define START_TARGET            2
@@ -825,9 +830,38 @@ void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
     ADD_CALL(c, images, imageCount, 8, *image);
 }
 
+// The record of the door nearest to a position of the memory, plus 1, 0 if none. The game (0x0C15F91A) searches it only
+// among the doors near Ryo, which have a character
+static uint32_t NearestDoor(const SCN_Program* scn, VM_Memory* memory, uint32_t address) {
+    float position[3];
+    uint32_t known;
+    MAPINFO_DoorTable table;
+    if (!VM_ReadMemory(memory, address, sizeof(position), (uint8_t*)position, &known) || (known & 0xFFF) != 0xFFF ||
+        !MAPINFO_FindDoorTable(scn->data, scn->header.size, &table))
+        return 0;
+    uint32_t found = 0;
+    float nearest = FLT_MAX;
+    for (uint32_t r = 0; r < table.recordCount; r++) {
+        MAPINFO_Door door;
+        if (!MAPINFO_FindRecordDoor(scn->data, &table, r, &door))
+            continue;
+        float x = door.position[0] - position[0], y = door.position[1] - position[1], z = door.position[2] - position[2];
+        float distance = x * x + y * y + z * z;
+        if (distance < nearest) {
+            nearest = distance;
+            found = r + 1;
+        }
+    }
+    return found;
+}
+
 void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory) {
-    (void)context;
-    if (call->id == DOOR_SERVICE)
+    const Context* c = context;
+    if (call->id != DOOR_SERVICE)
+        return;
+    if (call->count >= 2 && VM_Known(call, 0) && call->values[0] == DOOR_SERVICE_NEAREST)
+        CutsceneCarry_SetNearDoor(memory, VM_Known(call, 1) ? NearestDoor(c->program->scn, memory, call->values[1]) : 0);
+    else
         CutsceneCarry_SetDoor(memory, call->count >= 3 && (call->known & 7) == 7 && call->values[0] == DOOR_SERVICE_PLACEMENT &&
             call->values[2] == MAPINFO_DOOR_DOOR ? call->values[1] + 1 : 0);
 }
@@ -1305,9 +1339,67 @@ static uint8_t CurrentValue(const SCNCutscene* cutscene, uint32_t character, uin
     return known;
 }
 
+// The character of the door that the program has searched by a position (e.g. the sliding door that Ryo has left open in
+// the cutscene 36 of scene/02/jomo), 0 if none: the one that has its model, else the first free one, with the model, the
+// place and the scale that the code of the doors gives it. The game takes it from the list of the characters of that code,
+// which depends on the doors where Ryo has been
+static uint32_t NearDoorCharacter(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    uint32_t record = CutsceneCarry_NearDoor(memory);
+    const SCN_Program* scn = c->program->scn;
+    const SCNCutscene* cutscene = c->cutscene;
+    MAPINFO_DoorTable table;
+    MAPINFO_Door door;
+    if (record == 0 || !MAPINFO_FindDoorTable(scn->data, scn->header.size, &table) ||
+        !MAPINFO_FindRecordDoor(scn->data, &table, record - 1, &door))
+        return 0;
+    uint32_t used = 0, character = 0;
+    for (uint32_t i = 0; i < cutscene->imageCount; i++) {
+        const SCNCutscene_Image* image = &cutscene->images[i];
+        if (!image->door)
+            continue;
+        if (image->record == record - 1)
+            character = image->character;
+        used |= 1u << ((image->character >> 24) - '0');
+    }
+    if (character == 0) {
+        uint32_t index = 0;
+        while (index < DOOR_CHARACTERS && (used & (1u << index)))
+            index++;
+        if (index == DOOR_CHARACTERS)
+            return 0;
+        memcpy(&character, "dor0", 4);
+        character += index << 24;
+        SCNCutscene_Image image = { .frame = frame, .address = call->address, .character = character, .door = true,
+            .record = record - 1 };
+        snprintf(image.name, sizeof(image.name), "%s", door.model);
+        CutsceneCalls_AddImage(c, &image);
+        SCNCutscene_Scale scale = { .frame = frame, .address = call->address, .character = character };
+        memcpy(scale.scale, door.scale, sizeof(scale.scale));
+        if (door.scale[0] != 1.0f || door.scale[1] != 1.0f || door.scale[2] != 1.0f)
+            CutsceneCalls_AddScale(c, &scale);
+    }
+    // Its place, which the program reads from the table too: the emulation doesn't know the values of those calls
+    for (uint32_t i = 0; i < cutscene->placeCount; i++) {
+        if (cutscene->places[i].character == character && !cutscene->places[i].angle && cutscene->places[i].known == 7)
+            return character;
+    }
+    SCNCutscene_Place place = { .frame = frame, .address = call->address, .character = character,
+        .flags = SCNCUTSCENE_PLACE_X | SCNCUTSCENE_PLACE_Y | SCNCUTSCENE_PLACE_Z, .known = 7 };
+    memcpy(place.values, door.position, sizeof(place.values));
+    AddPlace(c, &place);
+    place.angle = true;
+    place.values[0] = place.values[2] = 0;
+    place.values[1] = (uint32_t)(int32_t)lroundf(door.angle * 65536.0f / 360.0f);
+    AddPlace(c, &place);
+    return character;
+}
+
 // A call to NodeTransform: the values set or added, or those read (when the calls have set them)
 static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
-    if (call->count < 5 || !VM_Known(call, 0) || !VM_Known(call, 1) || !VM_Known(call, 4))
+    if (call->count < 5 || !VM_Known(call, 1) || !VM_Known(call, 4))
+        return;
+    uint32_t character = VM_Known(call, 0) ? call->values[0] : NearDoorCharacter(c, frame, call, memory);
+    if (character == 0)
         return;
     uint32_t mode = call->values[4];
     for (int argument = 2; argument <= 3; argument++) {
@@ -1319,7 +1411,7 @@ static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
             continue;
         if (mode == SCNCUTSCENE_NODE_READ) {
             uint32_t values[3] = { 0 };
-            uint8_t known = CurrentValue(c->cutscene, call->values[0], (uint16_t)call->values[1], field, values);
+            uint8_t known = CurrentValue(c->cutscene, character, (uint16_t)call->values[1], field, values);
             uint32_t bytes = 0;
             for (int v = 0; v < 3; v++)
                 bytes |= (known >> v & 1) ? 0xFu << (v * 4) : 0;
@@ -1328,7 +1420,7 @@ static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
         }
         if (mode > SCNCUTSCENE_NODE_SCALE)
             continue;
-        SCNCutscene_Node node = { frame, call->address, call->values[0], (uint16_t)call->values[1], field,
+        SCNCutscene_Node node = { frame, call->address, character, (uint16_t)call->values[1], field,
             mode == SCNCUTSCENE_NODE_ADD, { 0 }, 0 };
         uint8_t bytes[12];
         uint32_t known;
