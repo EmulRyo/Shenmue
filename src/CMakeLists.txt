@@ -195,8 +195,12 @@ set(SRC_ENGINE
     src/game/waterWaves.c
     src/game/waterWaves.h
     src/render/bounds.h
+    src/render/clothChains.c
+    src/render/clothMath.h
+    src/render/clothPanels.c
     src/render/clothSim.c
     src/render/clothSim.h
+    src/render/clothSimInternal.h
     src/render/clothTables.c
     src/render/fog.c
     src/render/fog.h
