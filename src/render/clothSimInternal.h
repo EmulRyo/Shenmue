@@ -178,8 +178,6 @@ static inline void CopyVertices(float* out, const float* vertices, uint32_t coun
 
 // clothSim.c
 
-// First node with the ID (lowest 16 bits) in the order of the file (depth first, as the game searches), -1 if none
-int32_t ClothSim_FindNode(const MT5Mesh* mesh, uint32_t id);
 // The node that the poses move with a bone of the motions, -1 if none
 int32_t ClothSim_BoneNode(const MT5Mesh* mesh, uint8_t bone);
 // The position and the normal of each vertex of a node, to free. NULL on memory error

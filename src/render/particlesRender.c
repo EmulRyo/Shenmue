@@ -3,6 +3,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "render/particlesRender.h"
+#include "render/scene3D.h"
 #include "render/waterRender.h"
 
 #define TEXTURE_ALPHA   (7.0f / 15.0f)  // Of the texels of the texture made by the game (0x7FFF in ARGB 4444)
@@ -145,9 +146,8 @@ static void DrawSpray(const Particles* particles, int w, const SCNMap_Water* wat
 void ParticlesRender_Draw(const Particles* particles, const SCNMap_State* state, Camera3D camera) {
     if (!Particles_Any(particles, state))
         return;
-    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
-    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 forward, right, up;
+    Scene3D_CameraAxes(camera, &forward, &right, &up);
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
     rlDisableBackfaceCulling();

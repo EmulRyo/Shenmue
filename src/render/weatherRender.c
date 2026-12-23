@@ -6,6 +6,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "formats/texture/pvr.h"
+#include "render/scene3D.h"
 #include "render/weatherRender.h"
 
 #define CHUNK   1000    // Particles drawn between two checks of the limit of the batch of raylib
@@ -299,9 +300,8 @@ static void DrawRain(const WeatherRender_Particle* particles, int layer, uint32_
 // The flakes: squares of the texture facing the camera, those within a radius of the camera (0: all)
 static void DrawSnow(const WeatherRender* render, const WeatherRender_Particle* particles, int layer, uint32_t count,
     float radius, Camera3D camera, const SCNWeather* weather, const SCNMap_Volume* volumes, uint32_t volumeCount) {
-    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
-    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 forward, right, up;
+    Scene3D_CameraAxes(camera, &forward, &right, &up);
     float half = Size(weather, layer)[0] * 0.5f;
     float radius2 = radius > 0.0f ? radius * radius : INFINITY;
     Vector3 r = Vector3Scale(right, half), u = Vector3Scale(up, half);

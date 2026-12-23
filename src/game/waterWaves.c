@@ -1,17 +1,12 @@
 #include <math.h>
 #include <string.h>
 #include "game/waterWaves.h"
+#include "scenario/scnGame.h"
 
 #define WATERWAVES_PI       3.14159265358979f
 #define WATERWAVES_FFT      16      // Points of the Fourier transforms (the grid without its last row and column)
 #define WATERWAVES_EPSILON  1.1920929e-7f
 #define WATERWAVES_SHINE    0.37f   // The light under which the offset color is black (0x0C1CAB68)
-
-// The generator of random numbers of the game (0x0C1CFE80, from 1): 15 bits, then a float of [0, 1) (0x0C1CFEA0)
-static float Random(uint32_t* seed) {
-    *seed = *seed * 0x41C64E6Du + 0x3039u;
-    return (float)((*seed >> 16) & 0x7FFF) * (1.0f / 32768.0f);
-}
 
 void WaterWaves_Init(WaterWaves* waves, const SCNMap_Water* water, const float* speeds) {
     memset(waves, 0, sizeof(*waves));
@@ -27,12 +22,12 @@ void WaterWaves_Init(WaterWaves* waves, const SCNMap_Water* water, const float* 
             waves->amplitude[j * WATERWAVES_COUNT + i] = amplitude;
         }
     }
-    // The speeds (0x0C1C99B0) and the phases (0x0C1CA6E0)
+    // The speeds (0x0C1C99B0) and the phases (0x0C1CA6E0), from the random numbers of the game from 1
     uint32_t seed = 1;
     for (int w = 0; w < WATERWAVES_COUNT * WATERWAVES_COUNT; w++) {
         for (int p = 0; p < 2; p++) {
             waves->speed[w][p] = speeds != NULL ? speeds[w * 2 + p] : water->speeds[p];
-            waves->phase[w][p] = Random(&seed) * (2.0f * WATERWAVES_PI);
+            waves->phase[w][p] = SCNGame_RandomFloat(&seed) * (2.0f * WATERWAVES_PI);
         }
     }
 }

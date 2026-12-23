@@ -57,6 +57,9 @@ Every step resends the whole conversation, so what enters the context is paid ag
 - An option kept between runs is bound in the `settings` function of its `View` (`Settings_BindBool`...); its default is the initial value of the variable.
 - A format or a view is added in one place: the `View` of the view (its functions and its formats, `views/views.h`) and its line in the list of `views/views.c`; the formats only extracted or printed are in `app/fileOpen.c`.
 - The files of the game are read with `core/fileSystem.h` (`FS_FileExists`, `FS_ListFilesEx`, `FS_Open`, and `File_LoadToMemory*` over them), never with `fopen` or the file functions of raylib: they can be inside the TAC archives of the installed game (`formats/archive/tadMount.h`, `app/gameInstall.h`). The tests also run over them: `build/tests/Release/ShenmueTests.exe "<Steam>/steamapps/common/SMLaunch/sm1/archives/dx11/data" <test>`. Nothing is written there (`FS_IsMounted`).
+- Subjects split in several files have an internal header whose first comment says what each file has: `scenario/scnCutsceneInternal.h`, `scenario/scnMapInternal.h`, `render/clothSimInternal.h`, `views/auth/authViewInternal.h`. What several files share is declared there, not in the public header.
+- What repeats per kind goes in a table with a function per line, not in a chain of `if`: the items of the program in the tree of a cutscene (`g_kinds`, `views/auth/authProgram.c`), the embedded tables (`LoadRows`, `app/gameDB.c`), the headless commands (`g_commands`, `app/headless.c`).
+- Before writing a helper, look for it: `core/text.h` (case-insensitive comparison, lower and upper case), `Scene3D_CameraAxes` (`render/scene3D.h`), `MT5Mesh_FindNode`, `SCNGame_RandomFloat` (the random numbers of the game), `Catalog_FirstScene`.
 - Arrays that grow: `GROWARRAY_PUSH` (`core/growArray.h`).
 
 ## Commits

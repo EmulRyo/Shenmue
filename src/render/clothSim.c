@@ -21,23 +21,15 @@ static const BoneNode g_boneNodes[] = {
     { 0x1E, 0x0010 }, { 0x1F, 0x0010 }, { 0x20, 0x0011 }, { 0x21, 0x0012 }, { 0x22, 0x0012 },
 };
 
-int32_t ClothSim_FindNode(const MT5Mesh* mesh, uint32_t id) {
-    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
-        if ((mesh->nodes[i].id & 0xFFFF) == id)
-            return (int32_t)i;
-    }
-    return -1;
-}
-
 int32_t ClothSim_BoneNode(const MT5Mesh* mesh, uint8_t bone) {
     for (size_t i = 0; i < sizeof(g_boneNodes) / sizeof(g_boneNodes[0]); i++) {
         if (g_boneNodes[i].bone == bone) {
             // The hands of the bodies with both: 7 and 0xC under the forearms, 0xFFBF and 0xFFBE under them
-            int32_t node = ClothSim_FindNode(mesh, g_boneNodes[i].node);
+            int32_t node = MT5Mesh_FindNode(mesh, g_boneNodes[i].node, MT5MESH_ANY_PARENT);
             if (node < 0 && g_boneNodes[i].node == 0xFFBE)
-                node = ClothSim_FindNode(mesh, 0x0C);
+                node = MT5Mesh_FindNode(mesh, 0x0C, MT5MESH_ANY_PARENT);
             if (node < 0 && g_boneNodes[i].node == 0xFFBF)
-                node = ClothSim_FindNode(mesh, 0x07);
+                node = MT5Mesh_FindNode(mesh, 0x07, MT5MESH_ANY_PARENT);
             return node;
         }
     }

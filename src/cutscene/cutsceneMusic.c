@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include <raylib.h>
 #include "audio/audioOutput.h"
 #include "audio/sndSynth.h"
@@ -11,6 +10,7 @@
 #include "core/thread.h"
 #include "core/text.h"
 #include "formats/animation/auth.h"
+#include "formats/map/mapinfo.h"
 #include "formats/sound/snd.h"
 #include "cutscene/cutsceneMusic.h"
 #include "cutscene/cutsceneSounds.h"
@@ -99,19 +99,6 @@ static CutsceneMusic_State* MusicState(void) {
 }
 #define g_music (*MusicState())
 
-static bool EqualsNoCase(const char* a, const char* b) {
-    while (*a != '\0' && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
-        a++;
-        b++;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
-static bool IsBankName(const char* name) {
-    size_t length = strlen(name);
-    return length > 4 && EqualsNoCase(name + length - 4, ".snd");
-}
-
 // Operation of a sound command: its low byte
 static uint32_t Operation(uint32_t command) {
     return command & 0xFF;
@@ -121,10 +108,10 @@ static uint32_t Operation(uint32_t command) {
 // -1 if it can't be loaded
 static int LoadBank(const char* sceneFolder, const char* name) {
     for (uint32_t i = 0; i < g_music.bankCount; i++) {
-        if (EqualsNoCase(g_music.banks[i].name, name))
+        if (Text_EqualsIgnoreCase(g_music.banks[i].name, name))
             return g_music.banks[i].valid ? (int)i : -1;
     }
-    if (!IsBankName(name) || strlen(name) >= CUTSCENEMUSIC_NAME_SIZE)
+    if (!MAPINFO_IsBankName(name) || strlen(name) >= CUTSCENEMUSIC_NAME_SIZE)
         return -1;
     MusicBank* banks = realloc(g_music.banks, (g_music.bankCount + 1) * sizeof(MusicBank));
     if (banks == NULL)
@@ -233,7 +220,7 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
                 names[count++] = map->banks[i].name;
             bank = OnlyBank(sceneFolder, names, count, music->command, "the SNDD chunk");
             for (uint32_t i = 0; bank >= 0 && i < map->bankCount; i++) {
-                if (EqualsNoCase(map->banks[i].name, g_music.banks[bank].name))
+                if (Text_EqualsIgnoreCase(map->banks[i].name, g_music.banks[bank].name))
                     slot = (int)map->banks[i].slot;
             }
         }
@@ -244,7 +231,7 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
         if (slot < 0)
             slot = FollowingSlot(sound);
         for (uint32_t i = 0; bank >= 0 && slot < 0 && i < program->bankCount; i++) {
-            if (EqualsNoCase(program->banks[i].name, g_music.banks[bank].name))
+            if (Text_EqualsIgnoreCase(program->banks[i].name, g_music.banks[bank].name))
                 slot = (int)program->banks[i].slot;
         }
     }
@@ -403,7 +390,7 @@ static void CarryMusic(CutsceneMusic_State* previous) {
         for (uint32_t p = 0; p < previous->trackCount; p++) {
             MusicTrack* from = &previous->tracks[p];
             if (from->synth == NULL || !from->streaming || from->sequence != sequence || from->slot != track->slot ||
-                !EqualsNoCase(previous->banks[from->bank].name, g_music.banks[track->bank].name))
+                !Text_EqualsIgnoreCase(previous->banks[from->bank].name, g_music.banks[track->bank].name))
                 continue;
             // The data of the bank that the synthesizer plays goes on in the bank of the track
             if (!swapped[track->bank]) {
@@ -441,7 +428,7 @@ static void CarryMusic(CutsceneMusic_State* previous) {
         const char* name = stream->name;
         for (uint32_t p = 0; p < previous->streamCount; p++) {
             MusicStream* from = &previous->streams[p];
-            if (!from->streaming || from->frameCount != stream->frameCount || !EqualsNoCase(from->name, name))
+            if (!from->streaming || from->frameCount != stream->frameCount || !Text_EqualsIgnoreCase(from->name, name))
                 continue;
             AudioStream audio = stream->stream;
             stream->stream = from->stream;
@@ -526,7 +513,7 @@ static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, fl
         const SCNCutscene_Bank* bank = &program->banks[i];
         float at = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
         if (at > *start && at <= time && bank->slot == (uint32_t)track->slot &&
-            !EqualsNoCase(bank->name, g_music.banks[track->bank].name))
+            !Text_EqualsIgnoreCase(bank->name, g_music.banks[track->bank].name))
             sequence = -1;
     }
     return sequence;

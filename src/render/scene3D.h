@@ -18,6 +18,8 @@ float       Scene3D_FrameTime(void);
 // the field of view is missing or invalid. The fields of view are horizontal, in degrees, as the game takes them; the
 // camera has the vertical one of the screen of the game (SCENE3D_GAME_ASPECT)
 Camera3D    Scene3D_CurveCamera(const AUTH_Curve curves[AUTH_CAMERA_CURVES], float time, float defaultFov);
+// Directions of the view of a camera (forward), and of the right and the top of its screen, of length 1
+void        Scene3D_CameraAxes(Camera3D camera, Vector3* forward, Vector3* right, Vector3* up);
 // Draws the screen of the game, with the given aspect ratio, letterboxed in area. Returns the screen
 Rectangle   Scene3D_Letterbox(Rectangle area, float aspect);
 // Frustum of a camera to the given depth, for a screen with the given aspect ratio. With up, a triangle over its top

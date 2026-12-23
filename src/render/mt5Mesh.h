@@ -91,6 +91,10 @@ bool MT5Mesh_BuildPart(const MT5_Model* model, const MT5_Node* external, MT5Mesh
 void MT5Mesh_Free(MT5Mesh* meshes);
 // Local matrix of a node of the file: scale, rotation around X, Y and Z, and translation, relative to the parent
 Matrix MT5Mesh_NodeMatrix(const MT5Mesh_Node* node);
+// First node with the given ID (lowest 16 bits) in the order of the file (depth first, as the game searches), whose parent
+// has the ID parentID, or any. -1 if there is none
+#define MT5MESH_ANY_PARENT  UINT32_MAX
+int32_t MT5Mesh_FindNode(const MT5Mesh* mesh, uint32_t id, uint32_t parentID);
 // Moves the vertices to the pose given by the world matrix of each node, and uploads them. NULL goes back to the pose of
 // the file
 void MT5Mesh_Pose(MT5Mesh* meshes, const Matrix* world);

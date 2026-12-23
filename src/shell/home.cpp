@@ -267,15 +267,6 @@ static const CatalogItem* SelectedItem(int tab) {
     return ItemAt(tab, g_home.selected[tab]);
 }
 
-// The first scene that has the item
-static int FirstScene(const CatalogItem& item) {
-    for (int s = 0; s < CATALOG_SCENES; s++) {
-        if (item.scenes[s] != nullptr)
-            return s;
-    }
-    return 0;
-}
-
 // Reads the entries of the archive, if the item is one
 static void ReadEntries(const CatalogItem* item) {
     if (item == g_home.archive)
@@ -296,7 +287,7 @@ static void Select(int tab, int64_t index) {
     g_home.selected[tab] = index;
     const CatalogItem* item = ItemAt(tab, index);
     if (item != nullptr && HasScenes(tab))
-        g_home.scene[tab] = FirstScene(*item);
+        g_home.scene[tab] = ImMax(Catalog_FirstScene(item), 0);
 }
 
 // Shows the maps of a kind (in g_mapKinds), the selected one unselected if it is of another

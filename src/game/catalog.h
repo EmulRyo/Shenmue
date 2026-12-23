@@ -62,5 +62,7 @@ const char* Catalog_Root(void);
 
 const CatalogItem* Catalog_Items(CatalogKind kind, uint32_t* count);
 const CatalogGroup* Catalog_Groups(CatalogKind kind, uint32_t* count);
+// The first scene that has the item (its index in scenes), -1 if none
+int Catalog_FirstScene(const CatalogItem* item);
 
 #endif

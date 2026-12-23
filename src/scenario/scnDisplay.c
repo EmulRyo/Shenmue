@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "core/bytes.h"
+#include "core/text.h"
 #include "formats/map/mapinfo.h"
 #include "scenario/scnDisplay.h"
 #include "scenario/scnVm.h"
@@ -134,14 +135,6 @@ static void AccessRecords(Context* c, const VM_Call* call, uint8_t* path, VM_Mem
             c->display->doorWrites++;
         }
     }
-}
-
-static bool SameName(const char* a, const char* b) {
-    for (; *a != '\0' && *b != '\0'; a++, b++) {
-        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
-            return false;
-    }
-    return *a == *b;
 }
 
 static void AddPackage(SCNDisplay* display, const char* name) {
@@ -538,7 +531,7 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
 
 bool SCNDisplay_Loads(const SCNDisplay* display, const char* package) {
     for (uint32_t i = 0; i < display->packageCount; i++) {
-        if (SameName(display->packages[i], package))
+        if (Text_EqualsIgnoreCase(display->packages[i], package))
             return true;
     }
     return false;

@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <string.h>
 #include <raylib.h>
 #include "core/text.h"
 
@@ -8,6 +9,11 @@ bool Text_EqualsIgnoreCase(const char* a, const char* b) {
             return false;
     }
     return *a == *b;
+}
+
+bool Text_EndsWithIgnoreCase(const char* text, const char* end) {
+    size_t length = strlen(text), endLength = strlen(end);
+    return length >= endLength && Text_EqualsIgnoreCase(text + length - endLength, end);
 }
 
 static void ChangeCase(const char* text, char* out, size_t size, bool upper) {

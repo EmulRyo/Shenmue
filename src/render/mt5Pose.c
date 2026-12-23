@@ -165,21 +165,10 @@ static Matrix LocalRotation(const MT5Mesh_Node* node) {
     return RotationOf(MT5Mesh_NodeMatrix(&(MT5Mesh_Node) { -1, 0, { 0 }, node->rotation, { 1.0f, 1.0f, 1.0f } }));
 }
 
-// First node with the given ID (lowest 16 bits), whose parent has the given ID if parentID isn't UINT32_MAX, -1 if none
-static int32_t FindNode(const MT5Mesh* mesh, uint32_t id, uint32_t parentID) {
-    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
-        int32_t parent = mesh->nodes[i].parent;
-        if ((mesh->nodes[i].id & 0xFFFF) == id &&
-            (parentID == UINT32_MAX || (parent >= 0 && (mesh->nodes[parent].id & 0xFFFF) == parentID)))
-            return (int32_t)i;
-    }
-    return -1;
-}
-
 // The first of two IDs that the model has
 static int32_t FindEither(const MT5Mesh* mesh, uint32_t id, uint32_t other, uint32_t parentID) {
-    int32_t node = FindNode(mesh, id, UINT32_MAX);
-    return node >= 0 ? node : FindNode(mesh, other, parentID);
+    int32_t node = MT5Mesh_FindNode(mesh, id, MT5MESH_ANY_PARENT);
+    return node >= 0 ? node : MT5Mesh_FindNode(mesh, other, parentID);
 }
 
 static bool IsChild(const MT5Mesh* mesh, int32_t child, int32_t parent) {
@@ -187,8 +176,8 @@ static bool IsChild(const MT5Mesh* mesh, int32_t child, int32_t parent) {
 }
 
 bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body) {
-    body->torso = FindNode(mesh, 0x01, UINT32_MAX);
-    body->pelvis = FindNode(mesh, 0x0E, 0x01);
+    body->torso = MT5Mesh_FindNode(mesh, 0x01, MT5MESH_ANY_PARENT);
+    body->pelvis = MT5Mesh_FindNode(mesh, 0x0E, 0x01);
     // Some old models (e.g. KOB_L.chrm) have the head 3 under the torso, and the hands 7 and 0xC. Others have both hands:
     // 7 and 0xC under the forearms, with 0xFFBF and 0xFFBE (and the fingers) under them (e.g. fub_m.mt5 and kok_m.mt5,
     // Fukusan and Lan Di): the hand is the child of the forearm
@@ -199,39 +188,39 @@ bool MT5Pose_FindBody(const MT5Mesh* mesh, MT5Pose_Body* body) {
     // The animals (e.g. KC1_M.chrm, a kitten) have hips between the pelvis and the thighs, a neck between the torso and
     // the head, and a tail
     const uint32_t hips[2] = { 0x0F, 0x14 };
-    body->neck = body->head >= 0 && IsChild(mesh, body->head, FindNode(mesh, 0x02, 0x01)) ? mesh->nodes[body->head].parent : -1;
-    body->tail[0] = FindNode(mesh, 0x37, 0x0E);
-    body->tail[1] = FindNode(mesh, 0x38, 0x37);
-    body->tail[2] = FindNode(mesh, 0x39, 0x38);
-    body->ears[0] = FindNode(mesh, 0x3A, 0xFFBD);
-    body->ears[1] = FindNode(mesh, 0x3B, 0xFFBD);
+    body->neck = body->head >= 0 && IsChild(mesh, body->head, MT5Mesh_FindNode(mesh, 0x02, 0x01)) ? mesh->nodes[body->head].parent : -1;
+    body->tail[0] = MT5Mesh_FindNode(mesh, 0x37, 0x0E);
+    body->tail[1] = MT5Mesh_FindNode(mesh, 0x38, 0x37);
+    body->tail[2] = MT5Mesh_FindNode(mesh, 0x39, 0x38);
+    body->ears[0] = MT5Mesh_FindNode(mesh, 0x3A, 0xFFBD);
+    body->ears[1] = MT5Mesh_FindNode(mesh, 0x3B, 0xFFBD);
     bool found = body->torso >= 0 && body->pelvis >= 0 && body->head >= 0;
     for (int side = 0; side < 2; side++) {
         body->hips[side] = -1;
         for (int i = 0; i < 3; i++) {
-            body->legs[side][i] = FindNode(mesh, legs[side][i], i == 0 ? 0x0E : legs[side][i - 1]);
+            body->legs[side][i] = MT5Mesh_FindNode(mesh, legs[side][i], i == 0 ? 0x0E : legs[side][i - 1]);
             if (i == 0 && body->legs[side][i] < 0) {
-                body->hips[side] = FindNode(mesh, hips[side], 0x0E);
-                body->legs[side][i] = FindNode(mesh, legs[side][i], hips[side]);
+                body->hips[side] = MT5Mesh_FindNode(mesh, hips[side], 0x0E);
+                body->legs[side][i] = MT5Mesh_FindNode(mesh, legs[side][i], hips[side]);
             }
             // A few bodies have a thigh under the other one (0x10 under 0x15 in joj_m.mt5, Etsuko): it turns from the
             // pelvis (see ComputeFrame)
             if (i == 0 && body->legs[side][i] < 0)
-                body->legs[side][i] = FindNode(mesh, legs[side][i], legs[1 - side][0]);
+                body->legs[side][i] = MT5Mesh_FindNode(mesh, legs[side][i], legs[1 - side][0]);
             found = found && body->legs[side][i] >= 0;
         }
         for (int i = 0; i < 4; i++) {
             if (i < 3)
-                body->arms[side][i] = FindNode(mesh, arms[side][i], i == 0 ? 0x01 : arms[side][i - 1]);
+                body->arms[side][i] = MT5Mesh_FindNode(mesh, arms[side][i], i == 0 ? 0x01 : arms[side][i - 1]);
             else {
-                body->arms[side][i] = FindNode(mesh, arms[side][i], arms[side][2]);
+                body->arms[side][i] = MT5Mesh_FindNode(mesh, arms[side][i], arms[side][2]);
                 if (body->arms[side][i] < 0)
-                    body->arms[side][i] = FindNode(mesh, oldHands[side], arms[side][2]);
+                    body->arms[side][i] = MT5Mesh_FindNode(mesh, oldHands[side], arms[side][2]);
             }
             // Some animals have no shoulder, the upper arm under the torso (e.g. DG1_M.chrm, the dog of
             // scene/03/dxms/xmas.pks): the rotation of the shoulder of the motions is then left out
             if (i == 1 && body->arms[side][0] < 0 && body->tail[0] >= 0)
-                body->arms[side][1] = FindNode(mesh, arms[side][1], 0x01);
+                body->arms[side][1] = MT5Mesh_FindNode(mesh, arms[side][1], 0x01);
             found = found && (body->arms[side][i] >= 0 || (i == 0 && body->tail[0] >= 0));
         }
         // The IK takes the thigh, the shin and the foot as a chain, also the upper arm, the forearm and the hand

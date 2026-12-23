@@ -45,10 +45,15 @@ Rectangle Scene3D_Letterbox(Rectangle area, float aspect) {
     return screen;
 }
 
+void Scene3D_CameraAxes(Camera3D camera, Vector3* forward, Vector3* right, Vector3* up) {
+    *forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    *right = Vector3Normalize(Vector3CrossProduct(*forward, camera.up));
+    *up = Vector3CrossProduct(*right, *forward);
+}
+
 void Scene3D_DrawCameraGizmo(Camera3D camera, float depth, float aspect, bool up, Color color) {
-    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
-    Vector3 screenUp = Vector3CrossProduct(right, forward);
+    Vector3 forward, right, screenUp;
+    Scene3D_CameraAxes(camera, &forward, &right, &screenUp);
     float halfHeight = depth * tanf(camera.fovy * 0.5f * DEG2RAD);
     float halfWidth = halfHeight * aspect;
     Vector3 center = Vector3Add(camera.position, Vector3Scale(forward, depth));

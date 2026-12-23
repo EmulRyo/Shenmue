@@ -31,6 +31,11 @@ static Vector3 Direction(const FreeCamera* camera) {
     };
 }
 
+// Direction of the right of the screen of a camera that looks forward, upright
+static Vector3 Right(Vector3 forward) {
+    return Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
+}
+
 Vector3 FreeCamera_Position(const FreeCamera* camera) {
     return Vector3Add(camera->target, Vector3Scale(Direction(camera), camera->distance));
 }
@@ -56,8 +61,7 @@ void FreeCamera_Fit(FreeCamera* camera, const Vector3* points, uint32_t count, f
     if (camera->fly)
         camera->target = camera->center;
     Vector3 forward = Vector3Negate(Direction(camera));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
-    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 right = Right(forward), up = Vector3CrossProduct(right, forward);
     float tanY = tanf(camera->fovy * 0.5f * DEG2RAD);
     float tanX = tanY * aspect;
     // The points are centered on the screen by moving the target, which changes the distance: a few iterations converge
@@ -97,8 +101,7 @@ void FreeCamera_FitIn(FreeCamera* camera, const Vector3* points, uint32_t count,
     float dx = (room.x + room.width * 0.5f - (view.x + view.width * 0.5f)) * units;
     float dy = (room.y + room.height * 0.5f - (view.y + view.height * 0.5f)) * units;
     Vector3 forward = Vector3Negate(Direction(camera));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
-    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 right = Right(forward), up = Vector3CrossProduct(right, forward);
     Vector3 shift = Vector3Add(Vector3Scale(right, -dx), Vector3Scale(up, dy));
     camera->target = Vector3Add(camera->target, shift);
     if (fly)
@@ -183,7 +186,7 @@ static void UpdateFly(FreeCamera* camera, Rectangle area) {
 
     // Forward in the direction of the view, sideways and vertically in the horizontal plane
     Vector3 forward = Vector3Negate(Direction(camera));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
+    Vector3 right = Right(forward);
     Vector3 move = Vector3Scale(forward, Axis(KEY_W, KEY_S));
     move = Vector3Add(move, Vector3Scale(right, Axis(KEY_D, KEY_A)));
     move.y += Axis(KEY_E, KEY_Q);
@@ -209,8 +212,7 @@ void FreeCamera_Update(FreeCamera* camera, Rectangle area, float minDistance) {
         else {
             // Move the target with the mouse, in the plane of the screen
             Vector3 forward = Vector3Normalize(Vector3Subtract(camera->target, FreeCamera_Position(camera)));
-            Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, (Vector3) { 0.0f, 1.0f, 0.0f }));
-            Vector3 up = Vector3CrossProduct(right, forward);
+            Vector3 right = Right(forward), up = Vector3CrossProduct(right, forward);
             float scale = 2.0f * camera->distance * tanf(camera->fovy * 0.5f * DEG2RAD) / area.height;
             camera->target = Vector3Add(camera->target, Vector3Scale(right, -delta.x * scale));
             camera->target = Vector3Add(camera->target, Vector3Scale(up, delta.y * scale));

@@ -87,14 +87,6 @@ static void Append(char* name, size_t size, const char* text) {
     name[length] = '\0';
 }
 
-static int FirstScene(const CatalogItem* item) {
-    for (int s = 0; s < CATALOG_SCENES; s++) {
-        if (item->scenes[s] != NULL)
-            return s;
-    }
-    return -1;
-}
-
 bool Thumbnails_Path(CatalogKind kind, const CatalogItem* item, char* path, size_t size) {
     if (!Folder())
         return false;
@@ -130,7 +122,7 @@ bool Thumbnails_Path(CatalogKind kind, const CatalogItem* item, char* path, size
         Append(name, sizeof(name), item->id);
         break;
     case CATALOG_CUTSCENES:
-        if (item->cutscene == NULL || FirstScene(item) < 0)
+        if (item->cutscene == NULL || Catalog_FirstScene(item) < 0)
             return false;
         Append(name, sizeof(name), "cut_");
         Append(name, sizeof(name), item->cutscene->map);
@@ -158,7 +150,7 @@ static bool AddItem(FILE* script, CatalogKind kind, const CatalogItem* item, con
     char png[1024];
     if (!Thumbnails_Path(kind, item, png, sizeof(png)) || Exists(png))
         return false;
-    int scene = FirstScene(item);
+    int scene = Catalog_FirstScene(item);
     if (kind == CATALOG_MAPS) {
         // Its chosen view and date, else the view of the whole map at the date of the start
         fprintf(script, "close\nopen %s\nframes 4\n", item->path);

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include "core/text.h"
 #include "formats/map/mapinfo.h"
 #include "scenario/scnCutsceneInternal.h"
 
@@ -375,24 +376,16 @@ static void LastFolder(const char* path, char* name, size_t size) {
     snprintf(name, size, "%.*s", (int)(end - start), path + start);
 }
 
-static bool SameName(const char* a, const char* b) {
-    while (*a != '\0' && toupper((unsigned char)*a) == toupper((unsigned char)*b)) {
-        a++;
-        b++;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
 bool CutsceneCalls_IsFile(const char* loaded, const char* loadedFolder, const char* file, const char* folder) {
     // A package without file: its AUTH file number slot, so the one of that package in the slot
     if (loadedFolder != NULL && loadedFolder[0] == '\0')
-        return folder != NULL && SameName(loaded, folder);
-    if (!SameName(loaded, file) || folder == NULL || loadedFolder == NULL)
-        return SameName(loaded, file);
+        return folder != NULL && Text_EqualsIgnoreCase(loaded, folder);
+    if (!Text_EqualsIgnoreCase(loaded, file) || folder == NULL || loadedFolder == NULL)
+        return Text_EqualsIgnoreCase(loaded, file);
     char name[64], expected[64];
     LastFolder(loadedFolder, name, sizeof(name));
     LastFolder(folder, expected, sizeof(expected));
-    return SameName(name, expected);
+    return Text_EqualsIgnoreCase(name, expected);
 }
 
 bool CutsceneCalls_LoadsFile(const BC_Program* program, const VM_Call* call, const char* file, const char* folder) {

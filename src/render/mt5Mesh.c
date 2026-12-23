@@ -495,6 +495,16 @@ Matrix MT5Mesh_NodeMatrix(const MT5Mesh_Node* node) {
     return MatrixMultiply(matrix, MatrixTranslate(node->position.x, node->position.y, node->position.z));
 }
 
+int32_t MT5Mesh_FindNode(const MT5Mesh* mesh, uint32_t id, uint32_t parentID) {
+    for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+        int32_t parent = mesh->nodes[i].parent;
+        if ((mesh->nodes[i].id & 0xFFFF) == id &&
+            (parentID == MT5MESH_ANY_PARENT || (parent >= 0 && (mesh->nodes[parent].id & 0xFFFF) == parentID)))
+            return (int32_t)i;
+    }
+    return -1;
+}
+
 bool MT5Mesh_Build(const MT5_Model* model, MT5Mesh* result) {
     return MT5Mesh_BuildPart(model, NULL, result);
 }

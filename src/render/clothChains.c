@@ -1171,8 +1171,8 @@ void ClothChains_Setup(ClothSim* sim, const MT5_Model* model, const MT5Mesh* mes
         sim->sphereNodes[i] = ClothSim_BoneNode(mesh, g_osageBones[i]);
     for (int e = 0; e < CLOTHSIM_HEADINGS; e++)
         sim->headingNodes[e] = ClothSim_BoneNode(mesh, g_headings[e].bone);
-    sim->hands[0] = ClothSim_FindNode(mesh, 0xFFBE);
-    sim->hands[1] = ClothSim_FindNode(mesh, 0xFFBF);
+    sim->hands[0] = MT5Mesh_FindNode(mesh, 0xFFBE, MT5MESH_ANY_PARENT);
+    sim->hands[1] = MT5Mesh_FindNode(mesh, 0xFFBF, MT5MESH_ANY_PARENT);
 }
 
 void ClothChains_Start(ClothSim* sim) {

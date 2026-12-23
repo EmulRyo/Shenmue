@@ -166,9 +166,7 @@ void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, con
             if (AddMapMotionBanks(player, package, loaded) == 0)
                 AddMapFamilyMotionBanks(player, package, loaded);
             char lower[IPAC_FILENAME_SIZE];
-            snprintf(lower, sizeof(lower), "%s", package);
-            for (char* c = lower; *c != '\0'; c++)
-                *c = (char)tolower((unsigned char)*c);
+            Text_Lower(package, lower, sizeof(lower));
             if (!Text_EqualsIgnoreCase(lower, GetFileName(folder)))
                 AddMapFolderMotionBanks(player, lower);
         }

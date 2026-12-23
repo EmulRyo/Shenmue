@@ -3,13 +3,13 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include <math.h>
 #include <raylib.h>
 #include "audio/audioOutput.h"
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/path.h"
+#include "core/text.h"
 #include "core/thread.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/idx.h"
@@ -113,8 +113,7 @@ static bool VoiceNames(const char* path, char* afs, char* clip) {
         return false;
     snprintf(clip, CUTSCENESOUNDS_NAME_SIZE, "%.*s", length, name);
     snprintf(afs, CUTSCENESOUNDS_NAME_SIZE, "%.*s", length - 4, name);
-    for (char* c = afs; *c != '\0'; c++)
-        *c = (char)tolower((unsigned char)*c);
+    Text_Lower(afs, afs, CUTSCENESOUNDS_NAME_SIZE);
     return true;
 }
 
@@ -267,9 +266,7 @@ static bool VoiceFolder(const char* path, char* folder) {
     int length = (int)(sound - start);
     if (length == 0 || length >= CUTSCENESOUNDS_NAME_SIZE)
         return false;
-    for (int i = 0; i < length; i++)
-        folder[i] = (char)tolower((unsigned char)start[i]);
-    folder[length] = '\0';
+    Text_Lower(start, folder, (size_t)length + 1);
     return true;
 }
 

@@ -21,9 +21,8 @@ Camera3D AUTHDraw_Camera(void) {
     Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time, AUTHVIEW_CAMERA_FOV);
     float shake[2];
     if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_Frame(&g_auth.player), shake)) {
-        Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-        Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
-        Vector3 up = Vector3CrossProduct(right, forward);
+        Vector3 forward, right, up;
+        Scene3D_CameraAxes(camera, &forward, &right, &up);
         Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
         camera.position = Vector3Add(camera.position, move);
         camera.target = Vector3Add(camera.target, move);

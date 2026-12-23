@@ -7,6 +7,7 @@
 #include "core/bytes.h"
 #include "core/file.h"
 #include "core/log.h"
+#include "core/text.h"
 #include "formats/map/mapinfo.h"
 
 // Every chunk starts with its ID and its size, header included. Some chunks contain inner chunks or blocks with the same
@@ -577,17 +578,8 @@ bool MAPINFO_ChunkValue(const MAPINFO_File* file, const char* id, uint32_t* valu
     return true;
 }
 
-static bool EqualsNoCase(const char* a, const char* b) {
-    while (*a != '\0' && tolower((unsigned char)*a) == tolower((unsigned char)*b)) {
-        a++;
-        b++;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
-static bool IsBankName(const char* name) {
-    size_t length = strlen(name);
-    return length > 4 && EqualsNoCase(name + length - 4, ".snd");
+bool MAPINFO_IsBankName(const char* name) {
+    return strlen(name) > 4 && Text_EndsWithIgnoreCase(name, ".snd");
 }
 
 // Null-terminated string of the data of the SH-4 scene program loaded by the instruction at pc, if it is a
@@ -610,7 +602,7 @@ static const char* ProgramString(const uint8_t* scn, uint32_t size, uint32_t dat
         length++;
     if (length < 3 || dataStart + value + length >= size || start[length] != '\0')
         return NULL;
-    if (value > 0 && isprint(start[-1]) && (!IsBankName((const char*)start) || isalnum(start[-1]) || start[-1] == '_'))
+    if (value > 0 && isprint(start[-1]) && (!MAPINFO_IsBankName((const char*)start) || isalnum(start[-1]) || start[-1] == '_'))
         return NULL;
     return (const char*)start;
 }
@@ -620,7 +612,7 @@ static const char* ProgramString(const uint8_t* scn, uint32_t size, uint32_t dat
 static uint32_t BytecodeBanks(const uint8_t* scn, uint32_t size, const char** banks, uint32_t maxBanks) {
     uint32_t count = 0;
     for (uint32_t end = 5; end < size; end++) {
-        if (scn[end] != '\0' || !EqualsNoCase((const char*)scn + end - 4, ".snd"))
+        if (scn[end] != '\0' || !Text_EqualsIgnoreCase((const char*)scn + end - 4, ".snd"))
             continue;
         uint32_t start = end - 4;
         while (start > 0 && (isalnum(scn[start - 1]) || scn[start - 1] == '_'))
@@ -628,7 +620,7 @@ static uint32_t BytecodeBanks(const uint8_t* scn, uint32_t size, const char** ba
         const char* name = (const char*)scn + start;
         bool known = start == end - 4;
         for (uint32_t b = 0; b < count && !known; b++)
-            known = EqualsNoCase(banks[b], name);
+            known = Text_EqualsIgnoreCase(banks[b], name);
         if (!known && count < maxBanks)
             banks[count++] = name;
     }
@@ -658,17 +650,17 @@ uint32_t MAPINFO_ProgramBanks(const MAPINFO_File* file, const char* const* keys,
         const char* string = ProgramString(scn, chunk->size, dataStart, pc);
         selected[function] |= keys == NULL;
         for (uint32_t k = 0; keys != NULL && string != NULL && k < keyCount; k++)
-            selected[function] |= EqualsNoCase(string, keys[k]);
+            selected[function] |= Text_EqualsIgnoreCase(string, keys[k]);
         function += Bytes_ReadU16(scn + pc) == 0x000B;
     }
     uint32_t count = 0;
     function = 0;
     for (uint32_t pc = 0x30; pc + 2 <= dataStart; pc += 2) {
         const char* string = selected[function] ? ProgramString(scn, chunk->size, dataStart, pc) : NULL;
-        if (string != NULL && IsBankName(string)) {
+        if (string != NULL && MAPINFO_IsBankName(string)) {
             bool known = false;
             for (uint32_t b = 0; b < count && !known; b++)
-                known = EqualsNoCase(banks[b], string);
+                known = Text_EqualsIgnoreCase(banks[b], string);
             if (!known && count < maxBanks)
                 banks[count++] = string;
         }

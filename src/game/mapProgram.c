@@ -34,11 +34,6 @@ static bool SplitPath(const char* path, char* root, size_t rootSize, const char*
     return true;
 }
 
-static void ToLower(char* text) {
-    for (; *text != '\0'; text++)
-        *text = (char)tolower((unsigned char)*text);
-}
-
 bool MapProgram_ScnPath(const char* mapinfoPath, char* name, size_t nameSize, char* path, size_t pathSize) {
     // The last 4 parts of the path: scene, NN, <map>, mapinfo.bin
     char root[MAPPROGRAM_PATH_SIZE];
@@ -46,7 +41,7 @@ bool MapProgram_ScnPath(const char* mapinfoPath, char* name, size_t nameSize, ch
     if (!SplitPath(mapinfoPath, root, sizeof(root), parts, 4) || strlen(parts[2]) != 2 || strlen(parts[1]) >= 16)
         return false;
     snprintf(name, nameSize, "act%s_%s.scn", parts[2], parts[1]);
-    ToLower(name);
+    Text_Lower(name, name, nameSize);
     snprintf(path, pathSize, "%s/scenario/%s", root, name);
     return true;
 }
@@ -78,7 +73,7 @@ static void NameSequences(const char* mapinfoPath, SD_Data* data) {
         char folder[SD_NAME_SIZE];
         snprintf(folder, sizeof(folder), "%s", first->folder);
         snprintf(lower, sizeof(lower), "%s", folder);
-        ToLower(lower);
+        Text_Lower(lower, lower, sizeof(lower));
         snprintf(path, sizeof(path), "%s/%s.pks", mapFolder, lower);
         IPAC_FileList list = { 0 };
         int32_t number = 0;
@@ -300,13 +295,13 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
         while (*folder == '/')
             folder++;
         snprintf(lower, sizeof(lower), "%s/%s", folder, sequence->name);
-        ToLower(lower);
+        Text_Lower(lower, lower, sizeof(lower));
         snprintf(path, sizeof(path), "%s/%s", root, lower);
         if (FS_FileExists(path))
             return File_LoadToMemoryDecompressed(path, size);
         // Or a package of another map (MapProgram_ReadSlotCutscenes, e.g. "scene/03/MEND/CHAIAUTH")
         snprintf(lower, sizeof(lower), "%s", folder);
-        ToLower(lower);
+        Text_Lower(lower, lower, sizeof(lower));
         snprintf(path, sizeof(path), "%s/%s", root, lower);
         uint8_t* data = LoadExtracted(path, base, size);
         if (data == NULL) {
@@ -317,7 +312,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
     }
     // A package of the folder of the map
     snprintf(lower, sizeof(lower), "%s", sequence->folder);
-    ToLower(lower);
+    Text_Lower(lower, lower, sizeof(lower));
     char mapFolder[MAPPROGRAM_PATH_SIZE];
     Path_Directory(mapinfoPath, mapFolder, sizeof(mapFolder));
     snprintf(path, sizeof(path), "%s/%s", mapFolder, lower);
@@ -381,7 +376,7 @@ void MapProgram_SequenceMapinfo(const char* mapinfoPath, const SD_Reference* seq
         sscanf(folder, "%*[sScCeEnN]/%7[^/]/%31[^/]/%31[^/]", scene, map, package) != 3)
         return;
     snprintf(lower, sizeof(lower), "scene/%s/%s", scene, map);
-    ToLower(lower);
+    Text_Lower(lower, lower, sizeof(lower));
     char candidate[MAPPROGRAM_PATH_SIZE];
     snprintf(candidate, sizeof(candidate), "%s/%s/mapinfo.bin", root, lower);
     if (FS_FileExists(candidate))
@@ -410,7 +405,7 @@ bool MapProgram_SequenceMotionBank(const char* mapinfoPath, const SD_Data* data,
         if (distance >= best)
             continue;
         snprintf(lower, sizeof(lower), "%s/%s", bank->folder, bank->name);
-        ToLower(lower);
+        Text_Lower(lower, lower, sizeof(lower));
         char candidate[MAPPROGRAM_PATH_SIZE];
         snprintf(candidate, sizeof(candidate), "%s/%s", root, lower);
         if (!FS_FileExists(candidate))

@@ -5,6 +5,7 @@
 #include "core/fileSystem.h"
 #include "core/growArray.h"
 #include "core/log.h"
+#include "core/text.h"
 #include "formats/archive/afs.h"
 #include "game/catalog.h"
 
@@ -52,11 +53,6 @@ static bool StartsNoCase(const char* text, const char* start) {
             return false;
     }
     return true;
-}
-
-static bool EndsNoCase(const char* text, const char* end) {
-    size_t length = strlen(text), endLength = strlen(end);
-    return length >= endLength && CompareNoCase(text + length - endLength, end) == 0;
 }
 
 // A copy kept until Catalog_Free, "" on a memory error
@@ -371,7 +367,7 @@ static void AddCharacters(Humans humans[CATALOG_SCENES]) {
         char* names = FS_FileExists(path) ? AFS_ListNames(path, &count) : NULL;
         for (uint32_t i = 0; names != NULL && i < count; i++) {
             const char* name = names + (size_t)i * AFS_NAME_SIZE;
-            if (EndsNoCase(name, ".pkf"))
+            if (Text_EndsWithIgnoreCase(name, ".pkf"))
                 AddHuman(&humans[s], name, strlen(name) - 4);
         }
         free(names);
@@ -523,12 +519,12 @@ bool Catalog_Build(const char* root) {
             }
             maps[m].scenes[scene] = item.path;
         }
-        else if ((rest = InScene(relative, &scene)) != NULL && StartsNoCase(rest, "stream/humans/") && EndsNoCase(rest, ".pkf") &&
+        else if ((rest = InScene(relative, &scene)) != NULL && StartsNoCase(rest, "stream/humans/") && Text_EndsWithIgnoreCase(rest, ".pkf") &&
             strchr(rest + 14, '/') == NULL)
             AddHuman(&humans[scene], rest + 14, strlen(rest + 14) - 4);
-        else if (EndsNoCase(relative, ".snd"))
+        else if (Text_EndsWithIgnoreCase(relative, ".snd"))
             AddSoundBank(relative, item.path);
-        else if (EndsNoCase(relative, ".afs"))
+        else if (Text_EndsWithIgnoreCase(relative, ".afs"))
             AddStreamed(relative, item.path);
     }
     FS_FreeList(list);
@@ -567,4 +563,12 @@ const CatalogItem* Catalog_Items(CatalogKind kind, uint32_t* count) {
 const CatalogGroup* Catalog_Groups(CatalogKind kind, uint32_t* count) {
     *count = g_catalog.kinds[kind].groupCount;
     return g_catalog.kinds[kind].groups;
+}
+
+int Catalog_FirstScene(const CatalogItem* item) {
+    for (int s = 0; s < CATALOG_SCENES; s++) {
+        if (item->scenes[s] != NULL)
+            return s;
+    }
+    return -1;
 }

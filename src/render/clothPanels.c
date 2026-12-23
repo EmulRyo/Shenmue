@@ -664,7 +664,7 @@ void ClothSim_SetType(ClothSim* sim, const MT5Mesh* mesh, int32_t type) {
 
 // The twin of a panel: the nearest vertex of its mesh to each vertex, in the space of the setup
 static void SetupTwin(ClothPanel* panel, const MT5_Model* model, const MT5Mesh* mesh) {
-    int32_t twin = ClothSim_FindNode(mesh, TwinID(panel->id));
+    int32_t twin = MT5Mesh_FindNode(mesh, TwinID(panel->id), MT5MESH_ANY_PARENT);
     if (twin < 0 || model->nodes[twin].vertexCount == 0)
         return;
     panel->twinCount = model->nodes[twin].vertexCount;
@@ -690,7 +690,7 @@ static void SetupTwin(ClothPanel* panel, const MT5_Model* model, const MT5Mesh* 
 
 // The panel of an ID, if the model has it and its mesh makes a grid
 static bool SetupPanel(ClothPanel* panel, const MT5_Model* model, const MT5Mesh* mesh, uint32_t id, const uint8_t* rules) {
-    int32_t node = ClothSim_FindNode(mesh, id);
+    int32_t node = MT5Mesh_FindNode(mesh, id, MT5MESH_ANY_PARENT);
     if (node < 0 || model->nodes[node].vertexCount == 0)
         return false;
     *panel = (ClothPanel) { .node = node, .id = (uint16_t)id, .partner = -1, .loop = id == 0xFFBA, .mask = 0xFFFF,

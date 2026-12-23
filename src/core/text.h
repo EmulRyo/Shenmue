@@ -7,7 +7,10 @@
 
 // The same text, ignoring the case of the ASCII letters
 bool        Text_EqualsIgnoreCase(const char* a, const char* b);
-// The text with its ASCII letters in lower or upper case, in a buffer of the caller (usable from any thread)
+// The text ends with end, ignoring the case
+bool        Text_EndsWithIgnoreCase(const char* text, const char* end);
+// The text with its ASCII letters in lower or upper case, in a buffer of the caller (usable from any thread), which can
+// be the text itself
 void        Text_Lower(const char* text, char* out, size_t size);
 void        Text_Upper(const char* text, char* out, size_t size);
 // Four characters of an ID (letters, digits, underscores), as stored in memory, e.g. 'AKIR'

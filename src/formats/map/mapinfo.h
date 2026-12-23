@@ -200,6 +200,8 @@ void MAPINFO_Free(MAPINFO_File* file);
 const MAPINFO_Chunk* MAPINFO_FindChunk(const MAPINFO_File* file, const char* id);
 // Value of a chunk of a single 4-byte value (MAPR, MAPT, DIRT, SCRL, SCOF, BLKS). Returns false if there is none
 bool MAPINFO_ChunkValue(const MAPINFO_File* file, const char* id, uint32_t* value);
+// The name of the file of a sound bank ("....snd", in any case)
+bool MAPINFO_IsBankName(const char* name);
 // Names of the sound banks (strings of the data ending in ".snd") loaded by the functions of the SH-4 scene program that
 // also load one of the keys (compared ignoring case), or by all the functions if keys is NULL: the code loads the offsets of the strings from the start of the
 // data with mov.l @(disp,PC), and each function ends with an rts. Up to maxBanks names, pointers into the data of the

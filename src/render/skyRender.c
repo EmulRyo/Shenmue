@@ -6,6 +6,7 @@
 #include <raymath.h>
 #include <rlgl.h>
 #include "formats/texture/spr.h"
+#include "render/scene3D.h"
 #include "render/skyRender.h"
 
 // The game draws quads on its screen of 640x480 pixels, so the angles are linear on the screen, not those of a perspective.
@@ -148,9 +149,8 @@ void SkyRender_Draw(const SkyRender* sky, Camera3D camera, Rectangle area, float
     uint32_t backBottom, float alpha, const uint32_t* clear) {
     if (sky->texture.id == 0 || sky->shader.id == 0 || area.width <= 0.0f || area.height <= 0.0f)
         return;
-    Vector3 forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-    Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, camera.up));
-    Vector3 up = Vector3CrossProduct(right, forward);
+    Vector3 forward, right, up;
+    Scene3D_CameraAxes(camera, &forward, &right, &up);
     // The vertical of the world on the screen (the game takes the roll of the camera)
     float length = sqrtf(right.y * right.y + up.y * up.y);
     float axis[2] = { length > 1e-6f ? right.y / length : 0.0f, length > 1e-6f ? up.y / length : 1.0f };
