@@ -15,7 +15,7 @@ static const IPAC_File* PackageModel(const IPAC_FileList* files, const char* fil
     CHRT_ModelBase(file, base, sizeof(base));
     for (uint32_t i = 0; i < files->count; i++) {
         const IPAC_File* candidate = &files->files[i];
-        if (IsFileExtension(candidate->filename, ".chrm;.mt5") && Text_EqualsIgnoreCase(GetFileNameWithoutExt(candidate->filename), base))
+        if (IsFileExtension(candidate->filename, ".chrm;.mt5") && Text_EqualsIgnoreCase(Path_FileBase(candidate->filename), base))
             return candidate;
     }
     return NULL;
@@ -30,7 +30,7 @@ static const MapFile* MapModel(CutscenePlayer* player, const char* file, const c
     const MapFile* found = NULL;
     for (uint32_t i = 0; i < player->mapFiles.count; i++) {
         const MapFile* candidate = &player->mapFiles.files[i];
-        if (!IsFileExtension(candidate->name, ".chrm;.mt5") || !Text_EqualsIgnoreCase(GetFileNameWithoutExt(candidate->name), base))
+        if (!IsFileExtension(candidate->name, ".chrm;.mt5") || !Text_EqualsIgnoreCase(Path_FileBase(candidate->name), base))
             continue;
         if (found == NULL || (package != NULL && Text_EqualsIgnoreCase(candidate->package, package) && !Text_EqualsIgnoreCase(found->package, package)))
             found = candidate;
@@ -60,7 +60,7 @@ static bool ModelFile(CutscenePlayer* player, const char* file, const char* id, 
     snprintf(models, sizeof(models), "%s/%s", player->sceneFolder, MAPFILES_SCENE_MODELS);
     const MapFile* mapFile = NULL;
     if ((folder != NULL && CHRT_ModelPath(folder, file, path, size)) || (mapFile = MapModel(player, file, package, path, size)) != NULL ||
-        (player->sceneFolder[0] != '\0' && CHRT_ModelPath(models, TextToLower(file), path, size))) {
+        (player->sceneFolder[0] != '\0' && CHRT_ModelPath(models, Text_ToLower(file), path, size))) {
         *packed = mapFile != NULL ? mapFile->packed : NULL;
         *textures = &player->mapFiles.packed;
         return true;
@@ -102,7 +102,7 @@ static bool ScriptFileModel(CutscenePlayer* player, const char* scriptPath, cons
     if (!FS_FileExists(scriptPath) || !CHRT_Load(scriptPath, &script))
         return false;
     char folder[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(scriptPath));
+    snprintf(folder, sizeof(folder), "%s", Path_Folder(scriptPath));
     bool found = ScriptModel(player, &script, id, folder, NULL, NULL, path, size, packed, textures, human, info);
     CHRT_Free(&script);
     return found;
@@ -141,7 +141,7 @@ static const char* HumanPackageModel(CutscenePlayer* player, const char* id, boo
                 continue;
             if (*packed != NULL)
                 snprintf(path, size, "%s/%s", id, (*packed)->filename);
-            return TextFormat("%s/%s.%s/%s", CUTSCENEMODELS_HUMANS, id, extensions[i < pksFirst ? 0 : 1], file->filename);
+            return Text_Format("%s/%s.%s/%s", CUTSCENEMODELS_HUMANS, id, extensions[i < pksFirst ? 0 : 1], file->filename);
         }
     }
     return NULL;
@@ -208,7 +208,7 @@ static const char* StreamPackageModel(CutscenePlayer* player, const char* id, IP
     for (unsigned int p = 0; p < packages.count && source == NULL; p++) {
         const char* script = PackageScriptsModel(player, packages.paths[p], id, files, path, size, packed, textures, human, info);
         if (script != NULL)
-            source = TextFormat("%s/%s/%s", CUTSCENEMODELS_STREAM, GetFileName(packages.paths[p]), script);
+            source = Text_Format("%s/%s/%s", CUTSCENEMODELS_STREAM, GetFileName(packages.paths[p]), script);
     }
     FS_FreeList(packages);
     return source;
@@ -232,13 +232,13 @@ static const char* ProgramPackageModel(CutscenePlayer* player, uint32_t idValue,
     if (folder == NULL)
         return NULL;
     char name[SCNCUTSCENE_NAME_SIZE];
-    snprintf(name, sizeof(name), "%s", TextToLower(package->name));
+    snprintf(name, sizeof(name), "%s", Text_ToLower(package->name));
     size_t length = strlen(folder);
     bool separator = length > 0 && (folder[length - 1] == '/' || folder[length - 1] == '\\');
     char pkf[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(pkf, sizeof(pkf), "%s/%.*s/%s.pkf", player->sceneFolder, (int)(separator ? length - 1 : length), folder, name);
     const char* script = PackageScriptsModel(player, pkf, id, files, path, size, packed, textures, human, info);
-    return script != NULL ? TextFormat("%.*s/%s.pkf/%s", (int)(separator ? length - 1 : length), folder, name, script) : NULL;
+    return script != NULL ? Text_Format("%.*s/%s.pkf/%s", (int)(separator ? length - 1 : length), folder, name, script) : NULL;
 }
 
 // Model of a character in the CHRT files of the map of a cutscene of a mapinfo.bin (e.g. the CHARA.chrt of
@@ -253,11 +253,11 @@ static const char* MapScriptsModel(CutscenePlayer* player, const char* id, char*
             continue;
         char folder[CUTSCENEPLAYER_PATH_SIZE];
         if (file->path != NULL)
-            snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(file->path));
+            snprintf(folder, sizeof(folder), "%s", Path_Folder(file->path));
         bool found = ScriptModel(player, &script, id, file->path != NULL ? folder : NULL, file->package, NULL, path, size, packed, textures, human, info);
         CHRT_Free(&script);
         if (found)
-            return TextFormat("%s%s%s", file->package, file->package[0] != '\0' ? "/" : "", file->name);
+            return Text_Format("%s%s%s", file->package, file->package[0] != '\0' ? "/" : "", file->name);
     }
     return NULL;
 }
@@ -275,11 +275,11 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
         source = MapScriptsModel(player, id, path, size, packed, textures, human, info);
     else {
         char folder[CUTSCENEPLAYER_PATH_SIZE];
-        snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(player->path));
+        snprintf(folder, sizeof(folder), "%s", Path_Folder(player->path));
         FilePathList scripts = FS_ListFilesEx(folder, ".chrt", false);
         for (unsigned int i = 0; i < scripts.count && source == NULL; i++) {
             if (ScriptFileModel(player, scripts.paths[i], id, path, size, packed, textures, human, info))
-                source = TextFormat("%s", GetFileName(scripts.paths[i]));
+                source = Text_Format("%s", GetFileName(scripts.paths[i]));
         }
         FS_FreeList(scripts);
     }
@@ -293,7 +293,7 @@ static const char* FindCharacterModel(CutscenePlayer* player, const char* id, co
     char humans[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(humans, sizeof(humans), "%s/%s/%s/CHARA.chrt", player->sceneFolder, CUTSCENEMODELS_HUMANS, id);
     if (player->sceneFolder[0] != '\0' && ScriptFileModel(player, humans, id, path, size, packed, textures, human, info))
-        return TextFormat("%s/%s/CHARA.chrt", CUTSCENEMODELS_HUMANS, id);
+        return Text_Format("%s/%s/CHARA.chrt", CUTSCENEMODELS_HUMANS, id);
     if (player->sceneFolder[0] != '\0' && (source = HumanPackageModel(player, id, false, humanFiles,path, size, packed, textures, human, info)) != NULL)
         return source;
     if (player->cutscene < 0 && mapScript != NULL && ScriptModel(player, mapScript, id, mapFolder, NULL, NULL, path, size, packed, textures, human, info))
@@ -321,11 +321,11 @@ static bool ItemModel(CutscenePlayer* player, const char* name, const char* id, 
     char root[CUTSCENEPLAYER_PATH_SIZE], folder[CUTSCENEPLAYER_PATH_SIZE];
     snprintf(root, sizeof(root), "%s", player->sceneFolder);
     for (int i = 0; i < 2 && name[0] != '#' && name[0] != '@'; i++) {
-        snprintf(folder, sizeof(folder), "%s", GetPrevDirectoryPath(root));
+        snprintf(folder, sizeof(folder), "%s", Path_ParentFolder(root));
         snprintf(root, sizeof(root), "%s", folder);
     }
     snprintf(folder, sizeof(folder), "%s/model/%s", root, name[0] == '#' || name[0] == '%' ? "item" : "chara");
-    if (!CHRT_ModelPath(folder, TextToLower(file), path, size))
+    if (!CHRT_ModelPath(folder, Text_ToLower(file), path, size))
         return false;
     *packed = NULL;
     *textures = &player->mapFiles.packed;
@@ -349,7 +349,7 @@ static bool ImageModel(CutscenePlayer* player, const SCNCutscene_Image* programI
             continue;
         char folder[CUTSCENEPLAYER_PATH_SIZE];
         if (mapFile->path != NULL)
-            snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(mapFile->path));
+            snprintf(folder, sizeof(folder), "%s", Path_Folder(mapFile->path));
         const char* file = CHRT_ImageFile(&script, image);
         bool found = file != NULL && ModelFile(player, file, id, mapFile->path != NULL ? folder : NULL, mapFile->package, NULL, path, size,
             packed, textures);
@@ -508,7 +508,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
 
     // The characters of the map
     char mapFolder[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(player->mapinfoPath));
+    snprintf(mapFolder, sizeof(mapFolder), "%s", Path_Folder(player->mapinfoPath));
     MAPINFO_File mapinfo;
     CHRT_Script mapScript;
     bool hasMapinfo = FS_FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);
@@ -615,7 +615,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
     memset(player->models + player->modelCount, 0, (capacity - player->modelCount) * sizeof(CutscenePlayer_Model));
 
     char mapFolder[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(mapFolder, sizeof(mapFolder), "%s", GetDirectoryPath(player->mapinfoPath));
+    snprintf(mapFolder, sizeof(mapFolder), "%s", Path_Folder(player->mapinfoPath));
     MAPINFO_File mapinfo;
     CHRT_Script mapScript;
     bool hasMapinfo = FS_FileExists(player->mapinfoPath) && MAPINFO_Load(player->mapinfoPath, &mapinfo);

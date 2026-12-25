@@ -14,10 +14,11 @@
 // package, has more days than the others, which are equal
 static const char* const g_weatherFiles[] = { "misc/coldinit/WEATHER.bin", "misc/coldinit.pks", "misc/cold_s/WEATHER.bin", "sprite/weather.bin" };
 
+#define MAPDATE_KEPT 16
+
 typedef struct {
-    MapBytecode     bytecode;
-    SCNMap_Setup    map;            // What the map loads at its start
-    bool            hasMap;
+    const BC_Program*   program;    // Of the session, NULL if none
+    const SCNMap_Setup* map;        // What the map loads at its start, NULL if not loaded
     char            content[MAPDATE_PATH_SIZE];     // Folder of the weather loaded
     WEATHER_File    weather;
     bool            hasWeather;
@@ -34,6 +35,10 @@ typedef struct {
     bool            hasRequest;
     bool            hasArrival;     // The point of arrival in the map, when the programs of its scene give only one
     uint32_t        arrival;
+    // The last displays computed, the next one written over the oldest
+    SCNDisplay      kept[MAPDATE_KEPT];
+    uint32_t        keptCount;
+    uint32_t        keptNext;
 } MapDateState;
 
 static MapDateState g_date;
@@ -80,39 +85,42 @@ static void FindArrival(const char* mapinfoPath) {
     }
 }
 
-bool MapDate_Open(const char* mapinfoPath, const MAPINFO_File* file) {
+bool MapDate_Open(const MapSession* session) {
     MapDate_Close();
+    if (session == NULL)
+        return false;
+    const char* mapinfoPath = session->path;
     char content[MAPDATE_PATH_SIZE];
     if (MapProgram_ContentFolder(mapinfoPath, content, sizeof(content)))
         LoadWeather(content);
-    if (!MapProgram_LoadBytecode(mapinfoPath, file, &g_date.bytecode))
+    if (!session->bytecode.loaded)
         return false;
     FindArrival(mapinfoPath);
-    g_date.hasMap = SCNMap_LoadSetup(mapinfoPath, file, &g_date.bytecode.program, &g_date.map);
+    g_date.program = &session->bytecode.program;
+    g_date.map = session->hasSetup ? &session->setup : NULL;
     return true;
 }
 
 void MapDate_Close(void) {
     Join();
-    MapProgram_FreeBytecode(&g_date.bytecode);
-    if (g_date.hasMap)
-        SCNMap_FreeSetup(&g_date.map);
-    g_date.hasMap = false;
+    g_date.program = NULL;
+    g_date.map = NULL;
+    g_date.keptCount = g_date.keptNext = 0;
     g_date.displayValid = false;
     g_date.hasRequest = false;
     Atomic_Store(&g_date.done, 0);
 }
 
 bool MapDate_HasProgram(void) {
-    return g_date.bytecode.loaded;
+    return g_date.program != NULL;
 }
 
 const BC_Program* MapDate_Program(void) {
-    return g_date.bytecode.loaded ? &g_date.bytecode.program : NULL;
+    return g_date.program;
 }
 
 const SCNMap_Setup* MapDate_Map(void) {
-    return g_date.hasMap ? &g_date.map : NULL;
+    return g_date.map;
 }
 
 const WEATHER_File* MapDate_Weather(void) {
@@ -128,8 +136,10 @@ uint8_t MapDate_Events(const WEATHER_Date* date) {
 
 static void Worker(void* arg) {
     (void)arg;
-    g_date.workerOk = SCNDisplay_Run(&g_date.bytecode.program, &g_date.workerTime, g_date.hasMap ? &g_date.map : NULL,
-        &g_date.worker);
+    double start = GetTime();
+    g_date.workerOk = SCNDisplay_Run(g_date.program, &g_date.workerTime, g_date.map, &g_date.worker);
+    Log_Info("[Timing]: program at %02d:%02d in %.0f ms\n", g_date.workerTime.hour, g_date.workerTime.minute,
+        (GetTime() - start) * 1000.0);
     Atomic_Store(&g_date.done, 1);
 }
 
@@ -142,6 +152,40 @@ static void Collect(void) {
     g_date.display = g_date.worker;
     g_date.displayTime = g_date.workerTime;
     g_date.displayValid = g_date.workerOk;
+    if (g_date.workerOk)
+        MapDate_Keep(&g_date.worker);
+}
+
+void MapDate_Keep(const SCNDisplay* display) {
+    g_date.kept[g_date.keptNext] = *display;
+    g_date.keptNext = (g_date.keptNext + 1) % MAPDATE_KEPT;
+    if (g_date.keptCount < MAPDATE_KEPT)
+        g_date.keptCount++;
+}
+
+bool MapDate_Compute(const SCNDisplay_Time* time, SCNDisplay* display) {
+    return g_date.program != NULL && SCNDisplay_Run(g_date.program, time, g_date.map, display);
+}
+
+SCNDisplay_Time MapDate_TimeOf(const WEATHER_Date* date) {
+    return (SCNDisplay_Time) { date->year, date->month, date->day, date->hour, date->minute, MapDate_Events(date),
+        g_date.hasArrival, g_date.arrival };
+}
+
+// Takes the display of the requested time if it was computed before. A program that doesn't ask for the date nor for the
+// events of the day (the only calls that the time answers) does the same at any time
+static bool TakeKept(void) {
+    for (uint32_t i = 0; i < g_date.keptCount; i++) {
+        const SCNDisplay* kept = &g_date.kept[i];
+        bool timeless = kept->dateQueries == 0 && kept->eventQueries == 0;
+        if (!timeless && !SameTime(&kept->time, &g_date.requested))
+            continue;
+        g_date.display = *kept;
+        g_date.display.time = g_date.displayTime = g_date.requested;
+        g_date.displayValid = true;
+        return true;
+    }
+    return false;
 }
 
 static void Start(void) {
@@ -156,12 +200,11 @@ static void Start(void) {
 }
 
 void MapDate_Request(const WEATHER_Date* date) {
-    if (!g_date.bytecode.loaded)
+    if (g_date.program == NULL)
         return;
-    g_date.requested = (SCNDisplay_Time) { date->year, date->month, date->day, date->hour, date->minute, MapDate_Events(date),
-        g_date.hasArrival, g_date.arrival };
+    g_date.requested = MapDate_TimeOf(date);
     g_date.hasRequest = true;
-    if (g_date.thread == NULL && !(g_date.displayValid && SameTime(&g_date.displayTime, &g_date.requested)))
+    if (g_date.thread == NULL && !(g_date.displayValid && SameTime(&g_date.displayTime, &g_date.requested)) && !TakeKept())
         Start();
 }
 
@@ -169,7 +212,7 @@ const SCNDisplay* MapDate_Display(void) {
     if (g_date.thread != NULL && Atomic_Load(&g_date.done)) {
         Join();
         Collect();
-        if (g_date.hasRequest && !SameTime(&g_date.workerTime, &g_date.requested))
+        if (g_date.hasRequest && !SameTime(&g_date.workerTime, &g_date.requested) && !TakeKept())
             Start();
     }
     return g_date.displayValid && g_date.hasRequest ? &g_date.display : NULL;
@@ -179,7 +222,7 @@ const SCNDisplay* MapDate_WaitDisplay(void) {
     while (g_date.thread != NULL) {
         Join();
         Collect();
-        if (g_date.hasRequest && !SameTime(&g_date.workerTime, &g_date.requested))
+        if (g_date.hasRequest && !SameTime(&g_date.workerTime, &g_date.requested) && !TakeKept())
             Start();
     }
     return g_date.displayValid && g_date.hasRequest ? &g_date.display : NULL;

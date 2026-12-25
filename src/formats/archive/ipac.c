@@ -130,7 +130,7 @@ static uint32_t ReadFiles(const uint8_t* buffer, size_t size, bool verbose, IPAC
         if (callback(filenames[i], type, data, dataSize, context))
             handled++;
 
-        MemFree(decompressed);
+        free(decompressed);
     }
 
     free(filenames);

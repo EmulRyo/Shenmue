@@ -66,6 +66,8 @@ int BC_Format(const BC_Instruction* ins, char* text, size_t size);
 // Name of an operator (0x80 to 0xA6), NULL if none
 const char* BC_OperatorName(uint8_t byte);
 
+#define BC_FUNCTION_BLOCK   32
+
 // The program: its functions (starts at the code, the entry point, the targets of the calls, the code pushed as a value
 // and the code values of the relocations) and its calls, with their arguments when they are pushed as constants or
 // addresses of the data just before the call
@@ -76,6 +78,7 @@ typedef struct {
     uint32_t            invalidCount;   // Bytes that aren't instructions before codeEnd
     uint32_t            functionCount;
     uint32_t*           functions;      // Start of each function, sorted
+    uint32_t*           functionBlocks; // Per BC_FUNCTION_BLOCK bytes: the functions that start up to its first byte
     uint32_t            callCount;
     SH4_Call*           calls;          // As for the SH-4 programs: kind, ID, arguments (values of kind DATA are offsets
                                         // from dataStart), sorted by address

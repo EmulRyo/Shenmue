@@ -361,6 +361,7 @@ void Test_CutsceneIndex(const TestContext* context) {
     ArrivalHours();
     Test_Info("changes of map read in %.1f s", (double)(clock() - start) / CLOCKS_PER_SEC);
     RunAllJobs(false);
+    Test_Info("programs run in %.1f s", (double)(clock() - start) / CLOCKS_PER_SEC);
     for (uint32_t i = 0; i < s_jobs.count; i++) {
         AddMap(&s_jobs.items[i], writing);
         free(s_jobs.items[i].next);

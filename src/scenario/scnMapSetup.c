@@ -90,6 +90,26 @@ void SCNMap_FreeSetup(SCNMap_Setup* setup) {
     memset(setup, 0, sizeof(*setup));
 }
 
+bool SCNMap_CopySetup(const SCNMap_Setup* setup, SCNMap_Setup* copy) {
+    *copy = *setup;
+    copy->packageCount = 0;
+    copy->packages = malloc((setup->packageCount + 1) * sizeof(SCNMap_Package));
+    bool ok = copy->packages != NULL;
+    for (uint32_t i = 0; i < setup->packageCount && ok; i++) {
+        SCNMap_Package* package = &copy->packages[copy->packageCount++];
+        *package = setup->packages[i];
+        if (package->modelCount == 0)
+            continue;
+        package->models = malloc(package->modelCount * sizeof(*package->models));
+        ok = package->models != NULL;
+        if (ok)
+            memcpy(package->models, setup->packages[i].models, package->modelCount * sizeof(*package->models));
+    }
+    if (!ok)
+        SCNMap_FreeSetup(copy);
+    return ok;
+}
+
 int SCNMap_FindPackage(const SCNMap_Setup* setup, const char* name) {
     for (uint32_t i = 0; setup != NULL && i < setup->packageCount; i++) {
         if (Text_EqualsIgnoreCase(setup->packages[i].name, name))

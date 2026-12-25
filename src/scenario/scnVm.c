@@ -5,6 +5,13 @@
 #include "core/bytes.h"
 #include "scenario/scnVm.h"
 
+// For the few functions run at each instruction, which the compiler leaves out of line
+#ifdef _MSC_VER
+#define VM_INLINE   static __forceinline
+#else
+#define VM_INLINE   static inline __attribute__((always_inline))
+#endif
+
 typedef struct {
     uint32_t    value;
     bool        known;
@@ -29,23 +36,43 @@ typedef struct {
 
 static const Value g_unknown = { 0, false };
 
-// A path of a thread: the registers and the memory that the program can write. The writes to the program itself (its
-// data) are kept in an overlay of bytes
+#define VM_PAGE_SIZE    0x100
+#define VM_GAME_PAGES   ((VM_GAME_SIZE + VM_PAGE_SIZE - 1) / VM_PAGE_SIZE)
+
+// A page of the variables of the program or of the memory of the game: shared by the states that have the same (copied by
+// the first one that writes it, WritePage)
+typedef struct {
+    uint32_t    references;
+    bool        hashed;     // hash is the one of its bytes
+    uint64_t    hash;
+    uint8_t     bytes[VM_PAGE_SIZE];
+    uint8_t     known[VM_PAGE_SIZE];
+} Page;
+
+// The bytes of the program itself (its data) written, in the order of their first write. Shared as the pages (OwnOverlay)
+typedef struct {
+    uint32_t    references;
+    uint32_t    count;
+    uint32_t    capacity;
+    bool        hashed;     // hash is the one of its addresses and bytes
+    uint64_t    hash;
+    uint32_t*   addresses;
+    uint8_t*    bytes;      // Value, known
+} Overlay;
+
+// A path of a thread: the registers and the memory that the program can write
 typedef struct {
     uint32_t    pc;         // Offset in the program
     uint32_t    sp;         // Addresses
     uint32_t    fp;
     Value       result;
-    uint8_t*    variables;  // variableSize bytes, then their known flags
-    uint8_t*    stack;      // The bytes of the stack from the offset stackBase to VM_STACK_SIZE: value, known
+    Page**      pages;      // Machine.pageCount: of the variables, then of the memory of the game. NULL: 0 and unknown
+    bool        sharedPages;    // pages is the one of the timeline, for all its threads
+    uint8_t*    stack;      // The bytes of the stack from the offset stackBase to VM_STACK_SIZE, then their known flags
+    uint8_t*    stackKnown; // Those flags, in the same block
     uint32_t    stackBase;  // Grows down when the stack is written below it
     uint32_t    stackLow;   // Offset (>= stackBase) below which the bytes of the stack are 0 and unknown
-    uint8_t*    game;       // VM_GAME_SIZE bytes of the memory of the game, then their known flags
-    bool        gameUsed;   // Else the memory of the game is 0 and unknown, whatever is in game
-    uint32_t    overlayCount;
-    uint32_t    overlayCapacity;
-    uint32_t*   overlayAddresses;
-    uint8_t*    overlayBytes;   // Value, known
+    Overlay*    overlay;    // NULL if nothing was written to the program
     bool        yielded;        // The thread has yielded on this path
     uint8_t     path[VM_PATH_SIZE]; // Of the environment
     uint8_t     status;         // Of a thread run with time (ThreadStatus)
@@ -55,9 +82,10 @@ typedef struct {
     uint32_t    reads[VM_WAIT_READS]; // Address of the first byte in the low 24 bits, size in the high 8 bits
     uint32_t    waits;          // Yields on the path (VM_Environment.maxWaits)
     uint32_t    startedCount;   // Threads started by the path since its last yield (run without time)
+    uint32_t    livingCount;    // Threads in living
+    // From here, not cleared when the state is reused (AllocState)
     Started     started[VM_STARTED_THREADS];
     // Threads started by the functions of the path that haven't returned yet, and not killed by it (run without time)
-    uint32_t    livingCount;
     Started     living[VM_STARTED_THREADS];
 } State;
 
@@ -70,7 +98,7 @@ typedef enum {
 struct VM_Snapshot {
     State*      state;
     uint32_t    address;
-    uint32_t    variableSize;
+    uint32_t    variablePages;
 };
 
 // The threads of a run with time
@@ -84,27 +112,37 @@ typedef struct {
     uint32_t    start;          // Address of the call of the snapshot
     bool        started;
     bool        ahead;          // A thread is run for the frames before the frame 0: its calls aren't told
-    uint8_t*    variables;      // Shared by the threads
-    uint8_t*    game;           // Memory of the game, shared by the threads
+    Page**      pages;          // Shared by the threads
 } Timeline;
 
-// A thread to run: its function and arguments, and the variables and the memory of the game when it was started (game
-// NULL: 0 and unknown)
+// A thread to run: its function and arguments, and the variables and the memory of the game when it was started
 typedef struct {
     uint32_t    function;
     uint32_t    count;
     Value       arguments[VM_MAX_ARGUMENTS];
-    uint8_t*    variables;
-    uint8_t*    game;
+    Page**      pages;
 } Root;
 
-#define VM_SPARE_STATES 64
+// An instruction decoded, with the arguments given if it is a call: those dropped by the next instruction (sp += 4 * count)
+typedef struct {
+    BC_Instruction  ins;
+    uint32_t        arguments;
+} Decoded;
+
+#define VM_SPARE_STATES 1024
+#define VM_SPARE_PAGES  2048
 #define VM_STACK_CHUNK  0x100   // Bytes of the stack allocated at first
 
 typedef struct {
     const BC_Program*   program;
     uint32_t            programSize;    // Bytes of the program addressed: up to the end of the data
     uint32_t            variableSize;
+    uint32_t            variablePages;
+    uint32_t            pageCount;      // Of a state
+    uint32_t*           decodedAt;      // Per offset of the code: index + 1 in decoded, 0 if not run yet
+    Decoded*            decoded;
+    uint32_t            decodedCount;
+    uint32_t            decodedCapacity;
     VM_Result*          result;
     uint32_t            callCapacity;
     uint32_t*           callTable;      // Open addressing: index + 1 of the calls, 0 if empty
@@ -127,44 +165,192 @@ typedef struct {
     uint64_t            maxSteps;       // Per thread
     State*              spares[VM_SPARE_STATES];    // Paths ended, whose memory is reused by the next ones
     uint32_t            spareCount;
+    Page*               sparePages[VM_SPARE_PAGES];
+    uint32_t            sparePageCount;
 } Machine;
 
 struct VM_Memory {
-    const Machine*      machine;
+    Machine*            machine;
     State*              state;
 };
 
+// Pages of the memory
+
+static Page* NewPage(Machine* machine) {
+    Page* page = machine->sparePageCount > 0 ? machine->sparePages[--machine->sparePageCount] : malloc(sizeof(Page));
+    if (page == NULL) {
+        machine->ok = false;
+        return NULL;
+    }
+    page->references = 1;
+    page->hashed = false;
+    return page;
+}
+
+// Of the machine, which keeps the memory for the next pages, or of none (NULL)
+static void ReleasePage(Machine* machine, Page* page) {
+    if (page == NULL || --page->references > 0)
+        return;
+    if (machine != NULL && machine->sparePageCount < VM_SPARE_PAGES)
+        machine->sparePages[machine->sparePageCount++] = page;
+    else
+        free(page);
+}
+
+static void SharePages(Page** to, Page* const* from, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        to[i] = from[i];
+        if (to[i] != NULL)
+            to[i]->references++;
+    }
+}
+
+static void ReleasePages(Machine* machine, Page** pages, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        ReleasePage(machine, pages[i]);
+        pages[i] = NULL;
+    }
+}
+
+// A page of a state to write it: its own one. NULL on memory error
+static Page* WritePage(Machine* machine, State* state, uint32_t index) {
+    Page* page = state->pages[index];
+    if (page != NULL && page->references == 1) {
+        page->hashed = false;
+        return page;
+    }
+    Page* own = NewPage(machine);
+    if (own == NULL)
+        return NULL;
+    if (page == NULL) {
+        memset(own->bytes, 0, sizeof(own->bytes));
+        memset(own->known, 0, sizeof(own->known));
+    } else {
+        memcpy(own->bytes, page->bytes, sizeof(own->bytes));
+        memcpy(own->known, page->known, sizeof(own->known));
+        page->references--;
+    }
+    return state->pages[index] = own;
+}
+
+// The page of size bytes at an address of the variables or of the memory of the game, and their offset in it. False if
+// they aren't all in one
+static inline bool FindPage(const Machine* machine, uint32_t address, uint32_t size, uint32_t* index, uint32_t* offset) {
+    uint32_t at = address - VM_VARIABLES_BASE;
+    if (at < machine->variableSize) {
+        *index = at / VM_PAGE_SIZE;
+        *offset = at % VM_PAGE_SIZE;
+        return machine->variableSize - at >= size && *offset + size <= VM_PAGE_SIZE;
+    }
+    at = address - VM_GAME_BASE;
+    *index = machine->variablePages + at / VM_PAGE_SIZE;
+    *offset = at % VM_PAGE_SIZE;
+    return at < VM_GAME_SIZE && VM_GAME_SIZE - at >= size && *offset + size <= VM_PAGE_SIZE;
+}
+
+// The writes to the program
+
+static void ReleaseOverlay(Overlay* overlay) {
+    if (overlay == NULL || --overlay->references > 0)
+        return;
+    free(overlay->addresses);
+    free(overlay->bytes);
+    free(overlay);
+}
+
+// A new one with the bytes of another one (NULL: none) and room for more. NULL on memory error
+static Overlay* CopyOverlay(const Overlay* source) {
+    Overlay* overlay = calloc(1, sizeof(Overlay));
+    if (overlay == NULL)
+        return NULL;
+    overlay->references = 1;
+    overlay->count = source != NULL ? source->count : 0;
+    overlay->capacity = overlay->count + 64;
+    overlay->addresses = malloc(overlay->capacity * sizeof(uint32_t));
+    overlay->bytes = malloc((size_t)overlay->capacity * 2);
+    if (overlay->addresses == NULL || overlay->bytes == NULL) {
+        ReleaseOverlay(overlay);
+        return NULL;
+    }
+    if (source != NULL) {
+        memcpy(overlay->addresses, source->addresses, source->count * sizeof(uint32_t));
+        memcpy(overlay->bytes, source->bytes, (size_t)source->count * 2);
+    }
+    return overlay;
+}
+
+// Writes a byte of the program. Returns false on memory error
+static bool WriteOverlay(State* state, uint32_t address, uint8_t byte, bool known) {
+    if (state->overlay == NULL || state->overlay->references > 1) {
+        Overlay* own = CopyOverlay(state->overlay);
+        if (own == NULL)
+            return false;
+        ReleaseOverlay(state->overlay);
+        state->overlay = own;
+    }
+    Overlay* overlay = state->overlay;
+    overlay->hashed = false;
+    uint32_t i = 0;
+    while (i < overlay->count && overlay->addresses[i] != address)
+        i++;
+    if (i == overlay->capacity) {
+        uint32_t capacity = overlay->capacity * 2;
+        uint32_t* addresses = realloc(overlay->addresses, capacity * sizeof(uint32_t));
+        if (addresses != NULL)
+            overlay->addresses = addresses;
+        uint8_t* bytes = realloc(overlay->bytes, (size_t)capacity * 2);
+        if (bytes != NULL)
+            overlay->bytes = bytes;
+        if (addresses == NULL || bytes == NULL)
+            return false;
+        overlay->capacity = capacity;
+    }
+    if (i == overlay->count)
+        overlay->addresses[overlay->count++] = address;
+    overlay->bytes[i * 2] = byte;
+    overlay->bytes[i * 2 + 1] = known;
+    return true;
+}
+
 // Memory of the states
 
-static void FreeState(State* state) {
+// machine: NULL for the state of a snapshot, of pageCount pages
+static void FreeStatePages(Machine* machine, State* state, uint32_t pageCount) {
     if (state == NULL)
         return;
-    free(state->variables);
+    if (!state->sharedPages && state->pages != NULL) {
+        ReleasePages(machine, state->pages, pageCount);
+        free(state->pages);
+    }
+    ReleaseOverlay(state->overlay);
     free(state->stack);
-    free(state->game);
-    free(state->overlayAddresses);
-    free(state->overlayBytes);
     free(state);
+}
+
+static void FreeState(Machine* machine, State* state) {
+    FreeStatePages(machine, state, machine->pageCount);
 }
 
 // A path ended: its memory is kept for the next ones (only those that own their memory, out of a run with time)
 static void RecycleState(Machine* machine, State* state) {
     if (state == NULL || machine->timeline != NULL || machine->spareCount == VM_SPARE_STATES) {
-        FreeState(state);
+        FreeState(machine, state);
         return;
     }
-    free(state->overlayAddresses);
-    free(state->overlayBytes);
-    // Freed again by FreeState if the state isn't reused
-    state->overlayAddresses = NULL;
-    state->overlayBytes = NULL;
-    state->overlayCount = state->overlayCapacity = 0;
+    ReleasePages(machine, state->pages, machine->pageCount);
+    ReleaseOverlay(state->overlay);
+    state->overlay = NULL;  // Freed again by FreeState if the state isn't reused
     machine->spares[machine->spareCount++] = state;
 }
 
-static void FreeSpares(Machine* machine) {
+// The memory of a machine that its runs don't return
+static void FreeMachine(Machine* machine) {
     while (machine->spareCount > 0)
-        FreeState(machine->spares[--machine->spareCount]);
+        FreeState(machine, machine->spares[--machine->spareCount]);
+    while (machine->sparePageCount > 0)
+        free(machine->sparePages[--machine->sparePageCount]);
+    free(machine->decodedAt);
+    free(machine->decoded);
 }
 
 // The stack of a state from an offset: its bytes from stackLow are kept, those below are 0 and unknown. Returns false on
@@ -181,51 +367,50 @@ static bool LowerStack(State* state, uint32_t offset) {
         uint8_t* stack = malloc((VM_STACK_SIZE - base) * 2);
         if (stack == NULL)
             return false;
-        memcpy(stack + (state->stackLow - base) * 2, state->stack + (state->stackLow - state->stackBase) * 2,
-            (VM_STACK_SIZE - state->stackLow) * 2);
+        uint8_t* known = stack + (VM_STACK_SIZE - base);
+        uint32_t used = VM_STACK_SIZE - state->stackLow;
+        memcpy(stack + (state->stackLow - base), state->stack + (state->stackLow - state->stackBase), used);
+        memcpy(known + (state->stackLow - base), state->stackKnown + (state->stackLow - state->stackBase), used);
         free(state->stack);
         state->stack = stack;
+        state->stackKnown = known;
         state->stackBase = base;
     }
-    memset(state->stack + (offset - state->stackBase) * 2, 0, (state->stackLow - offset) * 2);
+    memset(state->stack + (offset - state->stackBase), 0, state->stackLow - offset);
+    memset(state->stackKnown + (offset - state->stackBase), 0, state->stackLow - offset);
     state->stackLow = offset;
     return true;
 }
 
-// A state with its variables zeroed (unknown) if zero, else to be written by the caller. Its stack and the memory of the
-// game start unknown
-static State* AllocState(Machine* machine, bool zero) {
+// A state whose memory is all 0 and unknown
+static State* NewState(Machine* machine) {
     if (machine->spareCount > 0) {
         State* state = machine->spares[--machine->spareCount];
-        State reused = { 0 };
-        reused.variables = state->variables;
-        reused.stack = state->stack;
-        reused.stackBase = state->stackBase;
-        reused.stackLow = VM_STACK_SIZE;
-        reused.game = state->game;
-        *state = reused;
-        if (zero)
-            memset(state->variables, 0, machine->variableSize * 2 + 1);
+        Page** pages = state->pages;
+        uint8_t* stack = state->stack;
+        uint8_t* stackKnown = state->stackKnown;
+        uint32_t stackBase = state->stackBase;
+        memset(state, 0, offsetof(State, started));
+        state->pages = pages;   // Empty (RecycleState)
+        state->stack = stack;
+        state->stackKnown = stackKnown;
+        state->stackBase = stackBase;
+        state->stackLow = VM_STACK_SIZE;
         return state;
     }
     State* state = calloc(1, sizeof(State));
     if (state == NULL)
         return NULL;
-    size_t variables = machine->variableSize * 2 + 1;
-    state->variables = zero ? calloc(variables, 1) : malloc(variables);
+    state->pages = calloc(machine->pageCount, sizeof(Page*));
     state->stack = malloc(VM_STACK_CHUNK * 2);
     state->stackBase = VM_STACK_SIZE - VM_STACK_CHUNK;
     state->stackLow = VM_STACK_SIZE;
-    state->game = malloc(VM_GAME_SIZE * 2);    // Not used yet
-    if (state->variables == NULL || state->stack == NULL || state->game == NULL) {
-        FreeState(state);
+    if (state->pages == NULL || state->stack == NULL) {
+        FreeState(machine, state);
         return NULL;
     }
+    state->stackKnown = state->stack + VM_STACK_CHUNK;
     return state;
-}
-
-static State* NewState(Machine* machine) {
-    return AllocState(machine, true);
 }
 
 // Forgets the living threads killed (by their handle) or started by a function that returns (its fp and the functions
@@ -242,7 +427,7 @@ static void DropLiving(State* state, uint32_t handle, uint32_t fp) {
 }
 
 static State* CopyState(Machine* machine, const State* source) {
-    State* state = AllocState(machine, false);
+    State* state = NewState(machine);
     if (state == NULL)
         return NULL;
     state->pc = source->pc;
@@ -259,31 +444,41 @@ static State* CopyState(Machine* machine, const State* source) {
     memcpy(state->started, source->started, source->startedCount * sizeof(Started));
     state->livingCount = source->livingCount;
     memcpy(state->living, source->living, source->livingCount * sizeof(Started));
-    memcpy(state->variables, source->variables, machine->variableSize * 2);
-    state->variables[machine->variableSize * 2] = 0;
-    state->gameUsed = source->gameUsed;
-    if (source->gameUsed)
-        memcpy(state->game, source->game, VM_GAME_SIZE * 2);
+    if (machine->timeline == NULL)
+        SharePages(state->pages, source->pages, machine->pageCount);
+    else {
+        // The state of a snapshot, which other threads can read: its pages aren't touched
+        for (uint32_t i = 0; i < machine->pageCount; i++) {
+            if (source->pages[i] == NULL)
+                continue;
+            Page* page = NewPage(machine);
+            if (page == NULL) {
+                FreeState(machine, state);
+                return NULL;
+            }
+            memcpy(page->bytes, source->pages[i]->bytes, sizeof(page->bytes));
+            memcpy(page->known, source->pages[i]->known, sizeof(page->known));
+            state->pages[i] = page;
+        }
+    }
     // The stack above sp: below it, the values are not used before they are written (they are left unknown)
     uint32_t used = source->sp >= VM_STACK_BASE && source->sp <= VM_STACK_BASE + VM_STACK_SIZE ? source->sp - VM_STACK_BASE : 0;
     uint32_t low = used > source->stackLow ? used : source->stackLow;
     if (!LowerStack(state, low)) {
-        FreeState(state);
+        FreeState(machine, state);
         return NULL;
     }
-    state->stackLow = low;
-    memcpy(state->stack + (low - state->stackBase) * 2, source->stack + (low - source->stackBase) * 2,
-        (VM_STACK_SIZE - low) * 2);
-    if (source->overlayCount > 0) {
-        state->overlayAddresses = malloc(source->overlayCount * sizeof(uint32_t));
-        state->overlayBytes = malloc(source->overlayCount * 2);
-        if (state->overlayAddresses == NULL || state->overlayBytes == NULL) {
-            FreeState(state);
+    memcpy(state->stack + (low - state->stackBase), source->stack + (low - source->stackBase), VM_STACK_SIZE - low);
+    memcpy(state->stackKnown + (low - state->stackBase), source->stackKnown + (low - source->stackBase), VM_STACK_SIZE - low);
+    if (source->overlay != NULL && machine->timeline == NULL) {
+        state->overlay = source->overlay;
+        state->overlay->references++;
+    } else if (source->overlay != NULL) {
+        state->overlay = CopyOverlay(source->overlay);  // Of a snapshot, as its pages
+        if (state->overlay == NULL) {
+            FreeState(machine, state);
             return NULL;
         }
-        memcpy(state->overlayAddresses, source->overlayAddresses, source->overlayCount * sizeof(uint32_t));
-        memcpy(state->overlayBytes, source->overlayBytes, source->overlayCount * 2);
-        state->overlayCount = state->overlayCapacity = source->overlayCount;
     }
     return state;
 }
@@ -292,26 +487,24 @@ static State* CopyState(Machine* machine, const State* source) {
 static bool ReadByte(const Machine* machine, const State* state, uint32_t address, uint8_t* byte, bool* known) {
     if (address >= VM_STACK_BASE && address < VM_STACK_BASE + VM_STACK_SIZE) {
         uint32_t offset = address - VM_STACK_BASE;
-        const uint8_t* bytes = state->stack + (offset - state->stackBase) * 2;
-        *byte = offset >= state->stackLow ? bytes[0] : 0;
-        *known = offset >= state->stackLow && bytes[1] != 0;
+        bool used = offset >= state->stackLow;
+        *byte = used ? state->stack[offset - state->stackBase] : 0;
+        *known = used && state->stackKnown[offset - state->stackBase] != 0;
         return true;
     }
-    if (address >= VM_VARIABLES_BASE && address < VM_VARIABLES_BASE + machine->variableSize) {
-        *byte = state->variables[address - VM_VARIABLES_BASE];
-        *known = state->variables[machine->variableSize + address - VM_VARIABLES_BASE] != 0;
-        return true;
-    }
-    if (address >= VM_GAME_BASE && address < VM_GAME_BASE + VM_GAME_SIZE) {
-        *byte = state->gameUsed ? state->game[address - VM_GAME_BASE] : 0;
-        *known = state->gameUsed && state->game[VM_GAME_SIZE + address - VM_GAME_BASE] != 0;
+    uint32_t index, offset;
+    if (FindPage(machine, address, 1, &index, &offset)) {
+        const Page* page = state->pages[index];
+        *byte = page != NULL ? page->bytes[offset] : 0;
+        *known = page != NULL && page->known[offset] != 0;
         return true;
     }
     if (address >= VM_PROGRAM_BASE && address < VM_PROGRAM_BASE + machine->programSize) {
-        for (uint32_t i = state->overlayCount; i-- > 0;) {
-            if (state->overlayAddresses[i] == address) {
-                *byte = state->overlayBytes[i * 2];
-                *known = state->overlayBytes[i * 2 + 1] != 0;
+        const Overlay* overlay = state->overlay;
+        for (uint32_t i = 0; overlay != NULL && i < overlay->count; i++) {
+            if (overlay->addresses[i] == address) {
+                *byte = overlay->bytes[i * 2];
+                *known = overlay->bytes[i * 2 + 1] != 0;
                 return true;
             }
         }
@@ -322,97 +515,84 @@ static bool ReadByte(const Machine* machine, const State* state, uint32_t addres
     return false;
 }
 
-// The memory of the game of a state, written: 0 and unknown before its first write
-static void UseGame(State* state) {
-    if (!state->gameUsed)
-        memset(state->game, 0, VM_GAME_SIZE * 2);
-    state->gameUsed = true;
-}
-
-static bool WriteByte(const Machine* machine, State* state, uint32_t address, uint8_t byte, bool known) {
+static bool WriteByte(Machine* machine, State* state, uint32_t address, uint8_t byte, bool known) {
     if (address >= VM_STACK_BASE && address < VM_STACK_BASE + VM_STACK_SIZE) {
         uint32_t offset = address - VM_STACK_BASE;
         if (offset < state->stackLow && !LowerStack(state, offset))
             return false;
-        state->stack[(offset - state->stackBase) * 2] = byte;
-        state->stack[(offset - state->stackBase) * 2 + 1] = known;
+        state->stack[offset - state->stackBase] = byte;
+        state->stackKnown[offset - state->stackBase] = known;
         return true;
     }
-    if (address >= VM_VARIABLES_BASE && address < VM_VARIABLES_BASE + machine->variableSize) {
-        state->variables[address - VM_VARIABLES_BASE] = byte;
-        state->variables[machine->variableSize + address - VM_VARIABLES_BASE] = known;
+    uint32_t index, offset;
+    if (FindPage(machine, address, 1, &index, &offset)) {
+        Page* page = WritePage(machine, state, index);
+        if (page == NULL)
+            return false;
+        page->bytes[offset] = byte;
+        page->known[offset] = known;
         return true;
     }
-    if (address >= VM_GAME_BASE && address < VM_GAME_BASE + VM_GAME_SIZE) {
-        UseGame(state);
-        state->game[address - VM_GAME_BASE] = byte;
-        state->game[VM_GAME_SIZE + address - VM_GAME_BASE] = known;
-        return true;
-    }
-    if (address >= VM_PROGRAM_BASE && address < VM_PROGRAM_BASE + machine->programSize) {
-        for (uint32_t i = 0; i < state->overlayCount; i++) {
-            if (state->overlayAddresses[i] == address) {
-                state->overlayBytes[i * 2] = byte;
-                state->overlayBytes[i * 2 + 1] = known;
-                return true;
-            }
-        }
-        if (state->overlayCount == state->overlayCapacity) {
-            uint32_t capacity = state->overlayCapacity == 0 ? 64 : state->overlayCapacity * 2;
-            uint32_t* addresses = realloc(state->overlayAddresses, capacity * sizeof(uint32_t));
-            if (addresses != NULL)
-                state->overlayAddresses = addresses;
-            uint8_t* bytes = realloc(state->overlayBytes, capacity * 2);
-            if (bytes != NULL)
-                state->overlayBytes = bytes;
-            if (addresses == NULL || bytes == NULL)
-                return false;
-            state->overlayCapacity = capacity;
-        }
-        state->overlayAddresses[state->overlayCount] = address;
-        state->overlayBytes[state->overlayCount * 2] = byte;
-        state->overlayBytes[state->overlayCount * 2 + 1] = known;
-        state->overlayCount++;
-        return true;
-    }
+    if (address >= VM_PROGRAM_BASE && address < VM_PROGRAM_BASE + machine->programSize)
+        return WriteOverlay(state, address, byte, known);
     return false;
+}
+
+// The known flags (0 or 1) of the bytes of a value of 1, 2 or 4 bytes, all known
+#define KNOWN_1 0x01u
+#define KNOWN_2 0x0101u
+#define KNOWN_4 0x01010101u
+
+// A value from its bytes and their known flags
+VM_INLINE Value GetValue(const uint8_t* bytes, const uint8_t* known, uint32_t size) {
+    if (size == 4) {
+        uint32_t value, flags;
+        memcpy(&value, bytes, 4);
+        memcpy(&flags, known, 4);
+        return flags == KNOWN_4 ? (Value) { value, true } : g_unknown;
+    }
+    if (size == 2) {
+        int16_t value;
+        uint16_t flags;
+        memcpy(&value, bytes, 2);
+        memcpy(&flags, known, 2);
+        return flags == KNOWN_2 ? (Value) { (uint32_t)(int32_t)value, true } : g_unknown;
+    }
+    return known[0] ? (Value) { (uint32_t)(int32_t)(int8_t)bytes[0], true } : g_unknown;
+}
+
+VM_INLINE void SetValue(uint8_t* bytes, uint8_t* known, uint32_t size, Value value) {
+    if (size == 4) {
+        uint32_t flags = value.known ? KNOWN_4 : 0;
+        memcpy(bytes, &value.value, 4);
+        memcpy(known, &flags, 4);
+        return;
+    }
+    for (uint32_t i = 0; i < size; i++) {
+        bytes[i] = (uint8_t)(value.value >> (i * 8));
+        known[i] = value.known;
+    }
 }
 
 // A value of 1, 2 or 4 bytes (little-endian; the bytes and halfwords are signed). Unknown if the address isn't valid
 static Value Load(const Machine* machine, const State* state, Value address, uint32_t size) {
     if (!address.known)
         return g_unknown;
-    uint32_t value = 0;
-    bool known = true;
-    if (address.value >= VM_STACK_BASE && address.value <= VM_STACK_BASE + VM_STACK_SIZE - size &&
-        address.value - VM_STACK_BASE >= state->stackLow) {
-        // The same as ReadByte, from the stack
-        const uint8_t* bytes = state->stack + (address.value - VM_STACK_BASE - state->stackBase) * 2;
-        for (uint32_t i = 0; i < size; i++) {
-            value |= (uint32_t)bytes[i * 2] << (i * 8);
-            known &= bytes[i * 2 + 1] != 0;
-        }
-    } else if (address.value >= VM_VARIABLES_BASE && address.value - VM_VARIABLES_BASE <= machine->variableSize &&
-        machine->variableSize - (address.value - VM_VARIABLES_BASE) >= size) {
-        // And from the variables
-        const uint8_t* bytes = state->variables + (address.value - VM_VARIABLES_BASE);
-        for (uint32_t i = 0; i < size; i++) {
-            value |= (uint32_t)bytes[i] << (i * 8);
-            known &= bytes[machine->variableSize + i] != 0;
-        }
-    } else for (uint32_t i = 0; i < size; i++) {
-        uint8_t byte;
-        bool byteKnown;
-        if (!ReadByte(machine, state, address.value + i, &byte, &byteKnown))
-            return g_unknown;
-        value |= (uint32_t)byte << (i * 8);
-        known &= byteKnown;
+    uint32_t offset = address.value - VM_STACK_BASE, index;
+    if (offset <= VM_STACK_SIZE - size && offset >= state->stackLow)
+        return GetValue(state->stack + (offset - state->stackBase), state->stackKnown + (offset - state->stackBase), size);
+    if (FindPage(machine, address.value, size, &index, &offset)) {
+        const Page* page = state->pages[index];
+        return page != NULL ? GetValue(page->bytes + offset, page->known + offset, size) : g_unknown;
     }
-    if (size == 1)
-        value = (uint32_t)(int32_t)(int8_t)value;
-    else if (size == 2)
-        value = (uint32_t)(int32_t)(int16_t)value;
-    return (Value) { known ? value : 0, known };
+    uint8_t bytes[4] = { 0 }, known[4] = { 0 };
+    for (uint32_t i = 0; i < size; i++) {
+        bool byteKnown;
+        if (!ReadByte(machine, state, address.value + i, &bytes[i], &byteKnown))
+            return g_unknown;
+        known[i] = byteKnown;
+    }
+    return GetValue(bytes, known, size);
 }
 
 // Notes a read of the variables since the last yield (VM_Environment.releaseWaits)
@@ -426,29 +606,21 @@ static void NoteRead(const Machine* machine, State* state, Value address, uint32
 }
 
 // Returns false if the address is known but not valid. A write to an unknown address is lost
-static bool Store(const Machine* machine, State* state, Value address, uint32_t size, Value value) {
+static bool Store(Machine* machine, State* state, Value address, uint32_t size, Value value) {
     if (!address.known)
         return true;
-    if (address.value >= VM_STACK_BASE && address.value <= VM_STACK_BASE + VM_STACK_SIZE - size) {
-        // The same as WriteByte, to the stack
-        uint32_t offset = address.value - VM_STACK_BASE;
+    uint32_t offset = address.value - VM_STACK_BASE, index;
+    if (offset <= VM_STACK_SIZE - size) {
         if (offset < state->stackLow && !LowerStack(state, offset))
             return false;
-        uint8_t* bytes = state->stack + (offset - state->stackBase) * 2;
-        for (uint32_t i = 0; i < size; i++) {
-            bytes[i * 2] = (uint8_t)(value.value >> (i * 8));
-            bytes[i * 2 + 1] = value.known;
-        }
+        SetValue(state->stack + (offset - state->stackBase), state->stackKnown + (offset - state->stackBase), size, value);
         return true;
     }
-    if (address.value >= VM_VARIABLES_BASE && address.value - VM_VARIABLES_BASE <= machine->variableSize &&
-        machine->variableSize - (address.value - VM_VARIABLES_BASE) >= size) {
-        // And to the variables
-        uint8_t* bytes = state->variables + (address.value - VM_VARIABLES_BASE);
-        for (uint32_t i = 0; i < size; i++) {
-            bytes[i] = (uint8_t)(value.value >> (i * 8));
-            bytes[machine->variableSize + i] = value.known;
-        }
+    if (FindPage(machine, address.value, size, &index, &offset)) {
+        Page* page = WritePage(machine, state, index);
+        if (page == NULL)
+            return false;
+        SetValue(page->bytes + offset, page->known + offset, size, value);
         return true;
     }
     for (uint32_t i = 0; i < size; i++) {
@@ -458,19 +630,52 @@ static bool Store(const Machine* machine, State* state, Value address, uint32_t 
     return true;
 }
 
-static bool Push(const Machine* machine, State* state, Value value) {
-    state->sp -= 4;
+// Out of the part of the stack used, or of the stack
+static bool PushBelow(Machine* machine, State* state, Value value) {
     return state->sp >= VM_STACK_BASE && Store(machine, state, (Value) { state->sp, true }, 4, value);
 }
 
-static Value Pop(const Machine* machine, State* state) {
-    Value value = Load(machine, state, (Value) { state->sp, true }, 4);
+VM_INLINE bool Push(Machine* machine, State* state, Value value) {
+    state->sp -= 4;
+    uint32_t offset = state->sp - VM_STACK_BASE;
+    if (offset > VM_STACK_SIZE - 4 || offset < state->stackLow)
+        return PushBelow(machine, state, value);
+    offset -= state->stackBase;
+    SetValue(state->stack + offset, state->stackKnown + offset, 4, value);
+    return true;
+}
+
+VM_INLINE Value Pop(const Machine* machine, State* state) {
+    uint32_t offset = state->sp - VM_STACK_BASE;
+    Value value;
+    if (offset > VM_STACK_SIZE - 4 || offset < state->stackLow)
+        value = Load(machine, state, (Value) { state->sp, true }, 4);
+    else
+        value = GetValue(state->stack + (offset - state->stackBase), state->stackKnown + (offset - state->stackBase), 4);
     state->sp += 4;
     return value;
 }
 
-// Hashes: FNV-1a over the bytes of the small blocks; the big ones (the memory of a state, hashed at every branch) by
-// words of 8 bytes in 4 independent lanes, each word mixed as the finalizer of MurmurHash3
+// Bytes of the memory of the game, all known. Returns false if one isn't
+static bool ReadGame(Page* const* game, uint32_t address, uint32_t size, void* bytes) {
+    if (address < VM_GAME_BASE || size > VM_GAME_SIZE || address - VM_GAME_BASE > VM_GAME_SIZE - size)
+        return false;
+    uint8_t* to = bytes;
+    for (uint32_t at = address - VM_GAME_BASE; size > 0;) {
+        const Page* page = game[at / VM_PAGE_SIZE];
+        uint32_t offset = at % VM_PAGE_SIZE, count = VM_PAGE_SIZE - offset < size ? VM_PAGE_SIZE - offset : size;
+        if (page == NULL || memchr(page->known + offset, 0, count) != NULL)
+            return false;
+        memcpy(to, page->bytes + offset, count);
+        to += count;
+        at += count;
+        size -= count;
+    }
+    return true;
+}
+
+// Hashes: by words of 8 bytes, each one mixed as the finalizer of MurmurHash3, in 4 independent lanes if there are at least
+// 32 bytes; FNV-1a over the bytes left
 
 #define HASH_PRIME 0x100000001B3ULL
 
@@ -497,31 +702,33 @@ static uint64_t Hash(uint64_t hash, const void* data, size_t size) {
         for (int l = 0; l < 4; l++)
             hash = HashWord(hash, lanes[l]);
     }
+    for (; i + 8 <= size; i += 8) {
+        uint64_t word;
+        memcpy(&word, bytes + i, sizeof(word));
+        hash = HashWord(hash, word);
+    }
     for (; i < size; i++)
         hash = (hash ^ bytes[i]) * HASH_PRIME;
     return hash;
 }
 
-// A block of memory mostly 0, by its words other than 0 and their offsets: the words of 0 don't change the hash
-static uint64_t HashSparse(uint64_t hash, const uint8_t* bytes, size_t size) {
-    size_t i = 0;
-    for (; i + 32 <= size; i += 32) {
-        uint64_t words[4];
-        memcpy(words, bytes + i, sizeof(words));
-        if ((words[0] | words[1] | words[2] | words[3]) == 0)
-            continue;
-        for (int w = 0; w < 4; w++) {
-            if (words[w] != 0)
-                hash = HashWord(HashWord(hash, i + w * 8), words[w]);
+// The hash of a page, 0 if its bytes are all 0 and unknown, as those of no page
+static uint64_t PageHash(Page* page) {
+    if (page == NULL)
+        return 0;
+    if (!page->hashed) {
+        uint64_t any = 0;
+        for (uint32_t i = 0; i < VM_PAGE_SIZE; i += 8) {
+            uint64_t words[2];
+            memcpy(&words[0], page->bytes + i, 8);
+            memcpy(&words[1], page->known + i, 8);
+            any |= words[0] | words[1];
         }
+        page->hash = any == 0 ? 0 : Hash(Hash(0xCBF29CE484222325ULL, page->bytes, sizeof(page->bytes)), page->known,
+            sizeof(page->known));
+        page->hashed = true;
     }
-    for (; i < size; i += 8) {
-        uint64_t word = 0;
-        memcpy(&word, bytes + i, size - i < 8 ? size - i : 8);
-        if (word != 0)
-            hash = HashWord(HashWord(hash, i), word);
-    }
-    return hash;
+    return page->hash;
 }
 
 // A value by its fields: the padding of the structure is not set
@@ -540,18 +747,31 @@ static uint64_t StateHash(Machine* machine, State* state) {
         hash = Hash(hash, &state->yielded, sizeof(state->yielded));
         hash = Hash(hash, state->path, sizeof(state->path));
     }
-    hash = HashSparse(hash, state->variables, machine->variableSize * 2);
-    if (state->gameUsed)
-        hash = HashSparse(hash, state->game, VM_GAME_SIZE * 2);
+    uint64_t pages = 0;
+    for (uint32_t i = 0; i < machine->pageCount; i++) {
+        uint64_t page = PageHash(state->pages[i]);
+        if (page != 0)
+            pages += HashWord(page, i);
+    }
+    hash = HashWord(hash, pages);
     if (state->sp >= VM_STACK_BASE && state->sp < VM_STACK_BASE + VM_STACK_SIZE) {
         uint32_t used = state->sp - VM_STACK_BASE;
         if (!LowerStack(state, used))   // The same hash whatever stackLow
             machine->ok = false;
-        else
-            hash = Hash(hash, state->stack + (used - state->stackBase) * 2, (VM_STACK_SIZE - used) * 2);
+        else {
+            hash = Hash(hash, state->stack + (used - state->stackBase), VM_STACK_SIZE - used);
+            hash = Hash(hash, state->stackKnown + (used - state->stackBase), VM_STACK_SIZE - used);
+        }
     }
-    hash = Hash(hash, state->overlayAddresses, state->overlayCount * sizeof(uint32_t));
-    return Hash(hash, state->overlayBytes, state->overlayCount * 2);
+    Overlay* overlay = state->overlay;
+    if (overlay == NULL)
+        return hash;
+    if (!overlay->hashed) {
+        overlay->hash = Hash(0xCBF29CE484222325ULL, overlay->addresses, overlay->count * sizeof(uint32_t));
+        overlay->hash = Hash(overlay->hash, overlay->bytes, (size_t)overlay->count * 2);
+        overlay->hashed = true;
+    }
+    return HashWord(hash, overlay->hash);
 }
 
 // Adds a hash to a set (open addressing, 0 is empty). Returns false if it was already there, or on memory error (ok)
@@ -643,12 +863,12 @@ static void AddCall(Machine* machine, const VM_Call* call) {
 
 // A thread started by the program, once per function and arguments (with the variables and the memory of the game of the
 // first start: the memory of the game is shared by the threads of the game, e.g. the state of the map, which the thread
-// of the QTE battle of scene/03/mend that plays seqdata1.bin of CHAIAUTH finds as the program left it; game NULL if unused)
-static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables,
-    const uint8_t* game) {
+// of the QTE battle of scene/03/mend that plays seqdata1.bin of CHAIAUTH finds as the program left it), from a state.
+// game false: without its memory of the game
+static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const State* state, bool game) {
     if (machine->rootCount == VM_MAX_THREADS)
         return;
-    Root root = { function, count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS, { { 0 } }, NULL, NULL };
+    Root root = { function, count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS, { { 0 } }, NULL };
     for (uint32_t i = 0; i < root.count; i++)
         root.arguments[i] = arguments[i].known ? arguments[i] : g_unknown;
     uint64_t hash = Hash(0xCBF29CE484222325ULL, &root.function, sizeof(root.function));
@@ -659,17 +879,12 @@ static void AddRoot(Machine* machine, uint32_t function, uint32_t count, const V
         if (machine->rootHashes[r] == hash)
             return;
     }
-    root.variables = malloc(machine->variableSize * 2 + 1);
-    root.game = game != NULL ? malloc(VM_GAME_SIZE * 2) : NULL;
-    if (root.variables == NULL || (game != NULL && root.game == NULL)) {
-        free(root.variables);
-        free(root.game);
+    root.pages = calloc(machine->pageCount, sizeof(Page*));
+    if (root.pages == NULL) {
         machine->ok = false;
         return;
     }
-    memcpy(root.variables, variables, machine->variableSize * 2);
-    if (game != NULL)
-        memcpy(root.game, game, VM_GAME_SIZE * 2);
+    SharePages(root.pages, state->pages, game ? machine->pageCount : machine->variablePages);
     machine->rootHashes[machine->rootCount] = hash;
     machine->roots[machine->rootCount++] = root;
 }
@@ -752,7 +967,7 @@ static void Settle(Machine* machine, State* state) {
     }
 }
 
-static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables);
+static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, Page* const* pages);
 
 // A call to the game in a run with time: the threads are started and ended, the environment answers the other calls
 static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, const Value* arguments) {
@@ -806,19 +1021,48 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
     return answer.known ? Known(answer.value) : g_unknown;
 }
 
-// The call of an instruction: its arguments are the values on the stack, dropped by the next instruction
-// (sp += 4 * count)
-static VM_Call ReadCall(Machine* machine, State* state, const BC_Instruction* ins, Value arguments[VM_MAX_ARGUMENTS]) {
+// An instruction not run yet: decodes it. NULL if it isn't one, or on memory error (ok)
+static const Decoded* DecodeNew(Machine* machine, uint32_t pc) {
     const BC_Program* program = machine->program;
+    if (machine->decodedCount == machine->decodedCapacity) {
+        uint32_t capacity = machine->decodedCapacity == 0 ? 1024 : machine->decodedCapacity * 2;
+        Decoded* grown = realloc(machine->decoded, capacity * sizeof(Decoded));
+        if (grown == NULL) {
+            machine->ok = false;
+            return NULL;
+        }
+        machine->decoded = grown;
+        machine->decodedCapacity = capacity;
+    }
+    Decoded* decoded = &machine->decoded[machine->decodedCount];
+    const uint8_t* data = program->scn->data;
     BC_Instruction next;
-    uint32_t count = 0;
-    if (BC_Decode(program->scn->data, program->codeEnd, state->pc + ins->size, &next) && next.kind == BC_STACK &&
-        next.operand > 0 && next.operand % 4 == 0)
-        count = (uint32_t)next.operand / 4;
+    if (pc < program->scn->header.codeStart || !BC_Decode(data, program->codeEnd, pc, &decoded->ins))
+        return NULL;
+    decoded->arguments = 0;
+    if ((decoded->ins.kind == BC_GAME || decoded->ins.kind == BC_SERVICE30) &&
+        BC_Decode(data, program->codeEnd, pc + decoded->ins.size, &next) && next.kind == BC_STACK && next.operand > 0 &&
+        next.operand % 4 == 0)
+        decoded->arguments = (uint32_t)next.operand / 4;
+    machine->decodedAt[pc] = ++machine->decodedCount;
+    return decoded;
+}
+
+// The instruction at an offset of the program, decoded once
+VM_INLINE const Decoded* Decode(Machine* machine, uint32_t pc) {
+    if (pc >= machine->program->codeEnd)
+        return NULL;
+    uint32_t index = machine->decodedAt[pc];
+    return index != 0 ? &machine->decoded[index - 1] : DecodeNew(machine, pc);
+}
+
+// The call of an instruction: its arguments are the values on the stack
+static VM_Call ReadCall(Machine* machine, State* state, const Decoded* decoded, Value arguments[VM_MAX_ARGUMENTS]) {
+    uint32_t count = decoded->arguments;
     VM_Call call;
     memset(&call, 0, sizeof(call));
     call.address = state->pc;
-    call.id = ins->operand;
+    call.id = decoded->ins.operand;
     call.count = count < VM_MAX_ARGUMENTS ? count : VM_MAX_ARGUMENTS;
     for (uint32_t i = 0; i < call.count; i++) {
         arguments[i] = Load(machine, state, Known(state->sp + 4 * i), 4);
@@ -831,13 +1075,13 @@ static VM_Call ReadCall(Machine* machine, State* state, const BC_Instruction* in
 }
 
 // A call to a service of ctx[0x30]: only told to the environment
-static void ServiceCall(Machine* machine, State* state, const BC_Instruction* ins) {
+static void ServiceCall(Machine* machine, State* state, const Decoded* decoded) {
     const VM_Environment* environment = machine->timeline == NULL ? machine->environment : NULL;
     const VM_TimedEnvironment* timed = machine->timeline != NULL && !machine->timeline->ahead ? machine->timeline->environment : NULL;
     if ((environment == NULL || environment->service == NULL) && (timed == NULL || timed->service == NULL))
         return;
     Value arguments[VM_MAX_ARGUMENTS];
-    VM_Call call = ReadCall(machine, state, ins, arguments);
+    VM_Call call = ReadCall(machine, state, decoded, arguments);
     VM_Memory memory = { machine, state };
     if (timed != NULL)
         timed->service(timed->context, &call, &memory);
@@ -846,10 +1090,10 @@ static void ServiceCall(Machine* machine, State* state, const BC_Instruction* in
 }
 
 // A call to the game. Returns its result
-static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins) {
+static Value GameCall(Machine* machine, State* state, const Decoded* decoded) {
     const BC_Program* program = machine->program;
     Value arguments[VM_MAX_ARGUMENTS];
-    VM_Call call = ReadCall(machine, state, ins, arguments);
+    VM_Call call = ReadCall(machine, state, decoded, arguments);
     if (machine->timeline != NULL)
         return TimedGameCall(machine, state, &call, arguments);
     const VM_Environment* environment = machine->environment;
@@ -869,8 +1113,7 @@ static Value GameCall(Machine* machine, State* state, const BC_Instruction* ins)
         arguments[0].value >= VM_PROGRAM_BASE + program->scn->header.codeStart &&
         arguments[0].value < VM_PROGRAM_BASE + program->codeEnd) {
         uint32_t threadArguments = arguments[1].value < call.count - 2 ? arguments[1].value : call.count - 2;
-        AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state->variables,
-            state->gameUsed ? state->game : NULL);
+        AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state, true);
         uint32_t handle = VM_THREAD_HANDLE | call.address;
         Started started = { .function = arguments[0].value - VM_PROGRAM_BASE, .count = threadArguments, .handle = handle,
             .fp = state->fp };
@@ -907,9 +1150,28 @@ static bool Hopeless(const Machine* machine, const State* state, const uint32_t*
     return fp == 0;
 }
 
+// A binary operator (IsBinary) on the two values of the stack. Returns false on a stack error
+static bool RunBinary(Machine* machine, State* state, uint8_t byte) {
+    Value b = Pop(machine, state);
+    Value a = Pop(machine, state);
+    Value value = g_unknown;
+    if (a.known && b.known && Operate(byte, a.value, b.value, &value.value))
+        value.known = true;
+    // Known whatever the other operand (VM_Environment.knownOperands)
+    else if (machine->environment != NULL && machine->environment->knownOperands && (byte == 0x8F || byte == 0x94) &&
+        ((a.known && a.value == 0) || (b.known && b.value == 0)))
+        value = Known(0);
+    else if (machine->environment != NULL && machine->environment->knownOperands && byte == 0x90 &&
+        ((a.known && a.value == 0xFFFFFFFF) || (b.known && b.value == 0xFFFFFFFF)))
+        value = Known(0xFFFFFFFF);
+    return Push(machine, state, value);
+}
+
 // The operator of a byte (BC_OPERATOR): the result register, the reads and writes of the memory, the unary and the
 // binary operators. Returns false on a stack error
 static bool RunOperator(Machine* machine, State* state, uint8_t byte) {
+    if (IsBinary(byte))
+        return RunBinary(machine, state, byte);
     if (byte == 0x80) {
         state->result = Pop(machine, state);
         return true;
@@ -938,21 +1200,6 @@ static bool RunOperator(Machine* machine, State* state, uint8_t byte) {
         else if (value.known)
             value.value = byte == 0x8E ? ~value.value : byte == 0x9D ? FloatBits((float)(int32_t)value.value) :
                 (uint32_t)(int32_t)f;
-        return Push(machine, state, value);
-    }
-    if (IsBinary(byte)) {
-        Value b = Pop(machine, state);
-        Value a = Pop(machine, state);
-        Value value = g_unknown;
-        if (a.known && b.known && Operate(byte, a.value, b.value, &value.value))
-            value.known = true;
-        // Known whatever the other operand (VM_Environment.knownOperands)
-        else if (machine->environment != NULL && machine->environment->knownOperands && (byte == 0x8F || byte == 0x94) &&
-            ((a.known && a.value == 0) || (b.known && b.value == 0)))
-            value = Known(0);
-        else if (machine->environment != NULL && machine->environment->knownOperands && byte == 0x90 &&
-            ((a.known && a.value == 0xFFFFFFFF) || (b.known && b.value == 0xFFFFFFFF)))
-            value = Known(0xFFFFFFFF);
         return Push(machine, state, value);
     }
     return true;
@@ -1011,6 +1258,19 @@ static bool RunBranchZero(Machine* machine, State* state, uint32_t target, uint3
     return true;
 }
 
+// Makes size variables from an offset unknown
+static void ForgetVariables(Machine* machine, State* state, uint32_t offset, uint32_t size) {
+    uint32_t end = size < machine->variableSize - offset ? offset + size : machine->variableSize;
+    while (offset < end) {
+        uint32_t index = offset / VM_PAGE_SIZE, first = offset % VM_PAGE_SIZE;
+        uint32_t count = VM_PAGE_SIZE - first < end - offset ? VM_PAGE_SIZE - first : end - offset;
+        Page* page = state->pages[index] != NULL ? WritePage(machine, state, index) : NULL;
+        if (page != NULL)
+            memset(page->known + first, 0, count);
+        offset += count;
+    }
+}
+
 // The services that yield (BC_DATA_SERVICE, BC_SERVICE2C): the next frames. In a run with time the thread waits from
 // next; else the path goes on, up to the waits of the environment. Returns false if the path stops
 static bool RunWait(Machine* machine, State* state, const BC_Instruction* ins, uint32_t next) {
@@ -1025,13 +1285,10 @@ static bool RunWait(Machine* machine, State* state, const BC_Instruction* ins, u
         // variables that it has read since its last wait (all of them if it has read too many)
         uint64_t hash = StateHash(machine, state);
         if (hash == state->waitHash && state->readCount > VM_WAIT_READS)
-            memset(state->variables + machine->variableSize, 0, machine->variableSize);
+            ForgetVariables(machine, state, 0, machine->variableSize);
         else if (hash == state->waitHash) {
-            for (uint32_t i = 0; i < state->readCount; i++) {
-                uint32_t offset = state->reads[i] & 0xFFFFFF, size = state->reads[i] >> 24;
-                for (uint32_t b = 0; b < size && offset + b < machine->variableSize; b++)
-                    state->variables[machine->variableSize + offset + b] = 0;
-            }
+            for (uint32_t i = 0; i < state->readCount; i++)
+                ForgetVariables(machine, state, state->reads[i] & 0xFFFFFF, state->reads[i] >> 24);
         }
         state->waitHash = hash;
         state->readCount = 0;
@@ -1052,9 +1309,25 @@ static bool RunWait(Machine* machine, State* state, const BC_Instruction* ins, u
     return true;
 }
 
+// Makes the first size bytes of the stack 0 and unknown. Returns false if they aren't in the stack
+static bool ForgetStack(Machine* machine, State* state, uint32_t size) {
+    uint32_t offset = state->sp - VM_STACK_BASE;
+    if (offset <= VM_STACK_SIZE && VM_STACK_SIZE - offset >= size) {
+        if (!LowerStack(state, offset))
+            return false;
+        memset(state->stack + (offset - state->stackBase), 0, size);
+        memset(state->stackKnown + (offset - state->stackBase), 0, size);
+        return true;
+    }
+    for (uint32_t i = 0; i < size; i++) {
+        if (!WriteByte(machine, state, state->sp + i, 0, false))
+            return false;
+    }
+    return true;
+}
+
 // Runs a path until its thread ends, it stops or the limits are reached
 static void RunPath(Machine* machine, State* state) {
-    const BC_Program* program = machine->program;
     VM_Result* result = machine->result;
     uint64_t maxSteps = machine->timeline != NULL ? VM_TIMED_STEPS : machine->maxSteps;
     for (;;) {
@@ -1062,32 +1335,32 @@ static void RunPath(Machine* machine, State* state) {
             return;
         machine->steps++;
         result->steps++;
-        BC_Instruction ins;
-        if (state->pc < program->scn->header.codeStart ||
-            !BC_Decode(program->scn->data, program->codeEnd, state->pc, &ins)) {
+        const Decoded* decoded = Decode(machine, state->pc);
+        if (decoded == NULL) {
             result->errors++;
             return;
         }
-        uint32_t next = state->pc + ins.size;
+        const BC_Instruction* ins = &decoded->ins;
+        uint32_t next = state->pc + ins->size;
         bool ok = true;
-        switch (ins.kind) {
+        switch (ins->kind) {
         case BC_PUSH: {
             Value value = g_unknown;
-            if (ins.area == BC_AREA_CONSTANT)
-                value = Known((uint32_t)ins.operand);
-            else if (ins.area == BC_AREA_PROGRAM)
-                value = Known(VM_PROGRAM_BASE + (uint32_t)ins.operand);
-            else if (ins.area == BC_AREA_VARIABLE || ins.area == BC_AREA_LOCAL) {
-                Value address = Known((ins.area == BC_AREA_VARIABLE ? VM_VARIABLES_BASE : state->fp) + (uint32_t)ins.operand);
-                if (ins.width != 0)
-                    NoteRead(machine, state, address, ins.width);
-                value = ins.width == 0 ? address : Load(machine, state, address, ins.width);
+            if (ins->area == BC_AREA_CONSTANT)
+                value = Known((uint32_t)ins->operand);
+            else if (ins->area == BC_AREA_PROGRAM)
+                value = Known(VM_PROGRAM_BASE + (uint32_t)ins->operand);
+            else if (ins->area == BC_AREA_VARIABLE || ins->area == BC_AREA_LOCAL) {
+                Value address = Known((ins->area == BC_AREA_VARIABLE ? VM_VARIABLES_BASE : state->fp) + (uint32_t)ins->operand);
+                if (ins->width != 0)
+                    NoteRead(machine, state, address, ins->width);
+                value = ins->width == 0 ? address : Load(machine, state, address, ins->width);
             }
             ok = Push(machine, state, value);
             break;
         }
         case BC_OPERATOR:
-            ok = RunOperator(machine, state, ins.byte);
+            ok = RunOperator(machine, state, ins->byte);
             break;
         case BC_RET: {
             DropLiving(state, 0, state->fp);
@@ -1109,8 +1382,8 @@ static void RunPath(Machine* machine, State* state) {
         }
         case BC_CALL:
         case BC_CALL_POP: {
-            uint32_t target = ins.target;
-            if (ins.kind == BC_CALL_POP) {
+            uint32_t target = ins->target;
+            if (ins->kind == BC_CALL_POP) {
                 Value address = Pop(machine, state);
                 if (!address.known || address.value < VM_PROGRAM_BASE) {
                     result->errors++;
@@ -1124,33 +1397,33 @@ static void RunPath(Machine* machine, State* state) {
             break;
         }
         case BC_STACK:
-            state->sp += (uint32_t)ins.operand;
+            state->sp += (uint32_t)ins->operand;
             // The room for the local variables: unknown values
-            for (int32_t i = 0; i < -ins.operand && ok; i++)
-                ok = WriteByte(machine, state, state->sp + (uint32_t)i, 0, false);
+            if (ins->operand < 0)
+                ok = ForgetStack(machine, state, (uint32_t)-ins->operand);
             break;
         case BC_JUMP:
-            next = ins.target;
+            next = ins->target;
             break;
         case BC_BRANCH:
-            next = ins.target;
+            next = ins->target;
             break;
         case BC_BRANCH_ZERO:
-            if (!RunBranchZero(machine, state, ins.target, &next))
+            if (!RunBranchZero(machine, state, ins->target, &next))
                 return;
             break;
         case BC_GAME:
-            state->result = GameCall(machine, state, &ins);
+            state->result = GameCall(machine, state, decoded);
             if (state->status == THREAD_ENDED)
                 return;     // KillThread ended it
             break;
         case BC_DATA_SERVICE:
         case BC_SERVICE2C:
-            if (!RunWait(machine, state, &ins, next))
+            if (!RunWait(machine, state, ins, next))
                 return;
             break;
         case BC_SERVICE30:
-            ServiceCall(machine, state, &ins);
+            ServiceCall(machine, state, decoded);
             state->result = g_unknown;
             break;
         case BC_NATIVE:
@@ -1168,22 +1441,20 @@ static void RunPath(Machine* machine, State* state) {
     }
 }
 
-// A thread: its function called with its arguments. The variables are copied, or shared with the timeline (NULL).
+// A thread: its function called with its arguments. Its pages are those given, or those of the timeline (NULL).
 // Returns NULL on memory error (ok false) or if the arguments don't fit
-static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, const uint8_t* variables) {
+static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, Page* const* pages) {
     State* state = NewState(machine);
     if (state == NULL) {
         machine->ok = false;
         return NULL;
     }
-    if (variables != NULL)
-        memcpy(state->variables, variables, machine->variableSize * 2);
+    if (pages != NULL)
+        SharePages(state->pages, pages, machine->pageCount);
     else {
-        free(state->variables);
-        state->variables = machine->timeline->variables;
-        free(state->game);
-        state->game = machine->timeline->game;
-        state->gameUsed = true;
+        free(state->pages);     // Empty
+        state->pages = machine->timeline->pages;
+        state->sharedPages = true;
     }
     state->sp = VM_STACK_BASE + VM_STACK_SIZE;
     state->fp = 0;
@@ -1195,11 +1466,7 @@ static State* NewThread(Machine* machine, uint32_t function, uint32_t count, con
     state->fp = state->sp;
     state->pc = function;
     if (!ok) {
-        if (variables == NULL) {
-            state->variables = NULL;
-            state->game = NULL;
-        }
-        FreeState(state);
+        FreeState(machine, state);
         return NULL;
     }
     return state;
@@ -1207,13 +1474,9 @@ static State* NewThread(Machine* machine, uint32_t function, uint32_t count, con
 
 // Runs a thread: its function called with its arguments, and every path of its branches
 static void RunThread(Machine* machine, const Root* root) {
-    State* state = NewThread(machine, root->function, root->count, root->arguments, root->variables);
+    State* state = NewThread(machine, root->function, root->count, root->arguments, root->pages);
     if (state == NULL)
         return;
-    if (root->game != NULL) {
-        memcpy(state->game, root->game, VM_GAME_SIZE * 2);
-        state->gameUsed = true;
-    }
     machine->steps = 0;
     machine->seenCount = 0;
     if (machine->seen != NULL)
@@ -1246,45 +1509,46 @@ bool VM_Run(const BC_Program* program, VM_Result* result) {
     return VM_RunEnvironment(program, NULL, result);
 }
 
+// A machine for a program. Returns false on memory error
+static bool InitMachine(Machine* machine, const BC_Program* program, VM_Result* result) {
+    memset(machine, 0, sizeof(*machine));
+    const SCN_Header* header = &program->scn->header;
+    machine->program = program;
+    machine->programSize = header->end < header->size ? header->end : header->size;
+    machine->variableSize = header->variableSize;
+    machine->variablePages = (header->variableSize + VM_PAGE_SIZE - 1) / VM_PAGE_SIZE;
+    machine->pageCount = machine->variablePages + VM_GAME_PAGES;
+    machine->result = result;
+    machine->decodedAt = calloc((size_t)program->codeEnd + 1, sizeof(uint32_t));
+    machine->ok = machine->decodedAt != NULL;
+    return machine->ok;
+}
+
 // Runs the program from a function (its entry point, or another one called without arguments). With captured, stops at
 // the first call captured by the environment and returns the state of its path (NULL if none)
 static bool Run(const BC_Program* program, uint32_t function, const VM_Environment* environment, VM_Result* result,
     State** captured) {
     memset(result, 0, sizeof(*result));
-    const SCN_Header* header = &program->scn->header;
     Machine machine;
-    memset(&machine, 0, sizeof(machine));
-    machine.program = program;
+    InitMachine(&machine, program, result);
     machine.environment = environment;
-    machine.programSize = header->end < header->size ? header->end : header->size;
-    machine.variableSize = header->variableSize;
-    machine.result = result;
-    machine.ok = true;
     uint64_t maxTotal = environment != NULL && environment->maxSteps != 0 ? environment->maxSteps : VM_MAX_TOTAL_STEPS;
     machine.maxSteps = environment != NULL && environment->maxSteps != 0 && environment->maxSteps < VM_MAX_STEPS ?
         environment->maxSteps : VM_MAX_STEPS;
     machine.roots = calloc(VM_MAX_THREADS, sizeof(Root));
     machine.rootHashes = calloc(VM_MAX_THREADS, sizeof(uint64_t));
     machine.work = calloc(VM_MAX_STATES + 1, sizeof(State*));
-    uint8_t* variables = calloc(machine.variableSize * 2 + 1, 1);   // Unknown at the start
-    if (machine.roots == NULL || machine.rootHashes == NULL || machine.work == NULL || variables == NULL)
+    State* first = machine.ok ? NewState(&machine) : NULL;      // Its variables are unknown
+    if (machine.roots == NULL || machine.rootHashes == NULL || machine.work == NULL || first == NULL)
         machine.ok = false;
     else {
         if (environment != NULL && environment->initialize != NULL) {
-            State* first = NewState(&machine);
-            if (first == NULL)
-                machine.ok = false;
-            else {
-                free(first->variables);
-                first->variables = variables;
-                VM_Memory memory = { &machine, first };
-                environment->initialize(environment->context, &memory);
-                first->variables = NULL;
-                FreeState(first);
-            }
+            VM_Memory memory = { &machine, first };
+            environment->initialize(environment->context, &memory);
         }
-        AddRoot(&machine, function, 0, NULL, variables, NULL);
+        AddRoot(&machine, function, 0, NULL, first, false);
     }
+    FreeState(&machine, first);
     for (uint32_t r = 0; r < machine.rootCount && machine.ok && !machine.stop && result->steps < maxTotal; r++) {
         machine.thread = r;
         RunThread(&machine, &machine.roots[r]);
@@ -1292,24 +1556,23 @@ static bool Run(const BC_Program* program, uint32_t function, const VM_Environme
     }
     result->skipped = machine.rootCount - result->threads;
     for (uint32_t r = 0; r < machine.rootCount; r++) {
-        free(machine.roots[r].variables);
-        free(machine.roots[r].game);
+        ReleasePages(&machine, machine.roots[r].pages, machine.pageCount);
+        free(machine.roots[r].pages);
     }
     if (result->callCount > 0)
         qsort(result->calls, result->callCount, sizeof(VM_Call), CompareCalls);
     while (machine.workCount > 0)
-        FreeState(machine.work[--machine.workCount]);
-    FreeSpares(&machine);
+        FreeState(&machine, machine.work[--machine.workCount]);
+    if (captured != NULL)
+        *captured = machine.captured;
+    else
+        FreeState(&machine, machine.captured);
+    FreeMachine(&machine);
     free(machine.roots);
     free(machine.rootHashes);
     free(machine.work);
     free(machine.seen);
     free(machine.callTable);
-    free(variables);
-    if (captured != NULL)
-        *captured = machine.captured;
-    else
-        FreeState(machine.captured);
     if (!machine.ok) {
         VM_Free(result);
         return false;
@@ -1334,25 +1597,22 @@ VM_Snapshot* VM_CaptureFrom(const BC_Program* program, uint32_t function, const 
     State* captured = NULL;
     bool ok = Run(program, function, environment, &result, &captured);
     VM_Free(&result);
-    if (!ok || captured == NULL) {
-        FreeState(captured);
-        return NULL;
-    }
-    VM_Snapshot* snapshot = malloc(sizeof(VM_Snapshot));
+    uint32_t variablePages = (program->scn->header.variableSize + VM_PAGE_SIZE - 1) / VM_PAGE_SIZE;
+    VM_Snapshot* snapshot = ok && captured != NULL ? malloc(sizeof(VM_Snapshot)) : NULL;
     if (snapshot == NULL) {
-        FreeState(captured);
+        FreeStatePages(NULL, captured, variablePages + VM_GAME_PAGES);
         return NULL;
     }
     snapshot->state = captured;
     snapshot->address = captured->pc;
-    snapshot->variableSize = program->scn->header.variableSize;
+    snapshot->variablePages = variablePages;
     return snapshot;
 }
 
 void VM_FreeSnapshot(VM_Snapshot* snapshot) {
     if (snapshot == NULL)
         return;
-    FreeState(snapshot->state);
+    FreeStatePages(NULL, snapshot->state, snapshot->variablePages + VM_GAME_PAGES);
     free(snapshot);
 }
 
@@ -1364,17 +1624,18 @@ bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t
     *known = 0;
     if (address < VM_GAME_BASE || size > VM_GAME_SIZE || address - VM_GAME_BASE > VM_GAME_SIZE - size)
         return false;
-    const uint8_t* game = snapshot->state->game;
-    if (!snapshot->state->gameUsed) {
-        memset(bytes, 0, size);
-        return true;
-    }
     for (uint32_t i = 0; i < size; i++) {
-        bytes[i] = game[address - VM_GAME_BASE + i];
-        if (game[VM_GAME_SIZE + address - VM_GAME_BASE + i] != 0 && i < 32)
+        uint32_t at = address - VM_GAME_BASE + i;
+        const Page* page = snapshot->state->pages[snapshot->variablePages + at / VM_PAGE_SIZE];
+        bytes[i] = page != NULL ? page->bytes[at % VM_PAGE_SIZE] : 0;
+        if (page != NULL && page->known[at % VM_PAGE_SIZE] != 0 && i < 32)
             *known |= 1u << i;
     }
     return true;
+}
+
+bool VM_LoadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t size, void* bytes) {
+    return ReadGame(snapshot->state->pages + snapshot->variablePages, address, size, bytes);
 }
 
 // Runs a thread with time until it waits or ends. Before the call of the snapshot, the waits of its thread don't wait
@@ -1418,7 +1679,6 @@ static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, VM_Timed
 bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool rewind, uint32_t frames,
     const VM_TimedEnvironment* environment, VM_TimedResult* result) {
     memset(result, 0, sizeof(*result));
-    const SCN_Header* header = &program->scn->header;
     VM_Result calls;
     memset(&calls, 0, sizeof(calls));
     Timeline timeline;
@@ -1426,31 +1686,17 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     timeline.environment = environment;
     timeline.start = snapshot->address;
     Machine machine;
-    memset(&machine, 0, sizeof(machine));
-    machine.program = program;
-    machine.programSize = header->end < header->size ? header->end : header->size;
-    machine.variableSize = header->variableSize;
-    machine.result = &calls;
-    machine.ok = true;
+    InitMachine(&machine, program, &calls);
     machine.timeline = &timeline;
     timeline.threads = calloc(VM_TIMED_THREADS, sizeof(State*));
-    timeline.variables = malloc(machine.variableSize * 2 + 1);
-    timeline.game = malloc(VM_GAME_SIZE * 2);
-    State* first = timeline.threads != NULL && timeline.variables != NULL && timeline.game != NULL ?
-        CopyState(&machine, snapshot->state) : NULL;
+    State* first = timeline.threads != NULL && machine.ok ? CopyState(&machine, snapshot->state) : NULL;
     if (first == NULL) {
         free(timeline.threads);
-        free(timeline.variables);
-        free(timeline.game);
+        FreeMachine(&machine);
         return false;
     }
-    memcpy(timeline.variables, first->variables, machine.variableSize * 2);
-    free(first->variables);
-    first->variables = timeline.variables;
-    UseGame(first);
-    memcpy(timeline.game, first->game, VM_GAME_SIZE * 2);
-    free(first->game);
-    first->game = timeline.game;
+    timeline.pages = first->pages;
+    first->sharedPages = true;
     first->status = THREAD_RUNNING;
     first->wake = 0;
     // From the start of the function of the call, called from the same place: sp and fp as after the call
@@ -1512,14 +1758,12 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     result->started = timeline.started;
     result->threads = timeline.count;
     result->steps = calls.steps;
-    for (uint32_t t = 0; t < timeline.count; t++) {
-        timeline.threads[t]->variables = NULL;  // Shared
-        timeline.threads[t]->game = NULL;
-        FreeState(timeline.threads[t]);
-    }
+    for (uint32_t t = 0; t < timeline.count; t++)
+        FreeState(&machine, timeline.threads[t]);
     free(timeline.threads);
-    free(timeline.variables);
-    free(timeline.game);
+    ReleasePages(&machine, timeline.pages, machine.pageCount);
+    free(timeline.pages);
+    FreeMachine(&machine);
     return machine.ok;
 }
 
@@ -1531,6 +1775,33 @@ bool VM_ReadMemory(const VM_Memory* memory, uint32_t address, uint32_t size, uin
             return false;
         if (byteKnown && i < 32)
             *known |= 1u << i;
+    }
+    return true;
+}
+
+bool VM_LoadGame(const VM_Memory* memory, uint32_t address, uint32_t size, void* bytes) {
+    return ReadGame(memory->state->pages + memory->machine->variablePages, address, size, bytes);
+}
+
+bool VM_StoreGame(VM_Memory* memory, uint32_t address, uint32_t size, const void* bytes) {
+    if (address < VM_GAME_BASE || size > VM_GAME_SIZE || address - VM_GAME_BASE > VM_GAME_SIZE - size)
+        return false;
+    const uint8_t* from = bytes;
+    for (uint32_t at = address - VM_GAME_BASE; size > 0;) {
+        uint32_t index = memory->machine->variablePages + at / VM_PAGE_SIZE, offset = at % VM_PAGE_SIZE;
+        uint32_t count = VM_PAGE_SIZE - offset < size ? VM_PAGE_SIZE - offset : size;
+        // A page that doesn't change stays shared
+        const Page* page = memory->state->pages[index];
+        if (page == NULL || memcmp(page->bytes + offset, from, count) != 0 || memchr(page->known + offset, 0, count) != NULL) {
+            Page* own = WritePage(memory->machine, memory->state, index);
+            if (own == NULL)
+                return false;
+            memcpy(own->bytes + offset, from, count);
+            memset(own->known + offset, 1, count);
+        }
+        from += count;
+        at += count;
+        size -= count;
     }
     return true;
 }

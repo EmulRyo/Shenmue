@@ -49,6 +49,10 @@ typedef struct {
     bool        streaming;
     int16_t*    ahead;          // The next buffer of the stream, of CUTSCENEMUSIC_BUFFER stereo frames
     uint32_t    aheadFrames;    // Rendered of it
+    int16_t*    ready;          // The first two buffers of the first sequence that it plays, rendered while the cutscene is
+                                // prepared in a thread; NULL if not, or once used
+    int         readySequence;
+    float       readyStart;
 } MusicTrack;
 
 // A music command of the program with the track and the sequence it plays
@@ -90,9 +94,10 @@ struct CutsceneMusic_State {
 static CutsceneMusic_State g_played;
 static THREAD_LOCAL CutsceneMusic_State* g_loading;
 
-// What the ambient sound is heard from (CutsceneMusic_SetListener)
-static const AUTH_Curve* g_camera;
-static SCNCutscene_Listener g_listener;
+// What the ambient sound is heard from (CutsceneMusic_SetListener), of the thread of the window or of the one that prepares a
+// cutscene
+static THREAD_LOCAL const AUTH_Curve* g_camera;
+static THREAD_LOCAL SCNCutscene_Listener g_listener;
 
 static CutsceneMusic_State* MusicState(void) {
     return g_loading != NULL ? g_loading : &g_played;
@@ -253,6 +258,7 @@ void CutsceneMusic_Free(void) {
         }
         SND_SynthDestroy(track->synth);
         free(track->ahead);
+        free(track->ready);
     }
     for (uint32_t i = 0; i < g_music.streamCount; i++) {
         MusicStream* stream = &g_music.streams[i];
@@ -287,6 +293,8 @@ static void FreeUnusedBanks(void) {
     }
 }
 
+static void RenderFirst(MusicTrack* track, uint32_t t);
+
 void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     const SCNCutscene* program) {
     CutsceneMusic_Free();
@@ -319,6 +327,8 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
         track->stream = LoadAudioStream(SND_SYNTH_RATE, 16, 2);
         if (track->synth == NULL || track->ahead == NULL || !IsAudioStreamValid(track->stream))
             Log_Error("[CutsceneMusic_Load]: Failed to create the synthesizer of %s\n", g_music.banks[track->bank].name);
+        else if (g_loading != NULL)
+            RenderFirst(track, i);
         Log_Info("[CutsceneMusic_Load]: music of %s in the slot %d\n", g_music.banks[track->bank].name, track->slot);
     }
     // The streamed music clips
@@ -560,6 +570,8 @@ static void Render(MusicTrack* track, int16_t* output, uint32_t frames) {
 // missing)
 static void StartSequence(MusicTrack* track, int sequence, float offset) {
     StopAudioStream(track->stream);
+    free(track->ready);
+    track->ready = NULL;
     track->streaming = false;
     track->aheadFrames = 0;
     track->sequence = sequence;
@@ -576,6 +588,58 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
         Render(track, g_music.buffer, frames);
         skip -= frames;
     }
+}
+
+// Renders the two buffers with which the first sequence of a track starts, unless the track plays on from before the
+// cutscene: at the start they would take longer than a frame
+static void RenderFirst(MusicTrack* track, uint32_t t) {
+    const SCNCutscene* program = g_music.program;
+    float start = 0.0f;
+    if (PlayedSequence(program, t, 0.0f, &start) >= 0 && start < 0.0f)
+        return;
+    int sequence = -1;
+    for (uint32_t i = 0; i < program->soundCount && sequence < 0; i++) {
+        start = SoundTime(&program->sounds[i]);
+        if (g_music.commands[i].track == (int)t && start >= 0.0f)
+            sequence = PlayedSequence(program, t, start, &start);
+    }
+    if (sequence < 0)
+        return;
+    track->start = start;
+    StartSequence(track, sequence, 0.0f);
+    track->sequence = -1;
+    track->ready = malloc(2 * CUTSCENEMUSIC_BUFFER * 2 * sizeof(int16_t));
+    if (track->ready == NULL)
+        return;
+    Render(track, track->ready, 2 * CUTSCENEMUSIC_BUFFER);
+    track->readySequence = sequence;
+    track->readyStart = start;
+}
+
+// Starts a stream, or goes on with it if it is paused. Before giving it its first buffers: PlayAudioStream marks the two of
+// the stream as played, so those given before would be lost
+static void PlayStream(AudioStream stream, bool* streaming) {
+    if (!*streaming) {
+        PlayAudioStream(stream);
+        *streaming = true;
+    } else if (!IsAudioStreamPlaying(stream))
+        ResumeAudioStream(stream);
+}
+
+// Starts the sequence of a track with the buffers rendered by RenderFirst. Returns false if they aren't those of the sequence
+static bool StartReady(MusicTrack* track, int sequence, float start) {
+    if (track->ready == NULL || sequence != track->readySequence || start != track->readyStart)
+        return false;
+    StopAudioStream(track->stream);
+    track->streaming = false;
+    track->aheadFrames = 0;
+    track->sequence = sequence;
+    PlayStream(track->stream, &track->streaming);
+    for (int b = 0; b < 2; b++)
+        UpdateAudioStream(track->stream, track->ready + b * CUTSCENEMUSIC_BUFFER * 2, CUTSCENEMUSIC_BUFFER);
+    free(track->ready);
+    track->ready = NULL;
+    return true;
 }
 
 // Renders up to some frames of the next buffer of the stream of a track
@@ -602,6 +666,7 @@ static void UpdateStream(MusicStream* stream, float time, bool jumped) {
         stream->position = (uint64_t)(offset * (float)stream->sampleRate);
     }
     int16_t* buffer = g_music.buffer;
+    PlayStream(stream->stream, &stream->streaming);
     for (int b = 0; b < 2 && IsAudioStreamProcessed(stream->stream); b++) {
         uint64_t left = stream->position < stream->frameCount ? stream->frameCount - stream->position : 0;
         uint32_t frames = left < CUTSCENEMUSIC_BUFFER ? (uint32_t)left : CUTSCENEMUSIC_BUFFER;
@@ -610,11 +675,6 @@ static void UpdateStream(MusicStream* stream, float time, bool jumped) {
         UpdateAudioStream(stream->stream, buffer, CUTSCENEMUSIC_BUFFER);
         stream->position += frames;
     }
-    if (!stream->streaming) {
-        PlayAudioStream(stream->stream);
-        stream->streaming = true;
-    } else if (!IsAudioStreamPlaying(stream->stream))
-        ResumeAudioStream(stream->stream);
 }
 
 void CutsceneMusic_Update(float time, bool playing, bool jumped) {
@@ -648,21 +708,18 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped) {
         int sequence = PlayedSequence(g_music.program, t, time, &start);
         if (jumped || sequence != track->sequence || (sequence >= 0 && start != track->start)) {
             track->start = start;
-            StartSequence(track, sequence, time - start);
+            if (jumped || !StartReady(track, sequence, start))
+                StartSequence(track, sequence, time - start);
         }
         if (track->sequence < 0)
             continue;
+        PlayStream(track->stream, &track->streaming);
         for (int b = 0; b < 2 && IsAudioStreamProcessed(track->stream); b++) {
             RenderAhead(track, CUTSCENEMUSIC_BUFFER);
             UpdateAudioStream(track->stream, track->ahead, CUTSCENEMUSIC_BUFFER);
             track->aheadFrames = 0;
         }
         RenderAhead(track, CUTSCENEMUSIC_AHEAD);
-        if (!track->streaming) {
-            PlayAudioStream(track->stream);
-            track->streaming = true;
-        } else if (!IsAudioStreamPlaying(track->stream))
-            ResumeAudioStream(track->stream);
     }
 }
 

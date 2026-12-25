@@ -103,10 +103,36 @@ typedef struct {
     bool*       valid;      // Per instruction: the start of one
 } FunctionGraph;
 
+// The memory of the graphs of all the functions of a program, one after the other
+typedef struct {
+    uint32_t*   heads;
+    uint32_t*   links;
+    uint32_t*   callees;
+    uint8_t*    sources;
+    bool*       valid;
+} GraphPool;
+
 #define GOAL_FAR    0x10000000u     // Cost of a call to a function that doesn't return
 
-// Builds the graph of a function: its instructions from its start, the branches within it
-static bool BuildGraph(const BC_Program* program, uint32_t function, FunctionGraph* graph) {
+static void FreePool(GraphPool* pool) {
+    free(pool->heads);
+    free(pool->links);
+    free(pool->callees);
+    free(pool->sources);
+    free(pool->valid);
+}
+
+// Returns false on memory error
+static bool NewPool(const BC_Program* program, GraphPool* pool) {
+    size_t size = (size_t)program->codeEnd + 1;
+    *pool = (GraphPool) { malloc(size * sizeof(uint32_t)), malloc(size * 4 * sizeof(uint32_t)), malloc(size * sizeof(uint32_t)),
+        calloc(size, 1), calloc(size, sizeof(bool)) };
+    return pool->heads != NULL && pool->links != NULL && pool->callees != NULL && pool->sources != NULL && pool->valid != NULL;
+}
+
+// Builds the graph of a function: its instructions from its start, the branches within it. Each one has at most 2 links, in
+// the part of the pool of the bytes of its function
+static void BuildGraph(const BC_Program* program, uint32_t function, const GraphPool* pool, FunctionGraph* graph) {
     uint32_t start = program->functions[function], end = BC_FunctionEnd(program, function);
     if (end > program->codeEnd)
         end = program->codeEnd;
@@ -114,13 +140,13 @@ static bool BuildGraph(const BC_Program* program, uint32_t function, FunctionGra
     graph->start = start;
     graph->end = start + count;
     graph->linkCount = 0;
-    graph->heads = malloc((count + 1) * sizeof(uint32_t));
-    graph->links = malloc((count * 4 + 2) * sizeof(uint32_t));
-    graph->callees = malloc((count + 1) * sizeof(uint32_t));
-    graph->sources = calloc(count + 1, 1);
-    graph->valid = calloc(count + 1, sizeof(bool));
-    if (graph->heads == NULL || graph->links == NULL || graph->callees == NULL || graph->sources == NULL || graph->valid == NULL)
-        return false;
+    if (count == 0)
+        return;
+    graph->heads = pool->heads + start;
+    graph->links = pool->links + (size_t)start * 4;
+    graph->callees = pool->callees + start;
+    graph->sources = pool->sources + start;
+    graph->valid = pool->valid + start;
     for (uint32_t i = 0; i < count; i++) {
         graph->heads[i] = UINT32_MAX;
         graph->callees[i] = UINT32_MAX;
@@ -155,16 +181,6 @@ static bool BuildGraph(const BC_Program* program, uint32_t function, FunctionGra
         }
         pc = next;
     }
-    return true;
-}
-
-static void FreeGraph(FunctionGraph* graph) {
-    free(graph->heads);
-    free(graph->links);
-    free(graph->callees);
-    free(graph->sources);
-    free(graph->valid);
-    memset(graph, 0, sizeof(*graph));
 }
 
 // A binary heap of (distance, offset)
@@ -233,6 +249,15 @@ static void GoBack(const FunctionGraph* graph, const uint32_t* costs, Heap* heap
     }
 }
 
+// The cost of a function called by another one has changed after a time
+static bool CalleeChanged(const FunctionGraph* graph, const uint32_t* changes, uint32_t time) {
+    for (uint32_t i = 0; i < graph->end - graph->start; i++) {
+        if (graph->callees[i] != UINT32_MAX && changes[graph->callees[i]] > time)
+            return true;
+    }
+    return false;
+}
+
 // For the capture, how far each instruction of the code is from the call that plays the slot (VM_Environment.distances):
 // in the functions that get to it (that play it, or call or start a function that does), the instructions run to their
 // nearest call on the way (the calls of goal 2 if the function has some: e.g. in the loop of the map of scene/01/d000, the
@@ -249,8 +274,10 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
     uint32_t* costs = malloc((functionCount + 1) * sizeof(uint32_t));
     FunctionGraph* graphs = calloc(functionCount + 1, sizeof(FunctionGraph));
     Heap heap = { malloc((size * 4 + 4) * sizeof(uint64_t)), 0 };
+    GraphPool pool;
+    bool pooled = NewPool(program, &pool);
     bool ok = reaches != NULL && strong != NULL && goals != NULL && distances != NULL && costs != NULL && graphs != NULL &&
-        heap.items != NULL;
+        heap.items != NULL && pooled;
     // The functions that get to the call: those that play the slot, then those that call or start one of them
     for (uint32_t c = 0; ok && c < program->callCount; c++) {
         int function = BC_FunctionAt(program, program->calls[c].address);
@@ -302,7 +329,7 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
         }
     }
     for (uint32_t f = 0; ok && f < functionCount; f++) {
-        ok = BuildGraph(program, f, &graphs[f]);
+        BuildGraph(program, f, &pool, &graphs[f]);
         costs[f] = GOAL_FAR;
     }
     // The cost of each function, from its start to its nearest return, with the costs of the functions it calls
@@ -314,18 +341,28 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
                 BC_Decode(program->scn->data, program->codeEnd, pc, &ins) && ins.kind == BC_RET;
         }
     }
+    uint32_t* changes = calloc((size_t)functionCount * 2 + 1, sizeof(uint32_t)); // Of each cost: when it changed last
+    uint32_t* seen = changes != NULL ? changes + functionCount : NULL;  // When each cost was found last
+    ok = ok && changes != NULL;
+    uint32_t time = 1;
     for (uint32_t pass = 0, changed = 1; ok && changed && pass < 16; pass++) {
         changed = 0;
         for (uint32_t f = 0; f < functionCount; f++) {
+            // The same cost while those of the functions that it calls don't change
+            if (pass > 0 && !CalleeChanged(&graphs[f], changes, seen[f]))
+                continue;
+            seen[f] = time;
             GoBack(&graphs[f], costs, &heap, distances);
             uint32_t cost = graphs[f].end > graphs[f].start && distances[graphs[f].start] < GOAL_FAR ?
                 distances[graphs[f].start] : GOAL_FAR;
             if (cost != costs[f]) {
                 costs[f] = cost;
                 changed = 1;
+                changes[f] = ++time;
             }
         }
     }
+    free(changes);
     // Then the distances to the calls on the way in the functions that get to the call. The others go back to the way
     // when they return, whatever the way: their branches are followed in the usual order (the value they return can be
     // the one that leads to the call, e.g. 17 for the vending machine of scene/01/d000 from the function that looks
@@ -344,8 +381,7 @@ uint32_t* SCNGoal_Distances(const BC_Program* program, const uint32_t* parameter
             graph->sources[pc - graph->start] = goals[pc] >= level;
         GoBack(graph, costs, &heap, distances);
     }
-    for (uint32_t f = 0; graphs != NULL && f < functionCount; f++)
-        FreeGraph(&graphs[f]);
+    FreePool(&pool);
     free(graphs);
     free(heap.items);
     free(reaches);

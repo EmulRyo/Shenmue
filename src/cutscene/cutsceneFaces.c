@@ -59,13 +59,18 @@ static bool FacePath(CutscenePlayer* player, const char* face, const char* body,
         snprintf(name, sizeof(name), "%.3s", face);
     if (name[0] == '\0' || player->sceneFolder[0] == '\0')
         return false;
-    snprintf(path, size, "%s/%s/%s_f.mt5", player->sceneFolder, CUTSCENEFACES_FOLDER, TextToLower(name));
+    snprintf(path, size, "%s/%s/%s_f.mt5", player->sceneFolder, CUTSCENEFACES_FOLDER, Text_ToLower(name));
     return FS_FileExists(path);
 }
 
 static const TALK_Set* TalkSet(CutscenePlayer* player, const char* facePath, int32_t set) {
-    bool kc = Text_EqualsIgnoreCase(TextSubtext(GetFileName(facePath), 0, 3), "kc1");
-    TALK_File* file = &player->talks[kc ? 1 : 0];
+    bool kc = Text_EqualsIgnoreCase(Text_Part(GetFileName(facePath), 0, 3), "kc1");
+    TALK_File** talk = &player->talks[kc ? 1 : 0];
+    if (*talk == NULL)
+        *talk = calloc(1, sizeof(TALK_File));
+    TALK_File* file = *talk;
+    if (file == NULL)
+        return NULL;
     if (file->setCount == 0) {
         char path[CUTSCENEPLAYER_PATH_SIZE];
         snprintf(path, sizeof(path), "%s/%s/%s", player->sceneFolder, CUTSCENEFACES_FOLDER, kc ? CUTSCENEFACES_KC : CUTSCENEFACES_CHAIN);

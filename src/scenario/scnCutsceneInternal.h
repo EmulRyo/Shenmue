@@ -127,7 +127,6 @@ typedef struct {
 #define CARRY_CLOTHS    8
 #define CARRY_CLOTH_FLAGS 32
 #define CARRY_CLOTH_RESETS 16
-#define CARRY_CHUNK     32
 
 typedef struct {
     uint32_t    character;      // 0 for a free entry

@@ -57,9 +57,34 @@ bool MapProgram_Emulate(SD_Data* data, const SH4_Program* sh4, const BC_Program*
     return ok;
 }
 
+void MapProgram_FreePackages(MapPackages* packages) {
+    for (uint32_t i = 0; i < packages->count; i++)
+        IPAC_FreeFiles(&packages->items[i].files);
+    free(packages->items);
+    memset(packages, 0, sizeof(*packages));
+}
+
+// The files of a PKS file, kept in packages. NULL if it isn't found or on memory error
+static const IPAC_FileList* PackageFiles(MapPackages* packages, const char* path) {
+    for (uint32_t i = 0; i < packages->count; i++) {
+        if (strcmp(packages->items[i].path, path) == 0)
+            return &packages->items[i].files;
+    }
+    MapPackageFiles* items = realloc(packages->items, (packages->count + 1) * sizeof(MapPackageFiles));
+    if (items == NULL)
+        return NULL;
+    packages->items = items;
+    MapPackageFiles* added = &items[packages->count++];
+    memset(added, 0, sizeof(*added));
+    snprintf(added->path, sizeof(added->path), "%s", path);
+    if (FS_FileExists(path))
+        PKS_LoadFiles(path, &added->files);
+    return &added->files;
+}
+
 // The names of the AUTH files that the program loads by their number in a package of the folder of the map, as the
 // programs write them ("seqdata1.bin" for SEQDATA1.AUTH)
-static void NameSequences(const char* mapinfoPath, SD_Data* data) {
+static void NameSequences(MapPackages* packages, const char* mapinfoPath, SD_Data* data) {
     char mapFolder[MAPPROGRAM_PATH_SIZE], path[MAPPROGRAM_PATH_SIZE], lower[SD_NAME_SIZE];
     Path_Directory(mapinfoPath, mapFolder, sizeof(mapFolder));
     for (uint32_t i = 0; i < data->count; i++) {
@@ -75,18 +100,18 @@ static void NameSequences(const char* mapinfoPath, SD_Data* data) {
         snprintf(lower, sizeof(lower), "%s", folder);
         Text_Lower(lower, lower, sizeof(lower));
         snprintf(path, sizeof(path), "%s/%s.pks", mapFolder, lower);
-        IPAC_FileList list = { 0 };
+        const IPAC_FileList* list = PackageFiles(packages, path);
         int32_t number = 0;
-        if (FS_FileExists(path) && PKS_LoadFiles(path, &list)) {
-            for (uint32_t f = 0; f < list.count; f++) {
-                if (strcmp(list.files[f].type, "AUTH") != 0)
+        if (list != NULL) {
+            for (uint32_t f = 0; f < list->count; f++) {
+                if (strcmp(list->files[f].type, "AUTH") != 0)
                     continue;
                 char base[SD_NAME_SIZE - 4];
-                snprintf(base, sizeof(base), "%s", list.files[f].filename);
+                snprintf(base, sizeof(base), "%s", list->files[f].filename);
                 char* extension = strchr(base, '.');
                 if (extension != NULL)
                     *extension = '\0';
-                for (int c = 0; c < 7 && strncmp(list.files[f].filename, "SEQDATA", 7) == 0; c++)
+                for (int c = 0; c < 7 && strncmp(list->files[f].filename, "SEQDATA", 7) == 0; c++)
                     base[c] = (char)tolower((unsigned char)base[c]);
                 for (uint32_t j = i; j < data->count; j++) {
                     SD_Reference* reference = &data->references[j];
@@ -97,20 +122,11 @@ static void NameSequences(const char* mapinfoPath, SD_Data* data) {
                 number++;
             }
         }
-        IPAC_FreeFiles(&list);
     }
 }
 
-static bool ReadData(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data);
-
-bool MapProgram_Read(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data) {
-    if (!ReadData(mapinfoPath, file, data))
-        return false;
-    NameSequences(mapinfoPath, data);
-    return true;
-}
-
-static bool ReadData(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data) {
+// bytecode: that of the map (MapProgram_LoadBytecode), NULL if it has none
+static bool ReadData(const MAPINFO_File* file, const BC_Program* bytecode, SD_Data* data) {
     memset(data, 0, sizeof(*data));
     const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "SCN3");
     SCN_Program scn;
@@ -118,38 +134,35 @@ static bool ReadData(const char* mapinfoPath, const MAPINFO_File* file, SD_Data*
         return false;
     const bool* characterFunctions = GameDB_CharacterFunctions();
     bool read = false;
-    if (!SCN_IsSH4(&scn)) {
-        BC_Program bytecode;
-        if (BC_AnalyzeProgram(&bytecode, &scn)) {
-            read = SD_ReadProgram(data, NULL, &bytecode, NULL, characterFunctions) &&
-                MapProgram_Emulate(data, NULL, &bytecode, NULL);
-            BC_FreeProgram(&bytecode);
-        }
-        return read;
-    }
+    if (!SCN_IsSH4(&scn))
+        return bytecode != NULL && SD_ReadProgram(data, NULL, bytecode, NULL, characterFunctions) &&
+            MapProgram_Emulate(data, NULL, bytecode, NULL);
     SH4_Program sh4;
     if (!SH4_AnalyzeProgram(&sh4, scn.data, scn.header.codeStart, scn.header.dataStart, scn.header.end, scn.header.entry))
         return false;
     // With the arguments of the bytecode of its SCN file if it is found
-    char name[64], path[MAPPROGRAM_PATH_SIZE];
-    size_t size = 0;
-    uint8_t* scnData = MapProgram_ScnPath(mapinfoPath, name, sizeof(name), path, sizeof(path)) && FS_FileExists(path) ?
-        File_LoadToMemoryDecompressed(path, &size) : NULL;
-    SCN_Program pairScn;
-    BC_Program bytecode;
     SCN_Pair pair;
-    if (scnData != NULL && SCN_Read(scnData, size, &pairScn) && BC_AnalyzeProgram(&bytecode, &pairScn)) {
-        if (SCN_PairPrograms(&pair, &sh4, &bytecode)) {
-            read = SD_ReadProgram(data, &sh4, &bytecode, &pair, characterFunctions) &&
-                MapProgram_Emulate(data, &sh4, &bytecode, &pair);
-            SCN_FreePair(&pair);
-        }
-        BC_FreeProgram(&bytecode);
+    if (bytecode != NULL && SCN_PairPrograms(&pair, &sh4, bytecode)) {
+        read = SD_ReadProgram(data, &sh4, bytecode, &pair, characterFunctions) &&
+            MapProgram_Emulate(data, &sh4, bytecode, &pair);
+        SCN_FreePair(&pair);
     }
     if (!read)
         read = SD_ReadProgram(data, &sh4, NULL, NULL, characterFunctions);
-    free(scnData);
     SH4_FreeProgram(&sh4);
+    return read;
+}
+
+bool MapProgram_Read(const char* mapinfoPath, const MAPINFO_File* file, SD_Data* data) {
+    MapBytecode bytecode;
+    MapPackages packages = { 0 };
+    bool loaded = MapProgram_LoadBytecode(mapinfoPath, file, &bytecode);
+    bool read = ReadData(file, loaded ? &bytecode.program : NULL, data);
+    if (read)
+        NameSequences(&packages, mapinfoPath, data);
+    MapProgram_FreePackages(&packages);
+    if (loaded)
+        MapProgram_FreeBytecode(&bytecode);
     return read;
 }
 
@@ -183,6 +196,55 @@ void MapProgram_FreeBytecode(MapBytecode* bytecode) {
     memset(bytecode, 0, sizeof(*bytecode));
 }
 
+MapSession* MapProgram_OpenSession(const char* mapinfoPath) {
+    MapSession* session = calloc(1, sizeof(MapSession));
+    if (session == NULL)
+        return NULL;
+    snprintf(session->path, sizeof(session->path), "%s", mapinfoPath);
+    Path_ToSlashes(session->path);
+    if (!MAPINFO_Load(mapinfoPath, &session->mapinfo)) {
+        free(session);
+        return NULL;
+    }
+    double start = GetTime();
+    bool loaded = MapProgram_LoadBytecode(mapinfoPath, &session->mapinfo, &session->bytecode);
+    const BC_Program* program = loaded ? &session->bytecode.program : NULL;
+    double analyzed = GetTime();
+    session->hasData = ReadData(&session->mapinfo, program, &session->data);
+    double emulated = GetTime();
+    if (session->hasData)
+        NameSequences(&session->packages, mapinfoPath, &session->data);
+    else
+        SD_FreeData(&session->data);
+    session->hasSetup = loaded && SCNMap_LoadSetup(mapinfoPath, &session->mapinfo, program, &session->setup);
+    Log_Info("[Timing]: program of the map: bytecode %.0f ms, calls and emulation %.0f ms, packages %.0f ms\n",
+        (analyzed - start) * 1000.0, (emulated - analyzed) * 1000.0, (GetTime() - emulated) * 1000.0);
+    return session;
+}
+
+void MapProgram_CloseSession(MapSession* session) {
+    if (session == NULL)
+        return;
+    SCNCutscene_FreeChain(session->chain);
+    free((void*)session->files);
+    free(session->frames);
+    free(session->loadFrames);
+    MapProgram_FreePackages(&session->packages);
+    SD_FreeData(&session->data);
+    if (session->hasSetup)
+        SCNMap_FreeSetup(&session->setup);
+    MapProgram_FreeBytecode(&session->bytecode);
+    MAPINFO_Free(&session->mapinfo);
+    free(session);
+}
+
+bool MapProgram_IsSession(const MapSession* session, const char* mapinfoPath) {
+    char path[MAPPROGRAM_PATH_SIZE];
+    snprintf(path, sizeof(path), "%s", mapinfoPath);
+    Path_ToSlashes(path);
+    return session != NULL && Text_EqualsIgnoreCase(session->path, path);
+}
+
 // The start of the only function of the program that plays the slot, given as a constant. Returns false if none or several
 static bool SlotFunction(const BC_Program* program, int32_t slot, uint32_t* start) {
     int found = -1;
@@ -200,6 +262,13 @@ static bool SlotFunction(const BC_Program* program, int32_t slot, uint32_t* star
         return false;
     *start = program->functions[found];
     return true;
+}
+
+bool MapProgram_IsUnused(const char* mapinfoPath, const SD_Reference* sequence) {
+    char root[MAPPROGRAM_PATH_SIZE];
+    const char* parts[4] = { NULL };
+    return sequence != NULL && SplitPath(mapinfoPath, root, sizeof(root), parts, 4) &&
+        GameDB_FindUnused(parts[1], parts[2], sequence->folder, sequence->name) != NULL;
 }
 
 bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode) {
@@ -253,19 +322,18 @@ static bool SameBase(const char* filename, const char* base) {
 }
 
 // The AUTH file of the base name in a PKS file
-static uint8_t* LoadPacked(const char* pks, const char* base, size_t* size) {
-    IPAC_FileList list = { 0 };
+static uint8_t* LoadPacked(MapPackages* packages, const char* pks, const char* base, size_t* size) {
+    const IPAC_FileList* list = PackageFiles(packages, pks);
     uint8_t* data = NULL;
-    if (FS_FileExists(pks) && PKS_LoadFiles(pks, &list)) {
-        for (uint32_t i = 0; i < list.count && data == NULL; i++) {
-            const IPAC_File* file = &list.files[i];
+    if (list != NULL) {
+        for (uint32_t i = 0; i < list->count && data == NULL; i++) {
+            const IPAC_File* file = &list->files[i];
             if (strcmp(file->type, "AUTH") == 0 && SameBase(file->filename, base) && (data = malloc(file->size)) != NULL) {
                 memcpy(data, file->data, file->size);
                 *size = file->size;
             }
         }
     }
-    IPAC_FreeFiles(&list);
     return data;
 }
 
@@ -284,6 +352,13 @@ static uint8_t* LoadExtracted(const char* folder, const char* base, size_t* size
 }
 
 uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* sequence, size_t* size) {
+    MapPackages packages = { 0 };
+    uint8_t* data = MapProgram_LoadSequenceFrom(&packages, mapinfoPath, sequence, size);
+    MapProgram_FreePackages(&packages);
+    return data;
+}
+
+uint8_t* MapProgram_LoadSequenceFrom(MapPackages* packages, const char* mapinfoPath, const SD_Reference* sequence, size_t* size) {
     char root[MAPPROGRAM_PATH_SIZE], path[MAPPROGRAM_PATH_SIZE], base[64], lower[SD_NAME_SIZE * 2];
     const char* parts[4] = { NULL };
     if (sequence->kind != SD_SEQUENCE || !SplitPath(mapinfoPath, root, sizeof(root), parts, 4))
@@ -306,7 +381,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
         uint8_t* data = LoadExtracted(path, base, size);
         if (data == NULL) {
             snprintf(path, sizeof(path), "%s/%s.pks", root, lower);
-            data = LoadPacked(path, base, size);
+            data = LoadPacked(packages, path, base, size);
         }
         return data;
     }
@@ -319,7 +394,7 @@ uint8_t* MapProgram_LoadSequence(const char* mapinfoPath, const SD_Reference* se
     uint8_t* data = LoadExtracted(path, base, size);
     if (data == NULL) {
         snprintf(path, sizeof(path), "%s/%s.pks", mapFolder, lower);
-        data = LoadPacked(path, base, size);
+        data = LoadPacked(packages, path, base, size);
     }
     return data;
 }

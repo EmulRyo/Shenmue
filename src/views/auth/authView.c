@@ -145,7 +145,7 @@ static bool Start(const AUTH_Sequence* sequence, const char* filepath, int cutsc
     AUTHNext_Cancel();
     AUTHView_Clear(true);
     MAPINFOView_SetCutsceneHour(MapProgram_CutsceneHour(filepath, cutscene, file));
-    if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene())) {
+    if (!CutscenePlayer_Prepare(&g_auth.player, sequence, filepath, cutscene, file, motionBank, MAPINFOView_Scene(), NULL)) {
         Log_Error("[AUTHView_Open]: Memory error\n");
         return false;
     }
@@ -373,7 +373,7 @@ void AUTHView_Toolbar(void) {
 }
 
 // The ambient sound of the map is heard from the camera of the cutscene, at the hour and with the weather of the map
-static void SetListener(void) {
+SCNCutscene_Listener AUTHView_Listener(void) {
     SCNCutscene_Listener listener = { .hour = 10 };
     MapScene* scene = MAPINFOView_Scene();
     if (scene != NULL && scene->options->dateSet) {
@@ -388,7 +388,7 @@ static void SetListener(void) {
             listener.snow = weather.levels[SCNMAP_SNOW];
         }
     }
-    CutsceneMusic_SetListener(g_auth.player.sequence.camera, &listener);
+    return listener;
 }
 
 static void UpdateInput(Rectangle scene) {
@@ -413,7 +413,8 @@ static void UpdateInput(Rectangle scene) {
             }
         }
     }
-    SetListener();
+    SCNCutscene_Listener listener = AUTHView_Listener();
+    CutsceneMusic_SetListener(g_auth.player.sequence.camera, &listener);
     CutsceneSounds_Update(g_auth.player.time, g_auth.playing && !g_auth.seeking, g_auth.jumped);
     g_auth.jumped = false;
 }

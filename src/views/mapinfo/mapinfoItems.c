@@ -72,7 +72,8 @@ bool MAPINFOItems_FindSequences(void) {
         if (found)
             continue;
         size_t size = 0;
-        uint8_t* data = MapProgram_LoadSequence(g_map.scene.filename, reference, &size);
+        uint8_t* data = g_map.scene.session != NULL ? MapProgram_LoadSequenceFrom(&g_map.scene.session->packages,
+            g_map.scene.filename, reference, &size) : MapProgram_LoadSequence(g_map.scene.filename, reference, &size);
         g_map.scene.sequenceFound[g_map.scene.sequenceCount] = data != NULL;
         free(data);
         g_map.scene.sequences[g_map.scene.sequenceCount++] = i;

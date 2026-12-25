@@ -44,6 +44,7 @@
 #define SCNMAP_LIGHT_INTENSITY  4       // Operation of LightControl (0x066)
 #define SCNMAP_NAME_SIZE        32
 #define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
+#define SCNMAP_PACKAGE_WORDS    ((SCNMAP_PACKAGES + 31) / 32) // Of a bit per package
 #define SCNMAP_GAME_OFFSET      0x1000  // Of the state in the memory of the game of the emulation (VM_GAME_BASE)
 
 // Scrolls: a number nn of SCROLLnn.SPR, or one of these
@@ -361,7 +362,7 @@ typedef struct {
     uint32_t    placeVaries;                    // Bit s: set to values that the emulation doesn't know
     float       translations[SCNMAP_SLOTS][3];
     int32_t     angles[SCNMAP_SLOTS];           // Around Y, 0x10000 per turn
-    uint32_t    loaded[(SCNMAP_PACKAGES + 31) / 32]; // Bit p: the package p is loaded
+    uint32_t    loaded[SCNMAP_PACKAGE_WORDS]; // Bit p: the package p is loaded
     uint32_t    unknownLoads;                   // Packages loaded whose name the emulation doesn't know
     // Sky
     int8_t      scroll;                         // Shown: SCNMAP_SCROLL_* or its number
@@ -481,6 +482,8 @@ bool SCNMap_AddPackage(SCNMap_Setup* setup, const char* name, const char (*model
 // program (NULL if none) loads with constant names. Returns false on memory error
 bool SCNMap_LoadSetup(const char* mapinfoPath, const MAPINFO_File* file, const BC_Program* program, SCNMap_Setup* setup);
 void SCNMap_FreeSetup(SCNMap_Setup* setup);
+// Returns false on memory error (copy is then empty)
+bool SCNMap_CopySetup(const SCNMap_Setup* setup, SCNMap_Setup* copy);
 // Index of a package (name compared ignoring the case), -1 if none
 int SCNMap_FindPackage(const SCNMap_Setup* setup, const char* name);
 // The name of a package as the setup names them, from what the program gives: "OP99.afs#002#003" is "op99#002", "MPK00"
@@ -525,9 +528,9 @@ bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_C
 // Adds to a state the packages loaded in another one (start) that it hasn't loaded, in their slots and as start shows
 // them, where its slots are free
 void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state);
-// Takes out of the loaded packages of a state those that the program unloads somewhere by their name: the models of an
-// event (e.g. SOUKMBUI of scene/02/mfsy), not of the map
-void SCNMap_ForgetUnloaded(const SCNMap_Setup* setup, const BC_Program* program, SCNMap_State* state);
+// The packages that the program unloads somewhere by their name (bits, as SCNMap_State.loaded): the models of an event (e.g.
+// SOUKMBUI of scene/02/mfsy), not of the map
+void SCNMap_FindUnloaded(const SCNMap_Setup* setup, const BC_Program* program, uint32_t unloaded[SCNMAP_PACKAGE_WORDS]);
 // The state kept in a snapshot (that at the start of the map if it isn't set: returns false)
 bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state);
 // The alpha of the foam of a surface of water at each point of its grid (SCNMAP_FOAM_POINTS along X, then along Z) at a

@@ -551,7 +551,9 @@ bool MapScene_Load(MapScene* scene, const char* filepath, const MAPINFO_File* fi
     MT5Render_Init(&scene->render);
     char folder[1024];
     snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(filepath));
+    double start = GetTime();
     MapSceneModels_Load(scene, folder);
+    double models = GetTime();
     // After the models: a map without door table can take the doors of another one
     scene->originalDoors = malloc((scene->file.doorCount + 1) * sizeof(MAPINFO_Door));
     scene->originalLights = malloc((file->lightCount + 1) * sizeof(MAPINFO_Light));
@@ -560,21 +562,23 @@ bool MapScene_Load(MapScene* scene, const char* filepath, const MAPINFO_File* fi
         memcpy(scene->originalLights, file->lights, file->lightCount * sizeof(MAPINFO_Light));
     }
     // What the program does with the map, if it has one
-    if (!MapProgram_Read(filepath, &scene->file, &scene->program))
-        SD_FreeData(&scene->program);
+    scene->session = MapProgram_OpenSession(filepath);
+    if (scene->session != NULL)
+        scene->program = scene->session->data;
     if (!MapProgram_ReadSlotCutscenes(filepath, &scene->program, &scene->slotCutscenes)) {
         MapScene_Free(scene);
         return false;
     }
     SCNSky_Find(&scene->file, &scene->program, &scene->sky);
     // The models of the map at the date of the game, if its program can be emulated
-    scene->hasDate = MapDate_Open(filepath, &scene->file);
+    scene->hasDate = MapDate_Open(scene->session);
     MapSceneDate_FindVariants(scene);
     MapSceneDate_Init(scene);
     if (scene->originalDoors == NULL || scene->originalLights == NULL) {
         MapScene_Free(scene);
         return false;
     }
+    Log_Info("[Timing]: map: models %.0f ms, program %.0f ms\n", (models - start) * 1000.0, (GetTime() - models) * 1000.0);
     return true;
 }
 
@@ -604,12 +608,12 @@ void MapScene_Free(MapScene* scene) {
         CHRT_Free(&scene->scripts[i]);
     free(scene->scripts);
     free(scene->cutscenes);
-    SD_FreeData(&scene->program);
     SD_FreeData(&scene->slotCutscenes);
     free(scene->sequences);
     free(scene->sequenceFound);
     free(scene->flags);
     MapDate_Close();
+    MapProgram_CloseSession(scene->session);
     MAPINFO_Free(&scene->file);
     MAPINFO_Free(&scene->doorMap);
     memset(scene, 0, sizeof(*scene));

@@ -20,6 +20,8 @@ struct SCNCutscene_Chain {
     uint8_t*            states;     // CHAIN_*
     SCNCutscene*        cutscenes;
     bool                ok;
+    bool*               partial;    // The run of the slot, or one that it uses, found another one being run
+    bool                found;      // The same, of the run being done
 };
 
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
@@ -28,8 +30,8 @@ SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_
     if (chain == NULL)
         return NULL;
     *chain = (SCNCutscene_Chain) { program, map, frames, files, slotCount, NULL, NULL, 0, calloc(slotCount + 1, 1),
-        calloc(slotCount + 1, sizeof(SCNCutscene)), true };
-    if (chain->states == NULL || chain->cutscenes == NULL) {
+        calloc(slotCount + 1, sizeof(SCNCutscene)), true, calloc(slotCount + 1, sizeof(bool)), false };
+    if (chain->states == NULL || chain->cutscenes == NULL || chain->partial == NULL) {
         SCNCutscene_FreeChain(chain);
         return NULL;
     }
@@ -42,6 +44,19 @@ void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads,
     chain->loadCount = count;
 }
 
+void SCNCutscene_RestartChain(SCNCutscene_Chain* chain) {
+    for (uint32_t s = 0; s < chain->slotCount; s++) {
+        // After a memory error, all of them
+        if (chain->states[s] != CHAIN_DONE || (chain->ok && !chain->partial[s]))
+            continue;
+        SCNCutscene_Free(&chain->cutscenes[s]);
+        chain->states[s] = CHAIN_NONE;
+        chain->partial[s] = false;
+    }
+    chain->ok = true;
+    chain->found = false;
+}
+
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain) {
     if (chain == NULL)
         return;
@@ -51,17 +66,24 @@ void SCNCutscene_FreeChain(SCNCutscene_Chain* chain) {
     }
     free(chain->states);
     free(chain->cutscenes);
+    free(chain->partial);
     free(chain);
 }
 
 // The run of the cutscene of a slot played before, NULL if its frames aren't known, the program doesn't play it or it is
 // being run (a path that plays it on the way to it)
 static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot) {
-    if (slot >= chain->slotCount || chain->frames[slot] == 0 || chain->states[slot] == CHAIN_RUNNING)
+    if (slot >= chain->slotCount || chain->frames[slot] == 0)
         return NULL;
+    if (chain->states[slot] == CHAIN_RUNNING) {
+        chain->found = true;
+        return NULL;
+    }
     SCNCutscene* cutscene = &chain->cutscenes[slot];
     if (chain->states[slot] == CHAIN_NONE) {
         chain->states[slot] = CHAIN_RUNNING;
+        bool before = chain->found;
+        chain->found = false;
         SCNCutscene_Scene scene = { 0 };
         scene.map = chain->map;
         scene.chain = chain;
@@ -70,7 +92,10 @@ static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot)
             memset(cutscene, 0, sizeof(*cutscene));
         }
         chain->states[slot] = CHAIN_DONE;
+        chain->partial[slot] = chain->found;
+        chain->found = before;
     }
+    chain->found |= chain->partial[slot];
     return cutscene->found ? cutscene : NULL;
 }
 
@@ -94,25 +119,15 @@ static void InitCarry(Carry* carry) {
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
-    uint8_t* bytes = (uint8_t*)carry;
-    bool known = true;
-    for (uint32_t offset = 0; offset < sizeof(*carry) && known; offset += CARRY_CHUNK) {
-        uint32_t size = sizeof(*carry) - offset < CARRY_CHUNK ? (uint32_t)(sizeof(*carry) - offset) : CARRY_CHUNK, bits = 0;
-        uint32_t address = VM_GAME_BASE + CARRY_OFFSET + offset;
-        known = (snapshot != NULL ? VM_ReadSnapshotGame(snapshot, address, size, bytes + offset, &bits) :
-            VM_ReadMemory(memory, address, size, bytes + offset, &bits)) && bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
-    }
+    uint32_t address = VM_GAME_BASE + CARRY_OFFSET;
+    bool known = snapshot != NULL ? VM_LoadSnapshotGame(snapshot, address, sizeof(*carry), carry) :
+        VM_LoadGame(memory, address, sizeof(*carry), carry);
     if (!known || carry->marker != CARRY_MARKER)
         InitCarry(carry);
 }
 
 static void StoreCarry(VM_Memory* memory, const Carry* carry) {
-    const uint8_t* bytes = (const uint8_t*)carry;
-    for (uint32_t offset = 0; offset < sizeof(*carry); offset += CARRY_CHUNK) {
-        uint32_t size = sizeof(*carry) - offset < CARRY_CHUNK ? (uint32_t)(sizeof(*carry) - offset) : CARRY_CHUNK;
-        VM_WriteMemory(memory, VM_GAME_BASE + CARRY_OFFSET + offset, size, bytes + offset,
-            size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
-    }
+    VM_StoreGame(memory, VM_GAME_BASE + CARRY_OFFSET, sizeof(*carry), carry);
 }
 
 // Adds an element to a pool of the context. Evaluates to its index, -1 on a memory error

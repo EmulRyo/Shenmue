@@ -13,7 +13,7 @@ void CutsceneCloth_Load(CutscenePlayer* player, uint32_t character, const char* 
         MT5_Load(body, &source)))
         return;
     char name[4];
-    snprintf(name, sizeof(name), "%.3s", TextToUpper(GetFileName(body)));
+    snprintf(name, sizeof(name), "%.3s", Text_ToUpper(GetFileName(body)));
     result->sim = ClothSim_Create(&source, &model->model.mesh, name, cloth, player->sequence.characters[character].idValue);
     result->frame = -1;
     MT5_Free(&source);

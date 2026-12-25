@@ -10,6 +10,7 @@
 #include "core/log.h"
 #include "core/path.h"
 #include "core/stringBuilder.h"
+#include "core/text.h"
 #include "formats/archive/tad.h"
 #include "formats/archive/tadMount.h"
 
@@ -26,7 +27,7 @@ typedef struct {
 } Archive;
 
 static bool IsArchive(const char* path, const char* prefix) {
-    return TextFindIndex(TextToLower(GetFileName(path)), prefix) == 0;
+    return TextFindIndex(Text_ToLower(GetFileName(path)), prefix) == 0;
 }
 
 bool TADMount_HasArchives(const char* folder) {

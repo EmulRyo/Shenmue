@@ -38,7 +38,7 @@ static void AddFamilyMotionBanks(CutscenePlayer* player, const char* folder) {
         return;
     int familyLength = (int)(underscore - name + 1); // With the underscore
     char parent[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(parent, sizeof(parent), "%s", GetPrevDirectoryPath(folder));
+    snprintf(parent, sizeof(parent), "%s", Path_ParentFolder(folder));
     FilePathList folders = FS_ListFilesEx(parent, "DIRS*", false); // Only the folders
     const char** family = calloc(folders.count + 1, sizeof(const char*));
     unsigned int count = 0;
@@ -121,12 +121,12 @@ static void AddMapFamilyMotionBanks(CutscenePlayer* player, const char* package,
 static void AddMapFolderMotionBanks(CutscenePlayer* player, const char* name) {
     if (player->sceneFolder[0] == '\0' || name == NULL || name[0] == '\0')
         return;
-    const char* map = TextFormat("%s/%s", player->sceneFolder, name);
+    const char* map = Text_Format("%s/%s", player->sceneFolder, name);
     if (!FS_DirectoryExists(map))
         return;
     // The motion file that the program loads for the cutscene is already loaded
     char bankFolder[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(bankFolder, sizeof(bankFolder), "%s", player->motionBank[0] != '\0' ? GetFileName(GetDirectoryPath(player->motionBank)) : "");
+    snprintf(bankFolder, sizeof(bankFolder), "%s", player->motionBank[0] != '\0' ? GetFileName(Path_Folder(player->motionBank)) : "");
     FilePathList mapFiles = FS_ListFilesEx(map, ".bin", false);
     for (unsigned int i = 0; i < mapFiles.count; i++) {
         const char* file = GetFileName(mapFiles.paths[i]);
@@ -150,7 +150,7 @@ static void AddMapFolderMotionBanks(CutscenePlayer* player, const char* name) {
 // the m_*.bin files of a map can have the same IDs (scene/01/dnoz/m_01ful.bin and m_01ski.bin, 0x1000 to 0x1006)
 void CutsceneMotions_LoadBanks(CutscenePlayer* player, const char* filepath, const char* package) {
     char folder[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(folder, sizeof(folder), "%s", GetDirectoryPath(filepath));
+    snprintf(folder, sizeof(folder), "%s", Path_Folder(filepath));
     if (player->motionBank[0] != '\0')
         AddMotionBank(player, player->motionBank);
     if (player->cutscene < 0) {

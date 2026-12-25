@@ -642,28 +642,8 @@ bool SCNMap_Answer(const VM_Call* call, VM_Answer* answer) {
     return true;
 }
 
-#define SCNMAP_CHUNK    32      // Bytes read or written at once in the memory of the emulation
-
-// Reads bytes of the memory of the game from a source: the memory of a path or a snapshot
-typedef bool (*ReadFunction)(const void* source, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known);
-
-static bool ReadFromMemory(const void* source, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known) {
-    return VM_ReadMemory(source, address, size, bytes, known);
-}
-
-static bool ReadFromSnapshot(const void* source, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known) {
-    return VM_ReadSnapshotGame(source, address, size, bytes, known);
-}
-
-// The state kept in a source, or else that of the start of the map (returns false)
-static bool ReadState(const SCNMap_Setup* setup, ReadFunction read, const void* source, SCNMap_State* state) {
-    uint8_t* bytes = (uint8_t*)state;
-    bool known = true;
-    for (uint32_t offset = 0; offset < sizeof(*state) && known; offset += SCNMAP_CHUNK) {
-        uint32_t size = sizeof(*state) - offset < SCNMAP_CHUNK ? (uint32_t)(sizeof(*state) - offset) : SCNMAP_CHUNK, bits = 0;
-        known = read(source, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset, &bits) &&
-            bits == (size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
-    }
+// The state kept, or else that of the start of the map (returns false)
+static bool CheckState(const SCNMap_Setup* setup, bool known, SCNMap_State* state) {
     if (known && state->marker == SCNMAP_MARKER)
         return true;
     SCNMap_Init(setup, state);
@@ -671,20 +651,15 @@ static bool ReadState(const SCNMap_Setup* setup, ReadFunction read, const void* 
 }
 
 bool SCNMap_Load(const SCNMap_Setup* setup, VM_Memory* memory, SCNMap_State* state) {
-    return ReadState(setup, ReadFromMemory, memory, state);
+    return CheckState(setup, VM_LoadGame(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET, sizeof(*state), state), state);
 }
 
 bool SCNMap_FromSnapshot(const SCNMap_Setup* setup, const VM_Snapshot* snapshot, SCNMap_State* state) {
-    return ReadState(setup, ReadFromSnapshot, snapshot, state);
+    return CheckState(setup, VM_LoadSnapshotGame(snapshot, VM_GAME_BASE + SCNMAP_GAME_OFFSET, sizeof(*state), state), state);
 }
 
 void SCNMap_Store(VM_Memory* memory, const SCNMap_State* state) {
-    const uint8_t* bytes = (const uint8_t*)state;
-    for (uint32_t offset = 0; offset < sizeof(*state); offset += SCNMAP_CHUNK) {
-        uint32_t size = sizeof(*state) - offset < SCNMAP_CHUNK ? (uint32_t)(sizeof(*state) - offset) : SCNMAP_CHUNK;
-        VM_WriteMemory(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET + offset, size, bytes + offset,
-            size == 32 ? 0xFFFFFFFFu : (1u << size) - 1);
-    }
+    VM_StoreGame(memory, VM_GAME_BASE + SCNMAP_GAME_OFFSET, sizeof(*state), state);
 }
 
 bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_Call* call, VM_Memory* memory, int32_t frame,
@@ -728,7 +703,8 @@ void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
     }
 }
 
-void SCNMap_ForgetUnloaded(const SCNMap_Setup* setup, const BC_Program* program, SCNMap_State* state) {
+void SCNMap_FindUnloaded(const SCNMap_Setup* setup, const BC_Program* program, uint32_t unloaded[SCNMAP_PACKAGE_WORDS]) {
+    memset(unloaded, 0, SCNMAP_PACKAGE_WORDS * sizeof(uint32_t));
     for (uint32_t i = 0; i < program->callCount; i++) {
         const SH4_Call* call = &program->calls[i];
         if (!MapSetup_IsPackageCall(call, 6, 1))
@@ -738,6 +714,6 @@ void SCNMap_ForgetUnloaded(const SCNMap_Setup* setup, const BC_Program* program,
         SCNMap_PackageName(text, name, sizeof(name));
         int32_t package = SCNMap_FindPackage(setup, name);
         if (package >= 0)
-            state->loaded[package / 32] &= ~(1u << (package % 32));
+            unloaded[package / 32] |= 1u << (package % 32);
     }
 }

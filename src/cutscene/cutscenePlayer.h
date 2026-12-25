@@ -39,6 +39,7 @@
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "render/scene3D.h"
+#include "render/uploadQueue.h"
 #include "scenario/scnCutscene.h"
 
 #define CUTSCENEPLAYER_PATH_SIZE 1024
@@ -199,6 +200,8 @@ typedef struct {
 
 typedef struct CutscenePlayer {
     bool            open;       // Loaded by CutscenePlayer_Open
+    bool            loaded;     // CutscenePlayer_Load
+    UploadQueue     uploads;    // Of its models, loaded in a thread
     bool            ran;        // The program of the map ran with the cutscene
     char            path[1024];  // Of the open file
     AUTH_Sequence   sequence;
@@ -220,7 +223,8 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Model* models;
     CutscenePlayer_CharacterModel* characterModels;
     CutscenePlayer_Face*  faces;      // Of each character
-    TALK_File       talks[2];   // talk_n00.bin and talk_kc.bin of the face folder, loaded when a face uses them
+    // talk_n00.bin and talk_kc.bin of the face folder, loaded when a face uses them, else NULL. The faces point into them
+    TALK_File*      talks[2];
     bool            eyelidsSimulated; // The eyelids of the faces at every frame (simulated the first time they are posed)
     CutscenePlayer_Hands* hands;      // Of each character
     CutscenePlayer_Cloth* cloth;      // Of each character
@@ -273,9 +277,9 @@ static inline const char* IDText(uint32_t id) {
     text[4] = '\0';
     for (int i = 0; i < 4; i++) {
         if (text[i] < 0x20 || text[i] > 0x7E)
-            return TextFormat("0x%08X", id);
+            return Text_Format("0x%08X", id);
     }
-    return TextFormat("%s", text);
+    return Text_Format("%s", text);
 }
 
 // The point of three curves (X, Y and Z) at a time
@@ -296,11 +300,15 @@ static inline bool HasMovement(const AUTH_Character* character) {
 // date of map (NULL if none). ran: the program ran. Returns false on memory error, with the player closed
 bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
     const char* package, const SD_Reference* file, const char* motionBank, MapScene* map, bool* ran);
-// The same in two steps: CutscenePlayer_Prepare, which can run on another thread (no drawing nor audio), runs the
-// program of the map (player->ran); CutscenePlayer_Finish, on the thread of the window, loads the motions and the
-// models. Both return false on memory error, with the player closed
+// The same in steps, which return false on memory error, with the player closed. CutscenePlayer_Prepare runs the program of
+// the map (player->ran), with the map as it is at display (at another date than that of map, NULL for that one), and
+// CutscenePlayer_Load loads the motions and the models: both can run on another thread (no drawing nor audio).
+// CutscenePlayer_Upload uploads the models to the graphics card for some seconds, and returns true once all are; and
+// CutscenePlayer_Finish does what is left of the last two: both on the thread of the window
 bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const SD_Reference* file, const char* motionBank, MapScene* map);
+    const SD_Reference* file, const char* motionBank, MapScene* map, const SCNDisplay* display);
+bool CutscenePlayer_Load(CutscenePlayer* player, const char* package);
+bool CutscenePlayer_Upload(CutscenePlayer* player, double seconds);
 bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package);
 void CutscenePlayer_Close(CutscenePlayer* player);
 // The particles of the emitters of the program at the frame of the player, and the state of the map that they were moved
@@ -399,9 +407,10 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 
 // cutsceneProgram.c: runs the program of the map for the cutscene of its table (player->cutscene), loaded from file (NULL
 // for a cutscene of the SCEX chunk), after those that the program plays before it, with the state of the map at the date
-// of map (NULL if none). ran: false if there is no program (no map, or the cutscene isn't of its table). Returns false
-// on memory error
-bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map, bool* ran);
+// of map (NULL if none), or that of display if it isn't NULL. ran: false if there is no program (no map, or the cutscene
+// isn't of its table). Returns false on memory error
+bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map,
+    const SCNDisplay* display, bool* ran);
 // The AUTH file that the program of a map loads in a slot of the table of cutscenes (SD_SEQUENCE of data) when it loads
 // only that one there (e.g. seqdata3.bin of BIKE in the slot 1 of scene/03/TERY), NULL if none or several. The slots of
 // the SCEX chunk play its cutscenes, the others this file

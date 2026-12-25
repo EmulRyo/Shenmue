@@ -29,6 +29,8 @@ bool MAPINFOView_SetDate(const WEATHER_Date* date, bool atDate);
 // Shows the open map at the hour (minutes since midnight) at which the game plays a cutscene, until it is called with -1
 // (no cutscene, or one whose hour isn't known): then the hour of before comes back, unless it was changed meanwhile
 void MAPINFOView_SetCutsceneHour(int minutes);
+// The date at which it would show the map. Returns false if it is the current one
+bool MAPINFOView_CutsceneDate(int minutes, WEATHER_Date* date);
 // Shows or hides a layer of the tree by its name (e.g. "Characters"). Returns false if there is none
 bool MAPINFOView_ShowLayer(const char* name, bool shown);
 // Handles the input (click on the list: select a camera, light, character or door, V: free/map camera, mouse on the scene:

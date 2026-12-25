@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "formats/map/mapinfo.h"
 #include "formats/map/weather.h"
+#include "game/mapProgram.h"
 #include "scenario/scnDisplay.h"
 
 // The date and the hour of the game at which the view of a map shows it: the events of the day come from the weather
@@ -12,9 +13,9 @@
 // (its MAP models and the packages of its variants) from the emulation of its bytecode (scnDisplay.h), run in a thread
 // when the date changes. One map at a time
 
-// Loads the bytecode of the program of a map and the weather of its content folder. The file must outlive the module
+// Takes the program of a map and loads the weather of its content folder. The session must outlive the module
 // (MapDate_Close). Returns false if the map has no bytecode: the date can't be applied
-bool MapDate_Open(const char* mapinfoPath, const MAPINFO_File* file);
+bool MapDate_Open(const MapSession* session);
 // Waits for the emulation running, if any
 void MapDate_Close(void);
 bool MapDate_HasProgram(void);
@@ -34,6 +35,12 @@ void MapDate_Request(const WEATHER_Date* date);
 const SCNDisplay* MapDate_Display(void);
 // The same at the date of the last request, waiting for the emulation if it is being computed
 const SCNDisplay* MapDate_WaitDisplay(void);
+// Computes the display at another date than that of the last request (its hour, events and arrival, MapDate_TimeOf), in the
+// calling thread, which can be any one while the map is open. Returns false if it fails
+SCNDisplay_Time MapDate_TimeOf(const WEATHER_Date* date);
+bool MapDate_Compute(const SCNDisplay_Time* time, SCNDisplay* display);
+// Keeps a display computed by MapDate_Compute: the next request of its date takes it
+void MapDate_Keep(const SCNDisplay* display);
 // The display is the one of the last request
 bool MapDate_Current(void);
 bool MapDate_Busy(void);

@@ -214,6 +214,8 @@ set(SRC_ENGINE
     src/render/mt5Render.h
     src/render/scene3D.c
     src/render/scene3D.h
+    src/render/uploadQueue.c
+    src/render/uploadQueue.h
     src/render/particlesRender.c
     src/render/particlesRender.h
     src/render/sceneBuffer.c

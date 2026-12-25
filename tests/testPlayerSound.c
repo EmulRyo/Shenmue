@@ -27,7 +27,7 @@ static void PrepareCutscene(void* arg) {
     PreparedCutscene* next = arg;
     AUTH_Sequence sequence;
     next->prepared = CutscenePlayer_LoadMapCutscene(next->path, next->cutscene, &sequence) &&
-        CutscenePlayer_Prepare(&next->player, &sequence, next->path, (int)next->cutscene, NULL, NULL, NULL);
+        CutscenePlayer_Prepare(&next->player, &sequence, next->path, (int)next->cutscene, NULL, NULL, NULL, NULL);
     if (!next->prepared)
         return;
     char folder[1024];

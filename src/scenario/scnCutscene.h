@@ -602,6 +602,10 @@ typedef struct {
 // The cutscenes of a program played one after the other (an opaque cache of their runs)
 typedef struct SCNCutscene_Chain SCNCutscene_Chain;
 
+// The calls of a program on the way to the one that plays a slot with a file (opaque): the same for all the runs of a
+// cutscene, whatever the date
+typedef struct SCNCutscene_Way SCNCutscene_Way;
+
 // A motion command of the AUTH file, with its arguments
 typedef struct {
     uint32_t    frame;
@@ -644,6 +648,7 @@ typedef struct {
     const char*         folder;     // With the file of the cutscene: the folder that the program gives with it, usually its
                                     // package (two files of a slot can have the same name, e.g. seqdata0.bin of CHAIAUTH
                                     // and of NZOM in scene/03/mend), NULL if not known
+    const SCNCutscene_Way* way;     // Of the same slot, file and folder (SCNCutscene_FindWay), NULL to find it
 } SCNCutscene_Scene;
 
 // The transform of a node: the values of its MT5 node
@@ -653,6 +658,10 @@ typedef struct {
     float       scale[3];
 } SCNCutscene_Transform;
 
+// Finds the way to the cutscene of a slot, to run it several times (SCNCutscene_Scene.way). file, folder: as for
+// SCNCutscene_Run. It can be read by several threads. NULL on memory error
+SCNCutscene_Way* SCNCutscene_FindWay(const BC_Program* program, uint32_t slot, const char* file, const char* folder);
+void SCNCutscene_FreeWay(SCNCutscene_Way* way);
 // Runs the program for the cutscene of a slot of the table, of frames frames. file: the AUTH file loaded in the slot
 // (e.g. "seqdata2.bin"), NULL if not known or not loaded by the program (a cutscene of the SCEX chunk). scene: NULL if
 // not known. Returns false on memory error (found is false if the program doesn't play the slot)
@@ -680,6 +689,9 @@ SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_
 // of scene/03/MEND, whose slots 0 to 4 have the files of the fight before), and for SCNCutscene.nextFile. Used until the
 // chain is freed
 void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads, const uint32_t* frames, uint32_t count);
+// Before the chain is used for another cutscene: forgets the runs that found another one being run on the way to it, whose
+// result depends on which was asked first; the others are the same whatever the cutscene
+void SCNCutscene_RestartChain(SCNCutscene_Chain* chain);
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain);
 // The program moves nodes of the character
 bool SCNCutscene_MovesCharacter(const SCNCutscene* cutscene, uint32_t character);

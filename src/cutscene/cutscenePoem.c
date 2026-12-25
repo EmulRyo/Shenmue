@@ -105,7 +105,7 @@ void CutscenePoem_LoadLines(CutscenePlayer* player) {
     if (!found)
         return;
     for (int l = 0; l < CUTSCENEPOEM_LINES; l++) {
-        const char* text = SUB_Find(&sub, TextFormat("ENDSQ%03d", l + 1));
+        const char* text = SUB_Find(&sub, Text_Format("ENDSQ%03d", l + 1));
         if (text == NULL || text[0] == '\0')
             continue;
         char* line = malloc(strlen(text) + 1);

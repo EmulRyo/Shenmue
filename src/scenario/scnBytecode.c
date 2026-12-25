@@ -345,6 +345,21 @@ static bool FindCalls(BC_Program* program) {
     return true;
 }
 
+// Finds the function of an address without a search (BC_FunctionAt)
+static bool FindFunctionBlocks(BC_Program* program) {
+    uint32_t count = program->codeEnd / BC_FUNCTION_BLOCK + 1;
+    program->functionBlocks = malloc(count * sizeof(uint32_t));
+    if (program->functionBlocks == NULL)
+        return false;
+    uint32_t functions = 0;
+    for (uint32_t b = 0; b < count; b++) {
+        while (functions < program->functionCount && program->functions[functions] <= b * BC_FUNCTION_BLOCK)
+            functions++;
+        program->functionBlocks[b] = functions;
+    }
+    return true;
+}
+
 bool BC_AnalyzeProgram(BC_Program* program, const SCN_Program* scn) {
     memset(program, 0, sizeof(*program));
     program->scn = scn;
@@ -382,7 +397,7 @@ bool BC_AnalyzeProgram(BC_Program* program, const SCN_Program* scn) {
             ins.target < program->codeEnd)
             program->starts[ins.target] |= START_TARGET;
     }
-    if (!FindFunctions(program) || !FindCalls(program)) {
+    if (!FindFunctions(program) || !FindFunctionBlocks(program) || !FindCalls(program)) {
         BC_FreeProgram(program);
         return false;
     }
@@ -391,6 +406,7 @@ bool BC_AnalyzeProgram(BC_Program* program, const SCN_Program* scn) {
 
 void BC_FreeProgram(BC_Program* program) {
     free(program->functions);
+    free(program->functionBlocks);
     free(program->calls);
     free(program->starts);
     memset(program, 0, sizeof(*program));
@@ -417,15 +433,10 @@ uint32_t BC_ReplaceFunction(BC_Program* program, uint32_t function, uint32_t by)
 int BC_FunctionAt(const BC_Program* program, uint32_t address) {
     if (address < program->scn->header.codeStart || address >= program->codeEnd)
         return -1;
-    uint32_t low = 0, high = program->functionCount;
-    while (low < high) {
-        uint32_t middle = (low + high) / 2;
-        if (program->functions[middle] <= address)
-            low = middle + 1;
-        else
-            high = middle;
-    }
-    return (int)low - 1;
+    uint32_t count = program->functionBlocks[address / BC_FUNCTION_BLOCK];
+    while (count < program->functionCount && program->functions[count] <= address)
+        count++;
+    return (int)count - 1;
 }
 
 uint32_t BC_FunctionEnd(const BC_Program* program, uint32_t function) {

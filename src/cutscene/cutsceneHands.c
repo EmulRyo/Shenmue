@@ -19,10 +19,10 @@ static void LoadMotions(CutscenePlayer* player) {
     if (player->handMotionsLoaded)
         return;
     player->handMotionsLoaded = true;
-    FilePathList files = FS_ListFilesEx(GetDirectoryPath(player->mapinfoPath), ".bin", false);
+    FilePathList files = FS_ListFilesEx(Path_Folder(player->mapinfoPath), ".bin", false);
     for (unsigned int i = 0; i < files.count; i++) {
         const char* name = GetFileName(files.paths[i]);
-        if (!Text_EqualsIgnoreCase(TextSubtext(name, 0, 4), "hmot"))
+        if (!Text_EqualsIgnoreCase(Text_Part(name, 0, 4), "hmot"))
             continue;
         HMOT_File* grown = realloc(player->handMotions, (player->handMotionCount + 1) * sizeof(HMOT_File));
         if (grown == NULL)
@@ -107,11 +107,11 @@ bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* 
     if (!model->body || body == NULL || strlen(GetFileName(body)) < 3 || player->sceneFolder[0] == '\0')
         return false;
     char name[4], path[CUTSCENEPLAYER_PATH_SIZE];
-    snprintf(name, sizeof(name), "%.3s", TextToLower(GetFileName(body)));
+    snprintf(name, sizeof(name), "%.3s", Text_ToLower(GetFileName(body)));
     snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
     if (!FS_FileExists(path) && strlen(hand) >= 3) {
         // e.g. Ryo without shoes (YKC_M), with the hands YKB_TL and YKB_TR
-        snprintf(name, sizeof(name), "%.3s", TextToLower(hand));
+        snprintf(name, sizeof(name), "%.3s", Text_ToLower(hand));
         snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
     }
     if (!FS_FileExists(path) || !HM_Load(path, &result->skin))

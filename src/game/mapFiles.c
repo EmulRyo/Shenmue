@@ -4,6 +4,7 @@
 #include <raylib.h>
 #include "core/file.h"
 #include "core/fileSystem.h"
+#include "core/path.h"
 #include "core/text.h"
 #include "formats/archive/afs.h"
 #include "formats/archive/pkf.h"
@@ -31,7 +32,7 @@ static bool LoadArchivePacks(const char* folder, IPAC_FileList* packed, char (**
         char extracted[1024];
         File_GetOutputFolder(files.paths[i], "", extracted, sizeof(extracted));
         char idx[1024];
-        snprintf(idx, sizeof(idx), "%s/%s.idx", GetDirectoryPath(files.paths[i]), GetFileNameWithoutExt(files.paths[i]));
+        snprintf(idx, sizeof(idx), "%s/%s.idx", Path_Folder(files.paths[i]), Path_FileBase(files.paths[i]));
         if (FS_DirectoryExists(extracted) || FS_FileExists(idx))
             continue;
         uint32_t count = 1, pair = 0;
@@ -53,7 +54,7 @@ static bool LoadArchivePacks(const char* folder, IPAC_FileList* packed, char (**
             if (pkf)
                 pair = e;
             char name[IPAC_FILENAME_SIZE];
-            snprintf(name, sizeof(name), "%s#%03u", GetFileNameWithoutExt(files.paths[i]), pks ? pair : e);
+            snprintf(name, sizeof(name), "%s#%03u", Path_FileBase(files.paths[i]), pks ? pair : e);
             uint32_t first = packed->count;
             if (pkf)
                 PKF_LoadFilesFromMemory(data, size, name, packed);
@@ -88,7 +89,7 @@ static bool LoadPacks(const char* folder, IPAC_FileList* packed, char (**package
         if (ok) {
             *packages = grown;
             for (uint32_t f = first; f < packed->count; f++)
-                snprintf(grown[f], sizeof(grown[f]), "%s", GetFileNameWithoutExt(files.paths[i]));
+                snprintf(grown[f], sizeof(grown[f]), "%s", Path_FileBase(files.paths[i]));
         }
     }
     FS_FreeList(files);
@@ -118,19 +119,19 @@ bool MapFiles_Load(const char* folder, const char* extensions, MapFiles* files) 
         MapFile* added = &files->files[files->count++];
         *added = (MapFile) { path, GetFileName(path), NULL, "" };
         if (separators == 1)
-            snprintf(added->package, sizeof(added->package), "%s", GetFileName(GetDirectoryPath(path)));
+            snprintf(added->package, sizeof(added->package), "%s", GetFileName(Path_Folder(path)));
     }
     uint32_t diskCount = files->count;
     for (uint32_t i = 0; i < files->packed.count; i++) {
         const IPAC_File* packed = &files->packed.files[i];
         char name[IPAC_FILENAME_SIZE];
-        snprintf(name, sizeof(name), "%s", GetFileNameWithoutExt(packed->filename));
+        snprintf(name, sizeof(name), "%s", Path_FileBase(packed->filename));
         // A MAP model of a package is kept beside the file of its name: the game may load either (e.g. the MAP.MT5 and
         // MAP01.MT5 of the folder of scene/01/jhd0 differ from those of its package JHD0, the ones loaded)
         bool onDisk = false;
         bool mapModel = strcmp(packed->type, "MAPM") == 0 || strcmp(packed->type, "MAPD") == 0;
         for (uint32_t d = 0; d < diskCount && !onDisk && !mapModel; d++)
-            onDisk = files->files[d].package[0] == '\0' && Text_EqualsIgnoreCase(GetFileNameWithoutExt(files->files[d].name), name);
+            onDisk = files->files[d].package[0] == '\0' && Text_EqualsIgnoreCase(Path_FileBase(files->files[d].name), name);
         if (onDisk || !IsFileExtension(packed->filename, extensions))
             continue;
         MapFile* added = &files->files[files->count++];

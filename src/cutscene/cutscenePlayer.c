@@ -38,7 +38,7 @@ bool CutscenePlayer_LoadMapSequence(const char* filepath, const SD_Reference* re
 }
 
 bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
-    const SD_Reference* file, const char* motionBank, MapScene* map) {
+    const SD_Reference* file, const char* motionBank, MapScene* map, const SCNDisplay* display) {
     memset(player, 0, sizeof(*player));
     snprintf(player->path, sizeof(player->path), "%s", filepath);
     player->sequence = *sequence;
@@ -56,14 +56,15 @@ bool CutscenePlayer_Prepare(CutscenePlayer* player, const AUTH_Sequence* sequenc
         snprintf(player->mapinfoPath, sizeof(player->mapinfoPath), "%s", player->path);
     player->hasMapinfo = FS_FileExists(player->mapinfoPath);
     Path_FindSceneFolder(player->path, player->sceneFolder, sizeof(player->sceneFolder));
-    if (!CutsceneProgram_Run(player, cutscene, file, map, &player->ran)) {
+    if (!CutsceneProgram_Run(player, cutscene, file, map, display, &player->ran)) {
         CutscenePlayer_Close(player);
         return false;
     }
     return true;
 }
 
-bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package) {
+bool CutscenePlayer_Load(CutscenePlayer* player, const char* package) {
+    double start = GetTime();
     const AUTH_Sequence* sequence = &player->sequence;
     char mapFolder[CUTSCENEPLAYER_PATH_SIZE];
     Path_Directory(player->path, mapFolder, sizeof(mapFolder));
@@ -73,13 +74,30 @@ bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package) {
     }
     CutsceneMotions_LoadBanks(player, player->path, package);
     Log_Info("%s%s: cutscene, %u frames, %u characters, %u commands, %u sounds, %u MOTN files\n", GetFileName(player->path),
-        player->cutscene >= 0 ? TextFormat(" #%d", player->cutscene) : "", sequence->duration, sequence->characterCount,
+        player->cutscene >= 0 ? Text_Format(" #%d", player->cutscene) : "", sequence->duration, sequence->characterCount,
         sequence->commandCount, sequence->soundCount, player->bankCount);
-    if (!CutsceneMotions_Load(player) || !CutsceneModels_LoadCharacters(player) ||
-        (player->ran && !CutsceneModels_LoadPlaced(player))) {
+    UploadQueue_Begin(&player->uploads);
+    bool ok = CutsceneMotions_Load(player) && CutsceneModels_LoadCharacters(player) &&
+        (!player->ran || CutsceneModels_LoadPlaced(player));
+    UploadQueue_End();
+    if (!ok || player->uploads.failed) {
         CutscenePlayer_Close(player);
         return false;
     }
+    player->loaded = true;
+    Log_Info("[Timing]: cutscene: motions and models %.0f ms, %u uploads\n", (GetTime() - start) * 1000.0, player->uploads.count);
+    return true;
+}
+
+bool CutscenePlayer_Upload(CutscenePlayer* player, double seconds) {
+    return UploadQueue_Run(&player->uploads, seconds);
+}
+
+bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package) {
+    if (!player->loaded && !CutscenePlayer_Load(player, package))
+        return false;
+    UploadQueue_Run(&player->uploads, -1.0);
+    UploadQueue_Free(&player->uploads);
     MT5Render_Init(&player->render);
     player->open = true;
     return true;
@@ -87,13 +105,14 @@ bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package) {
 
 bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, const char* filepath, int cutscene,
     const char* package, const SD_Reference* file, const char* motionBank, MapScene* map, bool* ran) {
-    bool ok = CutscenePlayer_Prepare(player, sequence, filepath, cutscene, file, motionBank, map) &&
+    bool ok = CutscenePlayer_Prepare(player, sequence, filepath, cutscene, file, motionBank, map, NULL) &&
         CutscenePlayer_Finish(player, package);
     *ran = ok && player->ran;
     return ok;
 }
 
 void CutscenePlayer_Close(CutscenePlayer* player) {
+    UploadQueue_Free(&player->uploads);
     for (uint32_t i = 0; i < player->modelCount; i++) {
         if (player->models[i].loaded)
             MT5Render_FreeModel(&player->models[i].model);
@@ -121,8 +140,11 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
         CutsceneCloth_Free(player, i);
     free(player->cloth);
     CutsceneHands_FreeMotions(player);
-    TALK_Free(&player->talks[0]);
-    TALK_Free(&player->talks[1]);
+    for (int i = 0; i < 2; i++) {
+        if (player->talks[i] != NULL)
+            TALK_Free(player->talks[i]);
+        free(player->talks[i]);
+    }
     free(player->humanFiles);
     for (uint32_t i = 0; i < player->placedCount; i++) {
         free((char*)player->placed[i].source);

@@ -104,7 +104,8 @@ typedef struct {
     MAPINFO_File        doorMap;        // The same map in another folder, whose doors are taken: the names of their models
                                         // point into it. Empty if none
     char                doorSource[64]; // Scene folder of doorMap (e.g. "scene/01/jd00"), empty if none
-    SD_Data             program;        // What the program of the map does with it (mapProgram.h), empty if none
+    MapSession*         session;        // What is read of the program of the map (mapProgram.h)
+    SD_Data             program;        // What the program of the map does with it: the data of the session, empty if none
     SD_Data             slotCutscenes;  // The cutscenes that the program plays from slots that another map fills, as loads
                                         // (MapProgram_ReadSlotCutscenes), empty if none
     uint32_t            sequenceCount;

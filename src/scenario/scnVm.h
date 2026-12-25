@@ -145,6 +145,8 @@ void VM_FreeSnapshot(VM_Snapshot* snapshot);
 uint32_t VM_SnapshotAddress(const VM_Snapshot* snapshot);
 // size bytes of the memory of the game of the snapshot at an address of it (VM_GAME_BASE...), as VM_ReadMemory
 bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known);
+// The same, all known (VM_LoadGame)
+bool VM_LoadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t size, void* bytes);
 
 // Run with time: from a snapshot, the threads of the program run frame after frame, as the game runs them while a
 // cutscene plays. The thread of the snapshot runs from the start of the function of its call (rewind), or from the call
@@ -190,6 +192,10 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
 bool VM_ReadMemory(const VM_Memory* memory, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known);
 // Writes size bytes (up to 32) to the memory, as the game does at a call. Returns false if the address isn't valid
 bool VM_WriteMemory(VM_Memory* memory, uint32_t address, uint32_t size, const uint8_t* bytes, uint32_t known);
+// size bytes of the memory of the game (VM_GAME_BASE...), all known: returns false if one isn't, or isn't there. As
+// VM_ReadMemory and VM_WriteMemory, for the blocks that the environments keep there
+bool VM_LoadGame(const VM_Memory* memory, uint32_t address, uint32_t size, void* bytes);
+bool VM_StoreGame(VM_Memory* memory, uint32_t address, uint32_t size, const void* bytes);
 // The offset in the data of a known argument that is an address of the data of the program, -1 if it isn't one
 int64_t VM_DataOffset(const BC_Program* program, uint32_t value);
 // Copies the string of the data of the program at the address value, cut to size - 1 characters; empty if value isn't

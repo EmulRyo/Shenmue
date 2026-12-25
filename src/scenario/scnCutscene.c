@@ -175,12 +175,31 @@ static Loaded LoadedBy(const Context* c, const SH4_Call* call) {
     return strings[0] != NULL && CutsceneCalls_IsFile(strings[0], strings[1], c->file, c->folder) ? LOADS_FILE : LOADS_OTHER;
 }
 
+// The calls of a function (index): the first one, and the one after the last one. They are sorted by address
+static uint32_t FunctionCalls(const BC_Program* program, uint32_t function, uint32_t* end) {
+    uint32_t bounds[2] = { program->functions[function], BC_FunctionEnd(program, function) };
+    for (int b = 0; b < 2; b++) {
+        uint32_t low = 0, high = program->callCount;
+        while (low < high) {
+            uint32_t middle = (low + high) / 2;
+            if (program->calls[middle].address < bounds[b])
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        bounds[b] = low;
+    }
+    *end = bounds[1];
+    return bounds[0];
+}
+
 // By the calls of a function (index)
 static Loaded LoadedIn(const Context* c, uint32_t function) {
     const BC_Program* program = c->program;
     Loaded loaded = LOADS_NONE;
-    for (uint32_t i = 0; i < program->callCount && loaded != LOADS_FILE; i++) {
-        Loaded own = BC_FunctionAt(program, program->calls[i].address) == (int)function ? LoadedBy(c, &program->calls[i]) : LOADS_NONE;
+    uint32_t end;
+    for (uint32_t i = FunctionCalls(program, function, &end); i < end && loaded != LOADS_FILE; i++) {
+        Loaded own = LoadedBy(c, &program->calls[i]);
         loaded = own > loaded ? own : loaded;
     }
     return loaded;
@@ -191,10 +210,9 @@ static Loaded LoadedIn(const Context* c, uint32_t function) {
 static Loaded LoadedBefore(const Context* c, uint32_t function, uint32_t address) {
     const BC_Program* program = c->program;
     Loaded loaded = LOADS_NONE;
-    for (uint32_t i = 0; i < program->callCount && program->calls[i].address < address; i++) {
+    uint32_t end;
+    for (uint32_t i = FunctionCalls(program, function, &end); i < end && program->calls[i].address < address; i++) {
         const SH4_Call* call = &program->calls[i];
-        if (BC_FunctionAt(program, call->address) != (int)function)
-            continue;
         int callee = call->kind == SH4_CALL_LOCAL ? BC_FunctionAt(program, call->target) : -1;
         Loaded own = callee >= 0 ? LoadedIn(c, (uint32_t)callee) : LoadedBy(c, call);
         loaded = own != LOADS_NONE ? own : loaded;
@@ -232,6 +250,43 @@ static Loaded LoadedAt(const Context* c, const SH4_Call* call) {
     return LOADS_NONE;
 }
 
+struct SCNCutscene_Way {
+    uint32_t*   parameters;     // SCNGoal_SlotParameters
+    bool*       skipped;        // Context.otherCalls, NULL without file
+    uint32_t*   distances;      // SCNGoal_Distances
+};
+
+void SCNCutscene_FreeWay(SCNCutscene_Way* way) {
+    if (way == NULL)
+        return;
+    free(way->parameters);
+    free(way->skipped);
+    free(way->distances);
+    free(way);
+}
+
+SCNCutscene_Way* SCNCutscene_FindWay(const BC_Program* program, uint32_t slot, const char* file, const char* folder) {
+    SCNCutscene_Way* way = calloc(1, sizeof(SCNCutscene_Way));
+    if (way == NULL)
+        return NULL;
+    way->parameters = SCNGoal_SlotParameters(program);
+    // With the file: the calls that play the slot after a load of another file aren't on the way (the fight of
+    // scene/03/mend plays the slots 2 and 3 with files of M0W0, where the emulation from the entry point got lost before
+    // the calls that play seqdata5.bin and seqdata6.bin of CHAIAUTH)
+    way->skipped = way->parameters != NULL && file != NULL ? calloc(program->callCount + 1, sizeof(bool)) : NULL;
+    Context context = { .program = program, .slot = slot, .file = file, .folder = folder };
+    for (uint32_t c = 0; way->skipped != NULL && c < program->callCount; c++)
+        way->skipped[c] = SCNGoal_PlaysSlot(program, &program->calls[c], way->parameters, slot) &&
+            LoadedAt(&context, &program->calls[c]) == LOADS_OTHER;
+    way->distances = way->parameters != NULL && (file == NULL || way->skipped != NULL) ?
+        SCNGoal_Distances(program, way->parameters, slot, way->skipped) : NULL;
+    if (way->distances == NULL) {
+        SCNCutscene_FreeWay(way);
+        return NULL;
+    }
+    return way;
+}
+
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene) {
     memset(cutscene, 0, sizeof(*cutscene));
@@ -242,23 +297,12 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         .cutscene = cutscene, .ok = true };
     context.map = scene != NULL ? scene->map : NULL;
     context.folder = scene != NULL ? scene->folder : NULL;
-    uint32_t* parameters = SCNGoal_SlotParameters(program);
-    // With the file: the calls that play the slot after a load of another file aren't on the way (the fight of
-    // scene/03/mend plays the slots 2 and 3 with files of M0W0, where the emulation from the entry point got lost before
-    // the calls that play seqdata5.bin and seqdata6.bin of CHAIAUTH)
-    bool* skipped = parameters != NULL && file != NULL ? calloc(program->callCount + 1, sizeof(bool)) : NULL;
-    for (uint32_t c = 0; skipped != NULL && c < program->callCount; c++)
-        skipped[c] = SCNGoal_PlaysSlot(program, &program->calls[c], parameters, slot) &&
-            LoadedAt(&context, &program->calls[c]) == LOADS_OTHER;
-    uint32_t* distances = parameters != NULL && (file == NULL || skipped != NULL) ?
-        SCNGoal_Distances(program, parameters, slot, skipped) : NULL;
-    context.otherCalls = skipped;
-    if (distances == NULL) {
-        free(skipped);
-        free(parameters);
+    SCNCutscene_Way* ownWay = scene == NULL || scene->way == NULL ? SCNCutscene_FindWay(program, slot, file, context.folder) : NULL;
+    const SCNCutscene_Way* way = ownWay != NULL ? ownWay : scene != NULL ? scene->way : NULL;
+    if (way == NULL)
         return false;
-    }
-    VM_Environment environment = { &context, CutsceneCalls_OnCall, NULL, CutsceneCalls_OnCapture, true, distances, SCNCUTSCENE_MAX_WAITS, CutsceneCalls_Initialize, 0, NULL,
+    context.otherCalls = way->skipped;
+    VM_Environment environment = { &context, CutsceneCalls_OnCall, NULL, CutsceneCalls_OnCapture, true, way->distances, SCNCUTSCENE_MAX_WAITS, CutsceneCalls_Initialize, 0, NULL,
         scene != NULL && scene->knownOperands, CutsceneCalls_OnService };
     context.fromEntry = true;
     VM_Snapshot* snapshot = VM_Capture(program, &environment);
@@ -288,7 +332,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     int last = -1;
     for (uint32_t c = 0, tried = 0; c < program->callCount && snapshot == NULL && context.ok; c++) {
         int function = BC_FunctionAt(program, program->calls[c].address);
-        if (function < 0 || function == last || !SCNGoal_PlaysSlot(program, &program->calls[c], parameters, slot))
+        if (function < 0 || function == last || !SCNGoal_PlaysSlot(program, &program->calls[c], way->parameters, slot))
             continue;
         // Not one that plays another file in the slot
         if (file != NULL && LoadedAt(&context, &program->calls[c]) == LOADS_OTHER)
@@ -321,9 +365,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         snapshot = up;
         cutscene->levels++;
     }
-    free(parameters);
-    free(distances);
-    free(skipped);
+    SCNCutscene_FreeWay(ownWay);
     context.otherCalls = NULL;
     if (snapshot == NULL) {
         FreeContext(&context);

@@ -49,6 +49,22 @@ static uint32_t SlotCount(const MAPINFO_File* mapinfo, const SD_Data* data) {
     return count;
 }
 
+// The frames of the AUTH file that the program loads, 0 if it isn't found
+static uint32_t SequenceFrames(MapPackages* packages, const char* mapinfoPath, const SD_Reference* reference) {
+    char name[CUTSCENEPLAYER_PATH_SIZE + 16];
+    snprintf(name, sizeof(name), "%s #%d", mapinfoPath, reference->number);
+    size_t size = 0;
+    AUTH_Sequence sequence;
+    uint8_t* data = MapProgram_LoadSequenceFrom(packages, mapinfoPath, reference, &size);
+    uint32_t frames = 0;
+    if (data != NULL && AUTH_LoadFromMemory(data, size, name, &sequence)) {
+        frames = sequence.duration;
+        AUTH_Free(&sequence);
+    }
+    free(data);
+    return frames;
+}
+
 // The cutscene of a slot of the table: that of the SCEX chunk, or else the only AUTH file that the program loads there
 // (*file: its load, NULL for the SCEX chunk). Returns false if none
 static bool SlotCutscene(const char* mapinfoPath, const MAPINFO_File* mapinfo, const SD_Data* data, uint32_t slot,
@@ -70,22 +86,28 @@ static bool SlotCutscene(const char* mapinfoPath, const MAPINFO_File* mapinfo, c
 
 // The frames of the cutscenes of the slots of the table of the map (SlotCutscene), 0 for the empty ones, and the loads
 // of their files (files: slotCount of them, NULL for those of the SCEX chunk and the empty ones; they point into data)
-static uint32_t* CutsceneFrames(const char* mapinfoPath, const MAPINFO_File* mapinfo, const SD_Data* data,
+static uint32_t* CutsceneFrames(MapPackages* packages, const char* mapinfoPath, const MAPINFO_File* mapinfo, const SD_Data* data,
     uint32_t slotCount, const SD_Reference** files) {
     uint32_t* frames = calloc(slotCount + 1, sizeof(uint32_t));
     for (uint32_t i = 0; frames != NULL && i < slotCount; i++) {
-        AUTH_Sequence sequence;
-        if (SlotCutscene(mapinfoPath, mapinfo, data, i, &sequence, &files[i])) {
-            frames[i] = sequence.duration;
-            AUTH_Free(&sequence);
+        if (i < mapinfo->cutsceneCount && mapinfo->cutscenes[i].size > 0) {
+            AUTH_Sequence sequence;
+            if (SlotCutscene(mapinfoPath, mapinfo, data, i, &sequence, &files[i])) {
+                frames[i] = sequence.duration;
+                AUTH_Free(&sequence);
+            }
+            continue;
         }
+        const SD_Reference* reference = CutsceneProgram_SlotSequence(data, i);
+        frames[i] = reference != NULL ? SequenceFrames(packages, mapinfoPath, reference) : 0;
+        files[i] = frames[i] != 0 ? reference : NULL;
     }
     return frames;
 }
 
 // The frames of the AUTH files of all the loads of the program (data, NULL for none), 0 for the others, given to the
 // chain (SCNCutscene_ChainLoads). NULL on memory error
-static uint32_t* LoadFrames(const char* mapinfoPath, const SD_Data* data, SCNCutscene_Chain* chain) {
+static uint32_t* LoadFrames(MapPackages* packages, const char* mapinfoPath, const SD_Data* data, SCNCutscene_Chain* chain) {
     uint32_t count = data != NULL ? data->count : 0;
     uint32_t* frames = calloc(count + 1, sizeof(uint32_t));
     for (uint32_t i = 0; frames != NULL && i < count; i++) {
@@ -98,16 +120,39 @@ static uint32_t* LoadFrames(const char* mapinfoPath, const SD_Data* data, SCNCut
                 strcmp(data->references[j].folder, reference->folder) == 0)
                 frames[i] = frames[j];
         }
-        AUTH_Sequence sequence;
-        char package[SD_NAME_SIZE];
-        if (frames[i] == 0 && CutscenePlayer_LoadMapSequence(mapinfoPath, reference, &sequence, package)) {
-            frames[i] = sequence.duration;
-            AUTH_Free(&sequence);
-        }
+        if (frames[i] == 0)
+            frames[i] = SequenceFrames(packages, mapinfoPath, reference);
     }
     if (frames != NULL && chain != NULL)
         SCNCutscene_ChainLoads(chain, count > 0 ? data->references : NULL, frames, count);
     return frames;
+}
+
+// The cutscenes of the map in its session, read once: their slots, their frames and the chain of those played before
+// others. Returns false on memory error
+static bool ReadCutscenes(MapSession* session) {
+    if (session->cutscenesRead)
+        return true;
+    const SD_Data* data = session->hasData ? &session->data : NULL;
+    session->slotCount = SlotCount(&session->mapinfo, data);
+    session->files = calloc(session->slotCount + 1, sizeof(SD_Reference*));
+    session->frames = session->files != NULL ? CutsceneFrames(&session->packages, session->path, &session->mapinfo, data,
+        session->slotCount, session->files) : NULL;
+    session->chain = session->frames != NULL ? SCNCutscene_NewChain(&session->bytecode.program, session->hasSetup ?
+        &session->setup : NULL, session->frames, session->files, session->slotCount) : NULL;
+    session->loadFrames = session->chain != NULL ? LoadFrames(&session->packages, session->path, data, session->chain) : NULL;
+    // Not needed any more
+    MapProgram_FreePackages(&session->packages);
+    session->cutscenesRead = session->loadFrames != NULL;
+    if (!session->cutscenesRead) {
+        SCNCutscene_FreeChain(session->chain);
+        free((void*)session->files);
+        free(session->frames);
+        session->chain = NULL;
+        session->files = NULL;
+        session->frames = NULL;
+    }
+    return session->cutscenesRead;
 }
 
 // What a cutscene tells of the game: Ryo where it starts, its characters, which it moves, and their motions. characters
@@ -188,33 +233,35 @@ static int BestHour(const HourRun* runs, int count) {
 static bool HourByDate(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, int* hour) {
     int count = MapSceneDate_HourCount() < MAX_HOURS ? MapSceneDate_HourCount() : MAX_HOURS;
-    HourRun runs[2][MAX_HOURS];
-    Thread threads[2][MAX_HOURS] = { 0 };
-    for (int pass = 0; pass < 2; pass++) {
+    SCNCutscene_Way* way = SCNCutscene_FindWay(program, slot, file, scene->folder);
+    bool ok = way != NULL;
+    *hour = CUTSCENEPROGRAM_ANY_HOUR;
+    for (int pass = 0; pass < 2 && ok && *hour == CUTSCENEPROGRAM_ANY_HOUR; pass++) {
+        HourRun runs[MAX_HOURS];
+        Thread threads[MAX_HOURS] = { 0 };
         for (int h = 0; h < count; h++) {
             int minutes = MapSceneDate_HourMinutes(h);
-            HourRun* r = &runs[pass][h];
+            HourRun* r = &runs[h];
             *r = (HourRun){ program, slot, file, frames, *scene, { 1986, 12, 2, minutes / 60, minutes % 60 }, false, 0 };
             r->scene.chain = NULL;
             r->scene.next = false;
             r->scene.knownOperands = pass == 1;
-            if (pass > 0 || h > 0)
-                threads[pass][h] = Thread_Create(RunAtHour, r);
-            if (threads[pass][h] == NULL)
-                RunAtHour(r);
+            r->scene.way = way;
         }
-    }
-    bool ok = true;
-    for (int pass = 0; pass < 2; pass++) {
+        // The last one in this thread
         for (int h = 0; h < count; h++) {
-            if (threads[pass][h] != NULL)
-                Thread_Join(threads[pass][h]);
-            ok &= runs[pass][h].ok;
+            threads[h] = h + 1 < count ? Thread_Create(RunAtHour, &runs[h]) : NULL;
+            if (threads[h] == NULL)
+                RunAtHour(&runs[h]);
         }
+        for (int h = 0; h < count; h++) {
+            if (threads[h] != NULL)
+                Thread_Join(threads[h]);
+            ok &= runs[h].ok;
+        }
+        *hour = BestHour(runs, count);
     }
-    *hour = BestHour(runs[0], count);
-    if (*hour == CUTSCENEPROGRAM_ANY_HOUR)
-        *hour = BestHour(runs[1], count);
+    SCNCutscene_FreeWay(way);
     return ok;
 }
 
@@ -280,11 +327,13 @@ CutsceneProgram_Next* CutsceneProgram_NextCutscenes(const char* mapinfoPath, int
         SCNMap_Setup setup;
         bool hasSetup = SCNMap_LoadSetup(mapinfoPath, &mapinfo, &bytecode.program, &setup);
         const SD_Reference** files = calloc(slotCount + 1, sizeof(SD_Reference*));
-        uint32_t* frames = files != NULL ? CutsceneFrames(mapinfoPath, &mapinfo, read ? &data : NULL, slotCount, files) : NULL;
+        MapPackages packages = { 0 };
+        uint32_t* frames = files != NULL ? CutsceneFrames(&packages, mapinfoPath, &mapinfo, read ? &data : NULL, slotCount, files) : NULL;
         // One chain for all, which keeps the runs of the cutscenes played before each one
         SCNCutscene_Chain* chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, hasSetup ? &setup : NULL, frames,
             files, slotCount) : NULL;
-        uint32_t* loadFrames = LoadFrames(mapinfoPath, read ? &data : NULL, chain);
+        uint32_t* loadFrames = LoadFrames(&packages, mapinfoPath, read ? &data : NULL, chain);
+        MapProgram_FreePackages(&packages);
         ok = frames != NULL && chain != NULL && loadFrames != NULL;
         for (uint32_t i = 0; ok && i < total; i++) {
             const SD_Reference* file = i >= mapinfo.cutsceneCount ? &data.references[i - mapinfo.cutsceneCount] : NULL;
@@ -404,17 +453,23 @@ static bool FindDoors(CutscenePlayer* player, const MAPINFO_File* mapinfo) {
 
 // Runs the program of the map for a cutscene of its table: the slot cutscene, loaded from file (NULL for a cutscene of
 // the SCEX chunk), after those that the program plays before it (their hands, music and map go on in it)
-bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map, bool* ran) {
+bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map,
+    const SCNDisplay* display, bool* ran) {
     *ran = false;
     if (cutscene < 0 || !player->hasMapinfo)
         return true;
-    MAPINFO_File mapinfo;
-    if (!MAPINFO_Load(player->mapinfoPath, &mapinfo))
+    // The session of the open map; its own one without the map, or if the bytecode is changed for the cutscene
+    MapSession* own = NULL;
+    MapSession* session = map != NULL && MapProgram_IsSession(map->session, player->mapinfoPath) &&
+        !MapProgram_IsUnused(player->mapinfoPath, file) ? map->session : NULL;
+    if (session == NULL)
+        session = own = MapProgram_OpenSession(player->mapinfoPath);
+    if (session == NULL)
         return true;
     *ran = true;
-    MapBytecode bytecode;
     bool ok = true;
-    if (MapProgram_LoadBytecode(player->mapinfoPath, &mapinfo, &bytecode)) {
+    if (session->bytecode.loaded) {
+        const BC_Program* bytecode = &session->bytecode.program;
         // What the cutscene tells of the game: Ryo where it starts, and its characters, which it moves
         const AUTH_Sequence* sequence = &player->sequence;
         uint32_t* characters = malloc((sequence->characterCount + 1) * sizeof(uint32_t));
@@ -424,10 +479,13 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         // What the map loads at its start, for the state of the map (its MAP models, its sky)
         if (player->hasMapSetup)
             SCNMap_FreeSetup(&player->mapSetup);
-        player->hasMapSetup = SCNMap_LoadSetup(player->mapinfoPath, &mapinfo, &bytecode.program, &player->mapSetup);
+        player->hasMapSetup = session->hasSetup && SCNMap_CopySetup(&session->setup, &player->mapSetup);
         if (player->hasMapSetup) {
-            scene.map = &player->mapSetup;
-            const SCNDisplay* display = MapScene_DateDisplay(map, scene.map);
+            scene.map = &session->setup;
+            if (display == NULL || map == NULL || !MapProgram_IsSession(map->session, player->mapinfoPath))
+                display = MapScene_DateDisplay(map, scene.map);
+            else if (!display->mapFollowed)
+                display = NULL;
             scene.mapStart = display != NULL ? &display->map : NULL;
             scene.mapLoaded = display != NULL ? &display->loadedMap : NULL;
             scene.time = display != NULL ? &display->time : NULL;
@@ -435,33 +493,25 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         double start = GetTime();
         // The cutscenes of the slots, also those that the program loads (e.g. scene/03/TERY plays seqdata2.bin to
         // seqdataB.bin of BIKE one after the other)
-        SD_Data data = { 0 };
-        bool read = MapProgram_Read(player->mapinfoPath, &mapinfo, &data);
-        if (read && MapProgram_PlaceUnused(player->mapinfoPath, &data, file, &bytecode))
+        if (own != NULL && session->hasData && MapProgram_PlaceUnused(player->mapinfoPath, &session->data, file, &session->bytecode))
             Log_Info("[AUTHView_Open]: the game never plays %s of %s: played in the place of another one\n", file->name,
                 file->folder);
-        uint32_t slotCount = SlotCount(&mapinfo, read ? &data : NULL);
-        const SD_Reference** files = calloc(slotCount + 1, sizeof(SD_Reference*));
-        uint32_t* frames = files != NULL ? CutsceneFrames(player->mapinfoPath, &mapinfo, read ? &data : NULL, slotCount, files) : NULL;
-        scene.chain = frames != NULL ? SCNCutscene_NewChain(&bytecode.program, scene.map, frames, files, slotCount) : NULL;
-        uint32_t* loadFrames = LoadFrames(player->mapinfoPath, read ? &data : NULL, scene.chain);
+        scene.chain = ReadCutscenes(session) ? session->chain : NULL;
+        if (scene.chain != NULL)
+            SCNCutscene_RestartChain(scene.chain);
+        double cutscenes = GetTime();
         scene.next = true;
         scene.folder = file != NULL ? file->folder : NULL;
-        ok = characters != NULL && motions != NULL && SCNCutscene_Run(&bytecode.program, (uint32_t)cutscene,
+        ok = characters != NULL && motions != NULL && SCNCutscene_Run(bytecode, (uint32_t)cutscene,
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
-        ok = ok && (!player->program.found || SCNCutscene_ReadProps(&bytecode.program, &player->program)) &&
-            FindDoors(player, &mapinfo);
-        SCNCutscene_FreeChain(scene.chain);
-        free(loadFrames);
-        free(frames);
-        free(files);
+        ok = ok && (!player->program.found || SCNCutscene_ReadProps(bytecode, &player->program)) &&
+            FindDoors(player, &session->mapinfo);
+        Log_Info("[Timing]: cutscene: files %.0f ms, program %.0f ms\n", (cutscenes - start) * 1000.0, (GetTime() - cutscenes) * 1000.0);
         // The names are kept: the data of the program is freed
         const SD_Reference* nextFile = ok ? player->program.nextFile : NULL;
         snprintf(player->nextFile, sizeof(player->nextFile), "%s", nextFile != NULL ? nextFile->name : "");
         snprintf(player->nextFolder, sizeof(player->nextFolder), "%s", nextFile != NULL ? nextFile->folder : "");
         player->program.nextFile = NULL;
-        if (read)
-            SD_FreeData(&data);
         free(characters);
         free(motions);
         const SCNCutscene* program = &player->program;
@@ -484,8 +534,7 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
                 ", " : "", player->nextFile, player->nextFile[0] != '\0' ? " of " : "", player->nextFolder);
         else if (ok && !program->found)
             Log_Info("[AUTHView_Open]: the program of the map doesn't play the cutscene %d\n", cutscene);
-        MapProgram_FreeBytecode(&bytecode);
     }
-    MAPINFO_Free(&mapinfo);
+    MapProgram_CloseSession(own);
     return ok;
 }

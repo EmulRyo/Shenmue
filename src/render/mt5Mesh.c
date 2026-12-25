@@ -8,6 +8,7 @@
 #include <rlgl.h>
 #include "formats/model/mt5.h"
 #include "render/mt5Mesh.h"
+#include "render/uploadQueue.h"
 
 #define MT5MESH_ARM_SPREAD 12.0f // Degrees
 
@@ -459,7 +460,7 @@ bool MT5Mesh_BuildPart(const MT5_Model* model, const MT5_Node* external, MT5Mesh
     free(world);
 
     for (uint32_t i = 0; i < result->groupCount; i++)
-        UploadMesh(&result->groups[i].mesh, false);
+        UploadQueue_Mesh(&result->groups[i].mesh);
 
     if (result->triangleCount > 0) {
         result->center = Vector3Scale(Vector3Add(min, max), 0.5f);
@@ -470,9 +471,23 @@ bool MT5Mesh_BuildPart(const MT5_Model* model, const MT5_Node* external, MT5Mesh
     return true;
 }
 
+// Also from a thread without the window if the mesh wasn't uploaded
+static void FreeMesh(Mesh* mesh) {
+    if (mesh->vaoId != 0 || mesh->vboId != NULL) {
+        UnloadMesh(*mesh);
+        return;
+    }
+    UploadQueue_Forget(mesh);
+    MemFree(mesh->vertices);
+    MemFree(mesh->texcoords);
+    MemFree(mesh->normals);
+    MemFree(mesh->colors);
+    MemFree(mesh->indices);
+}
+
 void MT5Mesh_Free(MT5Mesh* meshes) {
     for (uint32_t i = 0; i < meshes->groupCount; i++) {
-        UnloadMesh(meshes->groups[i].mesh);
+        FreeMesh(&meshes->groups[i].mesh);
         free(meshes->groups[i].nodes);
         free(meshes->groups[i].positions);
         free(meshes->groups[i].normals);
@@ -613,6 +628,9 @@ void MT5Mesh_PoseWith(MT5Mesh* meshes, const Matrix* world, const MT5Mesh_PoseOp
             positions[v] = vertex->position;
             normals[v] = vertex->normal;
         }
+        // Uploaded later, in this pose (uploadQueue.h)
+        if (mesh->vboId == NULL)
+            continue;
         UpdateMeshBuffer(*mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_POSITION, mesh->vertices, mesh->vertexCount * 3 * sizeof(float), 0);
         UpdateMeshBuffer(*mesh, RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL, mesh->normals, mesh->vertexCount * 3 * sizeof(float), 0);
     }

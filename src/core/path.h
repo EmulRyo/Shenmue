@@ -14,6 +14,11 @@ const char* Path_LastComponent(const char* path);
 // the folder of a path without the last separator ("." if it has none), and the name of its file without the extension
 void        Path_Directory(const char* path, char* folder, size_t size);
 void        Path_BaseName(const char* path, char* name, size_t size);
+// As GetFileNameWithoutExt, GetDirectoryPath and GetPrevDirectoryPath of raylib, with a buffer of each thread: valid until
+// the function is called again
+const char* Path_FileBase(const char* path);
+const char* Path_Folder(const char* path);
+const char* Path_ParentFolder(const char* path);
 // The same path, ignoring the case and the kind of separators
 bool        Path_Equals(const char* a, const char* b);
 // Folder of the scene that contains the file, with / separators (e.g. .../scene/01 for

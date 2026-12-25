@@ -128,6 +128,8 @@ static inline uint32_t ProgramFrame(void) {
 bool AUTHView_MapState(SCNMap_State* state);
 // Shows the cutscene of the player once prepared (CutscenePlayer_Prepare), with its sounds loaded apart, NULL to load them
 bool AUTHView_Show(const char* package, const char* soundMapinfo, CutsceneSounds_Loaded* sounds, bool carry);
+// The hour and the weather of the map with which the ambient sound of the cutscene is heard
+SCNCutscene_Listener AUTHView_Listener(void);
 // Closes the cutscene, but the sounds when they go on into the next one
 void AUTHView_Clear(bool sounds);
 

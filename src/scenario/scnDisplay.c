@@ -43,6 +43,7 @@ typedef struct {
     ThreadSlots             covered;    // At the end of the paths, after their first yield while the screen is covered
     int64_t                 records;    // Offset of the door records in the data, -1 if none
     uint8_t                 doorStates[SCNDISPLAY_DOORS]; // Per door: bit SCNDisplay_Door, at the end of a path
+    uint32_t                unloaded[SCNMAP_PACKAGE_WORDS]; // SCNMap_FindUnloaded
     bool                    mapEnded;   // The state of the map is the one at the end of the thread of the entry point
     bool                    mapSeen;    // The first path of the thread of the entry point showed the screen, or stopped
 } Context;
@@ -266,7 +267,7 @@ static void NoteMap(Context* c, VM_Memory* memory) {
 // (scene/03/mend loads all its models then). Then loadedMap has the packages loaded by its first path until it stops
 // covering the screen, or before its first cutscene. The models that were already there stay as they were: the path
 // changes them for an event (scene/03/mfsy shows its slot 16 for RYUSATSU), nor does it have the packages loaded for an
-// event (SCNMap_ForgetUnloaded). The threads are run one after the other, the
+// event (SCNMap_FindUnloaded). The threads are run one after the other, the
 // first one before
 static void CoveredMap(Context* c, const VM_Call* call, bool yielded, const uint8_t* path, VM_Memory* memory) {
     if (c->mapSeen || !yielded)
@@ -279,7 +280,8 @@ static void CoveredMap(Context* c, const VM_Call* call, bool yielded, const uint
     }
     SCNMap_State state;
     SCNMap_Load(c->map, memory, &state);
-    SCNMap_ForgetUnloaded(c->map, c->program, &state);
+    for (int w = 0; w < SCNMAP_PACKAGE_WORDS; w++)
+        state.loaded[w] &= ~c->unloaded[w];
     c->display->loadedMap = c->display->map;
     SCNMap_AddPackages(&state, &c->display->loadedMap);
 }
@@ -492,6 +494,8 @@ bool SCNDisplay_Run(const BC_Program* program, const SCNDisplay_Time* time, cons
     }
     Context context = { program, time, map, display };
     context.records = -1;
+    if (map != NULL)
+        SCNMap_FindUnloaded(map, program, context.unloaded);
     bool ok = NewThreadSlots(&context.first) && NewThreadSlots(&context.covered);
     const SCN_Program* scn = program->scn;
     MAPINFO_DoorTable doors;

@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <raylib.h>
+#include <external/sinfl.h>
 #include "core/bytes.h"
 #include "core/file.h"
 #include "core/fileSystem.h"
@@ -74,6 +75,25 @@ bool File_IsGzip(const uint8_t* buffer, size_t size) {
     return size >= 18 && buffer[0] == 0x1F && buffer[1] == 0x8B && buffer[2] == 0x08;
 }
 
+#define MAX_DECOMPRESSED_SIZE   (64 * 1024 * 1024)
+
+// Decompresses DEFLATE data, as DecompressData of raylib, which wipes its buffer of the maximum size for each file (tens of
+// milliseconds): here only the memory written is touched. The decompression doesn't check the size of its output well
+// enough to give it a buffer of the size of the file
+static uint8_t* Inflate(const uint8_t* data, size_t size, size_t* outSize) {
+    uint8_t* buffer = malloc(MAX_DECOMPRESSED_SIZE);
+    if (buffer == NULL)
+        return NULL;
+    int decompressed = sinflate(buffer, MAX_DECOMPRESSED_SIZE, data, (int)size);
+    uint8_t* result = decompressed > 0 ? malloc((size_t)decompressed) : NULL;
+    if (result != NULL) {
+        memcpy(result, buffer, (size_t)decompressed);
+        *outSize = (size_t)decompressed;
+    }
+    free(buffer);
+    return result;
+}
+
 uint8_t* File_GzipDecompress(const uint8_t* buffer, size_t size, size_t* outSize) {
     if (!File_IsGzip(buffer, size))
         return NULL;
@@ -104,16 +124,16 @@ uint8_t* File_GzipDecompress(const uint8_t* buffer, size_t size, size_t* outSize
     const uint8_t* trailer = buffer + size - 8;
     uint32_t expectedSize = Bytes_ReadU32(trailer + 4);
 
-    int decompressedSize = 0;
-    uint8_t* data = DecompressData(buffer + pos, (int)(size - 8 - pos), &decompressedSize);
-    if (data == NULL || decompressedSize <= 0 || (uint32_t)decompressedSize != expectedSize) {
-        Log_Error("[File_GzipDecompress] Error: Decompressed %d bytes, expected %u\n",decompressedSize, expectedSize);
-        MemFree(data);
+    size_t decompressedSize = 0;
+    uint8_t* data = Inflate(buffer + pos, size - 8 - pos, &decompressedSize);
+    if (data == NULL || decompressedSize != expectedSize) {
+        Log_Error("[File_GzipDecompress] Error: Decompressed %u bytes, expected %u\n", (unsigned)decompressedSize, expectedSize);
+        free(data);
         return NULL;
     }
 
     if (outSize != NULL)
-        *outSize = (size_t)decompressedSize;
+        *outSize = decompressedSize;
     return data;
 }
 
