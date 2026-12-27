@@ -25,3 +25,70 @@ MFSY	seqdata1.bin	RACE	body	AKIR	658	ok	Not seen in the picture
 TERY	seqdataB.bin	BIKE	body	HIKA	151	ok	Not seen in the picture
 TERY	seqdataB.bin	BIKE	body	SUJI	151	ok	Not seen in the picture
 JOMO	13		body	PIG_	891	ok	Not seen in the picture
+MFBT	seqdata1.bin	TERY	*	PIPE	121	ok	Not seen in the picture
+MFBT	seqdata1.bin	TERY	*	PIPE	201	ok	Not seen in the picture
+MFBT	seqdata0.bin	TERY	*	PIPE	11	ok	Not noticeable in the picture: small, dark or fast
+ARAR	0		*	MNWA	1171	ok	Not seen in the picture
+ARAR	2		*	TKET	504	ok	It goes with the hand, out of the picture
+GMCT	1		*	TIK4	842	ok	Behind the hand
+NBIK	0		*	HRSK	275	ok	Behind the shoulder of Ryo
+JOMO	34		*	MEMO	274	ok	Not seen in the picture
+JU00	seqdata1.bin	CATA1	*	*	141	ok	Not seen in the picture
+MFSY	SEQDATA0.BIN	MGOR	*	GORO	22	ok	Not noticeable in the picture: small, dark or fast
+D000	seqdata0.bin	YBHN	*	AKIR	31	ok	Not noticeable in the picture: small, dark or fast
+OP00	4		*	AKIR	340	ok	Not noticeable in the picture: small, dark or fast
+OP00	23		*	AKIR	501	ok	The last frame before the cut, not noticeable
+OP00	37		*	SORY	51	ok	At the cut of the camera
+JOMO	seqdata1.bin	KKYB	*	HAWK	424	ok	Not noticeable in the picture: small, dark or fast
+JOMO	seqdata1.bin	KKYB	*	HAWK	187	doubt	Its wing jumps when its motion starts again: compare with the game
+MSBS	0		*	IWAO	631	ok	The jump is in the keys of the motion of the file
+GMCT	0		*	JIMY	1122	ok	Not noticeable in the picture: small, dark or fast
+TERY	seqdataC	TER2	*	PEDR	1022	ok	The jump is in the keys of the motion of the file
+DXMS	1		*	GAK1	214	ok	The jump is in the keys of the motion of the file
+MEND	seqdata4.bin	CHAIAUTH	*	AKIR	1196	ok	Not noticeable in the picture: small, dark or fast
+JD00	seqdata0.bin	KSBT	*	AKIR	147	ok	Not seen in the picture
+MFSY	SEQDATA0.BIN	GOROKEKN	*	GORO	108	ok	The jump is in the keys of the motion of the file
+JHD0	seqdata1.bin	JHW0	*	FUKU	331	ok	The jump is in the keys of the motion of the file
+D000	seqdata1.bin	D0W0	*	YAMA	2160	ok	The jump is in the keys of the motion of the file
+D000	seqdata1.bin	D0W0	*	YAMA	2162	ok	The jump is in the keys of the motion of the file
+GMCT	1		*	CHAI	1924	ok	The jump is in the keys of the motion of the file
+M3FB	seqdata2.bin	M3FB	*	HARY	643	ok	The jump is in the keys of the motion of the file
+M3FB	seqdata2.bin	M3FB	*	HARY	645	ok	The jump is in the keys of the motion of the file
+MFSY	seqdata0.bin	M0W4	*	AKIR	2035	ok	The jump is in the keys of the motion of the file
+MFSY	seqdata0.bin	M0W4	*	AKIR	2037	ok	The jump is in the keys of the motion of the file
+JD00	seqdata7.bin	INYO	*	PNXM	679	doubt	The mirror is seen one frame after the cut, as the program says: compare with the game
+ARAR	2		sync	*	540	doubt	The ticket appears in the hand of Ryo one frame before the cut, as the program says: compare with the game
+MFSY	seqdata5.bin	M0W1	sync	BTLD	*	ok	The bottle is not seen to change before the cuts
+MFSY	seqdata5.bin	M0W1	sound	program	622	ok	Stops an effect (volume 0): nothing to hear
+MFSY	seqdata6.bin	M0W1	sync	BTLD	*	ok	The bottle is not seen to change before the cuts
+MFSY	seqdata6.bin	M0W1	sound	program	622	ok	Stops an effect (volume 0): nothing to hear
+MFSY	seqdata3.bin	FSJH	sync	CAN1	*	ok	The can is not seen to change before the cuts
+MFSY	seqdata4.bin	FSJH	sync	CAN1	*	ok	The can is not seen to change before the cuts
+D000	seqdata1.bin	BUSS	sound	program	125	ok	Stops an effect (volume 0): nothing to hear
+D000	seqdata4.bin	BUSS	sound	program	125	ok	Stops an effect (volume 0): nothing to hear
+D000	seqdata2.bin	BUSS	sound	program	165	ok	Stops an effect (volume 0): nothing to hear
+D000	seqdata5.bin	BUSS	sound	program	165	ok	Stops an effect (volume 0): nothing to hear
+MSBS	1		sound	program	125	ok	Stops an effect (volume 0): nothing to hear
+MEND	seqdataB.bin	BUSAUTH	sound	program	200	ok	Stops an effect (volume 0): nothing to hear
+JOMO	44		sound	program	30	ok	Stops an effect (volume 0): nothing to hear
+M3FB	seqdata1.bin	M3FB	sound	program	1396	ok	Stops an effect (volume 0): nothing to hear
+JHD0	seqdata4.bin	TGMA	effect	*	*	ok	The program loads no bank with these effects before the cutscene
+MFBT	seqdata0.bin	TERY	music	music	0	ok	Only bgm041.snd has this music, and the program of the map does not load it
+MFBT	seqdata1.bin	TERY	music	music	0	ok	Only bgm041.snd has this music, and the program of the map does not load it
+MFBT	seqdata2.bin	TERY	music	music	0	ok	Only bgm041.snd has this music, and the program of the map does not load it
+YD8S	SEQDATA2.BIN	SCENE/01/YD8S	voice	AKIR	746	ok	The voice is in none of the archives of the game
+MFSY	seqdata1.bin	M8W0	voice	KISY	85	ok	The voice is in none of the archives of the game
+MFSY	seqdata1.bin	M8W0	voice	AKIR	232	ok	The voice is in none of the archives of the game
+MFSY	seqdata1.bin	M8W0	voice	KISY	315	ok	The voice is in none of the archives of the game
+MFSY	seqdata1.bin	M8W0	voice	KISY	457	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	20	ok	The voice is in none of the archives of the game
+GMCT	0		voice	AKIR	367	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	405	ok	The voice is in none of the archives of the game
+GMCT	0		voice	AKIR	461	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	537	ok	The voice is in none of the archives of the game
+GMCT	0		voice	AKIR	669	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	724	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	781	ok	The voice is in none of the archives of the game
+GMCT	0		voice	JIMY	960	ok	The voice is in none of the archives of the game
+GMCT	0		voice	AKIR	1210	ok	The voice is in none of the archives of the game
+MEND	seqdata3.bin	CHAIAUTH	voice	KISY	275	ok	The voice is in none of the archives of the game

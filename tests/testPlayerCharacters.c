@@ -173,6 +173,59 @@ static void CheckMirroredPart(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// When Ryo leaves the ship in scene/03/mend, the program plays at 30 the motion 657 on his right arm, which takes its place
+// in 5 frames, from the frame 31 to 35, instead of at once
+static void CheckPartBlend(const TestContext* context) {
+    const char* what = "mend seqdata1.bin of TRAPAUTH";
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "03/mend", "seqdata1.bin", "TRAPAUTH", NULL, &player))
+        return;
+    int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ryo);
+    CHECK(model != NULL && model->body, "%s: Ryo", what);
+    if (model != NULL && model->body) {
+        Vector3 hands[8], first = Vector3Zero();
+        float most = 0.0f, total = 0.0f;
+        for (int i = 0; i < 8; i++) {
+            player.time = (29.0f + i) / AUTH_FRAME_RATE;
+            CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+            // From the torso, as he walks
+            Matrix torso = MatrixInvert(model->pose[model->bodyNodes.torso]);
+            hands[i] = Vector3Transform(NodePosition(model->pose, model->bodyNodes.arms[1][3]), torso);
+            float moved = i > 0 ? Vector3Distance(hands[i], hands[i - 1]) : 0.0f;
+            most = fmaxf(most, moved);
+            Test_Info("%s: the right hand moves %.3f at %d", what, moved, 29 + i);
+        }
+        first = hands[1];
+        total = Vector3Distance(hands[6], first);
+        CHECK(total > 0.1f && most < total * 0.4f, "%s: the right hand moves %.3f, up to %.3f in a frame", what, total, most);
+    }
+    // The weights: up at each frame from the call, then down from where it is, and the motion called meanwhile after it
+    SCNCutscene_PartMotion calls[] = {
+        { .frame = 10, .character = 1, .motion = 5 }, { .frame = 13, .character = 1 },
+        { .frame = 20, .character = 1, .motion = 6 }, { .frame = 40, .character = 1, .motion = 7 },
+        { .frame = 0, .character = 2, .motion = 8, .before = 30, .carried = true },
+    };
+    SCNCutscene program = { .partMotions = calls, .partMotionCount = 4 };
+    const struct { float time; uint32_t motion; float current, weight; } expected[] = {
+        { 9.0f, 0, 0.0f, 0.0f }, { 10.0f, 5, 0.0f, 0.2f }, { 12.0f, 5, 2.0f, 0.6f }, { 13.0f, 5, 3.0f, 0.6f }, { 15.0f, 5, 5.0f, 0.2f },
+        { 16.0f, 0, 0.0f, 0.0f }, { 20.0f, 6, 0.0f, 0.2f }, { 24.0f, 6, 4.0f, 1.0f }, { 39.0f, 6, 19.0f, 1.0f },
+        { 40.0f, 6, 20.0f, 1.0f }, { 44.0f, 6, 24.0f, 0.2f }, { 45.0f, 7, 0.0f, 0.2f }, { 49.0f, 7, 4.0f, 1.0f },
+    };
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        float current = 0.0f, weight = 0.0f;
+        const SCNCutscene_PartMotion* part = SCNCutscene_PartMotionAt(&program, 1, expected[i].time, &current, &weight);
+        CHECK((part != NULL ? part->motion : 0) == expected[i].motion && fabsf(current - expected[i].current) < 1e-3f &&
+            fabsf(weight - expected[i].weight) < 1e-3f, "Part motion at %.0f: %u, frame %.1f, weight %.2f", expected[i].time,
+            part != NULL ? part->motion : 0, current, weight);
+    }
+    program = (SCNCutscene) { .partMotions = &calls[4], .partMotionCount = 1 };
+    float current = 0.0f, weight = 0.0f;
+    CHECK(SCNCutscene_PartMotionAt(&program, 2, 0.0f, &current, &weight) != NULL && current == 30.0f && weight == 1.0f,
+        "Part motion from before the cutscene: frame %.1f, weight %.2f", current, weight);
+    CutscenePlayer_Close(&player);
+}
+
 // At the end of the cutscene 5 of scene/03/dxms, Ryo turns to his right with the turn to the left AKI_AKI_WALK090_L
 // mirrored (last argument of the command at the frame 1072), and goes on walking from where it leaves him at 1090
 static void CheckMirroredTurn(const TestContext* context) {
@@ -804,6 +857,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckProgramCuts(context);
     CheckMirroredTurn(context);
     CheckMirroredPart(context);
+    CheckPartBlend(context);
     CheckWalkingDog(context);
     CheckImages(context);
     CheckCreated(context);

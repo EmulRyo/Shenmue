@@ -294,9 +294,9 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
 // The motion that the program plays on a part of the body of a character at the current time (PartMotion, e.g. the hand
 // of Ryo on the strap of his bag in scene/03/dxms, from the shoulder of the +Z side), looped. Returns false if none
 static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* reach) {
-    float current;
+    float current, weight;
     const SCNCutscene_PartMotion* part = SCNCutscene_PartMotionAt(&player->program, player->sequence.characters[index].idValue,
-        CutscenePlayer_ProgramTime(player), &current);
+        CutscenePlayer_ProgramTime(player), &current, &weight);
     if (part == NULL)
         return false;
     const MOTN_Motion* motion = CutsceneMotions_FindOfPart(player, part);
@@ -306,6 +306,7 @@ static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Re
     reach->partMotion = motion;
     reach->partFrame = frames > 0.0f ? fmodf(fmodf(current, frames) + frames, frames) : 0.0f;
     reach->partBone = part->bone;
+    reach->partWeight = weight;
     return true;
 }
 

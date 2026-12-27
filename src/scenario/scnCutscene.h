@@ -785,11 +785,16 @@ bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, f
 // each source of the ambient sound at a frame, heard from listener
 void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCutscene_Listener* listener,
     int volumes[SCNCUTSCENE_SOURCES], int pans[SCNCUTSCENE_SOURCES]);
-// The motion that the program plays on a part of the body of a character at a time in frames (PartMotion), from the last
-// call up to it, NULL if none or stopped. current: its frame at that time (one per frame from the call, not kept within
-// the motion)
+// Frames in which the motion of a part of the body takes the place of that of the body, or leaves it (MOTM + 0x62, set at
+// 0x0C10D7F6 of 1ST_READ.BIN)
+#define SCNCUTSCENE_PART_BLEND 5
+
+// The motion that the program plays on a part of the body of a character at a time in frames (PartMotion), NULL if none.
+// A stopped one goes on while it leaves its place to the motion of the body, and another one called meanwhile starts when
+// it ends. current: its frame at that time (one per frame from its start, not kept within the motion). weight: how much of
+// it is in the pose, up to 1
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
-    float* current);
+    float* current, float* weight);
 // The last call that changes the model of the character up to a frame (included), NULL if none
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed

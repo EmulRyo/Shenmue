@@ -316,17 +316,51 @@ void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCut
     }
 }
 
+// The motion of a part of the body of a character as the game keeps it in its motion module
+typedef struct {
+    const SCNCutscene_PartMotion*   playing;
+    const SCNCutscene_PartMotion*   next;       // Starts when the one that plays has left its place
+    float                           start;      // Of the one that plays
+    float                           end;        // When it has left its place, if leaving
+    bool                            leaving;
+} PartState;
+
+static void StartPart(PartState* state, const SCNCutscene_PartMotion* part, float start) {
+    *state = (PartState) { .playing = part, .start = start };
+}
+
+static void EndPart(PartState* state, float time) {
+    if (state->playing != NULL && state->leaving && time >= state->end)
+        StartPart(state, state->next, state->end);
+}
+
+// The weight goes up by 1/5 at each frame, from 1/5 at the one of the call, and when the motion is stopped or changed, down
+// from where it is (code at 0x0C11016C and 0x0C10DA66 of 1ST_READ.BIN)
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
-    float* current) {
-    const SCNCutscene_PartMotion* last = NULL;
+    float* current, float* weight) {
+    PartState state = { 0 };
     CALLS_UNTIL(call, SCNCutscene_PartMotion, partMotions, partMotionCount, time) {
-        if (call->character == character)
-            last = call;
+        if (call->character != character)
+            continue;
+        EndPart(&state, (float)call->frame);
+        if (state.playing == NULL) {
+            StartPart(&state, call->motion != 0 ? call : NULL, (float)call->frame - (float)call->before);
+            continue;
+        }
+        if (call->motion != 0)
+            state.next = call;
+        if (!state.leaving) {
+            state.leaving = true;
+            state.end = (float)call->frame + fminf((float)call->frame - state.start, SCNCUTSCENE_PART_BLEND);
+        }
+        EndPart(&state, (float)call->frame);
     }
-    if (last == NULL || last->motion == 0)
+    EndPart(&state, time);
+    if (state.playing == NULL)
         return NULL;
-    *current = last->first + (float)last->before + (time - (float)last->frame);
-    return last;
+    *current = state.playing->first + (time - state.start);
+    *weight = fminf((state.leaving ? state.end - time : time - state.start + 1.0f) / SCNCUTSCENE_PART_BLEND, 1.0f);
+    return state.playing;
 }
 
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {

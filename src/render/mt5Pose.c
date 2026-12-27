@@ -473,6 +473,28 @@ static void SolveLimb(const MT5Mesh* mesh, Matrix* world, int32_t upper, int32_t
     world[mid] = Place(midPosition, midRotation);
 }
 
+// Mix of two matrices: the position and the scale of the axes go straight, the rotation by the shortest way
+static Matrix Blend(Matrix a, Matrix b, float t) {
+    Vector3 axesA[3] = { { a.m0, a.m1, a.m2 }, { a.m4, a.m5, a.m6 }, { a.m8, a.m9, a.m10 } };
+    Vector3 axesB[3] = { { b.m0, b.m1, b.m2 }, { b.m4, b.m5, b.m6 }, { b.m8, b.m9, b.m10 } };
+    float scale[3];
+    for (int i = 0; i < 3; i++) {
+        float lengthA = Vector3Length(axesA[i]), lengthB = Vector3Length(axesB[i]);
+        scale[i] = Lerp(lengthA, lengthB, t);
+        if (lengthA > 0.0f)
+            axesA[i] = Vector3Scale(axesA[i], 1.0f / lengthA);
+        if (lengthB > 0.0f)
+            axesB[i] = Vector3Scale(axesB[i], 1.0f / lengthB);
+    }
+    // A mirrored node (negative scale) keeps its third axis reversed
+    if (Vector3DotProduct(Vector3CrossProduct(axesA[0], axesA[1]), axesA[2]) < 0.0f)
+        scale[2] = -scale[2];
+    Matrix rotationA = Basis(axesA[0], axesA[1]), rotationB = Basis(axesB[0], axesB[1]);
+    Quaternion q = QuaternionSlerp(QuaternionFromMatrix(rotationA), QuaternionFromMatrix(rotationB), t);
+    Matrix result = Mul(QuaternionToMatrix(q), MatrixScale(scale[0], scale[1], scale[2]));
+    return Place(Vector3Lerp(Origin(a), Origin(b), t), result);
+}
+
 // The motion that poses a part of the body, with its bones and its frame
 typedef struct {
     const MOTN_Motion*  motion;
@@ -494,6 +516,56 @@ static Matrix TorsoPlace(const Source* torsoFrom, const Source* headFrom, Vector
     if (found)
         rotation = Mul(Aim(rotation, head, (Vector3) { 0.0f, 0.0f, 1.0f }, Vector3Subtract(headTarget, hips)), rotation);
     return Place(hips, rotation);
+}
+
+// The head under the torso, looking where the motion says: the face looks to the X axis of the head, turned to the look
+// position from where the head is (code at 0x0C103388 of 1ST_READ.BIN), without any limit: when the rigid torso can't
+// bring the head to its position (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends
+static Matrix HeadPlace(const Source* from, const MT5Mesh_Node* node, Matrix parentWorld) {
+    Matrix world = Mul(parentWorld, LocalWith(node, BoneRotation(from->motion, from->bones->head, from->frame, node)));
+    bool found;
+    Vector3 lookTarget = Vector3Add(BoneValue(from->motion, from->bones->lookTarget, true, from->frame, &found), from->offset);
+    Vector3 head = Origin(world);
+    return found ? Place(head, Mul(LookAt(world, Vector3Subtract(lookTarget, head)), RotationOf(world))) : world;
+}
+
+static Matrix ShoulderRotation(const Source* from, int side, const MT5Mesh_Node* node) {
+    return BoneRotation(from->motion, from->bones->arms[from->swapped ? 1 - side : side][0], from->frame, node);
+}
+
+// The arm of a side in a motion, before it is bent
+typedef struct {
+    Matrix  upper;      // World matrix of the upper arm
+    Matrix  forearm;    // Local matrices
+    Matrix  hand;
+    bool    found;      // Whether the motion has a target for the hand
+    Vector3 target;
+} ArmPose;
+
+// toBody: moves the targets to the space of the motion of the body
+static ArmPose ArmPlace(const Source* from, const MT5Mesh* mesh, const int32_t* arm, int side, Matrix parentWorld, Matrix toBody) {
+    int source = from->swapped ? 1 - side : side;
+    const uint8_t* bones = from->bones->arms[source];
+    const MT5Mesh_Node* upper = &mesh->nodes[arm[1]], * forearm = &mesh->nodes[arm[2]], * hand = &mesh->nodes[arm[3]];
+    ArmPose pose;
+    pose.upper = Mul(parentWorld, LocalWith(upper, BoneRotation(from->motion, bones[1], from->frame, upper)));
+    pose.forearm = LocalWith(forearm, JointRotation(from->motion, from->bones->elbows[source], from->frame, forearm));
+    // The rotation of the hand is relative to the forearm
+    pose.hand = LocalWith(hand, BoneRotation(from->motion, bones[3], from->frame, hand));
+    pose.target = Vector3Transform(BoneValue(from->motion, bones[2], true, from->frame, &pose.found), toBody);
+    return pose;
+}
+
+// The arm between those of the motion of the body and of the second motion: the rotations by the shortest way, the
+// targets straight. Without a target in one of them only, its hand is where the arm leaves it
+static ArmPose MixArms(ArmPose a, ArmPose b, float weight) {
+    if (a.found != b.found) {
+        ArmPose* without = a.found ? &b : &a;
+        without->target = Origin(Mul(Mul(without->upper, without->forearm), without->hand));
+        without->found = true;
+    }
+    return (ArmPose) { Blend(a.upper, b.upper, weight), Blend(a.forearm, b.forearm, weight), Blend(a.hand, b.hand, weight),
+        a.found, Vector3Lerp(a.target, b.target, weight) };
 }
 
 // The pose at a frame, from the values of the channels at that frame
@@ -551,6 +623,9 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
     const Source body0 = { motion, bones, frame, swappedArms, { 0.0f, 0.0f, 0.0f } };
     Source part = body0;
     uint32_t partBone = 0;
+    // Whether the part is between both motions, which happens while the second one starts or ends
+    bool mixed = reach != NULL && reach->partMotion != NULL && reach->partWeight < 1.0f;
+    float weight = mixed ? reach->partWeight : 1.0f;
     const BoneSet* partSet = reach != NULL && reach->partMotion != NULL ? FindBoneSet(reach->partMotion) : NULL;
     if ((partSet == &g_human || partSet == &g_other) && (bones == &g_human || bones == &g_other)) {
         float partFrame = Clamp(reach->partFrame, 0.0f, (float)reach->partMotion->frames);
@@ -585,6 +660,8 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
 
         if (index == body->torso) {
             world[i] = TorsoPlace(torsoFrom, headFrom, headFrom->offset, hips, root, torsoHead);
+            if (mixed && headFrom == &part)
+                world[i] = Blend(TorsoPlace(&body0, &body0, body0.offset, hips, root, torsoHead), world[i], weight);
         }
         else if (index == body->pelvis) {
             // The rotation of the pelvis of the motions is a quarter turn around Y in the pose of the file
@@ -593,16 +670,9 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             world[i] = Place(Origin(world[i]), rotation);
         }
         else if (index == body->head) {
-            // The face looks to the X axis of the head, turned to the look position from where the head is (code at
-            // 0x0C103388 of 1ST_READ.BIN), without any limit: when the rigid torso can't bring the head to its position
-            // (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends
-            world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(headFrom->motion, headFrom->bones->head, headFrom->frame, node)));
-            bool found;
-            Vector3 lookTarget = Vector3Add(BoneValue(headFrom->motion, headFrom->bones->lookTarget, true, headFrom->frame,
-                &found), headFrom->offset);
-            Vector3 head = Origin(world[i]);
-            if (found)
-                world[i] = Place(head, Mul(LookAt(world[i], Vector3Subtract(lookTarget, head)), RotationOf(world[i])));
+            world[i] = HeadPlace(headFrom, node, parentWorld);
+            if (mixed && headFrom == &part)
+                world[i] = Blend(HeadPlace(&body0, node, parentWorld), world[i], weight);
         }
         else if (index == neck) {
             // The rotation of the motion, then the one of the joint of the neck (code at 0x0C1097D2: a bone aimed at a
@@ -623,10 +693,6 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             const int32_t* leg = body->legs[side];
             const int32_t* arm = body->arms[side];
             const Source* shoulder = shoulderFrom[side], * from = armFrom[side];
-            const uint8_t* shoulderBones = shoulder->bones->arms[shoulder->swapped ? 1 - side : side];
-            const uint8_t* armBones = from->bones->arms[from->swapped ? 1 - side : side];
-            const MOTN_Motion* armMotion = from->motion;
-            float armFrame = from->frame;
             if (bones->hips[side] != 0 && index == body->hips[side])
                 world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(motion, bones->hips[side], frame, node)));
             if (index == leg[0]) {
@@ -652,16 +718,20 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
                 world[leg[2]] = Place(Vector3Transform(mesh->nodes[leg[2]].position, world[leg[1]]), rotation);
                 done[leg[1]] = done[leg[2]] = true;
             }
-            else if (index == arm[0])
-                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(shoulder->motion, shoulderBones[0], shoulder->frame, node)));
+            else if (index == arm[0]) {
+                world[i] = Mul(parentWorld, LocalWith(node, ShoulderRotation(shoulder, side, node)));
+                if (mixed && shoulder == &part)
+                    world[i] = Blend(Mul(parentWorld, LocalWith(node, ShoulderRotation(&body0, side, node))), world[i], weight);
+            }
             else if (index == arm[1]) {
-                world[i] = Mul(parentWorld, LocalWith(node, BoneRotation(armMotion, armBones[1], armFrame, node)));
-                bool found;
-                Vector3 target = BoneValue(armMotion, armBones[2], true, armFrame, &found);
-                if (from == &part && torsoFrom != &part && body->torso >= 0)
-                    target = Vector3Transform(target, Mul(world[body->torso], MatrixInvert(partTorso)));
-                else
-                    target = Vector3Add(target, from->offset);
+                bool follows = from == &part && torsoFrom != &part && body->torso >= 0;
+                ArmPose pose = ArmPlace(from, mesh, arm, side, parentWorld, follows ?
+                    Mul(world[body->torso], MatrixInvert(partTorso)) : MatrixTranslate(from->offset.x, from->offset.y, from->offset.z));
+                if (mixed && from == &part)
+                    pose = MixArms(ArmPlace(&body0, mesh, arm, side, parentWorld, MatrixIdentity()), pose, weight);
+                world[i] = pose.upper;
+                bool found = pose.found;
+                Vector3 target = pose.target;
                 if (reach != NULL && reach->on[side]) {
                     // The point of the program instead of the target of the motion (code at 0x0C101340 of
                     // 1ST_READ.BIN); out of reach, the arm points to it, as the game, which first brings it to
@@ -669,14 +739,11 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
                     target = reach->targets[side];
                     found = true;
                 }
-                const MT5Mesh_Node* forearm = &mesh->nodes[arm[2]];
                 if (found)
                     SolveLimb(mesh, world, arm[1], arm[2], arm[3], target, g_elbowAxis);
                 else
-                    world[arm[2]] = Mul(world[i], LocalWith(forearm, JointRotation(armMotion, from->bones->elbows[from->swapped ? 1 - side : side], armFrame, forearm)));
-                // The rotation of the hand is relative to the forearm
-                const MT5Mesh_Node* hand = &mesh->nodes[arm[3]];
-                world[arm[3]] = Mul(world[arm[2]], LocalWith(hand, BoneRotation(armMotion, armBones[3], armFrame, hand)));
+                    world[arm[2]] = Mul(world[i], pose.forearm);
+                world[arm[3]] = Mul(world[arm[2]], pose.hand);
                 done[arm[2]] = done[arm[3]] = true;
             }
         }
@@ -684,28 +751,6 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
     free(done);
     free(bind);
     return true;
-}
-
-// Mix of two world matrices: the position and the scale of the axes go straight, the rotation by the shortest way
-static Matrix Blend(Matrix a, Matrix b, float t) {
-    Vector3 axesA[3] = { { a.m0, a.m1, a.m2 }, { a.m4, a.m5, a.m6 }, { a.m8, a.m9, a.m10 } };
-    Vector3 axesB[3] = { { b.m0, b.m1, b.m2 }, { b.m4, b.m5, b.m6 }, { b.m8, b.m9, b.m10 } };
-    float scale[3];
-    for (int i = 0; i < 3; i++) {
-        float lengthA = Vector3Length(axesA[i]), lengthB = Vector3Length(axesB[i]);
-        scale[i] = Lerp(lengthA, lengthB, t);
-        if (lengthA > 0.0f)
-            axesA[i] = Vector3Scale(axesA[i], 1.0f / lengthA);
-        if (lengthB > 0.0f)
-            axesB[i] = Vector3Scale(axesB[i], 1.0f / lengthB);
-    }
-    // A mirrored node (negative scale) keeps its third axis reversed
-    if (Vector3DotProduct(Vector3CrossProduct(axesA[0], axesA[1]), axesA[2]) < 0.0f)
-        scale[2] = -scale[2];
-    Matrix rotationA = Basis(axesA[0], axesA[1]), rotationB = Basis(axesB[0], axesB[1]);
-    Quaternion q = QuaternionSlerp(QuaternionFromMatrix(rotationA), QuaternionFromMatrix(rotationB), t);
-    Matrix result = Mul(QuaternionToMatrix(q), MatrixScale(scale[0], scale[1], scale[2]));
-    return Place(Vector3Lerp(Origin(a), Origin(b), t), result);
 }
 
 // The pose of the nodes of the model at a frame from the values of the channels of a sampled motion: the first nodes of
