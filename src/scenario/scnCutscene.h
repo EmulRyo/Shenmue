@@ -577,6 +577,10 @@ typedef struct {
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            propCount;  // SCNCutscene_ReadProps
     uint32_t*           props;      // Character IDs
+    uint32_t            hiddenDoor; // Record of the door of the door table that a thread of the program hides while the
+                                    // cutscene plays, plus 1, 0 if none (e.g. the door of the travel agency of
+                                    // scene/02/d000 in seqdata3.bin of CTERMO1, whose leaves are the characters DOR1 and
+                                    // DOR2)
     uint32_t            levels;     // Functions run before the function of the call that plays the slot
     uint32_t            start;      // Function from which the emulation got to the call
     int                 hour;       // The clock of the game at the call (minutes since midnight): the hour that the path

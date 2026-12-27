@@ -382,6 +382,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     VM_TimedEnvironment timed = { &context, CutsceneCalls_OnTimedCall, CutsceneCalls_OnService };
     CutsceneCalls_FindLoaders(&context);
     CutsceneCalls_AddSnapshotCharacters(&context, snapshot);
+    CutsceneCalls_FindHiddenDoor(&context, snapshot);
     // The state of the map when the program plays the cutscene, as its path to the call leaves it
     if (context.map != NULL) {
         cutscene->mapFollowed = true;

@@ -224,6 +224,8 @@ bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memo
 void CutsceneCalls_AddHand(Context* c, const SCNCutscene_Hand* hand);
 uint32_t CutsceneCalls_SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand calls[2]);
 void CutsceneCalls_AddSnapshotCharacters(Context* c, const VM_Snapshot* snapshot);
+// The door that a thread of the path hides near Ryo (SCNCutscene.hiddenDoor)
+void CutsceneCalls_FindHiddenDoor(Context* c, const VM_Snapshot* snapshot);
 void CutsceneCalls_FindLoaders(Context* c);
 // The callbacks of the emulation (VM_Environment)
 bool CutsceneCalls_OnCapture(void* context, const VM_Call* call, const uint8_t* path);

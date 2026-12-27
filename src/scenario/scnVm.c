@@ -1620,6 +1620,14 @@ uint32_t VM_SnapshotAddress(const VM_Snapshot* snapshot) {
     return snapshot->address;
 }
 
+uint32_t VM_SnapshotThreadCount(const VM_Snapshot* snapshot) {
+    return snapshot->state->livingCount;
+}
+
+uint32_t VM_SnapshotThread(const VM_Snapshot* snapshot, uint32_t index) {
+    return snapshot->state->living[index].function;
+}
+
 bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known) {
     *known = 0;
     if (address < VM_GAME_BASE || size > VM_GAME_SIZE || address - VM_GAME_BASE > VM_GAME_SIZE - size)

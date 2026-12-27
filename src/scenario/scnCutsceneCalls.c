@@ -10,6 +10,9 @@
 #define DOOR_SERVICE_PLACEMENT  3
 // With (5, &position), the index of the character (0 for dor0) of the door nearest to the position
 #define DOOR_SERVICE_NEAREST    5
+// With (4, angle), the same of the door near Ryo
+#define DOOR_SERVICE_NEAR_RYO   4
+#define OPERATOR_EQUAL          0x88    // Byte of the operator == of the bytecode
 #define DOOR_CHARACTERS         10
 
 #define START_INSTRUCTION       1       // BC_Program.starts
@@ -837,14 +840,11 @@ void CutsceneCalls_AddImage(Context* c, const SCNCutscene_Image* image) {
     ADD_CALL(c, images, imageCount, 8, *image);
 }
 
-// The record of the door nearest to a position of the memory, plus 1, 0 if none. The game (0x0C15F91A) searches it only
-// among the doors near Ryo, which have a character
-static uint32_t NearestDoor(const SCN_Program* scn, VM_Memory* memory, uint32_t address) {
-    float position[3];
-    uint32_t known;
+// The record of the door nearest to a position, plus 1, 0 if none. The game (0x0C15F91A) searches it only among the doors
+// near Ryo, which have a character
+static uint32_t NearestDoor(const SCN_Program* scn, const float position[3]) {
     MAPINFO_DoorTable table;
-    if (!VM_ReadMemory(memory, address, sizeof(position), (uint8_t*)position, &known) || (known & 0xFFF) != 0xFFF ||
-        !MAPINFO_FindDoorTable(scn->data, scn->header.size, &table))
+    if (!MAPINFO_FindDoorTable(scn->data, scn->header.size, &table))
         return 0;
     uint32_t found = 0;
     float nearest = FLT_MAX;
@@ -862,12 +862,64 @@ static uint32_t NearestDoor(const SCN_Program* scn, VM_Memory* memory, uint32_t 
     return found;
 }
 
+// The record of the door that a function hides when it is the one near Ryo, plus 1, 0 if none: it searches the door
+// (DOOR_SERVICE_NEAR_RYO), compares its record with a constant and hides its character with CharacterDisplay. The emulation
+// doesn't know the record nor the character, which are in the variables of the code of the doors
+static uint32_t DoorHiddenBy(const BC_Program* program, uint32_t function) {
+    int index = BC_FunctionAt(program, function);
+    bool searched = false;
+    uint32_t record = 0;
+    for (uint32_t i = 0; i < program->callCount && index >= 0; i++) {
+        const SH4_Call* call = &program->calls[i];
+        if (BC_FunctionAt(program, call->address) != index)
+            continue;
+        if (call->kind == SH4_CALL_SERVICE30 && call->id == DOOR_SERVICE) {
+            searched = call->argumentCount >= 1 && call->arguments[0].kind == SH4_VALUE_CONSTANT &&
+                call->arguments[0].value == DOOR_SERVICE_NEAR_RYO;
+            record = 0;
+            // The constant compared: the last one before the next call
+            uint32_t end = i + 1 < program->callCount ? program->calls[i + 1].address : program->codeEnd;
+            BC_Instruction ins, previous = { .kind = BC_INVALID };
+            for (uint32_t pc = call->address; searched && pc < end &&
+                BC_Decode(program->scn->data, program->codeEnd, pc, &ins) && ins.size > 0; pc += ins.size) {
+                if (ins.kind == BC_OPERATOR && ins.byte == OPERATOR_EQUAL && previous.kind == BC_PUSH &&
+                    previous.area == BC_AREA_CONSTANT && previous.operand >= 0)
+                    record = (uint32_t)previous.operand + 1;
+                previous = ins;
+            }
+        } else if (searched && record > 0 && call->kind == SH4_CALL_GAME && call->id == SCNGAME_CHARACTER_DISPLAY &&
+            call->argumentCount >= 2 && call->arguments[0].kind != SH4_VALUE_CONSTANT &&
+            call->arguments[1].kind == SH4_VALUE_CONSTANT && call->arguments[1].value == 2)
+            return record;
+    }
+    return 0;
+}
+
+void CutsceneCalls_FindHiddenDoor(Context* c, const VM_Snapshot* snapshot) {
+    if (c->scene == NULL || !c->scene->ryo)
+        return;
+    for (uint32_t i = 0; i < VM_SnapshotThreadCount(snapshot); i++) {
+        uint32_t record = DoorHiddenBy(c->program, VM_SnapshotThread(snapshot, i));
+        if (record > 0 && NearestDoor(c->program->scn, c->scene->ryoPosition) == record)
+            c->cutscene->hiddenDoor = record;
+    }
+}
+
+// NearestDoor of a position of the memory
+static uint32_t NearestDoorAt(const SCN_Program* scn, VM_Memory* memory, uint32_t address) {
+    float position[3];
+    uint32_t known;
+    if (!VM_ReadMemory(memory, address, sizeof(position), (uint8_t*)position, &known) || (known & 0xFFF) != 0xFFF)
+        return 0;
+    return NearestDoor(scn, position);
+}
+
 void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory) {
     const Context* c = context;
     if (call->id != DOOR_SERVICE)
         return;
     if (call->count >= 2 && VM_Known(call, 0) && call->values[0] == DOOR_SERVICE_NEAREST)
-        CutsceneCarry_SetNearDoor(memory, VM_Known(call, 1) ? NearestDoor(c->program->scn, memory, call->values[1]) : 0);
+        CutsceneCarry_SetNearDoor(memory, VM_Known(call, 1) ? NearestDoorAt(c->program->scn, memory, call->values[1]) : 0);
     else
         CutsceneCarry_SetDoor(memory, call->count >= 3 && (call->known & 7) == 7 && call->values[0] == DOOR_SERVICE_PLACEMENT &&
             call->values[2] == MAPINFO_DOOR_DOOR ? call->values[1] + 1 : 0);

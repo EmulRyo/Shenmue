@@ -143,6 +143,10 @@ VM_Snapshot* VM_CaptureFrom(const BC_Program* program, uint32_t function, const 
 void VM_FreeSnapshot(VM_Snapshot* snapshot);
 // Address of the call of the snapshot
 uint32_t VM_SnapshotAddress(const VM_Snapshot* snapshot);
+// The threads that the functions of the path that haven't returned yet have started, not killed by it: how many, and the
+// function of one (its offset in the program)
+uint32_t VM_SnapshotThreadCount(const VM_Snapshot* snapshot);
+uint32_t VM_SnapshotThread(const VM_Snapshot* snapshot, uint32_t index);
 // size bytes of the memory of the game of the snapshot at an address of it (VM_GAME_BASE...), as VM_ReadMemory
 bool VM_ReadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t size, uint8_t* bytes, uint32_t* known);
 // The same, all known (VM_LoadGame)

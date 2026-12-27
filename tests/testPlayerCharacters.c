@@ -426,6 +426,40 @@ static void CheckDoors(const TestContext* context) {
     }
 }
 
+// The door of the travel agency of scene/02/d000 (the record 25) in seqdata3.bin of CTERMO1: a thread of the program hides
+// it while it is the door near Ryo, and the cutscene moves its two leaves, DOR1 and DOR2. In the other cutscenes of the
+// same event Ryo is far from it
+static void CheckHiddenDoor(const TestContext* context) {
+    static const struct {
+        const char* name;
+        uint32_t    hidden;     // Record plus 1
+    } cutscenes[] = { { "seqdata1.bin", 0 }, { "seqdata2.bin", 0 }, { "seqdata3.bin", 26 } };
+    for (uint32_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]); n++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenSequence(context, "02/d000", cutscenes[n].name, "CTERMO1", NULL, &player))
+            continue;
+        CHECK_EQ(player.program.hiddenDoor, cutscenes[n].hidden, "02/d000 CTERMO1: door hidden by the program");
+        MAPINFO_File mapinfo;
+        if (cutscenes[n].hidden > 0 && MAPINFO_Load(player.path, &mapinfo)) {
+            int32_t leaves[2] = { TestPlayer_FindCharacter(&player, "DOR1"), TestPlayer_FindCharacter(&player, "DOR2") };
+            CHECK(leaves[0] >= 0 && leaves[1] >= 0, "02/d000 %s: models of DOR1 and DOR2", cutscenes[n].name);
+            for (uint32_t i = 0; i < mapinfo.doorCount && leaves[0] >= 0 && leaves[1] >= 0; i++) {
+                const MAPINFO_Door* door = &mapinfo.doors[i];
+                if (door->record + 1 != (int32_t)cutscenes[n].hidden)
+                    continue;
+                player.time = 0.0f;
+                Matrix left = CutscenePose_CharacterTransform(&player, (uint32_t)leaves[0]);
+                Matrix right = CutscenePose_CharacterTransform(&player, (uint32_t)leaves[1]);
+                float distance = hypotf((left.m12 + right.m12) * 0.5f - door->position[0],
+                    (left.m14 + right.m14) * 0.5f - door->position[2]);
+                CHECK(distance < 0.05f, "02/d000 %s: the leaves at %g m from the door %s", cutscenes[n].name, distance, door->model);
+            }
+            MAPINFO_Free(&mapinfo);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The two quilts of the bed of Ryo in scene/01/jomo, both hidden by their script (Flags without DISP): FUT2, of the made
 // bed, is in the lists of the rooms of the program, and FUT1 is a prop of the scene where he wakes up, not drawn in the
 // cutscenes that don't show it, e.g. 16 (Ryo lies dressed on the bed, and the program puts FUT2 under the ground)
@@ -606,6 +640,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckProps(context);
     CheckDoors(context);
     CheckOpenDoor(context);
+    CheckHiddenDoor(context);
     CheckAnimalMotions(context, "scene/01/free/m_kct.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/dnoz/m_01ski.bin", NULL, "model/chara/kc1_m.mt5", 20);
     CheckAnimalMotions(context, "scene/01/free/m_free.bin", "stream/humans.afs/DOGA.pks", "", 18);

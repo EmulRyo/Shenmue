@@ -78,11 +78,14 @@ static bool IsDoor(uint32_t idValue, const MAPINFO_Door* door, uint32_t frame) {
 }
 
 // The door that a character of the cutscene is at the current frame (e.g. dor0 in the cutscene 35 of scene/01/jomo), or
-// one whose nodes the program moves (that of the cutscene 36 of scene/02/jomo)
+// one whose nodes the program moves (that of the cutscene 36 of scene/02/jomo), or that the program hides (that of
+// seqdata3.bin of CTERMO1 in scene/02/d000, replaced by its two leaves)
 static bool MapDoorHidden(const MAPINFO_Door* door) {
     uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
     if (door->record < 0)
         return false;
+    if (g_auth.player.program.hiddenDoor == (uint32_t)door->record + 1)
+        return true;
     for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
         if (g_auth.player.characterModels[i].model >= 0 && IsDoor(g_auth.player.sequence.characters[i].idValue, door, frame))
             return true;

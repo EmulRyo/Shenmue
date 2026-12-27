@@ -709,6 +709,8 @@ The doors that move are characters: when the map starts, the code of the doors c
 
 With the arguments (5, &position), the same function returns the index of the character (0 for `dor0`) of the door nearest to a position, among those near the player that have one. The cutscene 36 of `scene/02/jomo` searches so the door at (4, 0, −2.2), a `DR15_026`, and moves its leaf (the node 7 of the model) with `0x0C9` (NodeTransform): 0.75 m to the side at the frame 0, so that Ryo comes in through the open door, and back to its place from the frame 1140 to 1195. The arguments (12) stop the opening of the doors by the code while a cutscene plays, and (1) resumes it.
 
+With the arguments (4, angle), it returns the index of the character of the door near the player (-1 if none); the angle is a float, 1.69 in `scene/02/d000`. Only that map uses it outside the code of the doors to hide one: a thread started before the event of the package `CTERMO1` hides with `0x01F` (CharacterDisplay), every frame, the door near the player if it is the one of the record 25, a `DR13_010` at (−71.768, 0.072, 79.458). In the cutscene of `seqdata3.bin` its place is taken by its two leaves, the characters `DOR1` (`DR07_001`) and `DOR2` (`DR08_001`) of the package `CTERST`, 0.9 m to each side of it, which the sequence turns.
+
 #### Door record (52 bytes)
 
 | Offset | Size | Type      | Name      | Description |
