@@ -3,6 +3,7 @@
 add_executable(ShenmueTests
     main.c
     test.h
+    auditCutscenes.c
     corpus.c
     corpus.h
     testMapinfo.c

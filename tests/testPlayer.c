@@ -211,7 +211,8 @@ static void CheckD000(const TestContext* context, const char* name, const char* 
     for (uint32_t frame = 0; frame < player.sequence.duration; frame += 10) {
         player.time = frame / AUTH_FRAME_RATE;
         for (uint32_t i = 0; i < player.placedCount; i++) {
-            const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player.program, player.placed[i].idValue, frame);
+            const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player.program, player.placed[i].idValue,
+                CutscenePlayer_ProgramFrame(&player));
             int parent = -1;
             for (uint32_t c = 0; attach != NULL && attach->parent != 0 && c < player.sequence.characterCount; c++) {
                 if (player.sequence.characters[c].idValue == attach->parent && player.characterModels[c].model >= 0)

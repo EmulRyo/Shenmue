@@ -156,7 +156,7 @@ const char* CutsceneSubtitles_At(const CutscenePlayer* player, float time, bool*
         return text;
     // Else the voice that reads the poem of the ending, in the streamed music
     *ryo = false;
-    return CutscenePoem_Line(player, (uint32_t)(time * AUTH_FRAME_RATE));
+    return CutscenePoem_Line(player, SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE)));
 }
 
 static void LoadFonts(CutscenePlayer* player) {

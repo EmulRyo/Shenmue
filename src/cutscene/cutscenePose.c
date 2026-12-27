@@ -58,7 +58,7 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
     if (moved == NULL)
         return false;
     bool* hidden = moved + mesh->nodeCount;
-    float frame = fmaxf(player->time * AUTH_FRAME_RATE + 0.001f - SCNCUTSCENE_PROGRAM_DELAY, 0.0f), whole = floorf(frame);
+    float frame = CutscenePlayer_ProgramTime(player), whole = floorf(frame);
     float t = frame - whole;
     bool any = false;
     // The parents are before their children
@@ -211,7 +211,7 @@ static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t n
 static void ShapeHands(CutscenePlayer* player, uint32_t index, CutscenePlayer_Model* model, float saved[2][8]) {
     MT5Mesh* mesh = &model->model.mesh;
     uint32_t idValue = player->sequence.characters[index].idValue;
-    float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
+    float frame = CutscenePlayer_ProgramTime(player);
     for (int side = 0; side < 2; side++) {
         int32_t nodes[8];
         for (int k = 0; k < 8; k++) {
@@ -253,7 +253,7 @@ static const uint32_t g_reachBones[2] = { 11, 17 };
 static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* reach) {
     static int depth;
     const AUTH_Character* character = &player->sequence.characters[index];
-    uint32_t frame = CutscenePlayer_Frame(player);
+    uint32_t frame = CutscenePlayer_ProgramFrame(player);
     bool any = false;
     memset(reach, 0, sizeof(*reach));
     for (int side = 0; side < 2 && depth == 0; side++) {
@@ -296,7 +296,7 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
 static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* reach) {
     float current;
     const SCNCutscene_PartMotion* part = SCNCutscene_PartMotionAt(&player->program, player->sequence.characters[index].idValue,
-        fmaxf(player->time * AUTH_FRAME_RATE, 0.0f), &current);
+        CutscenePlayer_ProgramTime(player), &current);
     if (part == NULL)
         return false;
     const MOTN_Motion* motion = CutsceneMotions_FindOfPart(player, part);
@@ -312,7 +312,7 @@ static bool ProgramPartMotion(CutscenePlayer* player, uint32_t index, MT5Pose_Re
 // Puts the model of a character in the pose of the sampled motion that the program plays on it at the current time
 // (ObjectMotion, e.g. the wings of the hawk of scene/01/op02). Returns false if none
 static bool ObjectMotionPose(CutscenePlayer* player, uint32_t character, CutscenePlayer_Model* model) {
-    float time = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
+    float time = CutscenePlayer_ProgramTime(player);
     SCNCutscene_ObjectState state;
     if (!SCNCutscene_ObjectMotionAt(&player->program, character, (uint32_t)time, &state))
         return false;
@@ -382,10 +382,10 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         }
     }
     // A motion that the program plays after the last one of the commands (e.g. the walk of the dog DOG_ in the
-    // cutscene 5 of scene/03/dxms, which has no command), looped
+    // cutscene 5 of scene/03/dxms, which has no command), looped. The commands of a frame run after the program at it
     uint32_t played, start;
     float current;
-    if (model->body && SCNCutscene_PlayMotionAt(&player->program, character->idValue, fmaxf(player->time * AUTH_FRAME_RATE, 0.0f),
+    if (model->body && SCNCutscene_PlayMotionAt(&player->program, character->idValue, CutscenePlayer_ProgramTime(player),
         &played, &start, &current) && (command == NULL || start >= command->frame)) {
         const MOTN_Motion* programMotion = CutsceneMotions_Find(player, played);
         if (programMotion != NULL && programMotion->frames > 0) {
@@ -452,7 +452,7 @@ const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index) {
 // of its model (e.g. the bolts of the cutscene 24 of scene/01/op00)
 static Matrix ProgramScale(CutscenePlayer* player, uint32_t idValue, Matrix transform) {
     float scale[3];
-    if (!SCNCutscene_ScaleAt(&player->program, idValue, CutscenePlayer_Frame(player), scale))
+    if (!SCNCutscene_ScaleAt(&player->program, idValue, CutscenePlayer_ProgramFrame(player), scale))
         return transform;
     return MatrixMultiply(MatrixScale(scale[0], scale[1], scale[2]), transform);
 }
@@ -461,7 +461,7 @@ static Matrix ProgramScale(CutscenePlayer* player, uint32_t idValue, Matrix tran
 // the cup COP_ in the hand of Yamagishi in the cutscene 4 of scene/01/d000)
 Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
-    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, character->idValue, CutscenePlayer_Frame(player));
+    const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, character->idValue, CutscenePlayer_ProgramFrame(player));
     Matrix attached;
     if (attach != NULL && attach->parent != 0 && attach->parent != character->idValue &&
         AttachedTransform(player, attach, CutscenePlayer_Frame(player), &attached))
@@ -496,7 +496,7 @@ float CutscenePose_CharacterHeight(CutscenePlayer* player, uint32_t index) {
     return model->top + (characterModel->human ? model->lift : 0.0f);
 }
 
-// The position and the angles of a character placed by the program at a frame: those of its script, changed by the calls
+// The position and the angles of a character placed by the program at a frame of it: those of its script, changed by the calls
 // up to the frame. Returns false if none places it yet
 static bool PlacedAt(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame, float position[3], float angle[3]) {
     memcpy(position, placed->position, sizeof(placed->position));
@@ -508,11 +508,11 @@ bool CutscenePose_MapCharacterHidden(const CutscenePlayer* player, const CHRT_Ch
     uint32_t idValue = 0;
     memcpy(&idValue, character->id, strlen(character->id) < 4 ? strlen(character->id) : 4);
     bool shown = !character->flags || character->display || !SCNCutscene_IsProp(&player->program, idValue);
-    SCNCutscene_ShownAt(&player->program, idValue, CutscenePlayer_Frame(player), &shown);
+    SCNCutscene_ShownAt(&player->program, idValue, CutscenePlayer_ProgramFrame(player), &shown);
     return !shown;
 }
 
-// Placed or attached by the program up to a frame, or a character whose nodes it moves (from the frame 0)
+// Placed or attached by the program up to a frame of it, or a character whose nodes it moves (from the frame 0)
 bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Placed* placed, uint32_t frame) {
     float position[3], angle[3];
     return SCNCutscene_AttachAt(&player->program, placed->idValue, frame) != NULL || PlacedAt(player, placed, frame, position, angle) ||
@@ -606,12 +606,13 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
     return true;
 }
 
-// Where a character detached at a frame is at a later one: where it was attached at that frame, moved by the calls that
+// Where a character detached at a frame of the program is at a later one: where it was attached at that frame, moved by the calls that
 // place it from that frame (as the game, which writes the position and the angles in the world into an attached character
 // at each frame, and only stops at the Detach), e.g. the letter FUTO placed then detached from the hand of Ryo at the
 // frame 1758 of seqdata4.bin of CHAIAUTH in scene/03/mend
 static bool DetachedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const SCNCutscene_Attach* attach,
     uint32_t detached, uint32_t frame, Matrix* transform) {
+    // The frame of the cutscene with the same number is the last one drawn before the Detach
     if (!AttachedTransform(player, attach, detached, transform))
         return false;
     Matrix m = *transform;
@@ -638,10 +639,10 @@ static bool DetachedTransform(CutscenePlayer* player, const CutscenePlayer_Place
 // to; detached, where it was when it was detached; else where the calls place it, or where its script places it if the
 // program only moves its nodes or shows it. Returns false if it isn't drawn yet
 bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform) {
-    uint32_t frame = CutscenePlayer_Frame(player);
+    uint32_t frame = CutscenePlayer_ProgramFrame(player);
     const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, placed->idValue, frame);
     if (attach != NULL && attach->parent != 0)
-        return AttachedTransform(player, attach, frame, transform);
+        return AttachedTransform(player, attach, CutscenePlayer_Frame(player), transform);
     const SCNCutscene_Attach* before = attach != NULL && attach->frame > 0 ?
         SCNCutscene_AttachAt(&player->program, placed->idValue, attach->frame - 1) : NULL;
     if (before != NULL && before->parent != 0)

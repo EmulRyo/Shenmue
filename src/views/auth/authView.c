@@ -35,7 +35,7 @@ static void OpenMap(void);
 // The seconds the screen goes on fading after the end of the cutscene, as the program fades it (e.g. to black after the
 // cutscene 24 of scene/01/op00): the last frame stays under the fade
 static float Tail(void) {
-    uint32_t end = g_auth.player.program.found ? SCNCutscene_ScreenEnd(&g_auth.player.program) : 0;
+    uint32_t end = g_auth.player.program.found ? SCNCutscene_DrawnFrame(SCNCutscene_ScreenEnd(&g_auth.player.program)) : 0;
     return end > g_auth.player.sequence.duration ? (end - g_auth.player.sequence.duration) / AUTH_FRAME_RATE : 0.0f;
 }
 
@@ -200,7 +200,7 @@ static void OpenMap(void) {
 
 bool AUTHView_MapState(SCNMap_State* state) {
     return g_auth.player.hasMapSetup && g_auth.player.program.found &&
-        SCNCutscene_MapAt(&g_auth.player.program, &g_auth.player.mapSetup, CutscenePlayer_Frame(&g_auth.player), state);
+        SCNCutscene_MapAt(&g_auth.player.program, &g_auth.player.mapSetup, CutscenePlayer_ProgramFrame(&g_auth.player), state);
 }
 
 bool AUTHView_IsOpen(void) {
@@ -382,7 +382,7 @@ SCNCutscene_Listener AUTHView_Listener(void) {
         SCNMap_State state;
         SCNWeather weather;
         if (g_auth.player.program.sourceCount > 0 && MapSceneDate_Weather(scene, AUTHView_MapState(&state) ? &state : NULL,
-            CutscenePlayer_Frame(&g_auth.player), &weather)) {
+            CutscenePlayer_ProgramFrame(&g_auth.player), &weather)) {
             listener.clouds = weather.levels[SCNMAP_CLOUDS];
             listener.rain = weather.levels[SCNMAP_RAIN];
             listener.snow = weather.levels[SCNMAP_SNOW];

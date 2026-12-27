@@ -119,7 +119,7 @@ static inline float Duration(void) {
 
 // The frame of the program with the frames played after the end
 static inline uint32_t ProgramFrame(void) {
-    return CutscenePlayer_Frame(&g_auth.player) + (uint32_t)(g_auth.after * AUTH_FRAME_RATE + 0.001f);
+    return SCNCutscene_ProgramFrame(CutscenePlayer_Frame(&g_auth.player) + (uint32_t)(g_auth.after * AUTH_FRAME_RATE + 0.001f));
 }
 
 // authView.c

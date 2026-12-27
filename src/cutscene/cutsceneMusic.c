@@ -295,6 +295,11 @@ static void FreeUnusedBanks(void) {
 
 static void RenderFirst(MusicTrack* track, uint32_t t);
 
+// The time of a call of the program (negative for one carried from before the cutscene)
+static float CallTime(uint32_t frame, uint32_t before) {
+    return ((float)SCNCutscene_DrawnFrame(frame) - (float)before) / AUTH_FRAME_RATE;
+}
+
 void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     const SCNCutscene* program) {
     CutsceneMusic_Free();
@@ -340,7 +345,7 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
         MusicStream* stream = &g_music.streams[g_music.streamCount];
         stream->bank = i;
         snprintf(stream->name, sizeof(stream->name), "%s", bank->name);
-        stream->start = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
+        stream->start = CallTime(bank->frame, bank->before);
         stream->pcm = CutsceneSounds_DecodeMusicClip(sceneFolder, bank->name, &stream->frameCount, &stream->sampleRate);
         if (stream->pcm == NULL || stream->frameCount == 0) {
             Log_Warning("[CutsceneMusic_Load]: The streamed music %s isn't in the music AFS files of the scene\n", bank->name);
@@ -475,9 +480,8 @@ void CutsceneMusic_Use(CutsceneMusic_State* state, const SCNCutscene* program, b
     CutsceneMusic_FreeState(previous);
 }
 
-// The time of a command (negative for one carried from before the cutscene)
 static float SoundTime(const SCNCutscene_Sound* sound) {
-    return ((float)sound->frame - (float)sound->before) / AUTH_FRAME_RATE;
+    return CallTime(sound->frame, sound->before);
 }
 
 // The volume (0 to 127) of the bank of a slot at a time, after its volume and fade commands
@@ -521,7 +525,7 @@ static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, fl
     }
     for (uint32_t i = 0; sequence >= 0 && track->slot >= 0 && i < program->bankCount; i++) {
         const SCNCutscene_Bank* bank = &program->banks[i];
-        float at = ((float)bank->frame - (float)bank->before) / AUTH_FRAME_RATE;
+        float at = CallTime(bank->frame, bank->before);
         if (at > *start && at <= time && bank->slot == (uint32_t)track->slot &&
             !Text_EqualsIgnoreCase(bank->name, g_music.banks[track->bank].name))
             sequence = -1;
@@ -554,7 +558,7 @@ static void Render(MusicTrack* track, int16_t* output, uint32_t frames) {
                 listener.forward[0] = camera.target.x - camera.position.x;
                 listener.forward[1] = camera.target.y - camera.position.y;
                 listener.forward[2] = camera.target.z - camera.position.z;
-                SCNCutscene_SourcesAt(g_music.program, time * AUTH_FRAME_RATE, &listener, volumes, pans);
+                SCNCutscene_SourcesAt(g_music.program, SCNCutscene_ProgramTime(time * AUTH_FRAME_RATE), &listener, volumes, pans);
             }
             for (int c = 0; c < SCNCUTSCENE_SOURCES; c++)
                 SND_SynthSetChannel(track->synth, c, volumes[c], 64 + pans[c]);

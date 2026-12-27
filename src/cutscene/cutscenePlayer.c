@@ -211,7 +211,8 @@ const Particles* CutscenePlayer_Particles(CutscenePlayer* player, const SCNMap_S
     // Each frame: the calls of the program at it, then the particles move (the game runs the programs before drawing)
     while (player->particles.frame < frame) {
         int32_t next = player->particles.frame + 1;
-        while (player->particleCall < program->mapCallCount && program->mapCalls[player->particleCall].frame <= next)
+        int32_t called = next > 0 ? (int32_t)SCNCutscene_ProgramFrame((uint32_t)next) : next;
+        while (player->particleCall < program->mapCallCount && program->mapCalls[player->particleCall].frame <= called)
             SCNMap_Apply(&player->mapSetup, &player->particleState, &program->mapCalls[player->particleCall++]);
         // The emitters placed by the program at a character of the cutscene: at its place at that frame plus the offset
         float offsets[SCNMAP_EMITTERS][3];

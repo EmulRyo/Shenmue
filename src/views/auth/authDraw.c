@@ -18,9 +18,13 @@
 // The camera of the cutscene at the current time, with its roll, and shaken by the program of the map (CameraShake, e.g.
 // by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
 Camera3D AUTHDraw_Camera(void) {
-    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time, AUTHVIEW_CAMERA_FOV);
+    // At the frame that the program and the commands take, as the characters (CutscenePose_CharacterTransform): the time can
+    // be just before the frame of a cut, which then would come after what the program changes at it (e.g. the letter MALS
+    // shown at the frame 701 of seqdata3.bin of DJHN_03 in scene/01/d000)
+    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time + 0.001f / AUTH_FRAME_RATE,
+        AUTHVIEW_CAMERA_FOV);
     float shake[2];
-    if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_Frame(&g_auth.player), shake)) {
+    if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_ProgramFrame(&g_auth.player), shake)) {
         Vector3 forward, right, up;
         Scene3D_CameraAxes(camera, &forward, &right, &up);
         Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
@@ -45,7 +49,7 @@ static float ScreenAspect(Rectangle area) {
 // The fade that the program of the map gives to a character at the current frame (CharacterOpacity): 0 if none
 static float ProgramFade(uint32_t idValue) {
     float opacity = 1.0f;
-    return SCNCutscene_OpacityAt(&g_auth.player.program, idValue, CutscenePlayer_Frame(&g_auth.player), &opacity) ? 1.0f - opacity : 0.0f;
+    return SCNCutscene_OpacityAt(&g_auth.player.program, idValue, CutscenePlayer_ProgramFrame(&g_auth.player), &opacity) ? 1.0f - opacity : 0.0f;
 }
 
 // The characters of the map that are in the cutscene aren't drawn with the map: the cutscene places them; nor those that
@@ -65,7 +69,7 @@ static float MapCharacterFade(const CHRT_Character* character) {
     if (CutscenePose_MapCharacterHidden(&g_auth.player, character))
         return 1.0f;
     for (uint32_t i = 0; i < g_auth.player.placedCount; i++) {
-        if (strcmp(g_auth.player.placed[i].id, id) == 0 && g_auth.player.placed[i].model >= 0 && CutscenePose_PlacedDrawn(&g_auth.player, &g_auth.player.placed[i], CutscenePlayer_Frame(&g_auth.player)))
+        if (strcmp(g_auth.player.placed[i].id, id) == 0 && g_auth.player.placed[i].model >= 0 && CutscenePose_PlacedDrawn(&g_auth.player, &g_auth.player.placed[i], CutscenePlayer_ProgramFrame(&g_auth.player)))
             return 1.0f;
     }
     return ProgramFade(idValue);
@@ -81,7 +85,7 @@ static bool IsDoor(uint32_t idValue, const MAPINFO_Door* door, uint32_t frame) {
 // one whose nodes the program moves (that of the cutscene 36 of scene/02/jomo), or that the program hides (that of
 // seqdata3.bin of CTERMO1 in scene/02/d000, replaced by its two leaves)
 static bool MapDoorHidden(const MAPINFO_Door* door) {
-    uint32_t frame = CutscenePlayer_Frame(&g_auth.player);
+    uint32_t frame = CutscenePlayer_ProgramFrame(&g_auth.player);
     if (door->record < 0)
         return false;
     if (g_auth.player.program.hiddenDoor == (uint32_t)door->record + 1)
@@ -114,7 +118,7 @@ static void MapModelChange(int slot, bool* shown, float* fade) {
             *fade = 1.0f - state.opacity[slot];
         return;
     }
-    if (SCNCutscene_MapModelAt(&g_auth.player.program, (uint32_t)slot, CutscenePlayer_Frame(&g_auth.player), shown, &opacity))
+    if (SCNCutscene_MapModelAt(&g_auth.player.program, (uint32_t)slot, CutscenePlayer_ProgramFrame(&g_auth.player), shown, &opacity))
         *fade = 1.0f - opacity;
 }
 
@@ -233,7 +237,7 @@ static bool ShowsMap(void) {
 bool AUTHDraw_IsCharacterShown(uint32_t character) {
     const AUTH_Character* c = &g_auth.player.sequence.characters[character];
     bool shown = g_auth.player.characterModels[character].displayed;
-    SCNCutscene_ShownAt(&g_auth.player.program, c->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
+    SCNCutscene_ShownAt(&g_auth.player.program, c->idValue, CutscenePlayer_ProgramFrame(&g_auth.player), &shown);
     return HasMovement(c) && g_authOptions.charactersShown && g_auth.shownCharacters[character] && shown &&
         ProgramFade(c->idValue) < 1.0f;
 }
@@ -292,7 +296,7 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
         bool shown = placed->displayed;
         Matrix transform;
-        SCNCutscene_ShownAt(&g_auth.player.program, placed->idValue, CutscenePlayer_Frame(&g_auth.player), &shown);
+        SCNCutscene_ShownAt(&g_auth.player.program, placed->idValue, CutscenePlayer_ProgramFrame(&g_auth.player), &shown);
         // One that the program only shows is drawn with the map, unless its script places it out of the map
         if (placed->shownOnly && MapScene_HasCharacter(MAPINFOView_Scene(), placed->id))
             continue;
@@ -461,7 +465,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         camera = AUTHDraw_Camera();
         view = Scene3D_Letterbox(area, ScreenAspect(area));
         if (hasState)
-            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_ProgramFrame(&g_auth.player));
         else if (map)
             MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
@@ -470,7 +474,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         // The planes of the free camera are those of the cutscene, which can be much smaller than the map
         camera = FreeCamera_Camera3D(&g_auth.camera);
         if (hasState)
-            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_Frame(&g_auth.player));
+            MapScene_DrawSkyState(MAPINFOView_Scene(), camera, view, &mapState, CutscenePlayer_ProgramFrame(&g_auth.player));
         else
             MapScene_DrawSky(MAPINFOView_Scene(), camera, view);
         FreeCamera_BeginCamera3D(camera, view, AUTHVIEW_NEAR, AUTHVIEW_FAR);
@@ -479,7 +483,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
     g_mapChanges.lighting = CutsceneLighting();
-    g_mapChanges.frame = g_auth.player.time * AUTH_FRAME_RATE;
+    g_mapChanges.frame = CutscenePlayer_ProgramTime(&g_auth.player);
     if (map) {
         // The water as the program leaves it (e.g. the sea of the harbor of scene/03/mend, created on the way to the fight
         // with Chai, after the first frame of the map), under the ship that leaves in the ending
@@ -492,7 +496,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         static float lastTime = -1.0f;
         float frames = lastTime < 0.0f ? 0.0f : (g_auth.player.time + g_auth.after - lastTime) * AUTH_FRAME_RATE;
         lastTime = g_auth.player.time + g_auth.after;
-        MapScene_DrawWeather(MAPINFOView_Scene(), camera, view, hasState ? &mapState : NULL, CutscenePlayer_Frame(&g_auth.player), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
+        MapScene_DrawWeather(MAPINFOView_Scene(), camera, view, hasState ? &mapState : NULL, CutscenePlayer_ProgramFrame(&g_auth.player), frames < 0.0f || frames > 10.0f ? 0.0f : frames);
     }
     else
         DrawGround();

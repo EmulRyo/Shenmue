@@ -420,9 +420,7 @@ static void SwapLook(CutscenePlayer* player, CutscenePlayer_Look* look) {
 }
 
 void CutsceneModels_Update(CutscenePlayer* player) {
-    // The program runs its frame before the cutscene counts it
-    uint32_t frame = CutscenePlayer_Frame(player);
-    frame = frame > SCNCUTSCENE_PROGRAM_DELAY ? frame - SCNCUTSCENE_PROGRAM_DELAY : 0;
+    uint32_t frame = CutscenePlayer_ProgramFrame(player);
     for (uint32_t i = 0; i < player->lookCount; i++) {
         CutscenePlayer_Look* look = &player->looks[i];
         const SCNCutscene_Image* image = SCNCutscene_ImageAt(&player->program, player->sequence.characters[look->character].idValue, frame);

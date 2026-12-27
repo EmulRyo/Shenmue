@@ -161,7 +161,7 @@ static bool Detailed(const SCNCutscene_Hand* call) {
         call->function == SCNGAME_HAND_POSE;
 }
 
-// The frame of a motion played by a call at a frame of the cutscene (code at 0x0C0DEADA and 0x0C0DDEFC of 1ST_READ.BIN):
+// The frame of a motion played by a call at a frame of the program (code at 0x0C0DEADA and 0x0C0DDEFC of 1ST_READ.BIN):
 // from the current frame of the call between its first and last ones, in a loop or stopping at the end
 static float MotionFrame(const SCNCutscene_Hand* call, const HMOT_Motion* motion, float frame) {
     int32_t frames = motion->frames > 0 ? motion->frames : 1;
@@ -293,7 +293,7 @@ const bool* CutsceneHands_HiddenNodes(CutscenePlayer* player, uint32_t character
         return faceHidden;
     const MT5Mesh* body = &player->models[player->characterModels[character].model].model.mesh;
     uint32_t idValue = player->sequence.characters[character].idValue;
-    float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
+    float frame = CutscenePlayer_ProgramTime(player);
     bool any = false;
     for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
         CutscenePlayer_Hand* hand = &hands->hands[side];
@@ -326,7 +326,7 @@ uint32_t CutsceneHands_Pose(CutscenePlayer* player, uint32_t character, const Ma
         // The angles of the motion or of the pose at the current frame
         static float angles[HM_NODES][3], matrices[HM_NODES][16];
         uint32_t idValue = player->sequence.characters[character].idValue;
-        float frame = fmaxf(player->time * AUTH_FRAME_RATE, 0.0f);
+        float frame = CutscenePlayer_ProgramTime(player);
         HandAngles(player, hands, idValue, (uint32_t)side, frame, angles);
         for (int n = 0; n < HM_NODES; n++) {
             for (int a = 0; a < 3; a++)

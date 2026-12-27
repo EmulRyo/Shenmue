@@ -524,6 +524,12 @@ bool AUTHProgram_CreateItems(void) {
         return false;
     for (int kind = 0; kind < KIND_COUNT; kind++)
         count = AddItems(kind, g_auth.programItems, count);
+    // Shown at the frames of the cutscene drawn with them, where a click goes
+    for (uint32_t i = 0; i < count; i++) {
+        AUTHView_ProgramItem* item = &g_auth.programItems[i];
+        item->firstFrame = SCNCutscene_DrawnFrame(item->firstFrame);
+        item->lastFrame = SCNCutscene_DrawnFrame(item->lastFrame);
+    }
     qsort(g_auth.programItems, count, sizeof(AUTHView_ProgramItem), CompareItems);
     g_auth.programItemCount = count;
     for (uint32_t i = 0; i < count; i++) {

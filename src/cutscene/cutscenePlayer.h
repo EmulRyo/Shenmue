@@ -266,6 +266,15 @@ static inline uint32_t CutscenePlayer_Frame(const CutscenePlayer* player) {
     return (uint32_t)(player->time * AUTH_FRAME_RATE + 0.001f);
 }
 
+// The frame and the time in frames of the program of the map at the time of the player, to read its calls
+static inline uint32_t CutscenePlayer_ProgramFrame(const CutscenePlayer* player) {
+    return SCNCutscene_ProgramFrame(CutscenePlayer_Frame(player));
+}
+
+static inline float CutscenePlayer_ProgramTime(const CutscenePlayer* player) {
+    return SCNCutscene_ProgramTime(player->time * AUTH_FRAME_RATE + 0.001f);
+}
+
 static inline uint32_t Arg(const AUTH_Command* command, uint32_t arg) {
     return arg < command->argCount ? command->args[arg] : 0;
 }

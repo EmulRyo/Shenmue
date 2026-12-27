@@ -603,6 +603,25 @@ typedef struct {
 // the program of the cutscene 5 of scene/03/dxms, which shows a hand, is the frame 921 of its camera, that of the cut
 #define SCNCUTSCENE_PROGRAM_DELAY 1
 
+// The only place where the delay is applied: the calls, and the functions that read them at a frame, are in frames of
+// the program, and what is drawn or heard in frames of the cutscene. The game never draws the frame 0 of the cutscene:
+// it takes the calls of the frame 0 of the program, as the frame 1 does
+
+// The frame that the program has run when a frame of the cutscene is drawn
+static inline uint32_t SCNCutscene_ProgramFrame(uint32_t frame) {
+    return frame > SCNCUTSCENE_PROGRAM_DELAY ? frame - SCNCUTSCENE_PROGRAM_DELAY : 0;
+}
+
+// The same with a time in frames
+static inline float SCNCutscene_ProgramTime(float frame) {
+    return frame > (float)SCNCUTSCENE_PROGRAM_DELAY ? frame - (float)SCNCUTSCENE_PROGRAM_DELAY : 0.0f;
+}
+
+// The first frame of the cutscene drawn with the calls of a frame of the program
+static inline uint32_t SCNCutscene_DrawnFrame(uint32_t frame) {
+    return frame > 0 ? frame + SCNCUTSCENE_PROGRAM_DELAY : 0;
+}
+
 #define SCNCUTSCENE_NEXT_FRAMES 600 // Run after the end of a cutscene to find the next one
 
 // The cutscenes of a program played one after the other (an opaque cache of their runs)
@@ -674,6 +693,11 @@ void SCNCutscene_FreeWay(SCNCutscene_Way* way);
 bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file, uint32_t frames,
     const SCNCutscene_Scene* scene, SCNCutscene* cutscene);
 void SCNCutscene_Free(SCNCutscene* cutscene);
+// Called with each call to the game that the program makes during a cutscene (the ones carried into it are run too, each
+// with its own cutscene), whether the run follows its function or not, e.g. to list those that it ignores. NULL for none
+// (at first). Set while no cutscene is run
+typedef void (*SCNCutscene_Observer)(void* context, const SCNCutscene* cutscene, uint32_t frame, const VM_Call* call);
+void SCNCutscene_SetObserver(SCNCutscene_Observer observer, void* context);
 // Finds the props of the scenes of the map (SCNCutscene.props): the characters that the program both shows and hides one
 // by one, by their ID in the call (CharacterDisplay), and whose ID isn't in its data. A character whose CHRT script
 // has Flags without DISP is hidden until the program shows it: the furniture is shown by the lists of IDs of each room

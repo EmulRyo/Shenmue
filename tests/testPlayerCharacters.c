@@ -626,6 +626,101 @@ static void CheckJaws(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// What the program does at a frame is drawn at the next one of the cutscene (SCNCUTSCENE_PROGRAM_DELAY), where the camera
+// cuts: a frame before, in the last one of the shot, everything is as it was
+typedef struct {
+    const char* map;
+    int         cutscene;       // Of the SCEX chunk, -1 for file and folder
+    const char* file;
+    const char* folder;
+    const char* object;         // Placed, attached, shown or hidden by the call
+    const char* holder;         // The character with the hand
+    int         side;           // The hand that the program changes too, -1 for none
+    uint32_t    frame;          // Of the call, in frames of the program
+} ProgramCut;
+
+typedef struct {
+    bool                shown;
+    Vector3             place;      // Of the object from the hand
+    bool                handShown;
+    bool                handPosed;
+    const HMOT_Motion*  handMotion;
+    Vector3             camera;
+} ProgramCut_State;
+
+static ProgramCut_State StateAt(CutscenePlayer* player, const ProgramCut* cut, int32_t holder, uint32_t frame) {
+    ProgramCut_State state = { 0 };
+    player->time = frame / AUTH_FRAME_RATE;
+    state.camera = Scene3D_CurveCamera(player->sequence.camera, (frame + 0.001f) / AUTH_FRAME_RATE, 45.0f).position;
+    CutsceneModels_Update(player);
+    CutscenePose_PoseCharacter(player, (uint32_t)holder);
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, holder);
+    int node = model->body ? model->bodyNodes.arms[cut->side < 0 ? 0 : cut->side][3] : -1;
+    Matrix world = CutscenePose_CharacterTransform(player, (uint32_t)holder);
+    if (node >= 0)
+        world = MatrixMultiply(CutscenePose_BodyWorld(player, (uint32_t)holder)[node], world);
+    const CutscenePlayer_Placed* object = TestPlayer_FindPlaced(player, cut->object);
+    Matrix transform;
+    if (object != NULL) {
+        state.shown = object->displayed;
+        SCNCutscene_ShownAt(&player->program, object->idValue, CutscenePlayer_ProgramFrame(player), &state.shown);
+        if (CutscenePose_ProgramTransform(player, object, &transform))
+            state.place = Vector3Transform((Vector3) { transform.m12, transform.m13, transform.m14 }, MatrixInvert(world));
+    }
+    if (cut->side >= 0) {
+        CutsceneHands_HiddenNodes(player, (uint32_t)holder, NULL);
+        const CutscenePlayer_Hand* hand = &player->hands[holder].hands[cut->side];
+        state.handShown = hand->shown;
+        state.handPosed = hand->posed;
+        state.handMotion = hand->motion;
+    }
+    return state;
+}
+
+static void CheckProgramCuts(const TestContext* context) {
+    CHECK(SCNCutscene_ProgramFrame(0) == 0 && SCNCutscene_ProgramFrame(1) == 0 && SCNCutscene_ProgramFrame(121) == 120 &&
+        SCNCutscene_DrawnFrame(0) == 0 && SCNCutscene_DrawnFrame(120) == 121 && SCNCutscene_ProgramTime(1.5f) == 0.5f &&
+        SCNCutscene_ProgramTime(0.5f) == 0.0f, "the frames of the program are drawn a frame later");
+    static const ProgramCut cuts[] = {
+        { "01/jomo", 2, NULL, NULL, "HSR1", "JAKR", 0, 120 },                       // The chopsticks and the hand
+        { "02/ms08", -1, "SEQDATA0.BIN", "MS08", "SARC", "AKIR", -1, 90 },          // The shard
+        { "02/dkty", -1, "seqdata0.bin", "PACK", "HOUO", "AKIR", 0, 2909 },         // The mirror
+        { "02/mfsy", -1, "seqdata3.bin", "FSJH", "CAN1", "SYZU", -1, 150 },         // The can
+    };
+    for (uint32_t i = 0; i < sizeof(cuts) / sizeof(cuts[0]); i++) {
+        const ProgramCut* cut = &cuts[i];
+        CutscenePlayer player;
+        if (!(cut->cutscene >= 0 ? TestPlayer_OpenCutscene(context, cut->map, (uint32_t)cut->cutscene, NULL, &player) :
+            TestPlayer_OpenSequence(context, cut->map, cut->file, cut->folder, NULL, &player)))
+            continue;
+        int32_t holder = TestPlayer_FindCharacter(&player, cut->holder);
+        bool ready = holder >= 0 && TestPlayer_FindPlaced(&player, cut->object) != NULL && (cut->side < 0 ||
+            (player.hands != NULL && player.hands[holder].loaded));
+        CHECK(ready, "%s: %s and %s in the cutscene", cut->map, cut->object, cut->holder);
+        if (ready) {
+            ProgramCut_State s[3];
+            for (uint32_t k = 0; k < 3; k++)
+                s[k] = StateAt(&player, cut, holder, cut->frame - 1 + k);
+            float camera[2], place[2];
+            bool changes[2], hand[2];
+            for (int k = 0; k < 2; k++) {
+                camera[k] = Vector3Distance(s[k].camera, s[k + 1].camera);
+                place[k] = s[k].shown && s[k + 1].shown ? Vector3Distance(s[k].place, s[k + 1].place) : 0.0f;
+                changes[k] = s[k].shown != s[k + 1].shown || place[k] > 0.05f;
+                hand[k] = s[k].handShown != s[k + 1].handShown || s[k].handPosed != s[k + 1].handPosed ||
+                    s[k].handMotion != s[k + 1].handMotion;
+            }
+            CHECK(camera[0] < 0.1f && camera[1] > 0.1f, "%s: the camera cuts at %u (%.3f, then %.3f m)", cut->map, cut->frame + 1,
+                camera[0], camera[1]);
+            CHECK(!changes[0] && changes[1], "%s: %s changes at the cut (%.3f m a frame before, %.3f at it)", cut->map, cut->object,
+                place[0], place[1]);
+            CHECK(cut->side < 0 || (!hand[0] && hand[1]), "%s: the hand of %s changes at the cut (%d a frame before, %d at it)",
+                cut->map, cut->holder, hand[0], hand[1]);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 void Test_PlayerCharacters(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
@@ -633,6 +728,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckHawk(context);
     CheckKitten(context);
     CheckPedals(context);
+    CheckProgramCuts(context);
     CheckMirroredTurn(context);
     CheckMirroredPart(context);
     CheckWalkingDog(context);

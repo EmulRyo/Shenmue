@@ -1530,10 +1530,22 @@ static bool PlaysNext(Context* c, const VM_Call* call) {
     return true;
 }
 
+static struct {
+    SCNCutscene_Observer    function;
+    void*                   context;
+} g_observer;
+
+void SCNCutscene_SetObserver(SCNCutscene_Observer observer, void* context) {
+    g_observer.function = observer;
+    g_observer.context = context;
+}
+
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer) {
     (void)thread;
     Context* c = context;
+    if (g_observer.function != NULL && frame < c->frames)
+        g_observer.function(g_observer.context, c->cutscene, frame, call);
     if (!c->packagesRead) {
         c->packagesRead = true;
         ReadPackages(c, memory);

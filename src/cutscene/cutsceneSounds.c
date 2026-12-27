@@ -533,7 +533,7 @@ static void FreeSlotBanks(SlotBanks* slots) {
     memset(slots, 0, sizeof(*slots));
 }
 
-// The bank of a sound command given at a frame: the one with its sequence in the slots at that frame. NULL if none
+// The bank of a sound command given at a frame of the program: the one with its sequence in the slots at that frame. NULL if none
 static const SlotBank* SlotBankAt(const SlotBanks* slots, uint32_t frame, uint32_t id) {
     const SlotBank* loaded[SCNCUTSCENE_SOUND_SLOTS] = { NULL };
     for (uint32_t i = 0; i < slots->bankCount; i++) {
@@ -578,7 +578,7 @@ static bool LoadSlotBanks(const AUTH_Sequence* sequence, const char* sceneFolder
     for (uint32_t i = 0; i < sequence->commandCount; i++) {
         const AUTH_Command* command = &sequence->commands[i];
         if (command->opcode == AUTH_COMMAND_SOUND && command->argCount >= 2)
-            slots->commands[i] = SlotBankAt(slots, command->frame, Arg(command, 1));
+            slots->commands[i] = SlotBankAt(slots, SCNCutscene_ProgramFrame(command->frame), Arg(command, 1));
     }
     for (uint32_t i = 0; i < g_sounds.programCount; i++)
         slots->commands[sequence->commandCount + i] = SlotBankAt(slots, program->sounds[i].frame, program->sounds[i].command);
@@ -882,7 +882,8 @@ static void LoadEffects(const AUTH_Sequence* sequence, const char* sceneFolder, 
         const SlotBank* bank = slots.commands[sequence->commandCount + i] != NULL ? slots.commands[sequence->commandCount + i] : &guessed;
         const SND_Sequence* effects = bank->valid && !command->carried && !slots.silent[sequence->commandCount + i] ?
             ProgramSequence(&bank->bank, command->command) : NULL;
-        int sound = effects != NULL ? AddSequenceCues(&bank->bank, bank->name, effects, command->frame / AUTH_FRAME_RATE) : -1;
+        int sound = effects != NULL ? AddSequenceCues(&bank->bank, bank->name, effects,
+            SCNCutscene_DrawnFrame(command->frame) / AUTH_FRAME_RATE) : -1;
         g_sounds.programSounds[i] = sound;
         g_sounds.info.programEffects += sound >= 0;
     }

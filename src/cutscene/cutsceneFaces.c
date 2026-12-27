@@ -219,7 +219,7 @@ typedef struct {
 } CutsceneFaces_Change;
 
 // The next event of the face of a character up to a frame, from the positions *c in the AUTH commands and *p in the
-// calls of the program, in the order of their frames (the calls first at the same frame): a change of expression, or a
+// calls of the program, in the order of the frames that they are drawn at (the calls first at the same frame): a change of expression, or a
 // voice with lip-sync (*voice, NULL for a change). Returns false if there is no other one up to the frame
 static bool NextEvent(CutscenePlayer* player, uint32_t idValue, float limit, uint32_t* c, uint32_t* p, CutsceneFaces_Change* change, const LIPSYNC_Record** voice) {
     const SCNCutscene* program = &player->program;
@@ -228,8 +228,9 @@ static bool NextEvent(CutscenePlayer* player, uint32_t idValue, float limit, uin
         const SCNCutscene_Face* call = *p < program->faceCount ? &program->faces[*p] : NULL;
         if (call == NULL && command == NULL)
             return false;
-        bool useCall = call != NULL && (command == NULL || call->frame <= command->frame);
-        float at = useCall ? (float)call->frame : (float)command->frame;
+        uint32_t drawn = call != NULL ? SCNCutscene_DrawnFrame(call->frame) : 0;
+        bool useCall = call != NULL && (command == NULL || drawn <= command->frame);
+        float at = useCall ? (float)drawn : (float)command->frame;
         if (at > limit)
             return false;
         *change = (CutsceneFaces_Change) { at, 0, CUTSCENEFACES_KEEP, 1.0f };
@@ -597,7 +598,7 @@ static void SimulateEyelids(CutscenePlayer* player) {
     const SCNCutscene* program = &player->program;
     uint32_t p = 0, a = 0;
     for (uint32_t f = 0; f < frames; f++) {
-        for (; p < program->faceCount && program->faces[p].frame <= f; p++) {
+        for (; p < program->faceCount && program->faces[p].frame <= SCNCutscene_ProgramFrame(f); p++) {
             const SCNCutscene_Face* call = &program->faces[p];
             int32_t c = CharacterOf(player, call->character);
             if (c < 0 || player->faces[c].eyelidFrames == NULL)
@@ -647,10 +648,10 @@ static float EyelidsAt(CutscenePlayer* player, const CutscenePlayer_Face* face, 
 static float FaceFrame(CutscenePlayer* player, uint32_t idValue, float frame, bool* frozen) {
     const SCNCutscene* program = &player->program;
     float at = -1.0f;
-    for (uint32_t i = 0; i < program->faceCount && (float)program->faces[i].frame <= frame; i++) {
+    for (uint32_t i = 0; i < program->faceCount && (float)SCNCutscene_DrawnFrame(program->faces[i].frame) <= frame; i++) {
         const SCNCutscene_Face* call = &program->faces[i];
         if (call->function == SCNGAME_FACE && call->character == idValue && (call->known & 1))
-            at = call->values[0] == 0 ? (float)call->frame : -1.0f;
+            at = call->values[0] == 0 ? (float)SCNCutscene_DrawnFrame(call->frame) : -1.0f;
     }
     *frozen = at >= 0.0f;
     return *frozen ? at : frame;
@@ -732,7 +733,7 @@ static Vector2 CallAngles(const CutscenePlayer_Face* face, const SCNCutscene_Fac
     return EyeAngles(face, node, inverse, call->point);
 }
 
-// The angles of an eye at a frame, simulated frame by frame as the game does (0x0C0BC3F4, 0x0C0BC494, 0x0C0BC75C): each
+// The angles of an eye at a frame of the program, simulated frame by frame as the game does (0x0C0BC3F4, 0x0C0BC494, 0x0C0BC75C): each
 // call of EyesLook for the character sets its target and restarts a count of its frames; each frame the eye moves by
 // what is left to the target divided by the frames left, and reaches it when the count ends. Looking at a point, the
 // target is recomputed every frame, and the programs that call it every frame (with 4 frames) make the eyes approach
@@ -796,7 +797,7 @@ MT5Render_Model* CutsceneFaces_Pose(CutscenePlayer* player, uint32_t character, 
         Matrix parentWorld = face->pose[parent >= 0 ? parent : 0];
         uint32_t id = node.id & 0xFFFF;
         if (id == CUTSCENEFACES_EYE_RIGHT || id == CUTSCENEFACES_EYE_LEFT) {
-            Vector2 angles = EyeAt(player, face, idValue, frame, &node, parentWorld, transform);
+            Vector2 angles = EyeAt(player, face, idValue, SCNCutscene_ProgramTime(frame), &node, parentWorld, transform);
             node.rotation = (Vector3) { 0.0f, angles.x, angles.y };
             face->eyes[id == CUTSCENEFACES_EYE_LEFT ? 1 : 0] = angles;
         }
