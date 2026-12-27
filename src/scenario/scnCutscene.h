@@ -495,6 +495,8 @@ typedef struct {
                             // characters dor0 to dor9 that the code of the doors creates for the doors near Ryo, e.g. dor0
                             // in the cutscene 35 of scene/01/jomo
     uint32_t    record;     // Of the door
+    bool        created;    // The program creates the character with the image (CreateCharacter), and no script declares it,
+                            // e.g. HAKO of scene/03/mfsy, the image GORO_HAKO
 } SCNCutscene_Image;
 
 // A call that plays a sampled motion on a character (ObjectMotion), with its arguments known

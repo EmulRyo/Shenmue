@@ -31,7 +31,7 @@ typedef struct {
     Value       arguments[VM_MAX_ARGUMENTS];
     uint32_t    handle;     // Answered by StartThread (VM_THREAD_HANDLE)
     uint32_t    fp;         // Of the function that started it
-    uint32_t    frames;     // Let pass since by the calls of the path (VM_Answer.frames)
+    uint32_t    frames;     // Let pass since by the calls of the path (VM_Answer.frames) and by its waits
 } Started;
 
 static const Value g_unknown = { 0, false };
@@ -111,7 +111,7 @@ typedef struct {
     uint32_t    frame;
     uint32_t    start;          // Address of the call of the snapshot
     bool        started;
-    bool        ahead;          // A thread is run for the frames before the frame 0: its calls aren't told
+    uint32_t    ahead;          // Frames before the frame 0 that a thread is run for (RunAhead), 0 after them
     Page**      pages;          // Shared by the threads
 } Timeline;
 
@@ -1009,12 +1009,15 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
         return Known(running);
     }
     const VM_TimedEnvironment* environment = timeline->environment;
-    if (environment == NULL || environment->call == NULL || timeline->ahead)
+    if (environment == NULL || environment->call == NULL || (timeline->ahead > 0 && environment->callBefore == NULL))
         return g_unknown;
     VM_Answer answer;
     memset(&answer, 0, sizeof(answer));
     VM_Memory memory = { machine, state };
-    environment->call(environment->context, timeline->frame, timeline->current, call, &memory, &answer);
+    if (timeline->ahead > 0)
+        environment->callBefore(environment->context, timeline->ahead - timeline->frame, call, &memory, &answer);
+    else
+        environment->call(environment->context, timeline->frame, timeline->current, call, &memory, &answer);
     uint32_t size = answer.size < VM_ANSWER_BYTES ? answer.size : VM_ANSWER_BYTES;
     for (uint32_t i = 0; i < size; i++)
         WriteByte(machine, state, answer.address + i, answer.bytes[i], (answer.knownBytes >> i) & 1);
@@ -1271,6 +1274,14 @@ static void ForgetVariables(Machine* machine, State* state, uint32_t offset, uin
     }
 }
 
+// Frames that a service that yields waits: the service 0 those of its argument, the first value of the stack
+static uint32_t WaitFrames(Machine* machine, State* state, const BC_Instruction* ins) {
+    if (ins->kind != BC_SERVICE2C || ins->operand != 0)
+        return 1;
+    Value wait = Load(machine, state, Known(state->sp), 4);
+    return wait.known && wait.value >= 1 && wait.value <= 100000 ? wait.value : 1;
+}
+
 // The services that yield (BC_DATA_SERVICE, BC_SERVICE2C): the next frames. In a run with time the thread waits from
 // next; else the path goes on, up to the waits of the environment. Returns false if the path stops
 static bool RunWait(Machine* machine, State* state, const BC_Instruction* ins, uint32_t next) {
@@ -1294,18 +1305,15 @@ static bool RunWait(Machine* machine, State* state, const BC_Instruction* ins, u
         state->readCount = 0;
     }
     if (machine->timeline != NULL) {
-        // The service 0 waits the frames of its argument, the first value of the stack
-        uint32_t frames = 1;
-        if (ins->kind == BC_SERVICE2C && ins->operand == 0) {
-            Value wait = Load(machine, state, Known(state->sp), 4);
-            if (wait.known && wait.value >= 1 && wait.value <= 100000)
-                frames = wait.value;
-        }
-        state->wake = machine->timeline->frame + frames;
+        state->wake = machine->timeline->frame + WaitFrames(machine, state, ins);
         state->status = THREAD_WAITING;
         state->pc = next;
         return false;
     }
+    // The threads that the path has started run meanwhile
+    uint32_t frames = state->livingCount > 0 ? WaitFrames(machine, state, ins) : 0;
+    for (uint32_t i = 0; i < state->livingCount; i++)
+        state->living[i].frames += frames;
     return true;
 }
 
@@ -1665,19 +1673,19 @@ static void RunTimedThread(Machine* machine, uint32_t index, VM_TimedResult* res
     }
 }
 
-// Runs a thread for the frames before the frame 0, without telling its calls to the environment; the threads that it
-// starts go on from the frame 0
+// Runs a thread for the frames before the frame 0, its calls told as made before it; the threads that it starts go on from
+// the frame 0
 static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, VM_TimedResult* result) {
     Timeline* timeline = machine->timeline;
     State* thread = timeline->threads[index];
     uint32_t count = timeline->count;
-    timeline->ahead = true;
+    timeline->ahead = frames;
     for (uint32_t frame = 0; frame < frames && machine->ok && thread->status != THREAD_ENDED; frame++) {
         timeline->frame = frame;
         if (thread->wake <= frame)
             RunTimedThread(machine, index, result);
     }
-    timeline->ahead = false;
+    timeline->ahead = 0;
     timeline->frame = 0;
     thread->wake = thread->wake > frames ? thread->wake - frames : 0;
     for (uint32_t t = count; t < timeline->count; t++)

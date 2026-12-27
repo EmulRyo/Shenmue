@@ -379,7 +379,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     cutscene->function = function >= 0 ? program->functions[function] : cutscene->address;
     // From the start of the function, so that what it does before the cutscene is kept (e.g. the doors of the bus
     // opened); from the call if the run doesn't reach it that way
-    VM_TimedEnvironment timed = { &context, CutsceneCalls_OnTimedCall, CutsceneCalls_OnService };
+    VM_TimedEnvironment timed = { &context, CutsceneCalls_OnTimedCall, CutsceneCalls_OnService, CutsceneCalls_OnCallBefore };
     CutsceneCalls_FindLoaders(&context);
     CutsceneCalls_AddSnapshotCharacters(&context, snapshot);
     CutsceneCalls_FindHiddenDoor(&context, snapshot);

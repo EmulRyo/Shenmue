@@ -777,6 +777,7 @@ static CarryFunction CarryFunctionOf(int32_t id) {
     case SCNGAME_PART_MOTION_STOP:
         return CarryPartMotion;
     case SCNGAME_CHARACTER_IMAGE:
+    case SCNGAME_CREATE_CHARACTER:
     case SCNGAME_ITEM_MODEL:
         return CarryImage;
     case SCNGAME_CHARACTER_SCALE:

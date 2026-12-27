@@ -160,8 +160,8 @@ bool VM_LoadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t
 // them, and KillThread ends them. A run from the call (not rewound) starts with it the threads that the path of the
 // snapshot started since its last wait or its last call that plays a cutscene (Cutscene with a slot), and KillThread
 // with the answer of their StartThread (the address of the call with the high bit) ends them. The threads started by
-// the function that called the one of the call, still running, go on too: from their start, run first without their
-// calls to the environment for the frames that the path let pass since (VM_Answer.frames). The values aren't
+// the function that called the one of the call, still running, go on too: from their start, run first for the frames
+// that the path let pass since (VM_Answer.frames, and its waits), their calls told apart (callBefore). The values aren't
 // forked: a conditional branch on an unknown result goes the way of 0 (the loops that wait for something of the game
 // end, the blocks of an unknown condition are skipped). A thread that doesn't wait within VM_TIMED_STEPS instructions
 // is stopped
@@ -178,6 +178,8 @@ typedef struct {
                     VM_Answer* answer);
     // As VM_Environment.service
     void        (*service)(void* context, const VM_Call* call, VM_Memory* memory);
+    // At each call to the game that a thread started before made before (> 0) frames before the frame 0. Can be NULL
+    void        (*callBefore)(void* context, uint32_t before, const VM_Call* call, VM_Memory* memory, VM_Answer* answer);
 } VM_TimedEnvironment;
 
 typedef struct {

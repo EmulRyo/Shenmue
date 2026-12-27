@@ -721,6 +721,79 @@ static void CheckProgramCuts(const TestContext* context) {
     }
 }
 
+// The characters that the program creates with an image (CreateCharacter), which no script declares: the box where Goro
+// sits in scene/03/mfsy and the steel beam of the crane in scene/03/mend
+static void CheckCreated(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* file;
+        const char* folder;
+        const char* character;
+        const char* image;
+        const char* model;
+    } created[] = {
+        { "03/mfsy", "SEQDATA0.BIN", "MGOR", "HAKO", "GORO_HAKO", "mpk00/B49M2B1G.chrm" },
+        { "03/mend", "seqdata0.bin", "M0W0", "TETU", "TEKKOTU", "models/TEKS500G.chrm" },
+    };
+    for (uint32_t i = 0; i < sizeof(created) / sizeof(created[0]); i++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenSequence(context, created[i].map, created[i].file, created[i].folder, NULL, &player))
+            continue;
+        int32_t character = TestPlayer_FindCharacter(&player, created[i].character);
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, character);
+        const char* path = model != NULL ? model->path : "none";
+        size_t length = strlen(path), expected = strlen(created[i].model);
+        CHECK(model != NULL && Text_EqualsIgnoreCase(player.characterModels[character].image, created[i].image) &&
+            length >= expected && Text_EqualsIgnoreCase(path + length - expected, created[i].model), "%s: %s is %s (%s)",
+            created[i].map, created[i].character, created[i].image, path);
+        CutscenePlayer_Close(&player);
+    }
+}
+
+// The threads that the program starts before a cutscene run while its path waits: what they do before it isn't done again
+// in it, but the characters and the screen are as they have left them
+static void CheckThreadsBefore(const TestContext* context) {
+    CutscenePlayer player;
+    // The thread of the fade to black before this one of scene/02/jd00 turns Ryo for 60 frames and plays him the motion
+    // 903: during the cutscene he walks towards the camera without stopping
+    if (TestPlayer_OpenSequence(context, "02/jd00", "seqdata0.bin", "KSBT", NULL, &player)) {
+        int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ryo);
+        CHECK(model != NULL && model->body, "jd00 KSBT: Ryo");
+        float farthest = 0.0f;
+        Vector3 last = { 0 };
+        for (uint32_t frame = 55; frame <= 65 && model != NULL && model->body; frame++) {
+            player.time = frame / AUTH_FRAME_RATE;
+            CutsceneModels_Update(&player);
+            CutscenePose_PoseCharacter(&player, (uint32_t)ryo);
+            Vector3 hand = Vector3Transform(NodePosition(CutscenePose_BodyWorld(&player, (uint32_t)ryo), model->bodyNodes.arms[0][1]),
+                CutscenePose_CharacterTransform(&player, (uint32_t)ryo));
+            if (frame > 55)
+                farthest = fmaxf(farthest, Vector3Distance(last, hand));
+            last = hand;
+        }
+        CHECK(farthest < 0.1f, "jd00 KSBT: Ryo moves at most %.3f m from a frame to the next one", farthest);
+        CutscenePlayer_Close(&player);
+    }
+    // That of scene/02/jhd0 hides the characters of the dojo while the screen is covered
+    if (TestPlayer_OpenSequence(context, "02/jhd0", "seqdataD.bin", "HOUO", NULL, &player)) {
+        bool hidden = false;
+        for (uint32_t i = 0; i < player.program.displayCount; i++)
+            hidden |= player.program.displays[i].frame == 0 && player.program.displays[i].address == 0x10A3D;
+        CHECK(hidden, "jhd0 HOUO: POK2 hidden before the cutscene");
+        CutscenePlayer_Close(&player);
+    }
+    // That of scene/03/mend with BUSAUTH fades in from black for 80 frames, from the frame before the cutscene
+    if (TestPlayer_OpenSequence(context, "03/mend", "seqdataB.bin", "BUSAUTH", NULL, &player)) {
+        const SCNCutscene* program = &player.program;
+        const SCNCutscene_Screen* first = program->screenCount > 0 ? &program->screens[0] : NULL;
+        CHECK(first != NULL && first->frame == 0 && first->frames == 79 && first->from[0] > 240 && first->from[0] < 255 &&
+            first->to[0] == 0, "mend BUSAUTH: fade in of %u frames, from %u", first != NULL ? first->frames : 0,
+            first != NULL ? first->from[0] : 0);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 void Test_PlayerCharacters(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
@@ -733,6 +806,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckMirroredPart(context);
     CheckWalkingDog(context);
     CheckImages(context);
+    CheckCreated(context);
+    CheckThreadsBefore(context);
     CheckProps(context);
     CheckDoors(context);
     CheckOpenDoor(context);

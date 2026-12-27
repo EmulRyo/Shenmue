@@ -105,6 +105,8 @@ typedef struct {
     SCNCutscene_ClothReset* poolClothResets;
     uint32_t            poolSourceCount;
     SCNCutscene_Source* poolSources;
+    int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
+                                    // last frame, from the frame 0 (negative before it)
     bool                fromEntry;  // The capture runs from the entry point: the variables are 0 at the start
     bool                startMap;   // Found from a function of the program: the state of the map is that of its start
                                     // (SCNCutscene_Scene.mapStart) until the path sets it
@@ -234,6 +236,7 @@ void CutsceneCalls_OnCall(void* context, const VM_Call* call, bool yielded, uint
 void CutsceneCalls_OnService(void* context, const VM_Call* call, VM_Memory* memory);
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer);
+void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* call, VM_Memory* memory, VM_Answer* answer);
 
 // scnCutsceneCarry.c
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry);

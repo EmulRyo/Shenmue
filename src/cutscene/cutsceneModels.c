@@ -479,10 +479,11 @@ static void LoadImages(CutscenePlayer* player, uint32_t index, const CHRT_Charac
     }
 }
 
-// Whether the program creates the character (ItemModel, or one of those of the doors)
+// Whether the program creates the character (ItemModel, CreateCharacter, or one of those of the doors)
 static bool HasItem(const SCNCutscene* program, uint32_t character) {
     for (uint32_t i = 0; i < program->imageCount; i++) {
-        if (program->images[i].character == character && (program->images[i].item || program->images[i].door))
+        const SCNCutscene_Image* image = &program->images[i];
+        if (image->character == character && (image->item || image->created || image->door))
             return true;
     }
     return false;
@@ -633,12 +634,12 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
         const SCNCutscene_Image* image = SCNCutscene_ImageAt(program, placed->idValue, 0);
         // Of one that the program creates during the cutscene, the first model
         for (uint32_t m = 0; m < program->imageCount && image == NULL; m++) {
-            if (program->images[m].character == placed->idValue && program->images[m].item)
+            if (program->images[m].character == placed->idValue && (program->images[m].item || program->images[m].created))
                 image = &program->images[m];
         }
         // And the doors whose nodes it moves (e.g. dor0 in the cutscene 36 of scene/02/jomo)
         if (source == NULL && image != NULL && !placed->shownOnly &&
-            (image->item || (image->door && SCNCutscene_MovesCharacter(program, placed->idValue))))
+            (image->item || image->created || (image->door && SCNCutscene_MovesCharacter(program, placed->idValue))))
             source = CUTSCENEMODELS_PROGRAM;
         if (source == NULL) {
             // The doors that the cutscene doesn't move are drawn with the map

@@ -613,6 +613,25 @@ static void ScreenCall(Context* c, uint32_t frame, const VM_Call* call, VM_Answe
         ADD_CALL(c, screens, screenCount, 8, screen);
 }
 
+// The same before frames before the cutscene: what is left of the fade at the frame 0, or its last color
+static void ScreenCallBefore(Context* c, uint32_t before, const VM_Call* call, VM_Answer* answer) {
+    if (VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF) {
+        *answer = (VM_Answer) { .known = true, .value = -(int32_t)before < c->screenEnd ? 1 : 0 };
+        return;
+    }
+    SCNCutscene_Screen screen;
+    if (!CutsceneCalls_ReadScreen(0, call, &screen))
+        return;
+    c->screenEnd = (int32_t)screen.frames - (int32_t)before;
+    if (screen.frames > 0) {
+        float amount = before < screen.frames ? (float)before / (float)screen.frames : 1.0f;
+        for (int i = 0; i < 4; i++)
+            screen.from[i] = (uint8_t)((float)screen.from[i] + ((float)screen.to[i] - (float)screen.from[i]) * amount + 0.5f);
+        screen.frames = c->screenEnd > 0 ? (uint32_t)c->screenEnd : 0;
+    }
+    ADD_CALL(c, screens, screenCount, 8, screen);
+}
+
 // Whether the last fade of the screen ends with it covered (opaque)
 static bool ScreenCovered(const SCNCutscene* cutscene) {
     return cutscene->screenCount > 0 && cutscene->screens[cutscene->screenCount - 1].to[0] == 255;
@@ -813,6 +832,14 @@ static bool ReadImage(const Context* c, uint32_t frame, const VM_Call* call, SCN
     return ProgramString(c->program, call, 1, image->name, sizeof(image->name));
 }
 
+// A call that creates a character with an image (CreateCharacter)
+static bool ReadCreated(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Image* image) {
+    if (call->count < 3 || !VM_Known(call, 1) || !VM_Known(call, 2) || call->values[2] == 0)
+        return false;
+    *image = (SCNCutscene_Image) { .frame = frame, .address = call->address, .character = call->values[2], .created = true };
+    return ProgramString(c->program, call, 1, image->name, sizeof(image->name));
+}
+
 // The names of the list follow each other, up to an empty one
 static bool ReadItem(const Context* c, uint32_t frame, const VM_Call* call, uint32_t list, SCNCutscene_Image* image) {
     if (list == 0 || call->count < 3 || !VM_Known(call, 0) || (call->values[0] != 1 && call->values[0] != 5) || !VM_Known(call, 1) ||
@@ -955,6 +982,8 @@ bool CutsceneCalls_ReadModel(const Context* c, uint32_t frame, const VM_Call* ca
     *scale = (SCNCutscene_Scale) { 0 };
     if (call->id == SCNGAME_ITEM_MODEL)
         return ReadItem(c, frame, call, CutsceneCarry_ItemList(call, memory), image);
+    if (call->id == SCNGAME_CREATE_CHARACTER)
+        return ReadCreated(c, frame, call, image);
     return ReadImage(c, frame, call, image) || ReadDoorImage(c, frame, call, memory, image, scale);
 }
 
@@ -1540,6 +1569,53 @@ void SCNCutscene_SetObserver(SCNCutscene_Observer observer, void* context) {
     g_observer.context = context;
 }
 
+// A thread of the path still running has left the characters, the map and the screen as they are at the frame 0 (e.g. that
+// of the slot 0 of scene/02/jhd0 with seqdataD.bin, which places KAK1 and hides POK2 while the screen is covered). What
+// has already happened, as its sounds, its motions and its effects, isn't of the cutscene
+void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
+    switch (call->id) {
+    case SCNGAME_SCREEN_FADE:
+        ScreenCallBefore(context, before, call, answer);
+        break;
+    case SCNGAME_NODE:
+    case SCNGAME_SET_POSITION:
+    case SCNGAME_GET_POSITION:
+    case SCNGAME_SET_ANGLE:
+    case SCNGAME_GET_ANGLE:
+    case SCNGAME_ATTACH:
+    case SCNGAME_DETACH:
+    case SCNGAME_CHARACTER_OPACITY:
+    case SCNGAME_CHARACTER_DISPLAY:
+    case SCNGAME_ACTIVE:
+    case SCNGAME_CHARACTER_SCALE:
+    case SCNGAME_CHARACTER_IMAGE:
+    case SCNGAME_CREATE_CHARACTER:
+    case SCNGAME_ITEM_MODEL:
+    case SCNGAME_CLOTH_TYPE:
+    case SCNGAME_CLOTH_FLAGS:
+    case SCNGAME_MAP_DISPLAY:
+    case SCNGAME_MAP_OPACITY:
+    case SCNGAME_LIGHT_GROUP:
+    case SCNGAME_LIGHT:
+    case SCNGAME_AMBIENT:
+    case SCNGAME_FACE:
+    case SCNGAME_EYELIDS:
+    case SCNGAME_EYES:
+    case SCNGAME_EXPRESSION:
+    case SCNGAME_HAND:
+    case SCNGAME_HAND_MOTION:
+    case SCNGAME_HAND_POSE:
+    case SCNGAME_HAND_TURN:
+    case SCNGAME_BODY_HAND:
+    case SCNGAME_FLOAT_MATH:
+    case SCNGAME_GET_DATE:
+        CutsceneCalls_OnTimedCall(context, 0, 0, call, memory, answer);
+        break;
+    default:
+        break;
+    }
+}
+
 void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory,
     VM_Answer* answer) {
     (void)thread;
@@ -1683,6 +1759,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         PartMotionCall(c, frame, call);
         break;
     case SCNGAME_CHARACTER_IMAGE:
+    case SCNGAME_CREATE_CHARACTER:
     case SCNGAME_ITEM_MODEL:
         ModelCall(c, frame, call, memory);
         break;

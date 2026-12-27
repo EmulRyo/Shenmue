@@ -1,8 +1,4 @@
 map	cutscene	folder	kind	name	frame	verdict	note
-MFSY	SEQDATA0.BIN	MGOR	model	HAKO	*	fault	A purple figure stands in for it beside Goro, seen at the frames 250, 450 and 550
-MEND	seqdata0.bin	M0W0	model	TETU	*	fault	A purple figure stands in for it at the top of the crane, seen at the frames 345 and 380
-JD00	seqdata0.bin	KSBT	body	AKIR	61	fault	Ryo goes 2 m back from a frame to the next one, with the camera still
-JD00	seqdata0.bin	KSBT	joint	AKIR	61	fault	Ryo goes 2 m back from a frame to the next one, with the camera still
 MFSY	seqdata0.bin	M0W4	joint	AKIR	1935	doubt	The arm changes pose from a frame to the next one, clearly seen: fault or edited so
 MFSY	seqdata0.bin	M0W4	joint	AKIR	1992	doubt	The arm changes pose from a frame to the next one, clearly seen: fault or edited so
 MFSY	seqdata0.bin	M0W4	*	AKIR	2120	doubt	Ryo changes pose and place from a frame to the next one: fault or edited so

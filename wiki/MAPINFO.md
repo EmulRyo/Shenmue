@@ -370,7 +370,7 @@ The [CHRT](CHRT) scripts give a character its first model, and the program chang
 - **During a cutscene**: the hawk `HAWK` of the cutscene 1 of `op02` has the image `KAKU`, with the feathers of its open wings, from the frame 152 to 281, and Ryo changes between `YKB_M` and `YKC_M` in several cutscenes of `jomo`.
 - **The furniture** of the house: the lamps of `jomo` (`LGWS201G`, `LGWS261G`...), the flowers `HANA` and the radio cassette `rrad`.
 
-Some objects are in no script: the program creates them with `0x19D` (ItemModel), with the operation in argument 0:
+Some objects are in no script: the program creates them. With `0x008` (CreateCharacter), argument 1 is the name of an image, a `DefImage` of the scripts loaded, and argument 2 the ID, e.g. in `scene/03/mfsy` the box where Goro sits, `HAKO`, with the image `GORO_HAKO` (`B49M2B1G`, of `mpk00.pkf`), and in `scene/03/mend` the steel beam `TETU`, with the image `TEKKOTU` (`TEKS500G`, of `models.pkf`). With `0x19D` (ItemModel), the operation is in argument 0:
 
 | Operation | Calls | Description |
 |-----------|-------|-------------|

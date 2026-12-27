@@ -9,6 +9,8 @@
 
 #define SCNGAME_START_THREAD        0x002   // (function, count, arguments...)
 #define SCNGAME_KILL_THREAD         0x003   // (thread returned by StartThread, 0 for the current one)
+#define SCNGAME_CREATE_CHARACTER    0x008   // (kind, image, character): creates a character, with the model of a DefImage of
+                                            // the CHRT scripts (0 none)
 #define SCNGAME_FLOAT_MATH          0x009   // (operation, ...)
 #define SCNGAME_CAMERA              0x011   // (camera, character, character): shows a camera of the ECAM chunk
 #define SCNGAME_SET_POSITION        0x018   // (character, flags, &position)
