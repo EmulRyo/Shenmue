@@ -70,6 +70,7 @@ typedef struct {
     float       sceneRight;
     float       right;          // The room that the other views leave for the options
     float       bottom;
+    float       gap;            // Between them and what is fitted
 } ShellModel_Insets;
 
 // Draws the content of the open view, without its lists and position: a scene in the whole window, the others in the room

@@ -242,8 +242,7 @@ bool ShellModel_DrawView(const ShellModel_Insets* insets) {
     Views_SetBottomInset(scene ? insets->bottom : 0.0f);
     Views_SetSideInsets(scene ? insets->left : 0.0f, scene ? insets->sceneRight : 0.0f);
     // Under the title, and between the panels shown, centered in the window: a panel doesn't move what is fitted
-    const float gap = 8.0f;
-    float top = fmaxf(insets->title, insets->bottom) + gap, side = fmaxf(insets->left, insets->right) + gap;
+    float top = fmaxf(insets->title, insets->bottom) + insets->gap, side = fmaxf(insets->left, insets->right) + insets->gap;
     Views_SetFreeArea((Rectangle) { side, top, area.width - 2.0f * side, area.height - 2.0f * top });
     if (OpenView() == NULL)
         return false;

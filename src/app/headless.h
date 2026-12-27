@@ -27,9 +27,9 @@
 //   seek <frame>, play, pause      Moves, plays or pauses the open cutscene
 //   frames <n>                   Draws n frames before the next command
 //   shot <png>                     Draws a frame and saves it to the image
-//   thumb <width> <height> <png>   Draws a frame of the open view alone, in the whole window, and saves its middle at
-//                                  the proportions of the size, scaled down to it. Skipped if a command failed since the
-//                                  last thumbnail
+//   thumb <width> <height> <file>  Draws a frame of the open view alone, in the whole window, and saves its middle at
+//                                  the proportions of the size, scaled down to it, as DXT1 if the file is a .dds (app/pictureFile.h).
+//                                  Skipped if a command failed since the last thumbnail
 //   close                          Closes the open file
 //   thumbs <kind> <n>              Makes the pictures of the first n items of a kind of the home screen (maps, characters,
 //                                  cutscenes) that don't have one, and waits for them
@@ -40,6 +40,7 @@
 //                                  program; "date off" without date, "date default" at the date of the start
 //   layer <on|off> <name>          Shows or hides a layer of the map view, by its name in the tree (e.g. Characters)
 //   status                         Prints the fields of the status bar
+//   memory                         Prints the memory used by the application, and by the pictures of the home screen
 //   move <x> <y>                   Moves the mouse (draw some frames after it to see a tooltip)
 //   click <x> <y> [right|middle]   Clicks a button of the mouse (left by default)
 //   drag <x1> <y1> <x2> <y2> [right|middle]

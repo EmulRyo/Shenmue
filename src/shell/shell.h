@@ -2,6 +2,7 @@
 #define __SHELL_H__
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // The interface: a window with its own title bar, the menu of the application, and the actions of the open view in panels
 // with animated controls, of glass over the scene of the maps and of the cutscenes. The views draw their own lists and
@@ -34,6 +35,8 @@ bool Shell_HomeOpen(void);
 // Selects the first entry of the selected archive (Music & sounds) whose name contains text: returns its name, NULL if
 // none
 const char* Shell_HomeEntry(const char* text);
+// The pictures of the items that are loaded, and their size in the graphics card
+int Shell_HomePictures(size_t* bytes);
 
 #ifdef __cplusplus
 }

@@ -12,12 +12,10 @@
 #include "core/log.h"
 #include "core/path.h"
 #include "formats/archive/ipac.h"
-#include "formats/texture/pvr.h"
 #include "formats/model/mt5.h"
 #include "render/mt5Mesh.h"
 #include "render/mt5Render.h"
 #include "render/sceneBuffer.h"
-#include "render/uploadQueue.h"
 
 typedef struct {
     float       depth;
@@ -155,25 +153,6 @@ void MT5Render_Free(MT5Render* render) {
     memset(render, 0, sizeof(*render));
 }
 
-// PVR or DDS texture. Returns false if it isn't valid
-static bool LoadTextureData(const uint8_t* data, size_t size, Texture* texture) {
-    Image image = { 0 };
-    const char* ext = File_ExtensionFromMagic(data, size);
-    if (ext != NULL && strcmp(ext, "pvr") == 0) {
-        uint32_t* pixels = NULL;
-        uint16_t width = 0, height = 0;
-        if (PVR_LoadFromMemory((uint8_t*)data, &width, &height, &pixels))
-            image = (Image) { pixels, width, height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
-    }
-    else if (ext != NULL && strcmp(ext, "dds") == 0)
-        image = LoadImageFromMemory(".dds", data, (int)size);
-
-    if (image.data == NULL)
-        return false;
-    UploadQueue_Texture(texture, image);
-    return true;
-}
-
 // Whether a file is a texture extracted from the PKF of the scene with the given ID: tex_<index>_<ID>.<ext>
 static bool IsTextureFile(const char* filename, const uint8_t id[8]) {
     char suffix[20];
@@ -185,7 +164,7 @@ static bool IsTextureFile(const char* filename, const uint8_t id[8]) {
 }
 
 // Texture of a CHRM file, extracted from the PKF of the scene to the folder of the model
-static bool LoadExternalTexture(const FilePathList* files, const uint8_t id[8], Texture* texture) {
+static TextureCache_Entry* LoadExternalTexture(const FilePathList* files, const uint8_t id[8]) {
     for (unsigned int i = 0; i < files->count; i++) {
         if (!IsTextureFile(GetFileName(files->paths[i]), id))
             continue;
@@ -193,21 +172,24 @@ static bool LoadExternalTexture(const FilePathList* files, const uint8_t id[8], 
         uint8_t* data = File_LoadToMemoryDecompressed(files->paths[i], &size);
         if (data == NULL)
             continue;
-        bool loaded = LoadTextureData(data, size, texture);
+        TextureCache_Entry* texture = TextureCache_Get(data, size);
         free(data);
-        if (loaded)
-            return true;
+        if (texture != NULL)
+            return texture;
     }
-    return false;
+    return NULL;
 }
 
 // Texture of a CHRM file, from the files of the PKF of the scene loaded in memory
-static bool LoadPackedTexture(const IPAC_FileList* files, const uint8_t id[8], Texture* texture) {
+static TextureCache_Entry* LoadPackedTexture(const IPAC_FileList* files, const uint8_t id[8]) {
     for (uint32_t i = 0; files != NULL && i < files->count; i++) {
-        if (IsTextureFile(files->files[i].filename, id) && LoadTextureData(files->files[i].data, files->files[i].size, texture))
-            return true;
+        if (!IsTextureFile(files->files[i].filename, id))
+            continue;
+        TextureCache_Entry* texture = TextureCache_Get(files->files[i].data, files->files[i].size);
+        if (texture != NULL)
+            return texture;
     }
-    return false;
+    return NULL;
 }
 
 // The external textures are searched in packedFiles if it isn't NULL, in the folder of the model otherwise
@@ -215,7 +197,7 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
     model->textureCount = source->textureCount;
     if (source->textureCount == 0)
         return true;
-    model->textures = calloc(source->textureCount, sizeof(Texture));
+    model->textures = calloc(source->textureCount, sizeof(TextureCache_Entry*));
     if (model->textures == NULL)
         return false;
 
@@ -228,9 +210,9 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
 
     for (uint32_t i = 0; i < source->textureCount; i++) {
         const MT5_Texture* texture = &source->textures[i];
-        Texture* loaded = &model->textures[i];
-        if (texture->data != NULL ? LoadTextureData(texture->data, texture->size, loaded) :
-            packedFiles != NULL ? LoadPackedTexture(packedFiles, texture->id, loaded) : LoadExternalTexture(&files, texture->id, loaded))
+        model->textures[i] = texture->data != NULL ? TextureCache_Get(texture->data, texture->size) :
+            packedFiles != NULL ? LoadPackedTexture(packedFiles, texture->id) : LoadExternalTexture(&files, texture->id);
+        if (model->textures[i] != NULL)
             model->loadedTextures++;
     }
 
@@ -239,6 +221,10 @@ static bool LoadTextures(const MT5_Model* source, const char* filepath, const IP
     if (model->loadedTextures < model->textureCount)
         Log_Warning("[MT5Render_LoadModel]: Loaded %u of %u textures of %s\n", model->loadedTextures, model->textureCount, GetFileName(filepath));
     return true;
+}
+
+const Texture* MT5Render_Texture(const MT5Render_Model* model, uint32_t index) {
+    return index < model->textureCount && model->textures[index] != NULL ? &model->textures[index]->texture : NULL;
 }
 
 // Whether the coordinates of a group, u (0) or v (1), stay half a texel inside of the texture: it never shows the opposite
@@ -259,9 +245,9 @@ static bool IsInsideTexture(const Mesh* mesh, int coordinate, int size) {
 static void ClampInsideGroups(MT5Render_Model* model) {
     for (uint32_t i = 0; i < model->mesh.groupCount; i++) {
         MT5Mesh_Group* group = &model->mesh.groups[i];
-        if (group->texture >= model->textureCount || model->textures[group->texture].width == 0)
+        const Texture* texture = MT5Render_Texture(model, group->texture);
+        if (texture == NULL)
             continue;
-        const Texture* texture = &model->textures[group->texture];
         if (IsInsideTexture(&group->mesh, 0, texture->width))
             group->uvFlags |= MT5_UV_CLAMP_U;
         if (IsInsideTexture(&group->mesh, 1, texture->height))
@@ -309,12 +295,8 @@ bool MT5Render_LoadPackedModel(const IPAC_File* file, const IPAC_FileList* files
 
 void MT5Render_FreeModel(MT5Render_Model* model) {
     MT5Mesh_Free(&model->mesh);
-    for (uint32_t i = 0; i < model->textureCount; i++) {
-        if (model->textures[i].id > 0)
-            UnloadTexture(model->textures[i]);
-        else
-            UploadQueue_Forget(&model->textures[i]);
-    }
+    for (uint32_t i = 0; model->textures != NULL && i < model->textureCount; i++)
+        TextureCache_Release(model->textures[i]);
     free(model->textures);
     memset(model, 0, sizeof(*model));
 }
@@ -495,11 +477,12 @@ static void DrawGroup(MT5Render* render, const MT5Render_Model* model, const MT5
     SetShaderValue(render->shader, render->modeLoc, &mode, SHADER_UNIFORM_INT);
     int prelit = group->prelit ? 1 : 0;
     SetShaderValue(render->shader, render->prelitLoc, &prelit, SHADER_UNIFORM_INT);
-    bool hasTexture = group->texture < model->textureCount && model->textures[group->texture].id > 0;
-    render->material.maps[MATERIAL_MAP_DIFFUSE].texture = hasTexture ? model->textures[group->texture] : white;
+    const Texture* texture = MT5Render_Texture(model, group->texture);
+    bool hasTexture = texture != NULL && texture->id > 0;
+    render->material.maps[MATERIAL_MAP_DIFFUSE].texture = hasTexture ? *texture : white;
     if (hasTexture) {
-        // The textures are shared by groups with different wrapping
-        unsigned int id = model->textures[group->texture].id;
+        // The textures are shared by groups, and by models, with different wrapping
+        unsigned int id = texture->id;
         rlTextureParameters(id, RL_TEXTURE_WRAP_S, WrapMode(group->uvFlags, MT5_UV_FLIP_U, MT5_UV_CLAMP_U));
         rlTextureParameters(id, RL_TEXTURE_WRAP_T, WrapMode(group->uvFlags, MT5_UV_FLIP_V, MT5_UV_CLAMP_V));
     }

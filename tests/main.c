@@ -42,6 +42,7 @@ void Test_PlayerCharacters(const TestContext* context);
 void Test_PlayerCloth(const TestContext* context);
 void Test_PlayerEffects(const TestContext* context);
 void Test_PlayerSound(const TestContext* context);
+void Test_TextureCache(const TestContext* context);
 void Test_TADMount(const TestContext* context);
 void Test_GameInstall(const TestContext* context);
 void Test_Settings(const TestContext* context);
@@ -77,6 +78,7 @@ static const Test s_tests[] = {
     { "player_cloth",   Test_PlayerCloth,   true },
     { "player_effects", Test_PlayerEffects, true },
     { "player_sound",   Test_PlayerSound,   true },
+    { "texture_cache",  Test_TextureCache,  true },
     { "tad_mount",      Test_TADMount,      true },
     { "game_install",   Test_GameInstall,   false },
     { "settings",       Test_Settings,      false },

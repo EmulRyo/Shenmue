@@ -2,6 +2,9 @@
 #define __THREAD_H__
 
 #include <stdbool.h>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 
 // Threads and atomic counters, on Win32 or POSIX threads
 
@@ -19,6 +22,18 @@ typedef void (*ThreadFunc)(void* arg);
 Thread Thread_Create(ThreadFunc func, void* arg);
 // Waits for the thread to end and frees it
 void   Thread_Join(Thread thread);
+
+// A lock that only one thread has at a time, not twice the same one. Static and zeroed, it is ready
+typedef struct {
+#ifdef _WIN32
+    void*           lock;   // SRWLOCK
+#else
+    pthread_mutex_t lock;
+#endif
+} Mutex;
+
+void Mutex_Lock(Mutex* mutex);
+void Mutex_Unlock(Mutex* mutex);
 
 typedef struct { volatile long value; } AtomicInt;
 

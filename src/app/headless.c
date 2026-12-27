@@ -8,12 +8,16 @@
 #include <GLFW/glfw3.h>
 #include "core/frameTime.h"
 #include "core/log.h"
+#include "core/processMemory.h"
 #include "app/controlPipe.h"
 #include "app/dialog.h"
 #include "app/fileOpen.h"
 #include "app/headless.h"
+#include "app/pictureFile.h"
 #include "app/thumbnails.h"
 #include "audio/audioOutput.h"
+#include "render/gpuMemory.h"
+#include "render/textureCache.h"
 #include "shell/shell.h"
 #include "shell/windowFrame.h"
 #include "views/views.h"
@@ -297,6 +301,26 @@ static bool RunHome(const Command* c) {
     return true;
 }
 
+static bool RunMemory(const Command* c) {
+    ProcessMemory memory;
+    if (!ProcessMemory_Get(&memory)) {
+        Fail(c->line, "The system doesn't tell the memory of the application");
+        return true;
+    }
+    const double mb = 1024.0 * 1024.0;
+    size_t pictureBytes;
+    int pictures = Shell_HomePictures(&pictureBytes);
+    GpuMemory gpu;
+    GpuMemory_Get(&gpu);
+    uint32_t shared, references;
+    TextureCache_Count(&shared, &references);
+    Answer("Memory: ", TextFormat("%.0f MB in RAM (peak %.0f), %.0f MB allocated, %.0f MB of them with malloc; %d textures, %.1f MB "
+        "(%d of them pictures of the home screen, %.1f MB; %u of the models, used %u times); %d buffers of vertices, %.1f MB; %d of the scene, %.1f MB",
+        memory.resident / mb, memory.peak / mb, memory.allocated / mb, memory.heap / mb, gpu.textures, gpu.textureBytes / mb,
+        pictures, pictureBytes / mb, shared, references, gpu.buffers, gpu.bufferBytes / mb, gpu.renderbuffers, gpu.renderbufferBytes / mb));
+    return true;
+}
+
 static bool RunMapKind(const Command* c) {
     int items = Shell_HomeMapKind(c->words[0]);
     if (items < 0)
@@ -542,6 +566,7 @@ static const struct {
     { "open", 0, MAX_WORDS, RunOpen },
     { "close", 0, MAX_WORDS, RunClose },
     { "home", 1, 1, RunHome },
+    { "memory", 0, 0, RunMemory },
     { "mapkind", 1, 1, RunMapKind },
     { "select", 1, MAX_WORDS, RunSelect },
     { "entry", 1, MAX_WORDS, RunEntry },
@@ -649,14 +674,8 @@ void Headless_Capture(void) {
         ImageCrop(&image, (Rectangle) { (float)((image.width - width) / 2), (float)((image.height - height) / 2), (float)width, (float)height });
         ImageResize(&image, g_script.thumbWidth, g_script.thumbHeight);
     }
-    // Written aside then renamed: a process stopped while it writes (Thumbnails_Stop) leaves no half picture
-    const char* part = TextFormat("%s.part.png", g_script.shot);
-    remove(part);
-    bool saved = ExportImage(image, part);
-    if (saved) {
-        remove(g_script.shot);
-        saved = rename(part, g_script.shot) == 0;
-    }
+    // The pictures of the home screen are DDS
+    bool saved = IsFileExtension(g_script.shot, ".dds") ? PictureFile_Save(g_script.shot, image) : ExportImage(image, g_script.shot);
     if (saved)
         Log_Info("[Headless] Saved %s (%dx%d)\n", g_script.shot, image.width, image.height);
     else

@@ -16,6 +16,7 @@ extern "C" {
 #include "app/gameDB.h"
 #include "app/gameInstall.h"
 #include "app/headless.h"
+#include "app/pictureFile.h"
 #include "app/thumbnails.h"
 #include "core/fileSystem.h"
 #include "core/thread.h"
@@ -361,6 +362,7 @@ static void Placeholder(ImDrawList* draw, ImVec2 min, ImVec2 max, const char* gr
 struct Thumb {
     unsigned    texture;        // 0 if not loaded
     int         width, height;
+    int         format;         // PixelFormat
     int         state;          // 0 not looked for, 1 loaded, 2 missing (looked for again later: being made)
     double      checked;        // Time of the last look
 };
@@ -383,7 +385,9 @@ struct Screen {
 
 static ImVector<Screen> g_screenList;           // Loaded, to unload them
 static ImGuiStorage g_screens;                  // By name: index in g_screenList + 1, or -1 if it can't be loaded
-static int g_loads;                             // Pictures loaded in this frame
+static int g_loads;                             // Cost of the pictures loaded in this frame
+static const int MAX_LOADS = 12;
+static const int CONVERT_LOADS = 4;             // Of one that is also converted
 
 static void UnloadPictures(void) {
     for (int k = 0; k < CATALOG_KINDS; k++) {
@@ -434,20 +438,24 @@ static const Thumb* GetThumb(int tab, uint32_t index) {
     // which makes them before)
     bool headless = Headless_IsActive();
     double now = GetTime();
-    if (!headless && (g_loads >= 3 || (thumb.state == 2 && now - thumb.checked < 2.0)))
+    if (!headless && (g_loads >= MAX_LOADS || (thumb.state == 2 && now - thumb.checked < 2.0)))
         return nullptr;
     thumb.checked = now;
     thumb.state = 2;
     char path[1200];
-    if (!Thumbnails_Path(kind, &items[index], path, sizeof(path)) || !FileExists(path))
+    if (!Thumbnails_Path(kind, &items[index], path, sizeof(path)))
         return nullptr;
+    if (!FileExists(path)) {
+        if (!Thumbnails_Convert(path))
+            return nullptr;
+        g_loads += CONVERT_LOADS;
+    }
     g_loads++;
-    // A file being written can't be loaded yet
-    Texture2D texture = LoadTexture(path);
-    if (texture.id == 0)
+    Texture2D texture;
+    if (!PictureFile_Load(path, &texture))
         return nullptr;
     SetTextureFilter(texture, TEXTURE_FILTER_BILINEAR);
-    thumb = { texture.id, texture.width, texture.height, 1, now };
+    thumb = { texture.id, texture.width, texture.height, texture.format, 1, now };
     return &thumb;
 }
 
@@ -1223,6 +1231,20 @@ extern "C" int Shell_Home(const char* kind) {
     if (!ReadyCatalog())
         return -1;
     return ShownCount(tab);
+}
+
+extern "C" int Shell_HomePictures(size_t* bytes) {
+    int loaded = 0;
+    *bytes = 0;
+    for (const ImVector<Thumb>& thumbs : g_thumbs) {
+        for (const Thumb& thumb : thumbs) {
+            if (thumb.texture == 0)
+                continue;
+            loaded++;
+            *bytes += (size_t)GetPixelDataSize(thumb.width, thumb.height, thumb.format);
+        }
+    }
+    return loaded;
 }
 
 extern "C" int Shell_HomeMapKind(const char* kind) {

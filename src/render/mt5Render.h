@@ -7,6 +7,7 @@
 #include "formats/archive/ipac.h"
 #include "render/fog.h"
 #include "render/mt5Mesh.h"
+#include "render/textureCache.h"
 
 // Drawing of MT5/CHRM models with their textures, for the views that show models. The textures of CHRM files are
 // searched in the folder of the model, where the PKF of the scene is extracted (tex_<index>_<texture ID>.pvr files),
@@ -61,7 +62,7 @@ typedef struct {
     uint32_t    nodeCount;
     uint32_t    textureCount;
     uint32_t    loadedTextures;
-    Texture*    textures; // id 0 if the texture couldn't be loaded
+    TextureCache_Entry** textures; // Shared with other models (MT5Render_Texture), NULL those that couldn't be loaded
     MT5Mesh     mesh;
     bool        sorted;   // The translucent triangles are sorted for the camera at sortedEye, sortedTarget (model space)
     Vector3     sortedEye;
@@ -80,6 +81,9 @@ typedef struct {
 
 void MT5Render_Init(MT5Render* render);
 void MT5Render_Free(MT5Render* render);
+
+// A texture of a model, NULL if it has none with that index or it couldn't be loaded. Its id is 0 until it is uploaded
+const Texture* MT5Render_Texture(const MT5Render_Model* model, uint32_t index);
 
 // Loads a model file with its textures and uploads its meshes. Returns false if the file is not a valid model
 bool MT5Render_LoadModel(const char* filepath, MT5Render_Model* model);

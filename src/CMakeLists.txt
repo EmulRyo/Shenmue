@@ -19,6 +19,8 @@ set(SRC_CORE
     src/core/log.h
     src/core/path.c
     src/core/path.h
+    src/core/processMemory.c
+    src/core/processMemory.h
     src/core/stringBuilder.c
     src/core/stringBuilder.h
     src/core/text.c
@@ -204,6 +206,8 @@ set(SRC_ENGINE
     src/render/clothTables.c
     src/render/fog.c
     src/render/fog.h
+    src/render/gpuMemory.c
+    src/render/gpuMemory.h
     src/render/mt5Export.c
     src/render/mt5Export.h
     src/render/mt5Mesh.c
@@ -214,6 +218,8 @@ set(SRC_ENGINE
     src/render/mt5Render.h
     src/render/scene3D.c
     src/render/scene3D.h
+    src/render/textureCache.c
+    src/render/textureCache.h
     src/render/uploadQueue.c
     src/render/uploadQueue.h
     src/render/particlesRender.c
@@ -244,6 +250,8 @@ set(SRC
     src/app/fileOpen.h
     src/app/headless.c
     src/app/headless.h
+    src/app/pictureFile.c
+    src/app/pictureFile.h
     src/app/style.c
     src/app/style.h
     src/app/thumbnails.c

@@ -477,7 +477,7 @@ static void FreeMesh(Mesh* mesh) {
         UnloadMesh(*mesh);
         return;
     }
-    UploadQueue_Forget(mesh);
+    UploadQueue_ForgetMesh(mesh);
     MemFree(mesh->vertices);
     MemFree(mesh->texcoords);
     MemFree(mesh->normals);

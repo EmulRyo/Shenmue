@@ -116,6 +116,9 @@ bool Shell_Init(void) {
     Ui::Init();
     Ui::SetScale(GetWindowScaleDPI().y);
     g_shell.frame = WindowFrame_Install(GetWindowHandle());
+    // One created smaller (--size) stays so: this would make it grow
+    if (GetScreenWidth() < MIN_WIDTH || GetScreenHeight() < MIN_HEIGHT)
+        return true;
     if (g_shell.frame)
         WindowFrame_SetMinSize(MIN_WIDTH, MIN_HEIGHT);
     else
@@ -899,6 +902,12 @@ static void Fps(ImVec2 corner) {
     Ui::Text(draw, Ui::fontText, 13.0f, position, Ui::Color(Ui::theme.text, 0.75f), text);
 }
 
+// The size of the window from that of the headless mode without --size, 1 if it isn't smaller: the pictures of the home
+// screen are made in a small one, where the panels, which aren't in them, would leave less room to fit a model
+static float SmallWindow(void) {
+    return Headless_IsActive() ? ImMin(1.0f, (float)GetScreenWidth() / 1280.0f) : 1.0f;
+}
+
 // The panels come in from their side of the window, and leave by it: the playback bar from the bottom. scene: they are over it, if not the view leaves room for
 // them
 static void Panels(ImVec2 display, bool map, bool scene, ImTextureID blurred) {
@@ -940,7 +949,7 @@ static void Panels(ImVec2 display, bool map, bool scene, ImTextureID blurred) {
     g_shell.barHeight = (barSize.y + margin) * bar / Ui::Scale();
     g_shell.leftCover = (leftSize.x + margin) * left / Ui::Scale();
     // The options are usually shorter than the list
-    bool low = top + g_shell.optionsHeight > display.y * 0.6f;
+    bool low = top + g_shell.optionsHeight > display.y / SmallWindow() * 0.6f;
     g_shell.rightCover = low ? (rightSize.x + margin) * right / Ui::Scale() : 0.0f;
 
     if (left > 0.0f && hasList) {
@@ -1006,6 +1015,8 @@ void Shell_Draw(void) {
     Panels(display, map, scene, scene ? TextureId(Glass_Texture(width, height)) : 0);
     // Without an open file, the catalog of the game
     if (ShellModel_OpenView() == nullptr) {
+        // Nothing is drawn in it here: its samples take tens of MB, and it is created again with the next view
+        SceneBuffer_Unload();
         HomeRequest request = Home_Draw(display, S(TITLE_HEIGHT));
         if (request != HOME_NONE && g_shell.command == COMMAND_NONE)
             g_shell.command = request == HOME_OPEN ? COMMAND_HOME_OPEN : request == HOME_CHOOSE_GAME ? COMMAND_GAME : COMMAND_OPEN;
@@ -1016,7 +1027,9 @@ void Shell_Draw(void) {
 
     // The scene, under the interface; alone in the whole window for a thumbnail of the headless mode
     bool bare = Headless_Bare();
-    ShellModel_Insets insets = { TITLE_HEIGHT, g_shell.leftCover, g_shell.rightCover, (OPTIONS_WIDTH + MARGIN) * g_shell.right, g_shell.barHeight };
+    float part = SmallWindow();
+    ShellModel_Insets insets = { TITLE_HEIGHT * part, g_shell.leftCover * part, g_shell.rightCover * part,
+        (OPTIONS_WIDTH + MARGIN) * g_shell.right * part, g_shell.barHeight * part, 8.0f * part };
     if (bare)
         insets = ShellModel_Insets {};
     ShellModel_DrawView(&insets);

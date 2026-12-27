@@ -72,13 +72,15 @@ static void Redraw(float seconds) {
         FrameTime_SetFixed(0.0f);
 }
 
-// Shenmue [--headless <script>] [--control <pipe>] [--game <folder>] [file]
+// Shenmue [--headless <script>] [--control <pipe>] [--game <folder>] [--size <width>x<height>] [file]
+// --size: of the window contents when it is created, in logical pixels (for the headless mode)
 // --ui, which showed the interface of src/shell when it wasn't the only one, is accepted and does nothing
 int main(int argc, char** argv) {
     const char* file = NULL;
     const char* script = NULL;
     const char* pipe = NULL;
     const char* game = NULL;
+    int width = 1280, height = 800;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--headless") == 0 && i + 1 < argc)
             script = argv[++i];
@@ -86,6 +88,13 @@ int main(int argc, char** argv) {
             pipe = argv[++i];
         else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc)
             game = argv[++i];
+        else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            int size[2];
+            if (sscanf(argv[++i], "%dx%d", &size[0], &size[1]) == 2 && size[0] > 0 && size[1] > 0) {
+                width = size[0];
+                height = size[1];
+            }
+        }
         else if (strcmp(argv[i], "--ui") != 0)
             file = argv[i];
     }
@@ -97,7 +106,7 @@ int main(int argc, char** argv) {
     if (!headless)
         flags |= FLAG_VSYNC_HINT;
     SetConfigFlags(flags);
-    InitWindow(1280, 800, "Shenmue");
+    InitWindow(width, height, "Shenmue");
     // Escape doesn't close the application, as raylib does by default (e.g. while a text box is edited)
     SetExitKey(KEY_NULL);
     // Its input comes from the callbacks of the window, which the headless mode takes

@@ -246,8 +246,9 @@ static bool BuildExport(const MT5Render_Model* model, uint32_t frame, MT5Export_
             return false;
         }
         uint16_t texture = group->texture;
-        if (texture < model->textureCount && model->textures[texture].id > 0 && exported->images[texture].data == NULL) {
-            exported->images[texture] = TextureImage(model->textures[texture]);
+        const Texture* loaded = MT5Render_Texture(model, texture);
+        if (loaded != NULL && loaded->id > 0 && exported->images[texture].data == NULL) {
+            exported->images[texture] = TextureImage(*loaded);
             if (exported->images[texture].data == NULL)
                 Log_Error("[MT5Export_Save]: The texture %u can't be read\n", texture);
         }

@@ -61,6 +61,22 @@ void Thread_Join(Thread thread) {
     free(thread);
 }
 
+void Mutex_Lock(Mutex* mutex) {
+#ifdef _WIN32
+    AcquireSRWLockExclusive((PSRWLOCK)&mutex->lock);
+#else
+    pthread_mutex_lock(&mutex->lock);
+#endif
+}
+
+void Mutex_Unlock(Mutex* mutex) {
+#ifdef _WIN32
+    ReleaseSRWLockExclusive((PSRWLOCK)&mutex->lock);
+#else
+    pthread_mutex_unlock(&mutex->lock);
+#endif
+}
+
 long Atomic_Load(AtomicInt* atomic) {
 #ifdef _WIN32
     return InterlockedCompareExchange(&atomic->value, 0, 0);

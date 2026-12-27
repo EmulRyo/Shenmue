@@ -68,7 +68,7 @@ target_compile_definitions(Shenmue PRIVATE $<$<CONFIG:Debug>:SHENMUE_RESOURCES="
 
 target_sources(Shenmue PRIVATE ${SRC} ${IMGUI})
 # GLFW of raylib: the headless mode gives the input to the callbacks of the window
-target_include_directories(${PROJECT_NAME} PRIVATE src vendor/cJSON vendor/raylib/src/external/glfw/include
+target_include_directories(${PROJECT_NAME} PRIVATE src vendor/cJSON vendor/stb vendor/raylib/src/external/glfw/include
     vendor/imgui vendor/imgui/backends)
 target_link_libraries(${PROJECT_NAME} PRIVATE ShenmueEngine raylib nfd)
 
