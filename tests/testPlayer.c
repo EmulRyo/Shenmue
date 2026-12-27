@@ -255,6 +255,18 @@ static void CheckPackageNumbers(const TestContext* context) {
                 "d000 %s of DRAUTH: then %d, %s of %s", files[n], player.program.next, player.nextFile, player.nextFolder);
         else
             CHECK(player.program.previous == 0, "d000 %s of DRAUTH: after %d", files[n], player.program.previous);
+        // The program fades to black before the first one, and a thread fades it in in 60 frames after 15
+        uint8_t start[4] = { 0 }, covered[4] = { 0 }, half[4] = { 0 }, end[4];
+        SCNCutscene_ScreenAt(&player.program, 0, start);
+        SCNCutscene_ScreenAt(&player.program, 14, covered);
+        SCNCutscene_ScreenAt(&player.program, 44, half);
+        bool clear = !SCNCutscene_ScreenAt(&player.program, 74, end);
+        if (n == 0)
+            CHECK(start[0] == 255 && start[1] == 0 && covered[0] == 255 && half[0] == 128 && clear,
+                "d000 %s of DRAUTH: black until the frame 15, then faded in (alpha %u, %u, %u)", files[n], start[0], covered[0],
+                half[0]);
+        else
+            CHECK(start[0] == 0, "d000 %s of DRAUTH: starts with the screen clear (alpha %u)", files[n], start[0]);
         CutscenePlayer_Close(&player);
     }
 }

@@ -381,6 +381,14 @@ static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* 
     carry->sources[call->source - 1] = POOL(c, poolSources, poolSourceCount, *call);
 }
 
+// A Fade: its last color stays over the screen (the first one with 0 frames)
+static void CarryScreenCall(Carry* carry, const SCNCutscene_Screen* call) {
+    const uint8_t* color = call->frames == 0 ? call->from : call->to;
+    carry->screen = (SCNCutscene_Screen) { .address = call->address };
+    memcpy(carry->screen.from, color, sizeof(carry->screen.from));
+    memcpy(carry->screen.to, color, sizeof(carry->screen.to));
+}
+
 // The map: the calls of a cutscene played before at their frames before its end
 static void ApplyPlayedMap(const Context* c, const SCNCutscene* played, uint32_t frames, VM_Memory* memory) {
     if (c->map == NULL || !played->mapFollowed || played->mapCallCount == 0)
@@ -475,6 +483,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
     // Those carried to it are the same as here
     for (uint32_t i = 0; i < played->sourceCount; i++)
         CarrySourceCall(c, carry, &played->sources[i]);
+    if (played->screenCount > 0)
+        CarryScreenCall(carry, &played->screens[played->screenCount - 1]);
 }
 
 // What a cutscene played before leaves: its calls change the carried state, the state of the map and the characters,
@@ -730,6 +740,16 @@ static bool CarryClothReset(Context* c, Carry* carry, const VM_Call* call, VM_Me
     return true;
 }
 
+static bool CarryScreen(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)c;
+    (void)memory;
+    SCNCutscene_Screen screen;
+    if (!CutsceneCalls_ReadScreen(0, call, &screen))
+        return false;
+    CarryScreenCall(carry, &screen);
+    return true;
+}
+
 // NULL for the calls that carry nothing
 static CarryFunction CarryFunctionOf(int32_t id) {
     switch (id) {
@@ -767,6 +787,8 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryClothFlags;
     case SCNGAME_CLOTH_RESET:
         return CarryClothReset;
+    case SCNGAME_SCREEN_FADE:
+        return CarryScreen;
     default:
         return NULL;
     }
@@ -840,4 +862,22 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
     // The state of the sources doesn't tell that it is carried
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
         ADD_CARRIED(SCNCutscene_Source, poolSources, carry->sources[s], CutsceneCalls_AddSource, (void)0);
+}
+
+// Only if the first fade of the cutscene starts later from that same opaque color: e.g. the program of scene/01/d000 fades
+// to black before the cutscene of seqdata1.bin of DRAUTH, and its thread waits 15 frames before it fades in. Without such
+// a fade, what shows the screen again isn't known
+void CutsceneCarry_CoverScreen(Context* c, const Carry* carry) {
+    SCNCutscene* cutscene = c->cutscene;
+    if (carry->screen.from[0] != 255 || cutscene->screenCount == 0)
+        return;
+    const SCNCutscene_Screen first = cutscene->screens[0];
+    if (first.frame == 0 || first.frame >= c->frames || memcmp(first.from, carry->screen.from, sizeof(first.from)) != 0)
+        return;
+    if (!GROWARRAY_PUSH(cutscene->screens, cutscene->screenCount, 8, first)) {
+        c->ok = false;
+        return;
+    }
+    memmove(&cutscene->screens[1], &cutscene->screens[0], (cutscene->screenCount - 1) * sizeof(*cutscene->screens));
+    cutscene->screens[0] = carry->screen;
 }

@@ -582,25 +582,32 @@ static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
     ADD_CALL(c, poems, poemCount, 16, poem);
 }
 
+// A call that fades the screen: false if its arguments aren't known, or if it asks whether the last fade is going (-1)
+bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen) {
+    if (!VM_Known(call, 0) || call->values[0] == 0xFFFFFFFF)
+        return false;
+    *screen = (SCNCutscene_Screen) { .frame = frame, .address = call->address, .frames = call->values[0] };
+    for (int i = 0; i < 8; i++) {
+        if (!VM_Known(call, 1 + i))
+            return false;
+        (i < 4 ? screen->from : screen->to)[i & 3] = (uint8_t)call->values[1 + i];
+    }
+    return true;
+}
+
 // A call that fades the screen (Fade) with its arguments known, or that asks whether the last fade is going (-1)
 static void ScreenCall(Context* c, uint32_t frame, const VM_Call* call, VM_Answer* answer) {
     SCNCutscene* cutscene = c->cutscene;
-    if (!VM_Known(call, 0))
-        return;
-    if (call->values[0] == 0xFFFFFFFF) {
+    if (VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF) {
         if (cutscene->screenCount > 0) {
             const SCNCutscene_Screen* last = &cutscene->screens[cutscene->screenCount - 1];
             *answer = (VM_Answer) { .known = true, .value = frame < last->frame + last->frames ? 1 : 0 };
         }
         return;
     }
-    SCNCutscene_Screen screen = { frame, call->address, call->values[0], { 0 }, { 0 } };
-    for (int i = 0; i < 8; i++) {
-        if (!VM_Known(call, 1 + i))
-            return;
-        (i < 4 ? screen.from : screen.to)[i & 3] = (uint8_t)call->values[1 + i];
-    }
-    ADD_CALL(c, screens, screenCount, 8, screen);
+    SCNCutscene_Screen screen;
+    if (CutsceneCalls_ReadScreen(frame, call, &screen))
+        ADD_CALL(c, screens, screenCount, 8, screen);
 }
 
 // Whether the last fade of the screen ends with it covered (opaque)

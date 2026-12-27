@@ -428,6 +428,8 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         context.frames = frames;
         ok = VM_RunTimed(program, snapshot, false, runFrames, &timed, &cutscene->run);
     }
+    if (carrying)
+        CutsceneCarry_CoverScreen(&context, &carry);
     if (cutscene->run.frames > frames)
         cutscene->run.frames = frames;
     VM_FreeSnapshot(snapshot);

@@ -119,7 +119,9 @@
 //                 its alpha isn't 0; with 0 frames the first color stays. (-1) answers whether it is still going. The
 //                 program of scene/01/op00 fades to black in 80 frames after the end of its cutscene 24, and its thread
 //                 fades in from black in the first 80 frames of the cutscene 26. The run goes on after the end of the
-//                 cutscene until the next cutscene is played, so the fades after it are kept
+//                 cutscene until the next cutscene is played, so the fades after it are kept. A screen that the path to
+//                 the cutscene leaves covered stays so until the cutscene fades it in from that color (a call of 0
+//                 frames at the frame 0, e.g. the first 15 frames of seqdata1.bin of DRAUTH in scene/01/d000)
 //   Poem          (0x152): (operation, ...) the poem of the letter in Japanese over the screen, at the end of the game
 //                 (0x0C163E0C of 1ST_READ.BIN): (0) puts it at -256, 0 (0x0C17FBF4); (1) loads the 3 textures of
 //                 sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); (2) frees them; (3, x, y) moves it.
