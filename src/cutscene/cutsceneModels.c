@@ -540,6 +540,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             characterModel->source = source;
             characterModel->displayed = !info.flags || info.display;
             characterModel->mirrored = !info.notMirrored;
+            characterModel->refBoard = info.refBoard;
             // That of the script, unless the program changes it before the cutscene
             if (first != NULL || !declared)
                 LoadImages(player, i, &info, hasMapScript ? &mapScript : NULL, mapFolder);
@@ -657,6 +658,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             continue;
         placed->displayed = !info.flags || info.display;
         placed->mirrored = !info.notMirrored;
+        placed->refBoard = info.refBoard;
         memcpy(placed->position, info.position, sizeof(placed->position));
         memcpy(placed->angle, info.angle, sizeof(placed->angle));
         if (image != NULL && !ImageModel(player, image, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,

@@ -31,6 +31,8 @@ typedef struct {
     int         lightRangeLoc;
     int         sunDirectionLoc;
     int         sunColorLoc;
+    int         characterDirectionLoc;
+    int         characterColorLoc;
     int         fogLoc;
     int         fogColorLoc;
     Material    material;
@@ -53,9 +55,13 @@ typedef struct {
     const MT5Render_Light*  lights;
     float                   sunDirection[3];    // A directional light: where it goes (normalized)
     float                   sunColor[3];        // Its color times its intensity, 0 for none
-    bool                    fromCamera;         // The directional light goes from the camera to the center of each
-                                                // instance instead of sunDirection: the light that the game gives to
-                                                // each character (the light 31 of the LGHT chunks)
+    // The light that the game gives to each character (the light 31, game/characterLight.h): whether they have it in the
+    // scene, and for the instances of a character, another directional light (its color, 0 for none) or a point light
+    bool                    characterLights;
+    float                   characterDirection[3];
+    float                   characterColor[3];
+    bool                    hasPoint;
+    MT5Render_Light         point;
 } MT5Render_Lighting;
 
 typedef struct {

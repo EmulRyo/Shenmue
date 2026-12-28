@@ -1148,9 +1148,10 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     SCNCutscene* cutscene = c->cutscene;
     for (uint32_t i = cutscene->lightCount; i-- > 0;) {
         const SCNCutscene_Light* last = &cutscene->lights[i];
-        if (last->function == light->function && (light->function != SCNGAME_LIGHT ||
-            (last->light == light->light && last->operation == light->operation))) {
-            if (last->light == light->light && last->known == light->known &&
+        bool group = light->function == SCNGAME_LIGHT_GROUP;
+        if (last->function == light->function && (group || last->light == light->light) &&
+            (light->function != SCNGAME_LIGHT || last->operation == light->operation)) {
+            if (last->light == light->light && last->operation == light->operation && last->known == light->known &&
                 memcmp(last->values, light->values, sizeof(light->values)) == 0)
                 return;
             break;
@@ -1159,7 +1160,8 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     ADD_CALL(c, lights, lightCount, 16, *light);
 }
 
-// LightGroup and LightControl with known arguments, AmbientColor with the values it points to
+// LightGroup and LightControl with known arguments, AmbientColor with the values it points to, and those of the light of
+// the characters
 static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Light light = { frame, call->address, (uint32_t)call->id, 0, 0, { 0.0f }, 0 };
     if (call->id == SCNGAME_LIGHT_GROUP && call->count >= 1 && VM_Known(call, 0))
@@ -1171,10 +1173,18 @@ static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
             memcpy(&light.values[0], &call->values[2], sizeof(float));
             light.known = 1;
         }
-    } else if (call->id == SCNGAME_AMBIENT && call->count >= 1 && VM_Known(call, 0)) {
+    } else if (call->id == SCNGAME_CHARACTER_LIGHTS && call->count >= 1 && VM_Known(call, 0))
+        light.operation = call->values[0];
+    else if ((call->id == SCNGAME_OWN_LIGHT || call->id == SCNGAME_OWN_LIGHT_MODE) && call->count >= 2 && VM_KnownAll(call, 0, 2)) {
+        light.light = call->values[0];
+        light.operation = call->values[1];
+    } else if (((call->id == SCNGAME_AMBIENT || call->id == SCNGAME_CHARACTER_LIGHT_COLOR) && call->count >= 1 && VM_Known(call, 0)) ||
+        (call->id == SCNGAME_OWN_LIGHT_COLOR && call->count >= 2 && VM_KnownAll(call, 0, 2))) {
+        bool own = call->id == SCNGAME_OWN_LIGHT_COLOR;
+        light.light = own ? call->values[0] : 0;
         for (int v = 0; v < 4; v++) {
             bool known;
-            uint32_t value = CutsceneCalls_ReadWord(memory, call->values[0] + 4 * (uint32_t)v, &known);
+            uint32_t value = CutsceneCalls_ReadWord(memory, call->values[own ? 1 : 0] + 4 * (uint32_t)v, &known);
             if (known) {
                 memcpy(&light.values[v], &value, sizeof(float));
                 light.known |= (uint8_t)(1 << v);
@@ -1598,6 +1608,11 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_LIGHT_GROUP:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
+    case SCNGAME_CHARACTER_LIGHTS:
+    case SCNGAME_CHARACTER_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT:
+    case SCNGAME_OWN_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT_MODE:
     case SCNGAME_FACE:
     case SCNGAME_EYELIDS:
     case SCNGAME_EYES:
@@ -1714,6 +1729,11 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_LIGHT_GROUP:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
+    case SCNGAME_CHARACTER_LIGHTS:
+    case SCNGAME_CHARACTER_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT:
+    case SCNGAME_OWN_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT_MODE:
         LightCall(c, frame, call, memory);
         break;
     case SCNGAME_FACE:

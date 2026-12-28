@@ -868,7 +868,32 @@ The game lights the vertices of the models (the maps and the characters) with th
 - Each point light (type 3) lights a vertex by the cosine of the angle between its normal and the direction to the light, times the color and the intensity of the light. It lights fully up to `range × full` from its position, then as `(range × full / distance)^8`, and not at all from `range` on. The vertices facing away from the light aren't lit by it. Type 2 is a directional light (along its `direction`).
 - The lights are added to the ambient color, and each component of the sum saturates at 1 (255). The result multiplies the texture and the base color of the polygons ([MT5](MT5#colors-8-bytes)). As only the vertices are lit, a big triangle whose corners are out of the range of a light stays dark, even if the light is in front of it (e.g. the containers of `scene/03/mfbt`).
 - The triangles of strips with vertex colors (`0x001A`, `0x001C` of [MT5](MT5#face-data)) aren't lit: their colors are used as they are. Most of the maps have none: e.g. 212 of the 222 strip chunks of `scene/02/toki/map.mt5` have no vertex colors, so the room is dark away from its lamps (ambient 0.21, 0.17, 0.12).
-- The light 31 is a white directional light (type 2, intensity 1, switched off) in 91 groups. The game sets it before drawing each character (code at `0x0C1450E0`): by default it goes from the camera to the character (`0x0C144CD8`), with the color that the game gives it instead of the white of the group (0.3 gray for the red, green and blue, set at `0x0C144A34`; a character can have its own), so the faces seen by the camera are lit even far from the lamps (e.g. Ryo in the cutscene of `seqdata0.bin` of `scene/02/toki`); other modes make it a point light or place it otherwise. The models of the map aren't lit by it.
+- The light 31, a white directional light (type 2, intensity 1) switched off in 91 groups, is the light of the characters. The models of the map aren't lit by it.
+
+#### Light of the characters
+
+The game lights each character with a light of its own (its component `REFB`; code at `0x0C145296` of `1ST_READ.BIN` PAL). Before drawing the character, it starts the light 31 again (`0x0C0EB8B4`: intensity 1, whatever the group gives it, even if the group doesn't have it), gives it the color and the place for this character (`0x0C1450E0`) and switches it on; after drawing it, it switches it off. If the group has the light 31 already on, nothing of this is done. So the faces seen by the camera are lit even far from the lamps (e.g. Ryo in the cutscene of `seqdata0.bin` of `scene/02/toki`).
+
+A character has the light if its script has the command [`RefBoard`](CHRT) (persons and objects, e.g. the alarm clock `TOKE` of `jomo`), or if it is created by the operation 5 of `0x19D` (ItemModel). The persons (`Human`) without `RefBoard` have the component with the light off: the program can switch it on.
+
+| Function | Arguments | Description |
+|----------|-----------|-------------|
+| `0x105` CharacterLightsEnable | on | 0 leaves all the characters without their light |
+| `0x10B` CharacterLightColor | &color | The color of the characters without their own: 4 floats, the last 3 the red, green and blue. 0.3 gray at the start (set at `0x0C144A34`) |
+| `0x15B` CharacterOwnLightColor | character, &color | The color of a character, e.g. (0.16, 0.12, 0.2) in the night of the dojo of `op00`. The components below 0.00001 are 0 (e.g. the −0.2 of `TERY` in `scene/03/mfbt`) |
+| `0x16B` CharacterOwnLight | character, on | Switches the light of a character on (1) or off |
+| `0x1A0` CharacterLightMode | character, mode, &angle | The mode of a character (0: of those without their own), with an angle (`0x10000` = 360°, NULL: 0) |
+
+After `0x15B`, `0x16B` or `0x1A0`, a character uses its own color, mode and angle instead of those of the others. Its own color is black until `0x15B` gives it, unless `0x1A0` was the first one: then it is the color that the others have.
+
+| Mode | Light |
+|-----:|-------|
+| 0 | Directional, from the camera to the head of the character (the place of the character if it isn't a person) (`0x0C144CD8`) |
+| 1 | Directional, from the camera turned by the angle around the point it looks at, at the height of this point, to the head (`0x0C144BAE`) |
+| 2 | As 1, by an angle computed from where the head looks (`0x0C144FB4`): 0 if it looks at the camera or away from it, up to 45° when it is seen from its side, away from where it looks |
+| 3, 4, 5 | As 0, 1 and 2, but a point light at 0.4 of the head in that direction, of range 1.5, full up to 0.375 (`0x0C144EA0`, `0x0C144D66`) |
+
+The programs of `op00` use the modes 2, 3 and 5; e.g. in its cutscene 23, Iwao has the mode 3 up to the frame 177 and then the mode 5.
 
 ## COLS — Collisions and areas
 

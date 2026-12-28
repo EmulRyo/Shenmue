@@ -47,6 +47,7 @@ typedef struct {
     bool            display;        // DISP flag: with a Flags command without it, hidden when the game creates it until
                                     // the program shows it (CharacterDisplay)
     bool            human;          // Human command: a person, whose body model has its origin at the hips
+    bool            refBoard;       // RefBoard command: the game lights it with its own light (game/characterLight.h)
     bool            arm;            // Object command, with a Hand command or the model of an arm: an arm of Ryo for the
                                     // close-ups (e.g. putting a coin in a jukebox), whose model is scaled 10 times
     bool            hasPosition;    // Has a Position, in its block or in its first Entry block

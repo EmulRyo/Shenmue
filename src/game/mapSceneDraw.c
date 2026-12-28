@@ -5,6 +5,7 @@
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "core/text.h"
+#include "game/characterLight.h"
 #include "game/lineWalk.h"
 #include "game/mapDate.h"
 #include "game/mapScene.h"
@@ -166,6 +167,22 @@ static bool CutsceneLoads(MapScene* scene, const MapScene_Changes* changes, uint
     return true;
 }
 
+// The lighting of a character of the map: the one of the scene, with its own light if it has it
+static const MT5Render_Lighting* CharacterLighting(MapScene* scene, uint32_t index, const MT5Render_Instance* instance,
+    const MT5Render_Lighting* lighting, const SCNMap_State* state, Camera3D camera) {
+    const CHRT_Character* info = &scene->characters[index].info;
+    SCNMap_Light light;
+    uint32_t idValue = 0;
+    memcpy(&idValue, info->id, strlen(info->id) < 4 ? strlen(info->id) : 4);
+    if (lighting == NULL || !lighting->characterLights || scene->characterLighting == NULL ||
+        !SCNMap_CharacterLight(state, idValue, info->refBoard, info->human, &light))
+        return lighting;
+    MT5Render_Lighting* own = &scene->characterLighting[index];
+    *own = *lighting;
+    CharacterLight_Add(own, &light, &instance->model->mesh, NULL, instance->transform, camera);
+    return own;
+}
+
 static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes* changes) {
     if (scene->visibleInstances == NULL)
         return;
@@ -192,28 +209,23 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     // The characters lit by the lights of the other view, by the weather module (its ambient light and the intensity of
     // its light 0, shown with the direction and the color of its tables, which the game doesn't set), or by the map.
     // The models of the map and the doors are lit by the lights of the interiors too, else from the camera: only their
-    // triangles without vertex colors, as in the game (e.g. most of the room of scene/02/toki), and without the light
-    // that the game gives to each person
+    // triangles without vertex colors, as in the game (e.g. most of the room of scene/02/toki). Each character with a
+    // light has its own besides (CharacterLighting)
     const MT5Render_Lighting* lighting = NULL;
     const MT5Render_Lighting* mapLighting = NULL;
+    const SCNMap_State* state = changes != NULL ? changes->state : MapSceneDate_MapState(scene, false);
     if (changes != NULL) {
         lighting = changes->lighting;
         mapLighting = lighting;
     }
     else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT))
-        lighting = MapScene_AirLighting(scene);
+        lighting = MapScene_AirLighting(scene, 0);
     else if (scene->options->lights && scene->renderLights != NULL && !MapScene_IsOutdoorGroup(scene, 0)) {
         scene->lighting.lightCount = MapScene_GroupLights(scene, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
         scene->lighting.lights = scene->renderLights;
-        scene->lighting.fromCamera = MapScene_CharacterLight(scene, 0, scene->lighting.sunColor);
+        scene->lighting.characterLights = MapScene_HasCharacterLights(scene, 0);
         lighting = &scene->lighting;
         mapLighting = lighting;
-    }
-    if (mapLighting != NULL && mapLighting->fromCamera) {
-        scene->mapLighting = *mapLighting;
-        scene->mapLighting.fromCamera = false;
-        memset(scene->mapLighting.sunColor, 0, sizeof(scene->mapLighting.sunColor));
-        mapLighting = &scene->mapLighting;
     }
     uint32_t count = 0;
     for (uint32_t i = 0; i < scene->mapModelCount && MapScene_Visible(scene, MAPSCENE_MAP_MODEL, -1); i++) {
@@ -281,8 +293,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         if (fade < 1.0f) {
             scene->visibleInstances[count] = scene->instances[instance];
             WalkInstance(character, frame, &scene->visibleInstances[count]);
-            // The objects (e.g. the doors DOOR and DOR2 of scene/02/toki) are lit as the map, without the light of the people
-            scene->visibleInstances[count].lighting = character->info.human || mapLighting == NULL ? lighting : mapLighting;
+            // The objects without RefBoard (e.g. the doors DOOR and DOR2 of scene/02/toki) are lit as the map
+            scene->visibleInstances[count].lighting = CharacterLighting(scene, i, &scene->visibleInstances[count], lighting, state, camera);
             scene->visibleInstances[count++].fade = fade;
         }
         instance++;
@@ -308,13 +320,14 @@ uint32_t MapScene_LightCount(MapScene* scene) {
 
 // The light that the weather module sets at the date, every frame, over the one of the group of lights (the ambient light
 // and the intensity of the light 0, shown with the direction and the color of its tables). NULL if it doesn't set it
-const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene) {
+const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) {
     SCNSky_Air air = { 0 };
     if (scene == NULL || (scene->sky.air & SCNSKY_AIR_LIGHT) == 0 || !MapSceneDate_Air(scene, &air))
         return NULL;
     Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
     scene->airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
         { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
+    scene->airLighting.characterLights = MapScene_HasCharacterLights(scene, group);
     return &scene->airLighting;
 }
 
@@ -349,22 +362,16 @@ uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3],
     return count;
 }
 
-// The game sets this light of each character before drawing it (code at 0x0C1450E0 in 1ST_READ.BIN PAL): by default a
-// directional light from the camera to the character (0x0C144CD8), whatever its state in the group, with the color that
-// the game gives it (0.3 gray, set at 0x0C144A34) instead of the one of the group, and the intensity of the group
-bool MapScene_CharacterLight(MapScene* scene, uint32_t group, float color[3]) {
+bool MapScene_HasCharacterLights(MapScene* scene, uint32_t group) {
     if (scene == NULL)
         return false;
     const MAPINFO_File* file = &scene->file;
     for (uint32_t i = 0; i < file->lightCount; i++) {
         const MAPINFO_Light* light = &file->lights[i];
-        if (light->group == group && light->id == MAPSCENE_CHARACTER_LIGHT) {
-            for (int c = 0; c < 3; c++)
-                color[c] = MAPSCENE_CHARACTER_LIGHT_COLOR * light->intensity;
-            return true;
-        }
+        if (light->group == group && light->id == MAPSCENE_CHARACTER_LIGHT && light->on)
+            return false;
     }
-    return false;
+    return true;
 }
 
 const char* MapScene_Path(MapScene* scene) {

@@ -9,11 +9,93 @@
 #include "cutscene/cutsceneSounds.h"
 #include "formats/animation/motn.h"
 #include "formats/archive/pks.h"
+#include "game/characterLight.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "testPlayer.h"
 
 // The characters of the cutscenes: their models, their motions and what the programs do with them
+
+// The light of a character of a cutscene at a frame of the program, as its script and the program leave it
+static bool LightAt(const CutscenePlayer* player, const char* id, uint32_t frame, SCNMap_Light* light) {
+    SCNMap_State state;
+    *light = (SCNMap_Light) { 0 };
+    if (!player->hasMapSetup || !SCNCutscene_MapAt(&player->program, &player->mapSetup, frame, &state))
+        return false;
+    for (uint32_t c = 0; c < player->sequence.characterCount; c++) {
+        const CutscenePlayer_CharacterModel* model = &player->characterModels[c];
+        if (strcmp(player->sequence.characters[c].id, id) == 0)
+            return SCNMap_CharacterLight(&state, player->sequence.characters[c].idValue, model->refBoard, model->human, light);
+    }
+    return false;
+}
+
+static bool IsColor(const SCNMap_Light* light, float red, float green, float blue) {
+    return fabsf(light->color[0] - red) < 0.001f && fabsf(light->color[1] - green) < 0.001f && fabsf(light->color[2] - blue) < 0.001f;
+}
+
+// The light that the game gives to each character: its color, its mode and whether it is on, set by the programs
+static void CheckCharacterLights(const TestContext* context) {
+    CutscenePlayer player;
+    SCNMap_Light light;
+    // The night of the dojo: blue, and near the head of Iwao, from the camera until the frame 177 and then by where he looks
+    if (TestPlayer_OpenCutscene(context, "01/op00", 23, NULL, &player)) {
+        CHECK(LightAt(&player, "IWAO", 100, &light) && IsColor(&light, 0.16f, 0.12f, 0.2f) && light.mode == SCNMAP_LIGHT_CAMERA_POINT,
+            "op00 23: the light of IWAO at 100, mode %d", light.mode);
+        CHECK(LightAt(&player, "IWAO", 200, &light) && IsColor(&light, 0.16f, 0.12f, 0.2f) && light.mode == SCNMAP_LIGHT_FACING_POINT,
+            "op00 23: the light of IWAO at 200, mode %d", light.mode);
+        CutscenePlayer_Close(&player);
+    }
+    // The alarm clock, an object with RefBoard, and Ryo's light 0.5; the persons without RefBoard have none
+    if (TestPlayer_OpenCutscene(context, "01/jomo", 20, NULL, &player)) {
+        CHECK(LightAt(&player, "TOKE", 60, &light) && IsColor(&light, 0.5f, 0.5f, 0.5f), "jomo 20: the light of the alarm clock, %.2f",
+            light.color[0]);
+        CHECK(!LightAt(&player, "FUKU", 60, &light), "jomo 20: no light for FUKU");
+        CutscenePlayer_Close(&player);
+    }
+    // Fuku-san hasn't RefBoard either, and the program gives him the light in one of these
+    if (TestPlayer_OpenSequence(context, "01/jhd0", "SEQDATK2.bin", "KAKG", NULL, &player)) {
+        CHECK(LightAt(&player, "FUKU", 10, &light) && IsColor(&light, 0.3f, 0.3f, 0.3f), "jhd0 KAKG 2: the light of FUKU, %.2f",
+            light.color[0]);
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenSequence(context, "01/jhd0", "SEQDATK0.bin", "KAKG", NULL, &player)) {
+        CHECK(!LightAt(&player, "FUKU", 10, &light), "jhd0 KAKG 0: no light for FUKU");
+        CutscenePlayer_Close(&player);
+    }
+}
+
+// Where each mode puts the light of a character without head node at (0, 1, 0), facing -Z, seen from (0, 1, z)
+static void CheckLightModes(void) {
+    MT5Mesh mesh = { 0 };
+    Matrix place = MatrixTranslate(0.0f, 1.0f, 0.0f);
+    Camera3D camera = { .position = { 0.0f, 1.0f, -3.0f }, .target = { 0.0f, 1.0f, 0.0f }, .up = { 0.0f, 1.0f, 0.0f } };
+    SCNMap_Light light = { { 0.5f, -0.2f, 0.25f }, SCNMAP_LIGHT_CAMERA, 0x4000 };
+    MT5Render_Lighting lighting = { 0 };
+    CharacterLight_Add(&lighting, &light, &mesh, NULL, place, camera);
+    CHECK(!lighting.hasPoint && fabsf(lighting.characterDirection[2] - 1.0f) < 0.001f, "the light from the camera, %.3f",
+        lighting.characterDirection[2]);
+    CHECK(lighting.characterColor[0] == 0.5f && lighting.characterColor[1] == 0.0f && lighting.characterColor[2] == 0.25f,
+        "the color of the light, not negative");
+    // A quarter of a turn around the target
+    light.mode = SCNMAP_LIGHT_ANGLE;
+    lighting = (MT5Render_Lighting) { 0 };
+    CharacterLight_Add(&lighting, &light, &mesh, NULL, place, camera);
+    CHECK(fabsf(fabsf(lighting.characterDirection[0]) - 1.0f) < 0.001f, "the light turned a quarter, %.3f", lighting.characterDirection[0]);
+    // The character faces the camera: from the camera, 0.4 before it
+    light.mode = SCNMAP_LIGHT_FACING_POINT;
+    lighting = (MT5Render_Lighting) { 0 };
+    CharacterLight_Add(&lighting, &light, &mesh, NULL, place, camera);
+    CHECK(lighting.hasPoint && fabsf(lighting.point.position[2] + 0.4f) < 0.001f && fabsf(lighting.point.position[0]) < 0.001f,
+        "the point light before the head, %.3f", lighting.point.position[2]);
+    // Seen from its side, 45 degrees from the camera away from where it looks, behind it
+    camera.position = (Vector3) { 3.0f, 1.0f, 0.0f };
+    light.mode = SCNMAP_LIGHT_FACING;
+    lighting = (MT5Render_Lighting) { 0 };
+    CharacterLight_Add(&lighting, &light, &mesh, NULL, place, camera);
+    CHECK(fabsf(lighting.characterDirection[0] + 0.7071f) < 0.001f && fabsf(lighting.characterDirection[2] + 0.7071f) < 0.001f,
+        "the light away from where the character looks, %.3f %.3f", lighting.characterDirection[0], lighting.characterDirection[2]);
+}
 
 // The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
 // and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
@@ -883,6 +965,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckTerry(context);
+    CheckCharacterLights(context);
+    CheckLightModes();
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

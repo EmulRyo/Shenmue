@@ -2,6 +2,7 @@
 // drawn over it (the poem, the fades of the screen, the labels and the subtitles)
 #include "app/gameDB.h"
 #include "core/growArray.h"
+#include "game/characterLight.h"
 #include "render/mt5Render.h"
 #include "render/particlesRender.h"
 #include "render/scene3D.h"
@@ -171,19 +172,37 @@ static struct {
     MT5Render_Light*    lights;
     uint16_t*           ids;
     MT5Render_Lighting  lighting;
-    MT5Render_Lighting  objectLighting; // The same without the light of the people, for the objects
+    // The same for each character, with its own light, and for those reflected in the mirror
+    uint32_t            characterCapacity, characterCount;
+    MT5Render_Lighting* characters;
 } g_lights;
 
-// The lighting of a character of the cutscene: the objects (e.g. the constellations SEZ1 and SEZ2 of the cutscene of
-// seqdata0.bin of scene/02/toki) aren't lit by the light that the game gives to the people
-static const MT5Render_Lighting* CharacterLighting(bool human) {
+// Room for the lightings of the characters drawn in a frame, before drawing them: the instances point to them
+static void ResetCharacterLights(uint32_t count) {
+    g_lights.characterCount = 0;
+    if (count <= g_lights.characterCapacity)
+        return;
+    MT5Render_Lighting* characters = realloc(g_lights.characters, count * sizeof(MT5Render_Lighting));
+    if (characters == NULL)
+        return;
+    g_lights.characters = characters;
+    g_lights.characterCapacity = count;
+}
+
+// The lighting of a character of the cutscene: the one of the scene, with its own light, as its script (RefBoard) and the
+// program leave it (e.g. dim blue at night in scene/01/op00). The objects without RefBoard (e.g. the constellations SEZ1
+// and SEZ2 of the cutscene of seqdata0.bin of scene/02/toki) don't have it
+static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoard, bool human, const MT5Mesh* mesh, const Matrix* pose,
+    Matrix transform, Camera3D camera) {
     const MT5Render_Lighting* lighting = g_mapChanges.lighting;
-    if (human || lighting == NULL || !lighting->fromCamera)
+    SCNMap_Light light;
+    if (lighting == NULL || !lighting->characterLights || g_lights.characterCount >= g_lights.characterCapacity ||
+        !SCNMap_CharacterLight(g_mapChanges.state, idValue, refBoard, human, &light))
         return lighting;
-    g_lights.objectLighting = *lighting;
-    g_lights.objectLighting.fromCamera = false;
-    memset(g_lights.objectLighting.sunColor, 0, sizeof(g_lights.objectLighting.sunColor));
-    return &g_lights.objectLighting;
+    MT5Render_Lighting* own = &g_lights.characters[g_lights.characterCount++];
+    *own = *lighting;
+    CharacterLight_Add(own, &light, mesh, pose, transform, camera);
+    return own;
 }
 
 // The lights that light the characters at the current frame, NULL if from the camera (the Lights toggle is off, the
@@ -217,16 +236,13 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     // scene/03/mend, whose groups are of the night), unless the program switched it off (the night of the shrine of the
     // cutscene of seqdata0.bin of NZOM there)
     bool airOff = hasState && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
-    const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene());
+    const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene(), group);
     if (air != NULL)
         return air;
     MT5Render_Lighting* lighting = &g_lights.lighting;
     lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);
     lighting->lights = g_lights.lights;
-    // The light that the game gives to each character, from the camera
-    float characterColor[3] = { 0.0f, 0.0f, 0.0f };
-    lighting->fromCamera = MapScene_CharacterLight(MAPINFOView_Scene(), group, characterColor);
-    memcpy(lighting->sunColor, characterColor, sizeof(characterColor));
+    lighting->characterLights = MapScene_HasCharacterLights(MAPINFOView_Scene(), group);
     if (hasState && mapState.ambientSet == SCNMAP_SET)
         memcpy(lighting->ambient, mapState.ambient, sizeof(lighting->ambient));
     for (uint32_t l = 0; hasState && l < lighting->lightCount; l++) {
@@ -260,13 +276,14 @@ static Vector3 CharacterForward(const AUTH_Character* character) {
     return (Vector3) { -sinf(yaw), 0.0f, -cosf(yaw) };
 }
 
-// Copies of instances moved by the transform of the mirror, added to *reflected
-static void Reflect(const MT5Render_Instance* instances, uint32_t count, Matrix mirror, MT5Render_Instance** reflected,
-    uint32_t* reflectedCount) {
+// Copies of instances moved by the transform of the mirror, with another lighting, added to *reflected
+static void Reflect(const MT5Render_Instance* instances, uint32_t count, Matrix mirror, const MT5Render_Lighting* lighting,
+    MT5Render_Instance** reflected, uint32_t* reflectedCount) {
     for (uint32_t i = 0; i < count; i++) {
         MT5Render_Instance copy = instances[i];
         copy.transform = MatrixMultiply(copy.transform, mirror);
         copy.center = Vector3Transform(copy.center, mirror);
+        copy.lighting = lighting;
         if (!GROWARRAY_PUSH(*reflected, *reflectedCount, 16, copy))
             return;
     }
@@ -282,6 +299,7 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
     bool reflects = MapScene_MirrorTransform(mapState, &mirror);
     MT5Render_Instance* reflected = NULL;
     uint32_t reflectedCount = 0;
+    ResetCharacterLights(2 * (g_auth.player.sequence.characterCount + g_auth.player.placedCount));
     for (uint32_t i = 0; i < g_auth.player.sequence.characterCount; i++) {
         uint32_t first = count;
         int model = g_auth.player.characterModels[i].model;
@@ -292,7 +310,11 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         MT5Render_Model* instanced = &g_auth.player.models[model].model;
         Vector3 center = Vector3Transform(instanced->mesh.center, transform);
         float fade = ProgramFade(g_auth.player.sequence.characters[i].idValue);
-        const MT5Render_Lighting* lighting = CharacterLighting(g_auth.player.characterModels[i].human);
+        const CutscenePlayer_CharacterModel* characterModel = &g_auth.player.characterModels[i];
+        uint32_t idValue = g_auth.player.sequence.characters[i].idValue;
+        const Matrix* pose = CutscenePose_BodyWorld(&g_auth.player, i);
+        const MT5Render_Lighting* lighting = CharacterLighting(idValue, characterModel->refBoard, characterModel->human, &instanced->mesh,
+            pose, transform, camera);
         g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, center, 0, fade, lighting };
         MT5Render_Model* face = CutsceneFaces_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), transform);
         if (face != NULL)
@@ -301,8 +323,9 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         uint32_t handCount = CutsceneHands_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), hands);
         for (uint32_t h = 0; h < handCount; h++)
             g_auth.player.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
-        if (reflects && g_auth.player.characterModels[i].mirrored)
-            Reflect(g_auth.player.instances + first, count - first, mirror, &reflected, &reflectedCount);
+        if (reflects && characterModel->mirrored)
+            Reflect(g_auth.player.instances + first, count - first, mirror, CharacterLighting(idValue, characterModel->refBoard,
+                characterModel->human, &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
     }
     for (uint32_t i = 0; i < g_auth.player.placedCount && g_authOptions.charactersShown; i++) {
         const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
@@ -322,11 +345,14 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         if (!placed->human)
             MapScene_WalkTransform(placed->idValue, transform.m13, g_auth.player.time * AUTH_FRAME_RATE, &transform);
         CutscenePose_PosePlaced(&g_auth.player, placed);
+        const CutscenePlayer_Model* model = &g_auth.player.models[placed->model];
         MT5Render_Model* instanced = &g_auth.player.models[placed->model].model;
+        const Matrix* pose = model->posed || model->programPosed ? model->pose : NULL;
         g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
-            fade, CharacterLighting(placed->human) };
+            fade, CharacterLighting(placed->idValue, placed->refBoard, placed->human, &instanced->mesh, pose, transform, camera) };
         if (reflects && placed->mirrored)
-            Reflect(g_auth.player.instances + count - 1, 1, mirror, &reflected, &reflectedCount);
+            Reflect(g_auth.player.instances + count - 1, 1, mirror, CharacterLighting(placed->idValue, placed->refBoard, placed->human,
+                &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
     }
     // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
     MT5Render_SetFog(&g_auth.player.render, ShowsMap() ? MapScene_Fog(MAPINFOView_Scene()) : NULL);
@@ -495,6 +521,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
     g_mapChanges.lighting = CutsceneLighting();
+    g_mapChanges.state = hasState ? &mapState : NULL;
     g_mapChanges.frame = CutscenePlayer_ProgramTime(&g_auth.player);
     if (map) {
         // The water as the program leaves it (e.g. the sea of the harbor of scene/03/mend, created on the way to the fight

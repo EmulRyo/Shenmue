@@ -113,7 +113,7 @@ The most common commands, from most to least used:
 | `Range` | `range:float` | 543 | Unknown distance. Values from 0.6 to 1000 (0.6, 5, 30, 9, 1.5, 100...) |
 | `Trans` | — or `unknown:float` | 364 | Unknown. One `Trans(0.5)`, the rest without arguments |
 | `MOTCLIP` | `mode:string` | 324 | Only in `Human` characters: `HYPER` (321) or `HIGH` (8), once `NONE` |
-| `RefBoard` | — | 301 | Unknown |
+| `RefBoard` | — | 301 | The character has its own light, which goes from the camera to it (its component `REFB`, see [the light of the characters](MAPINFO#light-of-the-characters)). A `Human` without it has the light switched off until the program switches it on (function `0x16B`), and the other characters without it can't have it |
 | `Shadow` | `type:int` | 267 | Shadow of the character: 3, 11, 13, 6 or 8 |
 | `Coli` | `type:int` | 237 | Collision of the character: 8, 5, 4, 3, 6, 12, 15 or 11 |
 | `Mode` | `mode:float` | 222 | Unknown: 2, 4, 0, 1 or 3 |

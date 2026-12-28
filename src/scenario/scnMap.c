@@ -129,6 +129,8 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
     case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
     case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
+    case SCNGAME_CHARACTER_LIGHTS: case SCNGAME_CHARACTER_LIGHT_COLOR: case SCNGAME_OWN_LIGHT: case SCNGAME_OWN_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT_MODE: case SCNGAME_ITEM_MODEL:
         return true;
     default:
         return false;
@@ -357,6 +359,108 @@ static void BackColorsCall(SCNMap_State* state, const SCNMap_Call* call) {
         SetFlag(call, 1, &state->clear, &state->clearFlag);
 }
 
+static SCNMap_OwnLight* FindOwnLight(SCNMap_State* state, uint32_t character) {
+    for (uint8_t i = 0; i < state->ownLightCount; i++) {
+        if (state->ownLights[i].character == character)
+            return &state->ownLights[i];
+    }
+    return NULL;
+}
+
+static void DefaultLightColor(const SCNMap_State* state, float color[3]) {
+    for (int c = 0; c < 3; c++)
+        color[c] = state != NULL && state->characterLightColorSet ? state->characterLightColor[c] : SCNMAP_CHARACTER_LIGHT_COLOR;
+}
+
+// The calls that set the light of the characters (0x0C144A7C to 0x0C144B5E of 1ST_READ.BIN PAL, on the component REFB of
+// a character): any of those of a character gives it its own color, which is black until the program gives it, except
+// after a call that sets first its mode, which leaves it the color of the others. ItemModel creates the character with it
+// (operation 5)
+static void CharacterLightCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0))
+        return;
+    if (call->id == SCNGAME_CHARACTER_LIGHTS) {
+        state->characterLightsOff = call->values[0] == 0;
+        return;
+    }
+    bool color = (call->pointedKnown & 0xE) == 0xE;
+    if (call->id == SCNGAME_CHARACTER_LIGHT_COLOR) {
+        if (color) {
+            state->characterLightColorSet = 1;
+            FloatsFromBits(state->characterLightColor, call->pointed + 1, 3);
+        }
+        return;
+    }
+    if (call->id == SCNGAME_ITEM_MODEL && (call->values[0] != SCNMAP_ITEM_LIT || !Known(call, 1)))
+        return;
+    if (call->id == SCNGAME_OWN_LIGHT_COLOR ? !color : !Known(call, 1))
+        return;
+    int32_t angle = (call->pointedKnown & 1) ? (int32_t)call->pointed[0] : 0;
+    if (call->id == SCNGAME_OWN_LIGHT_MODE && call->values[0] == 0) {
+        state->characterLightMode = (uint8_t)call->values[1];
+        state->characterLightAngle = angle;
+        return;
+    }
+    uint32_t character = call->id == SCNGAME_ITEM_MODEL ? call->values[1] : call->values[0];
+    SCNMap_OwnLight* light = FindOwnLight(state, character);
+    if (light == NULL) {
+        if (state->ownLightCount == SCNMAP_OWN_LIGHTS)
+            return;
+        light = &state->ownLights[state->ownLightCount++];
+        *light = (SCNMap_OwnLight) { .character = character };
+    }
+    switch (call->id) {
+    case SCNGAME_ITEM_MODEL:
+        *light = (SCNMap_OwnLight) { .character = character, .created = 1, .switched = 1, .on = 1 };
+        break;
+    case SCNGAME_OWN_LIGHT:
+        light->switched = 1;
+        light->on = call->values[1] == 1;
+        light->own = 1;
+        break;
+    case SCNGAME_OWN_LIGHT_COLOR:
+        light->own = 1;
+        light->copied = 0;
+        FloatsFromBits(light->color, call->pointed + 1, 3);
+        break;
+    default:
+        if (!light->own) {
+            light->own = 1;
+            light->copied = 1;
+            DefaultLightColor(state, light->color);
+        }
+        light->mode = (uint8_t)call->values[1];
+        light->angle = angle;
+        break;
+    }
+}
+
+bool SCNMap_CharacterLight(const SCNMap_State* state, uint32_t character, bool refBoard, bool human, SCNMap_Light* light) {
+    *light = (SCNMap_Light) { 0 };
+    const SCNMap_OwnLight* own = state != NULL ? FindOwnLight((SCNMap_State*)state, character) : NULL;
+    bool created = own != NULL && own->created;
+    if ((state != NULL && state->characterLightsOff) || (!refBoard && !human && !created) ||
+        !(own != NULL && own->switched ? own->on : refBoard))
+        return false;
+    // Those of the persons without RefBoard are created with their own color
+    bool ownFromStart = human && !refBoard && !created;
+    if (ownFromStart || (own != NULL && own->own)) {
+        if (own != NULL) {
+            if (!(ownFromStart && own->copied))
+                memcpy(light->color, own->color, sizeof(light->color));
+            light->mode = own->mode;
+            light->angle = own->angle;
+        }
+        return true;
+    }
+    DefaultLightColor(state, light->color);
+    if (state != NULL) {
+        light->mode = state->characterLightMode;
+        light->angle = state->characterLightAngle;
+    }
+    return true;
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -405,6 +509,14 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->intensitySet |= 1u << call->values[0];
             state->intensities[call->values[0]] = Bytes_FloatFromBits(call->values[2]);
         }
+        break;
+    case SCNGAME_CHARACTER_LIGHTS:
+    case SCNGAME_CHARACTER_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT:
+    case SCNGAME_OWN_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT_MODE:
+    case SCNGAME_ITEM_MODEL:
+        CharacterLightCall(state, call);
         break;
     case SCNGAME_WEATHER:
         MapWeather_WeatherCall(state, call);
@@ -597,9 +709,18 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         break;
     case SCNGAME_FOG:
     case SCNGAME_AMBIENT:
+    case SCNGAME_CHARACTER_LIGHT_COLOR:
         ReadPointed(call, 0, memory, out);
         break;
+    case SCNGAME_OWN_LIGHT_MODE:
+        // No angle: 0
+        if (VM_Known(call, 2) && call->values[2] == 0)
+            out->pointedKnown = 1;
+        else
+            ReadPointed(call, 2, memory, out);
+        break;
     case SCNGAME_MAP_POSITION:
+    case SCNGAME_OWN_LIGHT_COLOR:
         ReadPointed(call, 1, memory, out);
         break;
     case SCNGAME_MIRROR:

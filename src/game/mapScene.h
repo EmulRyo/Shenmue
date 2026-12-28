@@ -150,7 +150,7 @@ typedef struct {
     MT5Render_Instance* visibleInstances; // The instances drawn, filled before drawing them
     MT5Render_Light*    renderLights;   // The lights of the group 0 for the characters, filled before drawing them
     MT5Render_Lighting  lighting;
-    MT5Render_Lighting  mapLighting;    // The same for the models of the map, without the light of the characters
+    MT5Render_Lighting* characterLighting; // The same for each character, with its own light, filled before drawing them
     Fog_Settings        fog;            // The fog of the models drawn last
     int32_t*            doorInstances;  // Instance of each door, -1 if its model couldn't be loaded
     const char**        doorErrors;     // Why the model of each door couldn't be loaded, NULL if it was
@@ -283,6 +283,8 @@ typedef struct {
     bool    waterAfter;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
+    // The state of the map at the frame, for the light of each character; NULL: as at the start of the map
+    const SCNMap_State* state;
     // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
     // time of the scene
     float   frame;
@@ -293,17 +295,16 @@ uint32_t MapScene_LightCount(MapScene* scene);
 // Whether a group of lights of the open map lights an exterior, which the game also lights by the hour and the weather
 // (not known, so not lit by its lights)
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group);
-const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene);
+// The light of the weather module, with the one of the characters of a group. NULL if it doesn't set it
+const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group);
 // The switched-on lights of a group of lights of the open map (its LGHT chunk of that number) as the scene has them (they
 // can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Returns their
 // number
 uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max);
-// The light that the game gives to each person of the map (MAPSCENE_CHARACTER_LIGHT, a white light switched off in
-// most groups), from the camera: the gray that the game gives it times its intensity into color. Returns false if the
-// group hasn't it
+// Whether the game gives a light to each character with a group (MAPSCENE_CHARACTER_LIGHT, see game/characterLight.h):
+// unless the group has it switched on, which lights then the whole scene as the others
 #define MAPSCENE_CHARACTER_LIGHT 31
-#define MAPSCENE_CHARACTER_LIGHT_COLOR 0.3f
-bool MapScene_CharacterLight(MapScene* scene, uint32_t group, float color[3]);
+bool MapScene_HasCharacterLights(MapScene* scene, uint32_t group);
 
 // Draws the visible models of the map, of the doors and of the characters (MapScene_Visible), from camera, inside a 3D
 // mode begun by the caller, with the changes of another view (the cutscenes of the map; NULL for none). Does nothing if

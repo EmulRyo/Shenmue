@@ -12,7 +12,6 @@ TITLES = ["Faults seen on the screen", "Likely faults", "Possible faults", "Low:
 # Ignored functions that change the picture, and the ones known to change nothing that is seen
 VISUAL = {
     "062": "LightsReset", "065": "LightEnable", "068": "DirectionalLight", "069": "PointLight",
-    "10B": "CharacterLightColor", "15B": "CharacterOwnLightColor", "16B": "CharacterOwnLight",
     "02C": "LookAtStart", "16C": "LookAt", "15F": "CameraFade",
 }
 HARMLESS = {

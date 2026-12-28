@@ -40,6 +40,7 @@
 
 #define SCNMAP_SLOTS            32
 #define SCNMAP_SCROLL_SLOTS     3
+#define SCNMAP_OWN_LIGHTS       32      // Characters whose light the program sets
 #define SCNMAP_LIGHTS           32      // IDs of the lights of a group
 #define SCNMAP_LIGHT_INTENSITY  4       // Operation of LightControl (0x066)
 #define SCNMAP_NAME_SIZE        32
@@ -345,6 +346,39 @@ typedef struct {
     SCNMap_Package* packages;
 } SCNMap_Setup;
 
+// The light of a character: how it is oriented, the modes 3 to 5 being those of 0 to 2 with a point light near its head
+typedef enum {
+    SCNMAP_LIGHT_CAMERA,            // Directional, from the camera to the head of the character
+    SCNMAP_LIGHT_ANGLE,             // From the camera turned by the angle around the point it looks at
+    SCNMAP_LIGHT_FACING,            // The same, turned by an angle from where the character faces
+    SCNMAP_LIGHT_CAMERA_POINT,
+    SCNMAP_LIGHT_ANGLE_POINT,
+    SCNMAP_LIGHT_FACING_POINT
+} SCNMap_LightMode;
+
+#define SCNMAP_CHARACTER_LIGHT_COLOR 0.3f   // Gray of the light of the characters at the start (set at 0x0C144A34)
+#define SCNMAP_ITEM_LIT         5       // Operation of ItemModel that creates a character with the light
+
+typedef struct {
+    float       color[3];
+    uint8_t     mode;       // SCNMap_LightMode
+    int32_t     angle;      // 0x10000 per turn
+} SCNMap_Light;
+
+// What the program sets of the light of a character
+typedef struct {
+    uint32_t    character;
+    uint8_t     created;    // By ItemModel, with the light
+    uint8_t     switched;   // on is given
+    uint8_t     on;
+    uint8_t     own;        // It has its own color, mode and angle, instead of those of the others
+    uint8_t     copied;     // The color is the one the others had when its mode was set
+    uint8_t     mode;
+    uint8_t     pad[2];
+    float       color[3];
+    int32_t     angle;
+} SCNMap_OwnLight;
+
 // The state, as the program has changed it. It fits in the memory of the game of the emulation, whose bytes it uses
 // all known (its fields say what isn't known)
 typedef struct {
@@ -439,6 +473,15 @@ typedef struct {
     float       ambient[3];
     uint32_t    intensitySet;                   // Bit l: the intensity of the light of ID l is set
     float       intensities[SCNMAP_LIGHTS];
+    // The light of each character (SCNMap_CharacterLight): the one of those without their own, and what the program sets of
+    // each one, in the order of the first calls
+    uint8_t     characterLightsOff;             // 0x105 with 0
+    uint8_t     characterLightColorSet;         // 0x10B
+    uint8_t     characterLightMode;             // 0x1A0 with character 0
+    uint8_t     ownLightCount;
+    float       characterLightColor[3];
+    int32_t     characterLightAngle;
+    SCNMap_OwnLight ownLights[SCNMAP_OWN_LIGHTS];
 } SCNMap_State;
 
 #define SCNMAP_MARKER           0x4D50414Du     // "MAPM"
@@ -507,6 +550,11 @@ int SCNMap_SlotOf(const SCNMap_Setup* setup, const SCNMap_State* state, int pack
 // The place that MapModelPosition gives to a slot (state NULL: none): its translation and its angle around Y in radians
 // (the model is turned, then translated). False if not placed, or placed by values that the emulation doesn't know
 bool SCNMap_SlotPlace(const SCNMap_State* state, int slot, float translation[3], float* angle);
+// The light that lights a character (state NULL: as at the start of the map). refBoard: it has the command RefBoard in its
+// script, which switches it on. human: it is a person, whose light is off without RefBoard until the program switches it on
+// (the game also does it alone, with a fade, for those of a list of up to 3 characters of the module of 0x0C0C3508, which
+// moves the camera by itself outside the cutscenes). The other characters without RefBoard can't have it. Returns false if off
+bool SCNMap_CharacterLight(const SCNMap_State* state, uint32_t character, bool refBoard, bool human, SCNMap_Light* light);
 // The index of a model in a package (name without extension, compared ignoring the case), -1 if none
 int SCNMap_ModelIndex(const SCNMap_Setup* setup, int package, const char* model);
 

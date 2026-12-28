@@ -47,6 +47,8 @@ static const char* g_vertexShader =
     "uniform vec2 lightRange[LIGHTS];\n"
     "uniform vec3 sunDirection;\n"
     "uniform vec3 sunColor;\n"
+    "uniform vec3 characterDirection;\n"
+    "uniform vec3 characterColor;\n"
     "out vec2 fragTexCoord;\n"
     "out vec3 fragNormal;\n"
     "out vec4 fragColor;\n"
@@ -61,7 +63,8 @@ static const char* g_vertexShader =
     "    if (lit == 1 && prelit == 0) {\n"
     "        vec3 position = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
     "        vec3 normal = length(fragNormal) > 0.0 ? normalize(fragNormal) : vec3(0.0);\n"
-    "        vec3 light = ambient + sunColor * max(dot(normal, -sunDirection), 0.0);\n"
+    "        vec3 light = ambient + sunColor * max(dot(normal, -sunDirection), 0.0) +\n"
+    "            characterColor * max(dot(normal, -characterDirection), 0.0);\n"
     "        for (int i = 0; i < lightCount; i++) {\n"
     "            vec3 toLight = lightPosition[i] - position;\n"
     "            float distance = max(length(toLight), 0.001);\n"
@@ -123,6 +126,8 @@ void MT5Render_Init(MT5Render* render) {
     render->lightRangeLoc = GetShaderLocation(render->shader, "lightRange");
     render->sunDirectionLoc = GetShaderLocation(render->shader, "sunDirection");
     render->sunColorLoc = GetShaderLocation(render->shader, "sunColor");
+    render->characterDirectionLoc = GetShaderLocation(render->shader, "characterDirection");
+    render->characterColorLoc = GetShaderLocation(render->shader, "characterColor");
     render->fogLoc = GetShaderLocation(render->shader, "fog");
     render->fogColorLoc = GetShaderLocation(render->shader, "fogColor");
     render->material = LoadMaterialDefault();
@@ -139,6 +144,7 @@ void MT5Render_Init(MT5Render* render) {
     SetShaderValue(render->shader, render->lightDirLoc, dark, SHADER_UNIFORM_VEC3);
     SetShaderValue(render->shader, render->ambientLoc, dark, SHADER_UNIFORM_VEC3);
     SetShaderValue(render->shader, render->sunColorLoc, dark, SHADER_UNIFORM_VEC3);
+    SetShaderValue(render->shader, render->characterColorLoc, dark, SHADER_UNIFORM_VEC3);
 }
 
 void MT5Render_Free(MT5Render* render) {
@@ -576,7 +582,7 @@ static void DrawFaded(MT5Render* render, const MT5Render_Instance* instance, Cam
 
 // The lights of an instance, or from the camera: of its lights, the MT5RENDER_LIGHTS nearest ones whose range reaches its
 // bounding sphere
-static void SetLighting(MT5Render* render, const MT5Render_Instance* instance, Camera3D camera) {
+static void SetLighting(MT5Render* render, const MT5Render_Instance* instance) {
     int lit = instance->lighting != NULL ? 1 : 0;
     SetShaderValue(render->shader, render->litLoc, &lit, SHADER_UNIFORM_INT);
     if (!lit)
@@ -600,6 +606,11 @@ static void SetLighting(MT5Render* render, const MT5Render_Instance* instance, C
         nearest[j] = light;
         distances[j] = distance;
     }
+    // The one of the character, instead of the farthest one if they are too many
+    if (lighting->hasPoint) {
+        count = count < MT5RENDER_LIGHTS ? count + 1 : count;
+        nearest[count - 1] = &lighting->point;
+    }
     Vector3 positions[MT5RENDER_LIGHTS], colors[MT5RENDER_LIGHTS];
     Vector2 ranges[MT5RENDER_LIGHTS];
     for (int i = 0; i < count; i++) {
@@ -608,11 +619,10 @@ static void SetLighting(MT5Render* render, const MT5Render_Instance* instance, C
         ranges[i] = (Vector2) { nearest[i]->fullRange, nearest[i]->range };
     }
     SetShaderValue(render->shader, render->ambientLoc, lighting->ambient, SHADER_UNIFORM_VEC3);
-    Vector3 sunDirection = { lighting->sunDirection[0], lighting->sunDirection[1], lighting->sunDirection[2] };
-    if (lighting->fromCamera)
-        sunDirection = Vector3Normalize(Vector3Subtract(instance->center, camera.position));
-    SetShaderValue(render->shader, render->sunDirectionLoc, &sunDirection, SHADER_UNIFORM_VEC3);
+    SetShaderValue(render->shader, render->sunDirectionLoc, lighting->sunDirection, SHADER_UNIFORM_VEC3);
     SetShaderValue(render->shader, render->sunColorLoc, lighting->sunColor, SHADER_UNIFORM_VEC3);
+    SetShaderValue(render->shader, render->characterDirectionLoc, lighting->characterDirection, SHADER_UNIFORM_VEC3);
+    SetShaderValue(render->shader, render->characterColorLoc, lighting->characterColor, SHADER_UNIFORM_VEC3);
     SetShaderValue(render->shader, render->lightCountLoc, &count, SHADER_UNIFORM_INT);
     if (count > 0) {
         SetShaderValueV(render->shader, render->lightPositionLoc, positions, SHADER_UNIFORM_VEC3, count);
@@ -628,7 +638,7 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
     MT5Render_SetCamera(render, camera);
     for (uint32_t i = 0; i < count; i++) {
         if (instances[i].fade <= 0.0f) {
-            SetLighting(render, &instances[i], camera);
+            SetLighting(render, &instances[i]);
             MT5Render_DrawOpaque(render, instances[i].model, instances[i].transform, instances[i].frame);
         }
         order[i] = (MT5Render_SortEntry) { Vector3DistanceSqr(instances[i].center, camera.position), i };
@@ -638,7 +648,7 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
         const MT5Render_Instance* instance = &instances[order[i].index];
         if (instance->fade >= 1.0f)
             continue;
-        SetLighting(render, instance, camera);
+        SetLighting(render, instance);
         if (instance->fade > 0.0f)
             DrawFaded(render, instance, camera);
         else

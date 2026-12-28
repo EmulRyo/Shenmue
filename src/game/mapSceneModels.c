@@ -528,6 +528,7 @@ void MapSceneModels_Load(MapScene* scene, const char* folder) {
         scene->instances = calloc(count + file->doorCount + scene->characterCount + 1, sizeof(MT5Render_Instance));
         scene->visibleInstances = calloc(count + file->doorCount + scene->characterCount + 1, sizeof(MT5Render_Instance));
         scene->renderLights = calloc(file->lightCount + 1, sizeof(MT5Render_Light));
+        scene->characterLighting = calloc(scene->characterCount + 1, sizeof(MT5Render_Lighting));
         if (scene->models != NULL && scene->instances != NULL && scene->visibleInstances != NULL && scene->doorErrors != NULL &&
             scene->doorInstances != NULL)
             PlaceModels(scene, folder, files, count, fileModels, &mapFiles.packed, &doorFiles);
@@ -589,6 +590,7 @@ void MapScene_Free(MapScene* scene) {
     free(scene->instances);
     free(scene->visibleInstances);
     free(scene->renderLights);
+    free(scene->characterLighting);
     free(scene->doorInstances);
     free(scene->mapModelNames);
     free(scene->mapModelSlots);

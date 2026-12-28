@@ -344,14 +344,19 @@ static void FadeProperties(Properties* properties, const AUTHView_ProgramItem* i
 
 static bool LightContinues(const void* lastCall, const void* call) {
     const SCNCutscene_Light* last = lastCall, * light = call;
-    return light->function != SCNGAME_LIGHT_GROUP && last->function == light->function && last->light == light->light &&
+    return light->function != SCNGAME_LIGHT_GROUP && light->function != SCNGAME_OWN_LIGHT && light->function != SCNGAME_OWN_LIGHT_MODE &&
+        last->function == light->function && last->light == light->light &&
         last->operation == light->operation;
 }
 
-// The values of a call, into text: the value of LightControl, the 4 values of AmbientColor
+static bool IsLightColor(uint32_t function) {
+    return function == SCNGAME_AMBIENT || function == SCNGAME_CHARACTER_LIGHT_COLOR || function == SCNGAME_OWN_LIGHT_COLOR;
+}
+
+// The values of a call, into text: the value of LightControl, the 4 values of the colors
 static void LightValues(const SCNCutscene_Light* light, char* text, size_t size) {
     int length = 0;
-    for (int v = 0; v < (light->function == SCNGAME_AMBIENT ? 4 : 1) && length < (int)size; v++) {
+    for (int v = 0; v < (IsLightColor(light->function) ? 4 : 1) && length < (int)size; v++) {
         length += (light->known & (1 << v)) ? snprintf(text + length, size - length, "%s%.2f", v > 0 ? ", " : "", light->values[v]) :
             snprintf(text + length, size - length, "%s?", v > 0 ? ", " : "");
     }
@@ -363,9 +368,25 @@ static void LightText(const AUTHView_ProgramItem* item, const void* firstCall, c
         snprintf(text, size, "Light group %u", first->light);
         return;
     }
-    char what[32], values[2][48];
+    if (first->function == SCNGAME_CHARACTER_LIGHTS) {
+        snprintf(text, size, "Lights of the characters %s", first->operation != 0 ? "on" : "off");
+        return;
+    }
+    if (first->function == SCNGAME_OWN_LIGHT) {
+        snprintf(text, size, "Light of %s %s", IDText(first->light), first->operation == 1 ? "on" : "off");
+        return;
+    }
+    if (first->function == SCNGAME_OWN_LIGHT_MODE) {
+        snprintf(text, size, "Light of %s mode %u", first->light != 0 ? IDText(first->light) : "the characters", first->operation);
+        return;
+    }
+    char what[48], values[2][48];
     if (first->function == SCNGAME_AMBIENT)
         snprintf(what, sizeof(what), "Ambient color");
+    else if (first->function == SCNGAME_CHARACTER_LIGHT_COLOR)
+        snprintf(what, sizeof(what), "Light of the characters");
+    else if (first->function == SCNGAME_OWN_LIGHT_COLOR)
+        snprintf(what, sizeof(what), "Light of %s", IDText(first->light));
     else
         snprintf(what, sizeof(what), "Light %u operation %u", first->light, first->operation);
     LightValues(first, values[0], sizeof(values[0]));
@@ -383,7 +404,16 @@ static void LightProperties(Properties* properties, const AUTHView_ProgramItem* 
         Properties_Int(properties, "Group", (int)first->light);
         return;
     }
-    if (first->function != SCNGAME_AMBIENT) {
+    bool own = first->function == SCNGAME_OWN_LIGHT || first->function == SCNGAME_OWN_LIGHT_MODE;
+    if (own || first->function == SCNGAME_CHARACTER_LIGHTS) {
+        if (first->light != 0)
+            CharacterRow(properties, "Character", first->light);
+        Properties_Int(properties, first->function == SCNGAME_OWN_LIGHT_MODE ? "Mode" : "On", (int)first->operation);
+        return;
+    }
+    if (first->function == SCNGAME_OWN_LIGHT_COLOR)
+        CharacterRow(properties, "Character", first->light);
+    if (first->function == SCNGAME_LIGHT) {
         Properties_Int(properties, "Light", (int)first->light);
         Properties_Int(properties, "Operation", (int)first->operation);
     }

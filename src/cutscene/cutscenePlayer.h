@@ -153,6 +153,7 @@ typedef struct {
 typedef struct {
     int             model;      // Index in the models, -1 if none
     bool            human;      // Person, whose model is raised to stand at its position
+    bool            refBoard;   // With its own light (the RefBoard command of its script)
     bool            displayed;  // Shown before the calls of the program (CharacterDisplay): the DISP flag of its script,
                                 // or no Flags command
                                 // (e.g. the lightning bolts THN1 to THN5 of the cutscene 24 of scene/01/op00, without it,
@@ -189,6 +190,7 @@ typedef struct {
     char            id[5];
     int             model;      // Index in the models, -1 if none
     bool            human;
+    bool            refBoard;   // With its own light (the RefBoard command of its script)
     bool            displayed;  // The DISP flag of its script (see CutscenePlayer_CharacterModel)
     bool            mirrored;   // Without the NOTMIRRORED flag of its script
     bool            shownOnly;  // Not placed, attached nor moved by the program, only shown, where its script places it

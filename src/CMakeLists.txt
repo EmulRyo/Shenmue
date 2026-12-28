@@ -182,6 +182,8 @@ set(SRC_ENGINE
     src/game/catalog.h
     src/game/lineWalk.c
     src/game/lineWalk.h
+    src/game/characterLight.c
+    src/game/characterLight.h
     src/game/mapDate.c
     src/game/mapDate.h
     src/game/mapFiles.c

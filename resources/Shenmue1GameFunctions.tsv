@@ -362,7 +362,7 @@ id	handler	arguments	name	description	character
 168	0x0C0C2EF4	18, 22			
 169	0x0C0C2EFA	1			
 16A	0x0C166082	3			yes
-16B	0x0C16089E	2	CharacterOwnLight	Lights (argument 1: 1) or not (0) the character of ID argument 0 with the light 31 (word 0x14 of its REFB component): only then does the drawing of the character (0x0C145296) orient the light 31 for it (by its mode, word 0x1C, or the global one) and give it its color (CharacterOwnLightColor, 0x15B, or else CharacterLightColor, 0x10B). 0 also clears the word 0x18 (another lighting of the character). Also sets the word 0x24 to 1, as 0x15B	yes
+16B	0x0C16089E	2	CharacterOwnLight	Lights (argument 1: 1) or not (0) the character of ID argument 0 with the light 31 (word 0x14 of its REFB component): only then does the drawing of the character (0x0C145296) orient the light 31 for it (by its mode, CharacterLightMode, 0x1A0) and give it its color (CharacterOwnLightColor, 0x15B, or else CharacterLightColor, 0x10B). 0 also clears the word 0x18 (another lighting of the character). Also sets the word 0x24 to 1, as 0x15B	yes
 16C	0x0C1667D2	4	LookAt	The character of ID argument 0 turns to look at the point at argument 2 (0: back to the front of its motion), through its LKPT component. Argument 1 selects in a table of 22 values (0x0C2A8AC8: 4096, 2048, 512, 128, 64, 32, then 0x8000 + n) a word kept at 0x84 of the motion module, probably the parts that turn and how fast (11, 12 and 16 in D000); a negative argument 1 stops looking (with the value of its absolute value, -1 as 12). Argument 3 is passed to 0x0C1070DC. While it already looks, a call only changes the point	yes
 16D	0x0C16BCD0	4	SoundBank	Sound banks in slots, the operation in argument 0: with 0, loads the bank of argument 2 (or "FREE", or "SELECT", the music chosen by the game) in the slot of argument 1	
 16E	0x0C167390	1			yes
@@ -415,7 +415,7 @@ id	handler	arguments	name	description	character
 19D	0x0C0C8CE8	2, 3	ItemModel	Creates characters with the models of a list, the operation in argument 0: 0 sets the list (argument 1: names of MT5 files one after another, up to an empty one), 1 and 5 create the character of ID argument 1 with the model of index argument 2 (with 5, also lit by the light 31, as with CharacterOwnLight, 0x16B), 2 removes it, 3 throws it to the point of argument 2 and 4 stops it. The first character of a name is its folder: $ the one of the map, # model/item of the scene, @ model/chara of the scene, % model/item, none model/chara. E.g. the letter MAIL ("$MALS501G.MT5") of JOMO	yes
 19E	0x0C16B586	2, 7			
 19F	0x0C167630	2			yes
-1A0	0x0C1608E0	3			yes
+1A0	0x0C1608E0	3	CharacterLightMode	How the light 31 of the character of ID argument 0 is placed (words 0x1C and 0x20 of its REFB component), or of those without their own with 0 (0x0C221F14, 0x0C221F10). Argument 1 is the mode: 0 directional, from the camera to the head (at the start); 1 the same with the camera turned around the point it looks at by the angle that argument 2 points to (0x10000 per turn, NULL: 0); 2 turned by up to 45 degrees away from where the character looks; 3, 4 and 5 as 0, 1 and 2 with a point light at 0.4 of the head (range 1.5, full up to 0.375). The character gets its own color, the one of the others if it had none	yes
 1A1	0x0C16B728	1, 10			
 1A2	0x0C15B022	1, 3			
 1A3	0x0C165352	2	MapModelOpacity	The opacity of the MAP model of the slot of argument 0 (see 0x098): the float of argument 1, limited to 1.0, stored at 0x58 of the slot (table 0x0C21E328, 0x60 bytes each)		

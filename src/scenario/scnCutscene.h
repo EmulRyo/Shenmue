@@ -270,14 +270,15 @@ typedef struct {
     float       value;      // Opacity, from 0 to 1
 } SCNCutscene_Fade;
 
-// A call that changes the lights: LightGroup, LightControl or AmbientColor
+// A call that changes the lights: LightGroup, LightControl or AmbientColor, or the light of the characters
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNGAME_LIGHT_GROUP, SCNGAME_LIGHT or SCNGAME_AMBIENT
-    uint32_t    light;      // Group, or light of the group
-    uint32_t    operation;  // Of LightControl
-    float       values[4];  // Value of LightControl, the ambient color
+    uint32_t    function;   // SCNGAME_LIGHT_GROUP, SCNGAME_LIGHT, SCNGAME_AMBIENT, SCNGAME_CHARACTER_LIGHTS,
+                            // SCNGAME_CHARACTER_LIGHT_COLOR, SCNGAME_OWN_LIGHT, SCNGAME_OWN_LIGHT_COLOR, SCNGAME_OWN_LIGHT_MODE
+    uint32_t    light;      // Group, light of the group, or character
+    uint32_t    operation;  // Of LightControl, whether the light of the characters is on, or its mode
+    float       values[4];  // Value of LightControl, the ambient color, the color of the light of the characters
     uint8_t     known;      // Bit i: values[i] is known
 } SCNCutscene_Light;
 

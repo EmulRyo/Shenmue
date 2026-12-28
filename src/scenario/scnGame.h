@@ -78,6 +78,8 @@
                                             // motion on the nodes of the model
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
 #define SCNGAME_SMOKE               0x100   // (operation, ...): the emitters of puffs of smoke (scnMap.h)
+#define SCNGAME_CHARACTER_LIGHTS    0x105   // (0 / 1): the light of the characters (SCNMap_CharacterLight), all of them
+#define SCNGAME_CHARACTER_LIGHT_COLOR 0x10B // (&color): of those without their own (luminance, red, green, blue)
 #define SCNGAME_MIRROR              0x10E   // (&plane, &angles): the characters drawn again reflected in the plane
                                             // (point and normal, 6 floats), turned around the point (3 angles of
                                             // 0x10000 per turn, NULL for none); NULL plane: none (code at 0x0C0F4AC6)
@@ -92,9 +94,11 @@
 #define SCNGAME_SEQUENCE            0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of
                                             // cutscenes
 #define SCNGAME_POEM                0x152   // (operation, ...): the poem of the ending over the screen (scnCutscene.h)
+#define SCNGAME_OWN_LIGHT_COLOR     0x15B   // (character, &color)
 #define SCNGAME_STREAM              0x15C   // (name, 0): plays a streamed music clip
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists
+#define SCNGAME_OWN_LIGHT           0x16B   // (character, 1 / 0)
 #define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot
 #define SCNGAME_AMBIENT_CONTROL     0x18A   // (0, command): plays the ambient sound, its channels following the sources
                                             // of 0x18B; (1, command): the one of the crowd; (2 / 3, source): stops a
@@ -110,6 +114,7 @@
 #define SCNGAME_RAIN_SNOW           0x179   // (operation, ...)
 #define SCNGAME_ITEM_MODEL          0x19D   // (0, &names): the list of models, (1 / 5, character, index): creates a
                                             // character with a model of the list, (2, character): removes it
+#define SCNGAME_OWN_LIGHT_MODE      0x1A0   // (character, mode, &angle): 0 for the one of those without their own
 #define SCNGAME_MAP_OPACITY         0x1A3   // (slot, opacity)
 
 // The random numbers of the game (0x0C1CFE80 of 1ST_READ.BIN PAL), shared by all the characters: 15 bits
