@@ -481,6 +481,7 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
             SCNMap_FreeSetup(&player->mapSetup);
         player->hasMapSetup = session->hasSetup && SCNMap_CopySetup(&session->setup, &player->mapSetup);
         if (player->hasMapSetup) {
+            SCNMap_FindUnloaded(&player->mapSetup, &session->bytecode.program, player->freedPackages);
             scene.map = &session->setup;
             if (display == NULL || map == NULL || !MapProgram_IsSession(map->session, player->mapinfoPath))
                 display = MapScene_DateDisplay(map, scene.map);

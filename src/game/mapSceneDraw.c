@@ -146,6 +146,13 @@ static bool PackageLoadedBy(MapScene* scene, const MapScene_Changes* changes, ui
         changes->packageLoaded(scene->packages[scene->characters[character].package].name, &loaded) && loaded;
 }
 
+// A character whose package the program frees, not loaded in the cutscene
+static bool PackageFreedBy(MapScene* scene, const MapScene_Changes* changes, uint32_t character) {
+    int package = scene->characters[character].package;
+    return changes != NULL && changes->packageFreed != NULL && package >= 0 && scene->packages[package].byProgram &&
+        changes->packageFreed(scene->packages[package].name);
+}
+
 // A character left to the cutscene is drawn if its package is loaded, and no character with its ID is drawn before it
 static bool CutsceneLoads(MapScene* scene, const MapScene_Changes* changes, uint32_t character) {
     if (!PackageLoadedBy(scene, changes, character))
@@ -266,6 +273,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         // A package that the program loads, which the map hides at the date: drawn if the program of the cutscene has
         // loaded it, unless a character with its ID is drawn before it
         if (leftToCutscene && !CutsceneLoads(scene, changes, i))
+            fade = 1.0f;
+        if (!leftToCutscene && PackageFreedBy(scene, changes, i))
             fade = 1.0f;
         if (changes != NULL && changes->characterFade != NULL && fade < 1.0f)
             fade = changes->characterFade(&character->info);

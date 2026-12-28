@@ -6,8 +6,8 @@ import collections
 import os
 import sys
 
-FAULT, LIKELY, POSSIBLE, LOW = range(4)
-TITLES = ["Faults seen on the screen", "Likely faults", "Possible faults", "Low: authored in the file, or not seen"]
+FAULT, LIKELY, POSSIBLE, LOW, UNSEEN = range(5)     # UNSEEN: out of the view of the camera, only counted
+TITLES = ["Faults seen on the screen", "Likely faults", "Possible faults", "Low: authored in the file, or not played"]
 
 # Ignored functions that change the picture, and the ones known to change nothing that is seen
 VISUAL = {
@@ -47,7 +47,7 @@ def severity(row):
         return LIKELY
     if kind in ("model", "placed"):
         if value == 0:
-            return LOW
+            return UNSEEN
         return LIKELY if kind == "model" else POSSIBLE
     if kind in SOUNDS:
         return POSSIBLE if "carried" in detail else LIKELY
@@ -57,7 +57,9 @@ def severity(row):
     if kind == "camera":
         return POSSIBLE
     if kind in ("body", "joint", "spike"):
-        if visible == 0 or curves_move(detail) > value / 2:
+        if visible == 0:
+            return UNSEEN
+        if curves_move(detail) > value / 2:
             return LOW
         return LIKELY if visible == 2 else POSSIBLE
     if kind == "program":
@@ -72,7 +74,7 @@ def main():
     sys.stdout = open(sys.argv[1], "w", encoding="utf8")
     cutscene = lambda row: "%s/%s %s %s" % (row[0], row[1], row[2], row[3])
     groups = [collections.OrderedDict() for _ in TITLES]
-    looked = 0
+    looked = unseen = 0
     for row in rows:
         level = severity(row)
         if level is None:
@@ -85,13 +87,16 @@ def main():
             level = FAULT
         elif verdict == "doubt":
             level = POSSIBLE
+        if level == UNSEEN:
+            unseen += 1
+            continue
         # A line per cutscene and kind (and detail of the program), with what it has and where
         key = (cutscene(row).strip(), row[4], note or (row[10] if row[4] == "program" else ""))
         groups[level].setdefault(key, []).append(row)
 
     print("# Audit of the cutscenes\n")
-    print("%d cutscenes read to the end; %d findings left out after looking at them.\n" %
-          (sum(row[4] == "end" for row in rows), looked))
+    print("%d cutscenes read to the end; %d findings left out after looking at them, and %d out of the view of the camera.\n" %
+          (sum(row[4] == "end" for row in rows), looked, unseen))
     for title, group in zip(TITLES, groups):
         print("## %s (%d)\n" % (title, len(group)))
         order = lambda item: (item[0][1], -max(float(row[7]) for row in item[1]))

@@ -41,6 +41,26 @@ static void CheckTerry(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The motorbike of seqdata1.bin of BIKE in scene/03/jd00 is drawn whole: its nodes without ID (0xFFFF), one without mesh
+// (the parent of the front) and one with it, aren't alternative meshes of each other. The program frees the parked one
+// (IBIK, with its own helmet) for the cutscene
+static void CheckMotorbike(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "03/jd00", "seqdata1.bin", "BIKE", NULL, &player))
+        return;
+    int32_t bike = TestPlayer_FindCharacter(&player, "BIKE");
+    CHECK(bike >= 0 && player.models[player.characterModels[bike].model].model.mesh.hiddenNodes == 0,
+        "jd00 BIKE: the motorbike without hidden nodes");
+    SCNMap_State state;
+    bool loaded = true;
+    int parked = player.hasMapSetup ? SCNMap_FindPackage(&player.mapSetup, "ibik") : -1;
+    CHECK(parked >= 0 && (player.freedPackages[parked / 32] & (1u << (parked % 32))) != 0 &&
+        SCNCutscene_MapAt(&player.program, &player.mapSetup, 0, &state) &&
+        SCNMap_IsPackageKnown(&player.mapSetup, &state, "ibik", &loaded) && !loaded,
+        "jd00 BIKE: the package of the parked motorbike is freed");
+    CutscenePlayer_Close(&player);
+}
+
 // The hawk of the cutscene 0 of scene/01/op02 beats its wings: the program plays the sampled motion 0xE002 of M_TORI on
 // it in a loop (ObjectMotion), the AUTH file has no motion
 static void CheckHawk(const TestContext* context) {
@@ -863,6 +883,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckTerry(context);
+    CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);
     CheckPedals(context);

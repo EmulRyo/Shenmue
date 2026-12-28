@@ -126,3 +126,82 @@ MEND	seqdata5.bin	M0W0	music	music	0	ok	Music from before: another one replaces 
 MEND	seqdata6.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
 MEND	seqdata7.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
 MEND	seqdata8.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+D000	seqdata2.bin	D0W0	*	AKIR	520	ok	Not seen in the picture
+D000	seqdata5.bin	D0W0	*	AKIR	500	ok	Not seen in the picture
+D000	seqdata2.bin	DRAUTH	*	TONY	16	ok	Not seen in the picture
+JOMO	34		*	FUKU	76	ok	The curves of the file move it there, nothing odd in the picture
+YD8S	SEQDATA2.BIN	SCENE/01/YD8S	*	KEBK	670	ok	The curves of the file move it there, nothing odd in the picture
+DXMS	4		*	AKIR	397	ok	Not seen in the picture
+MFSY	SEQDATA2.BIN	NZMPHOTO	*	PHT1	71	ok	The curves of the file move it there, nothing odd in the picture
+MFSY	seqdata1.bin	RACE	*	AKIR	320	ok	The curves of the file move it there, nothing odd in the picture
+MFSY	seqdata1.bin	MIZUMARK	*	AKIR	658	ok	The curves of the file move it there, nothing odd in the picture
+MFSY	seqdata5.bin	M0W1	*	BTL1	484	ok	The curves of the file move it there, nothing odd in the picture
+MFSY	seqdata6.bin	M0W1	*	BTL1	484	ok	The curves of the file move it there, nothing odd in the picture
+JD00	seqdata1.bin	BIKE	*	ITOH	430	ok	Not seen in the picture
+JD00	seqdata1.bin	BIKE	*	HIKA	1125	ok	The curves of the file move it there, nothing odd in the picture
+JD00	seqdata1.bin	BIKE	*	SUJI	1125	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	16		program	16	0	ok	A loop over a list, at or after the end of the cutscene
+MKSG	seqdata0.bin	NIGHT	program	seqdata0.bin	0	ok	A loop over a list, at or after the end of the cutscene
+MFBT	seqdata0.bin	TERY	*	TERY	259	ok	Not seen in the picture
+MFBT	seqdata2.bin	TLYB	*	KISY	334	ok	The curves of the file move it there, nothing odd in the picture
+MFBT	seqdata3.bin	TLYC	*	BTF_	345	ok	The curves of the file move it there, nothing odd in the picture
+MFBT	seqdata3.bin	TLYC	*	BTE_	830	ok	Not seen in the picture
+MFBT	seqdata3.bin	TLYC	*	BTB_	870	ok	Not seen in the picture
+MFBT	seqdata3.bin	TLYC	*	BTF_	910	ok	Not seen in the picture
+MFBT	seqdata3.bin	TLYC	*	BTC_	941	ok	Not seen in the picture
+M3FB	seqdata2.bin	M3FB	*	RBRT	698	ok	Not seen in the picture
+M3FB	seqdata2.bin	M3FB	*	DICK	880	ok	Not seen in the picture
+M3FB	seqdata2.bin	M3FB	*	JONZ	910	ok	Not seen in the picture
+JD00	seqdata2.bin	EVSN	*	NGSM	1530	ok	The curves of the file move it there, nothing odd in the picture
+OP02	3		*	HAWK	235	ok	The curves of the file move it there, nothing odd in the picture
+OP02	6		*	HAWK	221	ok	The curves of the file move it there, nothing odd in the picture
+ARAR	4		*	INF3	660	ok	The curves of the file move it there, nothing odd in the picture
+ARAR	4		*	PURS	1122	ok	The curves of the file move it there, nothing odd in the picture
+ARAR	4		*	MONY	1237	ok	The curves of the file move it there, nothing odd in the picture
+ARAR	4		*	PURS	1256	ok	The curves of the file move it there, nothing odd in the picture
+GMCT	2		*	AKIR	1085	ok	The curves of the file move it there, nothing odd in the picture
+JU00	seqdata3.bin	CATA2	*	KAYO	491	ok	Not seen in the picture
+MEND	seqdata3.bin	CHAIAUTH	*	AKIR	127	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdata3.bin	CHAIAUTH	*	AKIR	279	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdata3.bin	CHAIAUTH	*	AKIR	290	ok	Not seen in the picture
+MEND	seqdata3.bin	CHAIAUTH	*	KISY	502	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdata4.bin	CHAIAUTH	*	AKIR	153	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdata8.bin	ENDAUTH	*	TAIJ	165	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdataT.bin	ENDAUTH	*	AKIR	263	ok	The curves of the file move it there, nothing odd in the picture
+MEND	seqdataT.bin	ENDAUTH	*	BAG0	263	ok	The curves of the file move it there, nothing odd in the picture
+YDMA	0		*	FUKU	288	ok	The curves of the file move it there, nothing odd in the picture
+TATQ	0		*	TONY	1019	ok	The curves of the file move it there, nothing odd in the picture
+TATQ	0		*	SMTH	1074	ok	The curves of the file move it there, nothing odd in the picture
+TATQ	1		*	KTE1	13	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	20		*	AKID	67	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	22		program	22	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	24		program	24	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	25		program	25	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	26		program	26	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	27		*	AKID	67	ok	The curves of the file move it there, nothing odd in the picture
+OP00	3		*	AKIR	201	ok	The curves of the file move it there, nothing odd in the picture
+OP00	4		*	AKIR	336	ok	The curves of the file move it there, nothing odd in the picture
+OP00	20		*	KURA	332	ok	The curves of the file move it there, nothing odd in the picture
+OP00	25		*	FUTO	285	ok	The curves of the file move it there, nothing odd in the picture
+MFSY	seqdata2.bin	GKYU	*	KEBK	670	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata1.bin	MS8A	*	KAGA	21	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata1.bin	MS8A	*	KAGA	25	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata1.bin	MS8A	*	AKIR	68	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata1.bin	MS8A	*	KAGA	68	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata5.bin	MS8A	*	CHAI	51	ok	Not seen in the picture
+MS8A	seqdata7.bin	MS8A	*	AKIR	142	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata7.bin	MS8A	*	KISY	1698	ok	The curves of the file move it there, nothing odd in the picture
+MS8A	seqdata7.bin	MS8A	*	KISY	3058	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	4		*	FUKU	167	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	13		*	PIG_	335	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	13		*	PANF	401	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	13		*	PIG_	1387	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	13		*	COIN	1429	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	seqdata1.bin	KKYB	program	seqdata1.bin	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	seqdata2.bin	KKYC	program	seqdata2.bin	0	ok	A loop over a list, at or after the end of the cutscene
+MA00	seqdata0.bin	PK_CTS2	*	AKIR	321	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	seqdata0.bin	KKYA	program	seqdata0.bin	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	seqdata3.bin	KKYD	program	seqdata3.bin	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	seqdata4.bin	KKYE	program	seqdata4.bin	0	ok	A loop over a list, at or after the end of the cutscene
+JOMO	seqdata5.bin	KKYF	program	seqdata5.bin	0	ok	A loop over a list, at or after the end of the cutscene
+JU00	seqdata1.bin	CATA3	*	DRUG	652	ok	The curves of the file move it there, nothing odd in the picture

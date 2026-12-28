@@ -269,6 +269,9 @@ typedef struct {
     // The characters of a package that the map doesn't load at its date are drawn only if it is (e.g. the gangway TRAP
     // of MODELS in scene/03/mend, loaded by the program for the fight with Chai)
     bool    (*packageLoaded)(const char* package, bool* loaded);
+    // Whether the program frees a package of the map somewhere and it isn't loaded at the frame: its characters aren't drawn
+    // (e.g. the parked motorbike IBIK of scene/03/jd00, freed before the cutscene that has its own)
+    bool    (*packageFreed)(const char* package);
     // The fog instead of the one of the map (present false: none), NULL to keep it
     const MAPINFO_Fog* fog;
     // The surfaces of water (SCNMAP_WATERS, those present and not hidden are drawn) instead of the one of the map at its

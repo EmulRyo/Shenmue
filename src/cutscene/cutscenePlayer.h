@@ -241,6 +241,7 @@ typedef struct CutscenePlayer {
     char            nextFolder[SD_NAME_SIZE];   // known or if the map has it, and its folder
     SCNMap_Setup    mapSetup;   // What the map loads at its start, whose state the run of the program follows
     bool            hasMapSetup;
+    uint32_t        freedPackages[SCNMAP_PACKAGE_WORDS]; // Those that the program frees by name (SCNMap_FindUnloaded)
     uint32_t        placedCount;
     CutscenePlayer_Placed* placed;    // Characters placed by the program that the AUTH file doesn't declare
     // Of each attach call of the program: where it left the character when it was detached (the pose of its parent at

@@ -352,6 +352,19 @@ static bool SamePose(const Pose* a, const Pose* b) {
         (a->image == b->image || (a->image != NULL && b->image != NULL && strcmp(a->image, b->image) == 0));
 }
 
+// The camera sees a part of a character: its center, or any of the nodes drawn (a person near the camera can be seen with
+// the hips out of the picture). It doesn't know what is in front of it
+static bool SeesPose(Camera3D camera, const Pose* pose) {
+    if (Sees(camera, pose->center))
+        return true;
+    for (uint32_t n = 0; n < pose->nodeCount; n++) {
+        if (DrawnNodes(pose->model)[n] && Vector3Length(pose->nodes[n]) <= FAR_NODE &&
+            Sees(camera, Vector3Add(pose->center, pose->nodes[n])))
+            return true;
+    }
+    return false;
+}
+
 // The jump from the frame k - 1 to k, with the poses from k - 2 to k + 1
 static void CheckJump(const Track* track, uint32_t idValue, const char* id, uint32_t k, const int* cuts) {
     const Pose* p[HISTORY];
@@ -364,7 +377,7 @@ static void CheckJump(const Track* track, uint32_t idValue, const char* id, uint
     bool after = SamePose(p[2], p[3]) && cuts[k + 1] != 0;
     if (!before && !after)
         return;
-    int visible = Sees(CameraAt(k), p[2]->center) + Sees(CameraAt(k - 1), p[1]->center);
+    int visible = SeesPose(CameraAt(k), p[2]) + SeesPose(CameraAt(k - 1), p[1]);
     float d[3] = { Vector3Distance(p[0]->center, p[1]->center), Vector3Distance(p[1]->center, p[2]->center),
         Vector3Distance(p[2]->center, p[3]->center) };
     float back = before && after ? Vector3Distance(p[1]->center, p[3]->center) : 1e9f;

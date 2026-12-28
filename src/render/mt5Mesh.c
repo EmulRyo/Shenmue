@@ -99,10 +99,10 @@ static bool IsDescendant(const MT5_Model* model, uint32_t node, uint32_t ancesto
 }
 
 // Copy without mesh of a node of another branch that has one: the root of a branch of alternative meshes (e.g. the
-// expressions of the face of a character), which are not placed on the node they replace. The nodes of the maps share
-// the same ID (0xFFFF), the root included
+// expressions of the face of a character), which are not placed on the node they replace. 0xFFFF isn't an ID but none:
+// the nodes with it aren't copies of each other (e.g. the front of the motorbike BIKS520G and another part of it)
 static bool IsAlternativeRoot(const MT5_Model* model, uint32_t node) {
-    if (model->nodes[node].hasMesh || model->nodes[node].parent < 0)
+    if (model->nodes[node].hasMesh || model->nodes[node].parent < 0 || (model->nodes[node].id & 0xFFFF) == 0xFFFF)
         return false;
     for (uint32_t i = 0; i < model->nodeCount; i++) {
         if (model->nodes[i].id == model->nodes[node].id && model->nodes[i].hasMesh && !IsDescendant(model, i, node))

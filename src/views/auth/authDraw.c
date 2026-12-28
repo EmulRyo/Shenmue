@@ -147,8 +147,20 @@ static bool PackageLoaded(const char* package, bool* loaded) {
     return AUTHView_MapState(&state) && SCNMap_IsPackageKnown(&g_auth.player.mapSetup, &state, package, loaded);
 }
 
+// Whether the program frees a package of the map and it isn't loaded at the current frame. That of the cutscene is always
+// loaded: the emulation can start after the program loads it (e.g. YQ14 of scene/01/d000)
+static bool PackageFreed(const char* package) {
+    bool loaded;
+    if (Text_EqualsIgnoreCase(GetFileNameWithoutExt(Path_Folder(g_auth.player.path)), package))
+        return false;
+    int index = g_auth.player.hasMapSetup ? SCNMap_FindPackage(&g_auth.player.mapSetup, package) : -1;
+    return index >= 0 && (g_auth.player.freedPackages[index / 32] & (1u << (index % 32))) != 0 &&
+        PackageLoaded(package, &loaded) && !loaded;
+}
+
 static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
-    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded, .doorHidden = MapDoorHidden };
+    .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded, .packageFreed = PackageFreed,
+    .doorHidden = MapDoorHidden };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The lights
