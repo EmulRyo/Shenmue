@@ -156,8 +156,8 @@ bool VM_LoadSnapshotGame(const VM_Snapshot* snapshot, uint32_t address, uint32_t
 // cutscene plays. The thread of the snapshot runs from the start of the function of its call (rewind), or from the call
 // itself; the frame 0 is the frame of that call, and the code of the function before it runs without time (its waits
 // don't wait). A wait (a service of ctx[0x2C]) yields: the service 0 waits the number of frames of its argument, the
-// others 1 frame. The threads started with StartThread run from the frame they are started, after those started before
-// them, and KillThread ends them. A run from the call (not rewound) starts with it the threads that the path of the
+// others 1 frame. The threads started with StartThread run from the frame they are started, just after the thread that
+// starts them (so before those that it started before), and KillThread ends them. A run from the call (not rewound) starts with it the threads that the path of the
 // snapshot started since its last wait or its last call that plays a cutscene (Cutscene with a slot), and KillThread
 // with the answer of their StartThread (the address of the call with the high bit) ends them. The threads started by
 // the function that called the one of the call, still running, go on too: from their start, run first for the frames

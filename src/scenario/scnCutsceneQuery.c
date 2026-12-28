@@ -236,6 +236,21 @@ bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character,
     return found;
 }
 
+float SCNCutscene_ObjectFrame(const SCNCutscene_ObjectState* state, float time, float frames) {
+    float first = fminf(fmaxf(state->first, 0.0f), frames), last = fminf(fmaxf(state->last, 0.0f), frames);
+    float current = state->current + (time - (float)state->frame) * state->speed;
+    if ((state->flags & SCNCUTSCENE_OBJECT_LOOP) && last > first) {
+        // Only past the last frame, or before the first one: they are different frames of the loop
+        float span = last - first;
+        if (current > last)
+            current -= span * ceilf((current - last) / span);
+        else if (current < first)
+            current += span * ceilf((first - current) / span);
+        return fminf(fmaxf(current, first), last);
+    }
+    return fminf(fmaxf(current, fminf(first, last)), last);
+}
+
 bool SCNCutscene_PlayMotionAt(const SCNCutscene* cutscene, uint32_t character, float time, uint32_t* motion,
     uint32_t* start, float* current) {
     bool found = false;

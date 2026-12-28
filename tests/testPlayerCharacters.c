@@ -44,6 +44,18 @@ static void CheckTerry(const TestContext* context) {
 // The hawk of the cutscene 0 of scene/01/op02 beats its wings: the program plays the sampled motion 0xE002 of M_TORI on
 // it in a loop (ObjectMotion), the AUTH file has no motion
 static void CheckHawk(const TestContext* context) {
+    // The loop shows both the first and the last frames, then goes on from the one after the first, as the game
+    SCNCutscene_ObjectState state = { 0xE002, 0.0f, SCNCUTSCENE_OBJECT_SPEED, 0.0f, 1.0f, SCNCUTSCENE_OBJECT_LOOP, 10 };
+    CHECK(SCNCutscene_ObjectFrame(&state, 10.0f, 48.0f) == 0.0f && SCNCutscene_ObjectFrame(&state, 57.0f, 48.0f) == 47.0f &&
+        SCNCutscene_ObjectFrame(&state, 58.0f, 48.0f) == 48.0f && SCNCutscene_ObjectFrame(&state, 59.0f, 48.0f) == 1.0f &&
+        SCNCutscene_ObjectFrame(&state, 106.0f, 48.0f) == 48.0f && SCNCutscene_ObjectFrame(&state, 107.0f, 48.0f) == 1.0f,
+        "object motions: frames of a loop");
+    state.speed = -1.0f;
+    CHECK(SCNCutscene_ObjectFrame(&state, 11.0f, 48.0f) == 47.0f && SCNCutscene_ObjectFrame(&state, 58.0f, 48.0f) == 0.0f,
+        "object motions: frames of a loop backwards");
+    state.speed = 1.0f;
+    state.flags = 0;
+    CHECK(SCNCutscene_ObjectFrame(&state, 59.0f, 48.0f) == 48.0f, "object motions: stopped at the last frame without the loop");
     CutscenePlayer player;
     if (!TestPlayer_OpenCutscene(context, "01/op02", 0, NULL, &player))
         return;

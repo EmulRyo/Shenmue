@@ -2,6 +2,7 @@
 #include <string.h>
 #include "corpus.h"
 #include "formats/script/scn.h"
+#include "scenario/scnGame.h"
 #include "scenario/scnVm.h"
 #include "test.h"
 
@@ -24,6 +25,86 @@ static void CheckMk99(const BC_Program* program, const VM_Result* result) {
     CHECK(result->calls[2].id == 0x005 && result->calls[2].values[0] == akir, "act01_mk99: game_005('AKIR')");
     CHECK(result->calls[3].id == 0x02D && result->calls[3].values[0] == 1, "act01_mk99: game_02D(1)");
     (void)program;
+}
+
+// Writes the code of a function that calls the function 0x02D of the game with a mark and waits a frame, in a loop. It
+// first starts the thread of another function if not 0. Returns the end of its code
+static uint32_t WriteThread(uint8_t* data, uint32_t at, uint8_t mark, uint32_t starts) {
+    if (starts != 0) {
+        const uint8_t start[] = { 0x50, 0, 0x73, (uint8_t)starts, (uint8_t)(starts >> 8), (uint8_t)(starts >> 16), 0, 0x1B, 0x02, 0x13, 8 };
+        memcpy(data + at, start, sizeof(start));
+        at += sizeof(start);
+    }
+    // push mark, game 0x2D, sp += 4, push 1, args 1, service 0, sp += 4, bra to the first push
+    const uint8_t loop[] = { 0x50, mark, 0x1B, 0x2D, 0x13, 4, 0x50, 1, 0x17, 1, 0x1C, 0, 0x13, 4, 0x25, 0xEF, 0xFF };
+    memcpy(data + at, loop, sizeof(loop));
+    return at + sizeof(loop);
+}
+
+static bool CaptureCutscene(void* context, const VM_Call* call, const uint8_t* path) {
+    (void)context;
+    (void)path;
+    return call->id == SCNGAME_CUTSCENE;
+}
+
+typedef struct {
+    uint32_t    marks[3];       // Of each frame, a digit per call, in their order
+} ThreadOrder;
+
+static void OnOrderCall(void* context, uint32_t frame, uint32_t thread, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
+    ThreadOrder* order = context;
+    (void)thread;
+    (void)memory;
+    (void)answer;
+    if (call->id == 0x02D && frame < 3)
+        order->marks[frame] = order->marks[frame] * 10 + call->values[0];
+}
+
+// The order of the threads in a frame: the game adds a new one just after the thread that starts it. In a program written
+// over that of act02_arar.scn, the entry point starts A (mark 2) and calls the function that starts B (mark 3), plays a
+// cutscene and loops (mark 1), and B starts C (mark 4): they run in the order 1, B, C, A, from the call of the cutscene
+// and from the start of its function
+static void CheckThreadOrder(uint8_t* data, uint32_t size) {
+    SCN_Program scn;
+    BC_Program program;
+    if (!SCN_Read(data, size, &scn))
+        return;
+    uint32_t entry = scn.header.entry, function = entry + 32, a = entry + 96, b = entry + 128, c = entry + 160;
+    if (c + 32 > scn.header.dataStart)
+        entry = scn.header.codeStart, function = entry + 32, a = entry + 96, b = entry + 128, c = entry + 160;
+    memset(data + entry, 0, 192);
+    const uint8_t main[] = { 0x50, 0, 0x73, (uint8_t)a, (uint8_t)(a >> 8), (uint8_t)(a >> 16), 0, 0x1B, 0x02, 0x13, 8,
+        0x31, (uint8_t)function, (uint8_t)(function >> 8), (uint8_t)(function >> 16), 0, 0x00 };
+    memcpy(data + entry, main, sizeof(main));
+    const uint8_t play[] = { 0x50, 0, 0x73, (uint8_t)b, (uint8_t)(b >> 8), (uint8_t)(b >> 16), 0, 0x1B, 0x02, 0x13, 8,
+        0x50, 0, 0x1B, 0x50, 0x13, 4 };
+    memcpy(data + function, play, sizeof(play));
+    WriteThread(data, function + sizeof(play), 1, 0);
+    WriteThread(data, a, 2, 0);
+    WriteThread(data, b, 3, c);
+    WriteThread(data, c, 4, 0);
+    scn.header.entry = entry;
+    if (!BC_AnalyzeProgram(&program, &scn)) {
+        CHECK(false, "order of the threads: program not analyzed");
+        return;
+    }
+    VM_Environment environment;
+    memset(&environment, 0, sizeof(environment));
+    environment.capture = CaptureCutscene;
+    VM_Snapshot* snapshot = VM_Capture(&program, &environment);
+    CHECK(snapshot != NULL, "order of the threads: the call that plays the cutscene");
+    for (int rewind = 0; rewind < 2 && snapshot != NULL; rewind++) {
+        ThreadOrder order = { { 0, 0, 0 } };
+        VM_TimedEnvironment timed = { &order, OnOrderCall, NULL, NULL };
+        VM_TimedResult result;
+        bool ok = VM_RunTimed(&program, snapshot, rewind != 0, 3, &timed, &result);
+        CHECK(ok && result.started && result.threads == 4 && order.marks[0] == 1342 && order.marks[1] == 1342 && order.marks[2] == 1342,
+            "order of the threads (rewind %d): %u threads, %u %u %u, not 1342", rewind, result.threads, order.marks[0], order.marks[1],
+            order.marks[2]);
+    }
+    if (snapshot != NULL)
+        VM_FreeSnapshot(snapshot);
+    BC_FreeProgram(&program);
 }
 
 void Test_Vm(const TestContext* context) {
@@ -72,6 +153,8 @@ void Test_Vm(const TestContext* context) {
             VM_Free(&result);
         }
         BC_FreeProgram(&program);
+        if (strcmp(list.files[i].name, "scenario/act02_arar.scn") == 0)
+            CheckThreadOrder(data, size);   // Writes over the program
         free(data);
     }
     Corpus_Free(&list);

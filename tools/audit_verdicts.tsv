@@ -22,7 +22,7 @@ MFBT	seqdata1.bin	TERY	*	PIPE	201	ok	Not seen in the picture
 MFBT	seqdata0.bin	TERY	*	PIPE	11	ok	Not noticeable in the picture: small, dark or fast
 ARAR	0		*	MNWA	1171	ok	Not seen in the picture
 ARAR	2		*	TKET	504	ok	It goes with the hand, out of the picture
-GMCT	1		*	TIK4	842	ok	Behind the hand
+GMCT	1		*	TIK4	841	ok	Behind the hand
 NBIK	0		*	HRSK	275	ok	Behind the shoulder of Ryo
 JOMO	34		*	MEMO	274	ok	Not seen in the picture
 JU00	seqdata1.bin	CATA1	*	*	141	ok	Not seen in the picture
@@ -32,7 +32,7 @@ OP00	4		*	AKIR	340	ok	Not noticeable in the picture: small, dark or fast
 OP00	23		*	AKIR	501	ok	The last frame before the cut, not noticeable
 OP00	37		*	SORY	51	ok	At the cut of the camera
 JOMO	seqdata1.bin	KKYB	*	HAWK	424	ok	Not noticeable in the picture: small, dark or fast
-JOMO	seqdata1.bin	KKYB	*	HAWK	187	doubt	Its wing jumps when its motion starts again: compare with the game
+JOMO	seqdata1.bin	KKYB	*	HAWK	187	ok	The same in the code of the game: a new motion starts at its frame 0, without blending
 MSBS	0		*	IWAO	631	ok	The jump is in the keys of the motion of the file
 GMCT	0		*	JIMY	1122	ok	Not noticeable in the picture: small, dark or fast
 TERY	seqdataC	TER2	*	PEDR	1022	ok	The jump is in the keys of the motion of the file
@@ -48,8 +48,8 @@ M3FB	seqdata2.bin	M3FB	*	HARY	643	ok	The jump is in the keys of the motion of th
 M3FB	seqdata2.bin	M3FB	*	HARY	645	ok	The jump is in the keys of the motion of the file
 MFSY	seqdata0.bin	M0W4	*	AKIR	2035	ok	The jump is in the keys of the motion of the file
 MFSY	seqdata0.bin	M0W4	*	AKIR	2037	ok	The jump is in the keys of the motion of the file
-JD00	seqdata7.bin	INYO	*	PNXM	679	doubt	The mirror is seen one frame after the cut, as the program says: compare with the game
-ARAR	2		sync	*	540	doubt	The ticket appears in the hand of Ryo one frame before the cut, as the program says: compare with the game
+JD00	seqdata7.bin	INYO	*	PNXM	679	ok	The same in the code of the game: the program waits for 678, the frame of the cut, and is drawn one frame later
+ARAR	2		sync	*	540	ok	The same in the code of the game: the program shows the ticket at its count 540, and its other calls are at the cuts
 MFSY	seqdata5.bin	M0W1	sync	BTLD	*	ok	The bottle is not seen to change before the cuts
 MFSY	seqdata5.bin	M0W1	sound	program	622	ok	Stops an effect (volume 0): nothing to hear
 MFSY	seqdata6.bin	M0W1	sync	BTLD	*	ok	The bottle is not seen to change before the cuts
@@ -105,7 +105,7 @@ JU00	seqdata2.bin	CATA1	body	ABRG	121	ok	Not seen in the picture: placed in the 
 MFSY	seqdata3.bin	MARU_LET	body	KMEM	761	ok	Not seen in the picture: placed in the hand out of the view or behind something
 M3FB	seqdata1.bin	M3FB	*	JONZ	20	ok	Not noticeable in the picture: small, dark or fast
 NBIK	0		joint	HRSK	21	ok	Not noticeable in the picture: small, dark or fast
-TOKI	SEQDATA2.BIN	SCENE/01/TOKI	body	TEGS	5052	doubt	The letter is seen one frame after the cut, as the program says: compare with the game
+TOKI	SEQDATA2.BIN	SCENE/01/TOKI	body	TEGS	5052	ok	The same in the code of the game: the program waits for 5051, the frame of the cut, and is drawn one frame later
 JHD0	seqdata1.bin	INEK	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
 MFSY	SEQDATA1.BIN	NZMPHOTO	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
 MFSY	SEQDATA2.BIN	NZMPHOTO	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene

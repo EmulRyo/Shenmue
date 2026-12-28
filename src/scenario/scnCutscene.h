@@ -779,6 +779,10 @@ bool SCNCutscene_ClothResetAt(const SCNCutscene* cutscene, uint32_t character, u
 // call (the current frame of the motion moved by the speed up to it). Returns false if none
 bool SCNCutscene_ObjectMotionAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame,
     SCNCutscene_ObjectState* state);
+// The frame of that motion at a time in frames (from that of its last call), kept between its first and its last frames
+// as the game does every frame (0x0C183328): past one of them, from the other end in a loop, else stopped at it. The
+// first and the last frames are both shown in a loop, frames being the count of the motion
+float SCNCutscene_ObjectFrame(const SCNCutscene_ObjectState* state, float time, float frames);
 // The motion that the program plays on a character at a time in frames (PlayMotion): its ID, the frame of the call that
 // played it and its frame at that time (moved by the speeds since that call, not kept within the motion). Returns false
 // if none

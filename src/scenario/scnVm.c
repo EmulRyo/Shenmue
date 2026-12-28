@@ -106,6 +106,7 @@ typedef struct {
     const VM_TimedEnvironment* environment;
     State**     threads;        // VM_TIMED_THREADS
     uint32_t    handles[VM_TIMED_THREADS];  // Of the threads started again from the snapshot (Started), else 0
+    uint32_t    next[VM_TIMED_THREADS];     // Of each thread, the one that runs after it, 0 at the end (AddThread)
     uint32_t    count;
     uint32_t    current;
     uint32_t    frame;
@@ -969,6 +970,18 @@ static void Settle(Machine* machine, State* state) {
 
 static State* NewThread(Machine* machine, uint32_t function, uint32_t count, const Value* arguments, Page* const* pages);
 
+// Adds a thread to a run with time, just after another one in the list in which they run each frame, as the game does
+// with the thread that starts it (0x0C0BAE46 of 1ST_READ.BIN): of those started by the same one, the last runs first
+static uint32_t AddThread(Timeline* timeline, State* thread, uint32_t after) {
+    uint32_t index = timeline->count++;
+    timeline->threads[index] = thread;
+    if (index > 0) {
+        timeline->next[index] = timeline->next[after];
+        timeline->next[after] = index;
+    }
+    return index;
+}
+
 // A call to the game in a run with time: the threads are started and ended, the environment answers the other calls
 static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, const Value* arguments) {
     const BC_Program* program = machine->program;
@@ -985,8 +998,7 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
         if (thread == NULL)
             return g_unknown;
         thread->wake = timeline->frame;
-        timeline->threads[timeline->count++] = thread;
-        return Known(timeline->count);  // The thread: its index + 1
+        return Known(AddThread(timeline, thread, timeline->current) + 1);
     }
     if (call->id == SCNGAME_KILL_THREAD) {
         if (call->count < 1 || !arguments[0].known)
@@ -995,7 +1007,8 @@ static Value TimedGameCall(Machine* machine, State* state, const VM_Call* call, 
         if (arguments[0].value & VM_THREAD_HANDLE) {
             bool running = false;
             for (uint32_t t = 0; t < timeline->count; t++) {
-                if (timeline->handles[t] == arguments[0].value) {                    running |= timeline->threads[t]->status != THREAD_ENDED;
+                if (timeline->handles[t] == arguments[0].value) {
+                    running |= timeline->threads[t]->status != THREAD_ENDED;
                     timeline->threads[t]->status = THREAD_ENDED;
                 }
             }
@@ -1721,7 +1734,7 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
         first->pc = program->functions[function];
         first->sp = first->fp;
     }
-    timeline.threads[timeline.count++] = first;
+    AddThread(&timeline, first, 0);
     // From the call: the threads that the path started since its last wait run with it, as they would have
     for (uint32_t i = 0; function < 0 && i < snapshot->state->startedCount && timeline.count < VM_TIMED_THREADS; i++) {
         const Started* started = &snapshot->state->started[i];
@@ -1729,9 +1742,10 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
         if (thread == NULL)
             break;
         thread->wake = 0;
-        timeline.handles[timeline.count] = started->handle;
-        timeline.threads[timeline.count++] = thread;
+        timeline.handles[AddThread(&timeline, thread, 0)] = started->handle;
     }
+    // Those started before them, by the same thread, run after them
+    uint32_t last = timeline.count > 1 ? 1 : 0;
     // The threads started before by the function that called the one of the call, still running (e.g. the thread of
     // scene/03/mend that moves the emitter of the smoke between the funnels of the ship): they go on during the
     // cutscene, from their start run for the frames that the path let pass since (e.g. the thread of the same map that
@@ -1749,22 +1763,23 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
         if (thread == NULL)
             break;
         thread->wake = 0;
-        timeline.handles[timeline.count] = started->handle;
-        uint32_t index = timeline.count++;
-        timeline.threads[index] = thread;
+        uint32_t index = AddThread(&timeline, thread, last);
+        timeline.handles[index] = started->handle;
         RunAhead(&machine, index, started->frames, result);
     }
     for (uint32_t frame = 0; frame < frames && machine.ok; frame++) {
         timeline.frame = frame;
         bool running = false;
-        for (uint32_t t = 0; t < timeline.count && machine.ok; t++) {
+        uint32_t t = 0;
+        do {
             State* thread = timeline.threads[t];
             if (thread->status != THREAD_ENDED && thread->wake <= frame)
                 RunTimedThread(&machine, t, result);
             if (t == 0 && !timeline.started)
                 break;      // The thread of the snapshot ended before its call
             running |= thread->status != THREAD_ENDED;
-        }
+            t = timeline.next[t];
+        } while (t != 0 && machine.ok);
         if (!timeline.started)
             break;
         result->frames = frame + 1;
