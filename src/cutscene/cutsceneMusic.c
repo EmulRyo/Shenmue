@@ -194,8 +194,21 @@ static int FollowingSlot(uint32_t sound) {
     return -1;
 }
 
+// The first slot whose bank has the music sequence of a command, and its bank. Returns -1 if none
+static int FindSlot(const char* sceneFolder, const char* const* slots, int slotCount, uint32_t command, int* bank) {
+    for (int s = 0; s < slotCount; s++) {
+        *bank = slots[s] != NULL ? LoadBank(sceneFolder, slots[s]) : -1;
+        if (MusicSequence(*bank, command) >= 0)
+            return s;
+    }
+    *bank = -1;
+    return -1;
+}
+
 // The bank of a music command: in a slot loaded by the program during the cutscene, or else the only one with its
-// sequence among the banks of the program with the names of the cutscene, of the SNDD chunk, or of the whole program
+// sequence among the banks of the program with the names of the cutscene, the one that the SNDD chunk loads in a slot at
+// the date of the cutscene (e.g. the ambient sound of scene/01/d000, by the day), or the only one of the SNDD chunk or of
+// the whole program
 static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const char* const* keys, uint32_t keyCount,
     uint32_t sound) {
     const SCNCutscene* program = g_music.program;
@@ -207,18 +220,17 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
         if (program->banks[i].slot < SCNCUTSCENE_SOUND_SLOTS)
             slots[program->banks[i].slot] = program->banks[i].name;
     }
-    int bank = -1, slot = -1;
-    for (int s = 0; s < SCNCUTSCENE_SOUND_SLOTS && bank < 0; s++) {
-        int candidate = slots[s] != NULL ? LoadBank(sceneFolder, slots[s]) : -1;
-        if (MusicSequence(candidate, music->command) >= 0) {
-            bank = candidate;
-            slot = s;
-        }
-    }
+    int bank;
+    int slot = FindSlot(sceneFolder, slots, SCNCUTSCENE_SOUND_SLOTS, music->command, &bank);
     if (bank < 0 && map != NULL) {
         const char* names[CUTSCENEMUSIC_MAX_BANKS];
         uint32_t count = MAPINFO_ProgramBanks(map, keys, keyCount, names, CUTSCENEMUSIC_MAX_BANKS);
         bank = OnlyBank(sceneFolder, names, count, music->command, "the program with the cutscene");
+        if (bank < 0) {
+            const char* mapSlots[MAPINFO_SOUND_SLOTS];
+            MAPINFO_SlotBanks(map, program->month, program->day, mapSlots);
+            slot = FindSlot(sceneFolder, mapSlots, MAPINFO_SOUND_SLOTS, music->command, &bank);
+        }
         if (bank < 0) {
             count = 0;
             for (uint32_t i = 0; i < map->bankCount && count < CUTSCENEMUSIC_MAX_BANKS; i++)

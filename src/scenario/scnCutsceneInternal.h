@@ -120,7 +120,7 @@ typedef struct {
 #define CARRY_OFFSET    0x1B00
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
-#define CARRY_SOUNDS    24
+#define CARRY_SOUNDS    64      // The longest path, to the ending of scene/03/mend, gives more than 24
 #define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
 #define CARRY_ATTACHES  8
 #define CARRY_PARTS     4

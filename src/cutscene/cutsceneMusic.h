@@ -11,7 +11,7 @@
 // scnCutscene.h), played with the timeline. A command 0xA8 plays the music sequence of its group in the bank that has
 // it: one of the banks that the program loads during the cutscene (SoundBank 0x16D and SoundBanks 0x0F3), or else the
 // only one with that group among the banks loaded by the functions of the program with the names of the cutscene, the
-// banks of the SNDD chunk of the map, or all the banks of the program (e.g. 0x3FA8, the group of almost all the bgm*.snd
+// banks of the SNDD chunk of the map (those of the date first), or all the banks of the program (e.g. 0x3FA8, the group of almost all the bgm*.snd
 // banks, plays bgm127.snd in the cutscene of scene/01/betd). Each bank plays in its slot: the commands 0xA0 of the slot
 // set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it. The music
 // clips that the program streams (StreamMusic 0x15C, e.g. OPEN1 in scene/01/op00) are the xWMA entries with their name

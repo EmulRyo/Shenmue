@@ -950,7 +950,20 @@ A list of commands that end with a 0. The commands load the [SND](SND) sound ban
 | 2       | 16   | `uint32 command`, `uint32 slot`, `uint32 value` | *Probably* plays the music of the map: the first argument always has `0xA8` in its low byte (`0x3FA8` in 83 of 91 commands), as the [sound commands](#sound-commands) that play a music sequence; the third one is 80 to 127 (*probably* the volume of the slot, as `0x4A0`) |
 | 3       | 16   | `uint32 command`, `uint32 slot`, `uint32 value` | The fade in of the music of the slot: the first argument is always `0x9A0`, the [sound command](#sound-commands) also given by the programs; the third one is 15 or 30 |
 
-5 files (`scene/01/d000`, `scene/02/mksg`, `scene/03/ms08`...) also have blocks that start with `0xFFFFFFFF`, contain values and `0xFFFFFFFE`, and are not understood.
+5 files (`d000`, `mksg`, `ms08`) also have conditions, nested one in another:
+
+| Command | Arguments | Description |
+|--------:|-----------|-------------|
+| `0xFFFFFFFF` | `uint32 values[]` | A condition, up to the next `0xFFFFFFFE`, which gives where to go on if it is false |
+| `0xFFFFFFFE` | `uint32 size` | Goes on `size` bytes after the offset of `size`. After a condition, only if it is false; alone, always (at the end of the commands of a condition, over those of the opposite case) |
+
+| Values | Condition |
+|--------|-----------|
+| `19, operation, 16, number` | The month (1 to 12) compared with the number |
+| `20, operation, 16, number` | The day of the month |
+| `6, 17, number` | *Probably* a [flag of the game](#flags-of-the-game) (260 and 913 in `mksg`, 500 in `ms08`) |
+
+The operations found are 0 (equal), 1 (less than or equal) and 4 (greater). The meaning of the date is that of the function `0x3898E` of the program of `d000`, which loads the same banks by the same dates with `0x0F3`: the ambient sound of the slot 1 is `amb050.snd` from 15 to 18 December, `amb051.snd` from 19 to 23, `amb022.snd` on 24 and 25, `amb052.snd` from 1 to 5 January, and `amb021.snd` the other days.
 
 ## FOG — Fog
 

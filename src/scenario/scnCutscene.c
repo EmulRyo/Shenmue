@@ -293,6 +293,10 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
     cutscene->previous = -1;
     cutscene->next = -1;
     cutscene->hour = -1;
+    if (scene != NULL && scene->time != NULL) {
+        cutscene->month = scene->time->month;
+        cutscene->day = scene->time->day;
+    }
     Context context = { .program = program, .slot = slot, .file = file, .frames = frames, .scene = scene,
         .cutscene = cutscene, .ok = true };
     context.map = scene != NULL ? scene->map : NULL;

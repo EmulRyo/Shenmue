@@ -8,6 +8,13 @@
 
 #define PACKAGE_MAP_TRIES 4     // Cutscenes run by CutsceneCarry_PackageMap
 
+// A cutscene played before others
+typedef struct {
+    uint8_t     state;      // CHAIN_*
+    bool        partial;    // Its run, or one that it uses, found another one being run
+    SCNCutscene cutscene;
+} ChainRun;
+
 struct SCNCutscene_Chain {
     const BC_Program*   program;
     const SCNMap_Setup* map;
@@ -17,11 +24,10 @@ struct SCNCutscene_Chain {
     const SD_Reference* loads;      // SCNCutscene_ChainLoads
     const uint32_t*     loadFrames;
     uint32_t            loadCount;
-    uint8_t*            states;     // CHAIN_*
-    SCNCutscene*        cutscenes;
+    ChainRun*           runs;       // Of each slot, with its file of the chain
+    ChainRun*           loadRuns;   // Of each load, for the paths that load it in a slot with another file of the chain
     bool                ok;
-    bool*               partial;    // The run of the slot, or one that it uses, found another one being run
-    bool                found;      // The same, of the run being done
+    bool                found;      // The run being done, or one that it uses, found another one being run
 };
 
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
@@ -29,30 +35,40 @@ SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_
     SCNCutscene_Chain* chain = calloc(1, sizeof(SCNCutscene_Chain));
     if (chain == NULL)
         return NULL;
-    *chain = (SCNCutscene_Chain) { program, map, frames, files, slotCount, NULL, NULL, 0, calloc(slotCount + 1, 1),
-        calloc(slotCount + 1, sizeof(SCNCutscene)), true, calloc(slotCount + 1, sizeof(bool)), false };
-    if (chain->states == NULL || chain->cutscenes == NULL || chain->partial == NULL) {
+    *chain = (SCNCutscene_Chain) { .program = program, .map = map, .frames = frames, .files = files, .slotCount = slotCount,
+        .runs = calloc(slotCount + 1, sizeof(ChainRun)), .ok = true };
+    if (chain->runs == NULL) {
         SCNCutscene_FreeChain(chain);
         return NULL;
     }
     return chain;
 }
 
+// Frees the runs, only those to do again unless all is given
+static void FreeRuns(ChainRun* runs, uint32_t count, bool all) {
+    for (uint32_t i = 0; runs != NULL && i < count; i++) {
+        if (runs[i].state != CHAIN_DONE || (!all && !runs[i].partial))
+            continue;
+        SCNCutscene_Free(&runs[i].cutscene);
+        runs[i].state = CHAIN_NONE;
+        runs[i].partial = false;
+    }
+}
+
 void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads, const uint32_t* frames, uint32_t count) {
+    FreeRuns(chain->loadRuns, chain->loadCount, true);
+    free(chain->loadRuns);
+    chain->loadRuns = calloc(count + 1, sizeof(ChainRun));
+    chain->ok &= chain->loadRuns != NULL;
     chain->loads = loads;
     chain->loadFrames = frames;
     chain->loadCount = count;
 }
 
 void SCNCutscene_RestartChain(SCNCutscene_Chain* chain) {
-    for (uint32_t s = 0; s < chain->slotCount; s++) {
-        // After a memory error, all of them
-        if (chain->states[s] != CHAIN_DONE || (chain->ok && !chain->partial[s]))
-            continue;
-        SCNCutscene_Free(&chain->cutscenes[s]);
-        chain->states[s] = CHAIN_NONE;
-        chain->partial[s] = false;
-    }
+    // After a memory error, all of them
+    FreeRuns(chain->runs, chain->slotCount, !chain->ok);
+    FreeRuns(chain->loadRuns, chain->loadCount, !chain->ok);
     chain->ok = true;
     chain->found = false;
 }
@@ -60,43 +76,55 @@ void SCNCutscene_RestartChain(SCNCutscene_Chain* chain) {
 void SCNCutscene_FreeChain(SCNCutscene_Chain* chain) {
     if (chain == NULL)
         return;
-    for (uint32_t s = 0; chain->states != NULL && chain->cutscenes != NULL && s < chain->slotCount; s++) {
-        if (chain->states[s] == CHAIN_DONE)
-            SCNCutscene_Free(&chain->cutscenes[s]);
-    }
-    free(chain->states);
-    free(chain->cutscenes);
-    free(chain->partial);
+    FreeRuns(chain->runs, chain->slotCount, true);
+    FreeRuns(chain->loadRuns, chain->loadCount, true);
+    free(chain->runs);
+    free(chain->loadRuns);
     free(chain);
 }
 
-// The run of the cutscene of a slot played before, NULL if its frames aren't known, the program doesn't play it or it is
-// being run (a path that plays it on the way to it)
-static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot) {
-    if (slot >= chain->slotCount || chain->frames[slot] == 0)
-        return NULL;
-    if (chain->states[slot] == CHAIN_RUNNING) {
+// The run of a cutscene played before in a slot, with the file of a load or that of the chain (NULL). NULL if the program
+// doesn't play it or it is being run (a path that plays it on the way to it)
+static const SCNCutscene* RunBefore(SCNCutscene_Chain* chain, ChainRun* run, uint32_t slot, const SD_Reference* load,
+    uint32_t frames) {
+    if (run->state == CHAIN_RUNNING) {
         chain->found = true;
         return NULL;
     }
-    SCNCutscene* cutscene = &chain->cutscenes[slot];
-    if (chain->states[slot] == CHAIN_NONE) {
-        chain->states[slot] = CHAIN_RUNNING;
+    SCNCutscene* cutscene = &run->cutscene;
+    if (run->state == CHAIN_NONE) {
+        run->state = CHAIN_RUNNING;
         bool before = chain->found;
         chain->found = false;
         SCNCutscene_Scene scene = { 0 };
         scene.map = chain->map;
-        scene.chain = chain;
-        if (!SCNCutscene_Run(chain->program, slot, NULL, chain->frames[slot], &scene, cutscene)) {
+        // With the file of a load, without what other cutscenes carry to it: only its own calls are used, and in a map that
+        // reuses its slots many times (scene/03/mfsy) each one would run all the others
+        scene.chain = load == NULL ? chain : NULL;
+        scene.folder = load != NULL ? load->folder : NULL;
+        if (!SCNCutscene_Run(chain->program, slot, load != NULL ? load->name : NULL, frames, &scene, cutscene)) {
             chain->ok = false;
             memset(cutscene, 0, sizeof(*cutscene));
         }
-        chain->states[slot] = CHAIN_DONE;
-        chain->partial[slot] = chain->found;
+        run->state = CHAIN_DONE;
+        run->partial = chain->found;
         chain->found = before;
     }
-    chain->found |= chain->partial[slot];
+    chain->found |= run->partial;
     return cutscene->found ? cutscene : NULL;
+}
+
+// The same of a slot with its file of the chain, NULL also if its frames aren't known
+static const SCNCutscene* ChainCutscene(SCNCutscene_Chain* chain, uint32_t slot) {
+    return slot < chain->slotCount && chain->frames[slot] != 0 ?
+        RunBefore(chain, &chain->runs[slot], slot, NULL, chain->frames[slot]) : NULL;
+}
+
+// The same with the file of a load
+static const SCNCutscene* LoadCutscene(SCNCutscene_Chain* chain, uint32_t load) {
+    return load < chain->loadCount && chain->loadRuns != NULL && chain->loadFrames[load] != 0 ?
+        RunBefore(chain, &chain->loadRuns[load], (uint32_t)chain->loads[load].number, &chain->loads[load],
+            chain->loadFrames[load]) : NULL;
 }
 
 #define SET_NONE(indexes) memset((indexes), 0xFF, sizeof(indexes))   // -1 in each one
@@ -499,10 +527,11 @@ static uint32_t PlayedBefore(Context* c, uint32_t slot, VM_Memory* memory) {
     if (slot < CARRY_SLOTS)
         carry.played[slot / 32] |= 1u << (slot % 32);
     uint32_t frames = !other && slot < c->scene->chain->slotCount ? c->scene->chain->frames[slot] : 0;
-    // Of another file, only its frames pass (what its program does isn't known)
     for (int i = 0; other && i < CARRY_OTHERS; i++) {
-        if (carry.others[i].slot == slot + 1)
+        if (carry.others[i].slot == slot + 1) {
             frames = carry.others[i].frames;
+            played = LoadCutscene(c->scene->chain, carry.others[i].load);
+        }
     }
     if (played != NULL) {
         ApplyPlayedMap(c, played, frames, memory);

@@ -200,6 +200,11 @@ void MAPINFO_Free(MAPINFO_File* file);
 const MAPINFO_Chunk* MAPINFO_FindChunk(const MAPINFO_File* file, const char* id);
 // Value of a chunk of a single 4-byte value (MAPR, MAPT, DIRT, SCRL, SCOF, BLKS). Returns false if there is none
 bool MAPINFO_ChunkValue(const MAPINFO_File* file, const char* id, uint32_t* value);
+// The banks that the commands of the SNDD chunk leave in the slots at a date (month and day from 1, 0 if not known): names in
+// the data of the file ("FREE" for an empty slot), NULL for a slot that the chunk doesn't load, or whose bank depends on a
+// condition not known (a flag of the game)
+#define MAPINFO_SOUND_SLOTS 8
+void MAPINFO_SlotBanks(const MAPINFO_File* file, int month, int day, const char* slots[MAPINFO_SOUND_SLOTS]);
 // The name of the file of a sound bank ("....snd", in any case)
 bool MAPINFO_IsBankName(const char* name);
 // Names of the sound banks (strings of the data ending in ".snd") loaded by the functions of the SH-4 scene program that

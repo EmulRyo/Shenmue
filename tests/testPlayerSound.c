@@ -212,6 +212,56 @@ static void CheckAmbientSound(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The music that goes on from before the cutscene: that of the fight with Chai (scene/03/mend, 0x47A8 of bgm064.snd), which
+// the program starts in the first cutscene of the fight, whose slot had the file of another one before, until the last one
+// fades it out; and the ambient sound of the street of scene/01/d000 in the bus, of the bank that the map loads by the date
+static void CheckMusicBefore(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* name;
+        const char* folder;
+        uint32_t    command;
+        const char* bank;
+        bool        carried;
+    } cutscenes[] = { { "03/mend", "seqdata0.bin", "M0W0", 0x47A8, "bgm064.snd", false }, { "03/mend", "seqdata1.bin", "M0W0", 0x47A8, "bgm064.snd", true },
+        { "03/mend", "seqdata4.bin", "M0W0", 0x47A8, "bgm064.snd", true }, { "03/mend", "seqdata8.bin", "M0W0", 0x47A8, "bgm064.snd", true },
+        { "01/d000", "seqdata2.bin", "BUSS", 0x5DA8, "amb021.snd", true }, { "01/d000", "seqdata5.bin", "BUSS", 0x5DA8, "amb021.snd", true } };
+    for (size_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]) && IsAudioDeviceReady(); n++) {
+        // The map, for its date
+        char path[1024];
+        TestPlayer_MapPath(context, cutscenes[n].map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .date = true };
+        MapScene scene;
+        if (!MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            CHECK(false, "%s: map loaded", cutscenes[n].map);
+            continue;
+        }
+        CutscenePlayer player;
+        if (!TestPlayer_OpenSequence(context, cutscenes[n].map, cutscenes[n].name, cutscenes[n].folder, &scene, &player)) {
+            MapScene_Free(&scene);
+            continue;
+        }
+        const SCNCutscene* program = &player.program;
+        CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, cutscenes[n].folder, &player.sequence, program);
+        const SCNCutscene_Sound* last = NULL;   // At the start of the cutscene
+        const char* bank = NULL;
+        for (uint32_t i = 0; i < program->soundCount && program->sounds[i].frame == 0; i++) {
+            if (program->sounds[i].command == cutscenes[n].command) {
+                last = &program->sounds[i];
+                bank = CutsceneMusic_BankOf(i);
+            }
+        }
+        CHECK(last != NULL && last->carried == cutscenes[n].carried && bank != NULL && strcmp(bank, cutscenes[n].bank) == 0,
+            "%s %s of %s: music 0x%X %s of %s, %u frames before", cutscenes[n].map, cutscenes[n].name, cutscenes[n].folder,
+            cutscenes[n].command, last == NULL ? "missing" : last->carried ? "carried" : "played", bank != NULL ? bank : "no bank",
+            last != NULL ? last->before : 0);
+        CutsceneSounds_Free();
+        CutscenePlayer_Close(&player);
+        MapScene_Free(&scene);
+    }
+}
+
 // The banks of the effects of cutscenes of the SCEX chunk that only the lengths of the sound commands tell, without what
 // the program does: several banks have their sequences, or (s1_sekai.snd) no program names the bank
 static void CheckEffectBanks(const TestContext* context) {
@@ -325,6 +375,7 @@ void Test_PlayerSound(const TestContext* context) {
     CheckLimiter();
     CheckReverb(context);
     CheckAmbientSound(context);
+    CheckMusicBefore(context);
     CheckSubtitles(context);
     CheckEffectBanks(context);
 }

@@ -12,7 +12,41 @@ typedef struct {
     uint32_t    found;
 } ChunkCount;
 
+// The bank of the ambient sound of scene/01/d000 that its SNDD chunk loads in the slot 1 by the date: the same as the
+// function 0x3898E of its program chooses with GetDate. With a flag of the game (scene/03/ms08) it isn't known
+static void CheckSlotBanks(const TestContext* context) {
+    static const struct { int month, day; const char* bank; } dates[] = {
+        { 11, 29, "amb021.snd" }, { 12, 2, "amb021.snd" }, { 12, 14, "amb021.snd" }, { 12, 15, "amb050.snd" },
+        { 12, 18, "amb050.snd" }, { 12, 19, "amb051.snd" }, { 12, 23, "amb051.snd" }, { 12, 24, "amb022.snd" },
+        { 12, 25, "amb022.snd" }, { 12, 26, "amb021.snd" }, { 1, 1, "amb052.snd" }, { 1, 5, "amb052.snd" },
+        { 1, 6, "amb021.snd" }, { 2, 3, "amb021.snd" }, { 0, 0, NULL } };
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
+    MAPINFO_File file;
+    const char* slots[MAPINFO_SOUND_SLOTS];
+    if (!MAPINFO_Load(path, &file)) {
+        CHECK(false, "%s: loaded", path);
+        return;
+    }
+    for (size_t i = 0; i < sizeof(dates) / sizeof(dates[0]); i++) {
+        MAPINFO_SlotBanks(&file, dates[i].month, dates[i].day, slots);
+        const char* bank = slots[1] != NULL ? slots[1] : "none", * expected = dates[i].bank != NULL ? dates[i].bank : "none";
+        CHECK(strcmp(bank, expected) == 0 && slots[4] != NULL && strcmp(slots[4], "f1dobuit.snd") == 0,
+            "d000: ambient sound of the day %d of the month %d: %s, expected %s", dates[i].day, dates[i].month, bank, expected);
+    }
+    MAPINFO_Free(&file);
+    snprintf(path, sizeof(path), "%s/scene/03/ms08/mapinfo.bin", context->content);
+    if (MAPINFO_Load(path, &file)) {
+        MAPINFO_SlotBanks(&file, 12, 2, slots);
+        CHECK(slots[2] == NULL && slots[3] != NULL && strcmp(slots[3], "FREE") == 0,
+            "ms08: bank of the slot 2 by a flag of the game, not known");
+        MAPINFO_Free(&file);
+    } else
+        CHECK(false, "%s: loaded", path);
+}
+
 void Test_MapinfoChunks(const TestContext* context) {
+    CheckSlotBanks(context);
     CorpusList list = Corpus_MapinfoFiles(context->content);
     CHECK_EQ(list.count, 136, "mapinfo.bin files");
     uint32_t discs[4] = { 0 };

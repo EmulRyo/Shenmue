@@ -1,14 +1,6 @@
 map	cutscene	folder	kind	name	frame	verdict	note
-MFSY	seqdata0.bin	M0W4	joint	AKIR	1935	doubt	The arm changes pose from a frame to the next one, clearly seen: fault or edited so
-MFSY	seqdata0.bin	M0W4	joint	AKIR	1992	doubt	The arm changes pose from a frame to the next one, clearly seen: fault or edited so
-MFSY	seqdata0.bin	M0W4	*	AKIR	2120	doubt	Ryo changes pose and place from a frame to the next one: fault or edited so
-D000	seqdata1.bin	D0W0	joint	YAMA	2140	doubt	Both hands come before the camera from a frame to the next one: fault or edited so
-D000	seqdata1.bin	D0W0	joint	YAMA	2186	doubt	As at the frame 2140, not looked at
-OP00	18		camera	*	607	doubt	A shot of a single frame, clearly seen: compare with the game
-OP00	23		camera	*	325	doubt	A shot of a single frame, clearly seen: compare with the game
 MFSY	seqdata5.bin	M0W1	camera	*	*	ok	A fast pan of the camera after the bottle, not a cut
 MFSY	seqdata6.bin	M0W1	camera	*	*	ok	The same pan as in seqdata5.bin
-TERY	seqdataB.bin	BIKE	body	TDSI	125	doubt	His legs appear at once before the camera; the jump is in the curves of the file
 MFSY	SEQDATA4.BIN	NIGHT	model	dumy	*	ok	Nothing is seen in its place
 MFSY	seqdata0.bin	HISA	body	MIHO	*	ok	Out of the picture at the jumps
 JD00	seqdata1.bin	KSBT	*	KISY	1951	ok	Not seen in the picture
@@ -92,3 +84,45 @@ GMCT	0		voice	JIMY	781	ok	The voice is in none of the archives of the game
 GMCT	0		voice	JIMY	960	ok	The voice is in none of the archives of the game
 GMCT	0		voice	AKIR	1210	ok	The voice is in none of the archives of the game
 MEND	seqdata3.bin	CHAIAUTH	voice	KISY	275	ok	The voice is in none of the archives of the game
+MFSY	seqdata0.bin	M0W4	*	AKIR	1935	ok	The jump is in the keys of the motion of the file
+MFSY	seqdata0.bin	M0W4	*	AKIR	1977	ok	The jump is in the keys of the motion of the file
+MFSY	seqdata0.bin	M0W4	*	AKIR	1992	ok	The jump is in the keys of the motion of the file
+MFSY	seqdata0.bin	M0W4	*	AKIR	2120	ok	The jump is in the keys of the motion of the file
+D000	seqdata1.bin	D0W0	*	YAMA	2140	ok	The jump is in the keys of the motion of the file
+D000	seqdata1.bin	D0W0	*	YAMA	2186	ok	The jump is in the keys of the motion of the file
+OP00	18		camera	*	607	ok	The keys of the cut are at 606 and 608: the frame between them is halfway
+OP00	23		camera	*	325	ok	The last frame of a fast turn: the keys of the file end it at 325 and cut at 326
+YD01	seqdata0.bin	SAKR	camera	*	363	ok	Not a cut: the camera moves fast behind the arm of Ryo, under the color of the memory
+TERY	seqdataB.bin	BIKE	body	TDSI	125	ok	His legs appear at once before the camera: the jump is in the curves of the file
+D000	seqdata5.bin	DJHN_05	body	MALS	240	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JOMO	15		body	TUBA	211	ok	Not seen in the picture: placed in the hand out of the view or behind something
+DKTY	seqdata0.bin	PACK	body	HOUO	3441	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JD00	seqdata7.bin	INYO	body	PNXM	2337	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JU00	seqdata1.bin	CATA1	body	NBO1	271	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JU00	seqdata1.bin	CATA1	body	NBO2	271	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JU00	seqdata1.bin	CATA1	body	NBO3	271	ok	Not seen in the picture: placed in the hand out of the view or behind something
+JU00	seqdata2.bin	CATA1	body	ABRG	121	ok	Not seen in the picture: placed in the hand out of the view or behind something
+MFSY	seqdata3.bin	MARU_LET	body	KMEM	761	ok	Not seen in the picture: placed in the hand out of the view or behind something
+M3FB	seqdata1.bin	M3FB	*	JONZ	20	ok	Not noticeable in the picture: small, dark or fast
+NBIK	0		joint	HRSK	21	ok	Not noticeable in the picture: small, dark or fast
+TOKI	SEQDATA2.BIN	SCENE/01/TOKI	body	TEGS	5052	doubt	The letter is seen one frame after the cut, as the program says: compare with the game
+JHD0	seqdata1.bin	INEK	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MFSY	SEQDATA1.BIN	NZMPHOTO	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MFSY	SEQDATA2.BIN	NZMPHOTO	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MFSY	seqdata1.bin	RYUSATSU	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MFSY	seqdata0.bin	BAT_MBQC	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata1.bin	TRAPAUTH	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata0.bin	NZOM	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata0.bin	YARN	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata0.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata1.bin	CHAIAUTH	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata4.bin	CHAIAUTH	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata5.bin	CHAIAUTH	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata6.bin	CHAIAUTH	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata1.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata2.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata4.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata5.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata6.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata7.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene
+MEND	seqdata8.bin	M0W0	music	music	0	ok	Music from before: another one replaces it, or it is faded and its bank replaced, before the cutscene

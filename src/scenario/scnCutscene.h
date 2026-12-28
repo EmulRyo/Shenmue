@@ -587,6 +587,8 @@ typedef struct {
     uint32_t            start;      // Function from which the emulation got to the call
     int                 hour;       // The clock of the game at the call (minutes since midnight): the hour that the path
                                     // sets (SetDate) or SCNCutscene_Scene.arrivalHour, -1 if neither
+    int                 month;      // Of the date of the scene (SCNCutscene_Scene.time), 0 if not known
+    int                 day;
     bool                asksDate;   // The path asks for the date (GetDate) before the call: the hour can decide it
     bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
     SCNMap_State        mapStart;   // At the call that plays the cutscene
@@ -709,16 +711,17 @@ bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene);
 bool SCNCutscene_IsProp(const SCNCutscene* cutscene, uint32_t character);
 // A chain of the cutscenes of a program: frames[slot] the frames of the AUTH file of each slot of the table (0 if not
 // known: the cutscene isn't carried), files[slot] its load (SD_SEQUENCE) if the program loads it there, NULL if the map has
-// it (its SCEX chunk); files can be NULL. A cutscene played after the path loads another file in its slot isn't carried (e.g.
-// the fight of scene/03/MEND loads 11 of M0W0 in the slots of the ending, whose slot 5 moves the map). map as
+// it (its SCEX chunk); files can be NULL. After the path loads another file in a slot, the cutscene carried is that of the load
+// (SCNCutscene_ChainLoads), none if it isn't known (e.g. the fight of scene/03/MEND loads 11 of M0W0 in the slots of the
+// ending, whose slot 5 moves the map: the music of the fight starts in the one of the slot 0). map as
 // SCNCutscene_Scene.map. The program, the map, frames and files are used until it is freed. The earlier
 // cutscenes are run once, when a path plays them, without what their AUTH file tells of the game (Ryo's position, its
 // characters). NULL on memory error
 SCNCutscene_Chain* SCNCutscene_NewChain(const BC_Program* program, const SCNMap_Setup* map, const uint32_t* frames,
     const SD_Reference* const* files, uint32_t slotCount);
-// The loads of AUTH files of the program (SD_SEQUENCE, of all its slots) and their frames (0 if not known), for the
-// frames of a cutscene played after the path loads in its slot another file than the one of the chain (e.g. the ending
-// of scene/03/MEND, whose slots 0 to 4 have the files of the fight before), and for SCNCutscene.nextFile. Used until the
+// The loads of AUTH files of the program (SD_SEQUENCE, of all its slots) and their frames (0 if not known), for
+// the cutscenes played after the path loads in their slot another file than the one of the chain (e.g. the ending of
+// scene/03/MEND, whose slots 0 to 4 have the files of the fight before), and for SCNCutscene.nextFile. Used until the
 // chain is freed
 void SCNCutscene_ChainLoads(SCNCutscene_Chain* chain, const SD_Reference* loads, const uint32_t* frames, uint32_t count);
 // Before the chain is used for another cutscene: forgets the runs that found another one being run on the way to it, whose

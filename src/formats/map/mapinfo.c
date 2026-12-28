@@ -211,7 +211,7 @@ static bool ReadCollisions(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
 }
 
 // Commands of the SNDD chunk: 1 loads a bank in a slot (24 bytes), 2 and 3 are unknown (16 bytes), 0 ends the list.
-// Other commands are not understood, and stop the list. Only counts the banks if file->banks is NULL
+// The conditions of other commands (MAPINFO_SlotBanks) stop the list. Only counts the banks if file->banks is NULL
 static void ReadSoundBanks(MAPINFO_File* file, const MAPINFO_Chunk* chunk) {
     uint32_t end = chunk->offset + chunk->size;
     for (uint32_t pos = chunk->offset + MAPINFO_HEADER_SIZE; pos + 4 <= end;) {
@@ -625,6 +625,79 @@ static uint32_t BytecodeBanks(const uint8_t* scn, uint32_t size, const char** ba
             banks[count++] = name;
     }
     return count;
+}
+
+// The conditions of the SNDD chunk: SNDD_CONDITION, the condition, then SNDD_JUMP and the bytes from its size to the command
+// to go on with if it is false. A jump without a condition is always done (at the end of the commands of a condition)
+#define SNDD_CONDITION  0xFFFFFFFF
+#define SNDD_JUMP       0xFFFFFFFE
+#define SNDD_MONTH      19
+#define SNDD_DAY        20
+#define SNDD_NUMBER     16
+#define SNDD_EQUAL      0
+#define SNDD_UP_TO      1
+#define SNDD_MORE       4
+
+// A condition of count values: 1 true, 0 false, -1 not known
+static int SoundCondition(const uint8_t* p, uint32_t count, int month, int day) {
+    if (count != 4 || Bytes_ReadU32(p + 8) != SNDD_NUMBER)
+        return -1;
+    uint32_t kind = Bytes_ReadU32(p), operation = Bytes_ReadU32(p + 4);
+    int value = kind == SNDD_MONTH ? month : kind == SNDD_DAY ? day : 0, number = (int)Bytes_ReadU32(p + 12);
+    if (value == 0)
+        return -1;
+    return operation == SNDD_EQUAL ? value == number : operation == SNDD_UP_TO ? value <= number :
+        operation == SNDD_MORE ? value > number : -1;
+}
+
+// Runs the commands of the SNDD chunk from pos to end. The jumps only go forward
+static void RunSoundBanks(const uint8_t* data, uint32_t pos, uint32_t end, int month, int day,
+    const char* slots[MAPINFO_SOUND_SLOTS]) {
+    while (pos + 4 <= end) {
+        uint32_t command = Bytes_ReadU32(data + pos);
+        if (command == 1 && pos + 24 <= end) {
+            uint32_t slot = Bytes_ReadU32(data + pos + 4);
+            const char* name = (const char*)data + pos + 8;
+            if (slot < MAPINFO_SOUND_SLOTS && memchr(name, '\0', 16) != NULL)
+                slots[slot] = name;
+            pos += 24;
+        }
+        else if ((command == 2 || command == 3) && pos + 16 <= end)
+            pos += 16;
+        else if (command == SNDD_CONDITION || command == SNDD_JUMP) {
+            uint32_t jump = pos;
+            while (jump + 8 <= end && Bytes_ReadU32(data + jump) != SNDD_JUMP)
+                jump += 4;
+            uint32_t size = jump + 8 <= end ? Bytes_ReadU32(data + jump + 4) : 0;
+            if (size < 4 || size > end - (jump + 4))
+                return;
+            uint32_t next = jump + 8, other = jump + 4 + size;
+            int condition = command == SNDD_JUMP ? 0 : SoundCondition(data + pos + 4, (jump - pos) / 4 - 1, month, day);
+            if (condition < 0) {
+                // Both ways: only what they have in common is known
+                const char* second[MAPINFO_SOUND_SLOTS];
+                memcpy(second, slots, sizeof(second));
+                RunSoundBanks(data, next, end, month, day, slots);
+                RunSoundBanks(data, other, end, month, day, second);
+                for (int s = 0; s < MAPINFO_SOUND_SLOTS; s++) {
+                    if (slots[s] != NULL && (second[s] == NULL || strcmp(slots[s], second[s]) != 0))
+                        slots[s] = NULL;
+                }
+                return;
+            }
+            pos = condition > 0 ? next : other;
+        }
+        else
+            return;
+    }
+}
+
+void MAPINFO_SlotBanks(const MAPINFO_File* file, int month, int day, const char* slots[MAPINFO_SOUND_SLOTS]) {
+    for (int s = 0; s < MAPINFO_SOUND_SLOTS; s++)
+        slots[s] = NULL;
+    const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(file, "SNDD");
+    if (chunk != NULL)
+        RunSoundBanks(file->data, chunk->offset + MAPINFO_HEADER_SIZE, chunk->offset + chunk->size, month, day, slots);
 }
 
 uint32_t MAPINFO_ProgramBanks(const MAPINFO_File* file, const char* const* keys, uint32_t keyCount, const char** banks,
