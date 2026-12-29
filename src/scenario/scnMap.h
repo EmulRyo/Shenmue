@@ -43,6 +43,7 @@
 #define SCNMAP_OWN_LIGHTS       32      // Characters whose light the program sets
 #define SCNMAP_LIGHTS           32      // IDs of the lights of a group
 #define SCNMAP_LIGHT_INTENSITY  4       // Operation of LightControl (0x066)
+#define SCNMAP_LIGHTS_SUN       1       // Mode of LightsReset (0x062)
 #define SCNMAP_NAME_SIZE        32
 #define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
 #define SCNMAP_PACKAGE_WORDS    ((SCNMAP_PACKAGES + 31) / 32) // Of a bit per package
@@ -466,10 +467,12 @@ typedef struct {
     // ParticleSpray (0x114)
     SCNMap_Emitter emitters[SCNMAP_EMITTERS];
     // Lights: the group of LightGroup (0x10F), 0 at the start of the map, and what AmbientColor (0x064) and LightControl
-    // (0x066) change of it until the next LightGroup, which reads it again
+    // (0x066) change of it until the next LightGroup, which reads it again. LightsReset (0x062) with 1 puts the light of
+    // the sun in its place, until the next LightGroup or LightsReset
     uint8_t     lightGroup;
     uint8_t     ambientSet;                     // SCNMAP_UNSET (the ambient color of the group) or SCNMAP_SET
-    uint8_t     pad5[2];
+    uint8_t     sun;                            // SCNMAP_UNSET (neither has been called) or SCNMAP_SET
+    uint8_t     sunOn;                          // The last one was LightsReset(1): the day of the exteriors
     float       ambient[3];
     uint32_t    intensitySet;                   // Bit l: the intensity of the light of ID l is set
     float       intensities[SCNMAP_LIGHTS];

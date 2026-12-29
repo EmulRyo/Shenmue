@@ -319,16 +319,31 @@ uint32_t MapScene_LightCount(MapScene* scene) {
 }
 
 // The light that the weather module sets at the date, every frame, over the one of the group of lights (the ambient light
-// and the intensity of the light 0, shown with the direction and the color of its tables). NULL if it doesn't set it
-const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) {
+// and the intensity of the light 0, shown with the direction and the color of its tables), with the one of the characters of
+// a group
+static const MT5Render_Lighting* FillAirLighting(MapScene* scene, uint32_t group) {
     SCNSky_Air air = { 0 };
-    if (scene == NULL || (scene->sky.air & SCNSKY_AIR_LIGHT) == 0 || !MapSceneDate_Air(scene, &air))
-        return NULL;
+    SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
     Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
     scene->airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
         { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
     scene->airLighting.characterLights = MapScene_HasCharacterLights(scene, group);
     return &scene->airLighting;
+}
+
+const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) {
+    return scene != NULL && (scene->sky.air & SCNSKY_AIR_LIGHT) != 0 ? FillAirLighting(scene, group) : NULL;
+}
+
+const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMap_State* state) {
+    uint32_t group = state != NULL ? state->lightGroup : 0;
+    if (state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn)
+        return NULL;
+    // The module starts on in every map: the flags of the whole program (scene->sky.air) have it off in scene/01/jd00,
+    // which only switches it off for the cutscenes of DNOZ
+    if (MapScene_IsOutdoorGroup(scene, group))
+        return MapSceneDate_SunLight(scene, state) ? FillAirLighting(scene, group) : NULL;
+    return MapScene_AirLighting(scene, group);
 }
 
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group) {

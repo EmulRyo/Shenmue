@@ -240,6 +240,9 @@ const char* MapSceneDate_MapModelText(MapScene* scene, uint32_t model);
 const char* MapSceneDate_SkyFile(MapScene* scene);
 const char* MapSceneDate_SkyText(MapScene* scene);
 bool MapSceneDate_Air(MapScene* scene, SCNSky_Air* air);
+// Whether the light 0 of an exterior, the sun, is on in a state of the map (NULL: as at its start): by day, if the program
+// called LightsReset last, or if it calls neither it nor LightGroup before that state but does at the start of the map
+bool MapSceneDate_SunLight(MapScene* scene, const SCNMap_State* state);
 // The rain and the snow that the weather module draws at the date for a state of the map at a frame (scnWeather.h;
 // state NULL: the one of the program at the date). Returns false if the program doesn't enable the module
 bool MapSceneDate_Weather(MapScene* scene, const SCNMap_State* state, int32_t frame, SCNWeather* weather);
@@ -292,11 +295,16 @@ typedef struct {
 
 // Number of lights of the open map (of all its groups), 0 if scene is NULL
 uint32_t MapScene_LightCount(MapScene* scene);
-// Whether a group of lights of the open map lights an exterior, which the game also lights by the hour and the weather
-// (not known, so not lit by its lights)
+// Whether a group of lights of the open map is of an exterior: its lamps at night, which the game also adds to the colors
+// of the models of the map (0x170, not done, so not lit by its lights). By day it has the light of the sun in their place
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group);
 // The light of the weather module, with the one of the characters of a group. NULL if it doesn't set it
 const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group);
+// The same in a state of the map (NULL: as at its start): the module sets its light over the one of the group at every
+// frame (e.g. the day of the harbor of scene/03/mend, whose groups are of the night). NULL if the program switched it off
+// (e.g. the night of the shrine of the cutscene of seqdata0.bin of NZOM there), or if the group is of an exterior and the
+// sun isn't in its place (MapSceneDate_SunLight)
+const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMap_State* state);
 // The switched-on lights of a group of lights of the open map (its LGHT chunk of that number) as the scene has them (they
 // can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Returns their
 // number

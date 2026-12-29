@@ -41,6 +41,7 @@
 #define SCNGAME_GET_DATE            0x059   // (address): writes year - 1900, month, day, day of the week, hour, minute,
                                             // second
 #define SCNGAME_HAND_POSE           0x05E   // (character, side, &angles, frames): a pose of the fingers
+#define SCNGAME_LIGHTS_RESET        0x062   // (mode): the lights of the map off; with 1, only the light of the sun on
 #define SCNGAME_AMBIENT             0x064   // (&values)
 #define SCNGAME_LIGHT               0x066   // (light, operation, value)
 #define SCNGAME_SOUND               0x06C   // (command, slot, value)

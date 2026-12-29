@@ -97,6 +97,42 @@ static void CheckLightModes(void) {
         "the light away from where the character looks, %.3f %.3f", lighting.characterDirection[0], lighting.characterDirection[2]);
 }
 
+// The light of the sun (LightsReset) in the cutscenes of the exteriors by day: put by the path of the program (GOROCOOP in
+// scene/03/mfsy), or by another thread at the start of the map (D0W0 in scene/01/d000; EVSN in scene/01/jd00, whose program
+// switches off the weather module for other cutscenes). Not in the night of YORU, whose path chooses the lamps (LightGroup)
+static void CheckSun(const TestContext* context) {
+    static const struct { const char* map, * name, * folder; int sun; bool lit; } cutscenes[] = {
+        { "03/mfsy", "SEQDATA1.BIN", "GOROCOOP", 1, true },
+        { "01/d000", "seqdata1.bin", "D0W0", -1, true },
+        { "01/jd00", "seqdata1.bin", "EVSN", -1, true },
+        { "01/d000", "seqdata3.bin", "YORU", 0, false },
+    };
+    for (uint32_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]); n++) {
+        char path[1024];
+        TestPlayer_MapPath(context, cutscenes[n].map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .lights = true, .date = true, .hour = 1 };    // 10:00
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            Test_Info("No %s", path);
+            continue;
+        }
+        TestPlayer_WaitDate();
+        CutscenePlayer player;
+        if (TestPlayer_OpenSequence(context, cutscenes[n].map, cutscenes[n].name, cutscenes[n].folder, &scene, &player)) {
+            SCNMap_State state;
+            CHECK(player.hasMapSetup && SCNCutscene_MapAt(&player.program, &player.mapSetup, 0, &state), "%s %s: state of the map",
+                cutscenes[n].map, cutscenes[n].folder);
+            int sun = state.sun == SCNMAP_SET ? state.sunOn : -1;
+            bool lit = MapScene_StateAirLighting(&scene, &state) != NULL;
+            CHECK(MapScene_IsOutdoorGroup(&scene, state.lightGroup) && sun == cutscenes[n].sun && lit == cutscenes[n].lit,
+                "%s %s: the sun %d, lit by it %d, group %u", cutscenes[n].map, cutscenes[n].folder, sun, lit, state.lightGroup);
+            CutscenePlayer_Close(&player);
+        }
+        MapScene_Free(&scene);
+    }
+}
+
 // The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
 // and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
 // before the cutscene
@@ -966,6 +1002,7 @@ void Test_PlayerCharacters(const TestContext* context) {
         return;
     CheckTerry(context);
     CheckCharacterLights(context);
+    CheckSun(context);
     CheckLightModes();
     CheckMotorbike(context);
     CheckHawk(context);

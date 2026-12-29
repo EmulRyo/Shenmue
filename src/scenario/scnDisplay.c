@@ -424,6 +424,9 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
     case SCNGAME_WATER:
         Water(c, call, memory);
         break;
+    case SCNGAME_LIGHTS_RESET:
+        c->display->sunLight |= VM_Known(call, 0) && call->values[0] == SCNMAP_LIGHTS_SUN;
+        break;
     default:
         break;
     }

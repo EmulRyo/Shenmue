@@ -1148,7 +1148,11 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     SCNCutscene* cutscene = c->cutscene;
     for (uint32_t i = cutscene->lightCount; i-- > 0;) {
         const SCNCutscene_Light* last = &cutscene->lights[i];
-        bool group = light->function == SCNGAME_LIGHT_GROUP;
+        // LightGroup and LightsReset undo each other
+        bool group = light->function == SCNGAME_LIGHT_GROUP || light->function == SCNGAME_LIGHTS_RESET;
+        if (group && last->function != light->function &&
+            (last->function == SCNGAME_LIGHT_GROUP || last->function == SCNGAME_LIGHTS_RESET))
+            break;
         if (last->function == light->function && (group || last->light == light->light) &&
             (light->function != SCNGAME_LIGHT || last->operation == light->operation)) {
             if (last->light == light->light && last->operation == light->operation && last->known == light->known &&
@@ -1160,11 +1164,11 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     ADD_CALL(c, lights, lightCount, 16, *light);
 }
 
-// LightGroup and LightControl with known arguments, AmbientColor with the values it points to, and those of the light of
+// LightGroup, LightsReset and LightControl with known arguments, AmbientColor with the values it points to, and those of the light of
 // the characters
 static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Light light = { frame, call->address, (uint32_t)call->id, 0, 0, { 0.0f }, 0 };
-    if (call->id == SCNGAME_LIGHT_GROUP && call->count >= 1 && VM_Known(call, 0))
+    if ((call->id == SCNGAME_LIGHT_GROUP || call->id == SCNGAME_LIGHTS_RESET) && call->count >= 1 && VM_Known(call, 0))
         light.light = call->values[0];
     else if (call->id == SCNGAME_LIGHT && call->count >= 3 && VM_Known(call, 0) && VM_Known(call, 1)) {
         light.light = call->values[0];
@@ -1606,6 +1610,7 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_MAP_DISPLAY:
     case SCNGAME_MAP_OPACITY:
     case SCNGAME_LIGHT_GROUP:
+    case SCNGAME_LIGHTS_RESET:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:
@@ -1727,6 +1732,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         FadeCall(c, frame, call);
         break;
     case SCNGAME_LIGHT_GROUP:
+    case SCNGAME_LIGHTS_RESET:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:

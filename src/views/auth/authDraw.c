@@ -206,8 +206,8 @@ static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoa
 }
 
 // The lights that light the characters at the current frame, NULL if from the camera (the Lights toggle is off, the
-// map has no lights, or they are of an exterior, which the game also lights by the hour and the weather): the group of
-// lights of the map chosen by the last call to LightGroup, before the cutscene (e.g. the group 6 of scene/03/mfbt for
+// map has no lights, or they are the lamps of an exterior at night, which the game also adds to the colors of the map):
+// the light of the weather module (MapScene_StateAirLighting), or else the group of lights of the map chosen by the last call to LightGroup, before the cutscene (e.g. the group 6 of scene/03/mfbt for
 // those of TERY) or in it, with the ambient color and the intensities that the calls to AmbientColor and LightControl
 // after it give (e.g. the blue light 4 of the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of
 // the cutscene of seqdata0.bin)
@@ -230,14 +230,8 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     SCNMap_State mapState;
     bool hasState = AUTHView_MapState(&mapState);
     uint32_t group = hasState ? mapState.lightGroup : 0;
-    if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
-        return NULL;
-    // The weather module sets its light over the one of the group at every frame (e.g. the day of the harbor of
-    // scene/03/mend, whose groups are of the night), unless the program switched it off (the night of the shrine of the
-    // cutscene of seqdata0.bin of NZOM there)
-    bool airOff = hasState && mapState.airLight == SCNMAP_SET && !mapState.airLightOn;
-    const MT5Render_Lighting* air = airOff ? NULL : MapScene_AirLighting(MAPINFOView_Scene(), group);
-    if (air != NULL)
+    const MT5Render_Lighting* air = MapScene_StateAirLighting(MAPINFOView_Scene(), hasState ? &mapState : NULL);
+    if (air != NULL || MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return air;
     MT5Render_Lighting* lighting = &g_lights.lighting;
     lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);

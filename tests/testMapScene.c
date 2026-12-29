@@ -52,7 +52,8 @@ static void CheckSlotCutscenes(const TestContext* context) {
 }
 
 // The variants of scene/01/d000 at the dates of the display test (the program loads MAP0, MAP1 with snow, MAP2 at
-// Christmas and MAP3 on New Year), shown by the models of their packages; its sky by the hour; its shops by the hour
+// Christmas and MAP3 on New Year), shown by the models of their packages; its sky by the hour; its shops by the hour; the
+// light of the sun by day
 void Test_MapScene(const TestContext* context) {
     char path[1024];
     snprintf(path, sizeof(path), "%s/scene/01/d000/mapinfo.bin", context->content);
@@ -96,6 +97,33 @@ void Test_MapScene(const TestContext* context) {
         PackageModels(&scene, days[d].hidden, &shown, &hidden);
         CHECK(shown == 0, "d000 %s: %s hidden (%u shown, %u hidden)", date, days[d].hidden, shown, hidden);
     }
+    // The light of the sun, put by the thread that checks the hour (LightsReset) from 7:00 to 18:59, in the place of the
+    // lamps of the group 0; not in a cutscene whose path chooses the lamps (LightGroup) or switches off the weather module
+    static const struct { int hour; bool sun; } hours[] = { { 0, false }, { 1, true }, { 3, true }, { 4, false }, { 5, false } };
+    CHECK(MapScene_IsOutdoorGroup(&scene, 0), "d000: the group 0 is of an exterior");
+    for (uint32_t h = 0; h < sizeof(hours) / sizeof(hours[0]); h++) {
+        options.hour = hours[h].hour;
+        MapSceneDate_Set(&scene, days[0].date);
+        TestPlayer_WaitDate();
+        const MT5Render_Lighting* lighting = MapScene_StateAirLighting(&scene, NULL);
+        CHECK((lighting != NULL) == hours[h].sun, "d000 %02d:%02d: light of the sun %s", options.gameDate.hour,
+            options.gameDate.minute, lighting != NULL ? "on" : "off");
+        if (lighting == NULL)
+            continue;
+        CHECK(lighting->characterLights && lighting->sunDirection[1] < 0.0f && lighting->sunColor[0] > 0.8f &&
+            lighting->ambient[0] > 0.25f,
+            "d000 %02d:%02d: from above, %.2f, ambient %.2f, with those of the characters", options.gameDate.hour,
+            options.gameDate.minute, lighting->sunColor[0], lighting->ambient[0]);
+        SCNMap_State state = { .sun = SCNMAP_SET };
+        CHECK(MapScene_StateAirLighting(&scene, &state) == NULL, "d000: no sun after LightGroup");
+        state.sunOn = 1;
+        CHECK(MapScene_StateAirLighting(&scene, &state) != NULL, "d000: the sun after LightsReset");
+        state.airLight = SCNMAP_SET;
+        CHECK(MapScene_StateAirLighting(&scene, &state) == NULL, "d000: no sun without the weather module");
+    }
+    options.hour = 1;
+    MapSceneDate_Set(&scene, days[3].date);
+    TestPlayer_WaitDate();
     // The shops seen from the street (the SHF2 block of cycleman.bin): their shutters and their insides, sleeping and
     // without position in the package shuki, placed with their models (e.g. the pharmacy BN06, open from 10:00 to 20:00)
     uint32_t shutters = 0, insides = 0, modelled = 0;

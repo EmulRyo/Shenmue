@@ -128,7 +128,7 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_BACK_COLORS: case SCNGAME_SKY_SHOWN: case SCNGAME_FOG: case SCNGAME_FOG_ENABLE: case SCNGAME_FOG_SET:
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
     case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
-    case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
+    case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHTS_RESET: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS: case SCNGAME_CHARACTER_LIGHT_COLOR: case SCNGAME_OWN_LIGHT: case SCNGAME_OWN_LIGHT_COLOR:
     case SCNGAME_OWN_LIGHT_MODE: case SCNGAME_ITEM_MODEL:
         return true;
@@ -495,7 +495,14 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             state->lightGroup = (uint8_t)call->values[0];
             state->ambientSet = SCNMAP_UNSET;
             state->intensitySet = 0;
+            state->sun = SCNMAP_SET;
+            state->sunOn = 0;
         }
+        break;
+    case SCNGAME_LIGHTS_RESET:
+        // The light 0 is the only one on in the mode 1 (0x0C0EB920), and the weather module gives it the values of the hour
+        state->sun = SCNMAP_SET;
+        state->sunOn = Known(call, 0) && call->values[0] == SCNMAP_LIGHTS_SUN;
         break;
     case SCNGAME_AMBIENT:
         // The first value is replaced by the luminance of the color

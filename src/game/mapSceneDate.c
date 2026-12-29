@@ -227,6 +227,21 @@ bool MapSceneDate_Air(MapScene* scene, SCNSky_Air* air) {
     return true;
 }
 
+// The programs of the exteriors choose the lamps from 19:00 to 6:00 (scene/01/ju00 0x1C502, scene/01/jd00 0x21F1C) or 6:59
+// (scene/01/d000 0x31B88), some of them after having put the light of the sun (scene/01/jd00, scene/03/mfsy)
+#define DAY_FIRST_HOUR  6
+#define DAY_LAST_HOUR   18
+
+bool MapSceneDate_SunLight(MapScene* scene, const SCNMap_State* state) {
+    int hour = scene->options->gameDate.hour;
+    if (hour < DAY_FIRST_HOUR || hour > DAY_LAST_HOUR)
+        return false;
+    if (state != NULL && state->sun == SCNMAP_SET)
+        return state->sunOn;
+    const SCNDisplay* display = scene->hasDate ? MapDate_Display() : NULL;
+    return display != NULL && display->sunLight;
+}
+
 const SCNMap_State* MapSceneDate_WeatherState(MapScene* scene, const SCNMap_State* state, SCNMap_State* merged) {
     if (state == NULL)
         state = MapSceneDate_MapState(scene, false);
