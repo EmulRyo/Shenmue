@@ -1,6 +1,7 @@
 #include <math.h>
 #include <string.h>
 #include "game/characterLight.h"
+#include "scenario/scnCutscene.h"
 #include <raymath.h>
 
 #define CHARACTERLIGHT_HEAD         0xFFBD  // Node of the head: the bone 47 of the skeleton of the game is at its place, and
@@ -40,6 +41,47 @@ static float AngleFromFacing(float yaw, Vector3 facing) {
     return -angle / 2.0f;
 }
 
+// The angle of the camera around Y (0x0C09F168)
+static float CameraYaw(Camera3D camera) {
+    return atan2f(camera.target.x - camera.position.x, camera.position.z - camera.target.z);
+}
+
+bool CharacterLight_HasSun(const SCNMap_State* state, uint32_t character, bool human) {
+    return state != NULL && human && state->characterSun[character == SCNCUTSCENE_RYO ? 0 : 1] == 2;
+}
+
+void CharacterLight_Sun(MT5Render_Lighting* lighting, const float color[3], float intensity, Vector3 position, Camera3D camera) {
+    const MT5Render_Light* lamp = NULL;
+    float distance = 0.0f;
+    for (uint32_t l = 0; l < lighting->lightCount; l++) {
+        const float* place = lighting->lights[l].position;
+        float to = Vector3Distance(position, (Vector3) { place[0], place[1], place[2] });
+        if (lamp == NULL || to < distance) {
+            lamp = &lighting->lights[l];
+            distance = to;
+        }
+    }
+    // The part of the lamp: all of it up to its full range, none from its range
+    float part = 0.0f;
+    Vector3 from = { 0 };
+    if (lamp != NULL && distance <= lamp->range) {
+        part = distance <= lamp->fullRange ? 1.0f :
+            powf(1.0f - (distance - lamp->fullRange) / (lamp->range - lamp->fullRange), 4.0f);
+        from = Vector3Normalize(Vector3Subtract(position, (Vector3) { lamp->position[0], lamp->position[1], lamp->position[2] }));
+    }
+    float yaw = CameraYaw(camera), down = sqrtf(0.5f);
+    Vector3 own = { -sinf(yaw) * down, -down, cosf(yaw) * down };
+    Vector3 direction = Vector3Normalize(Vector3Lerp(own, from, part));
+    float strength = Lerp(intensity * CHARACTERLIGHT_SUN_INTENSITY, part > 0.0f ? lamp->intensity : 0.0f, part);
+    memcpy(lighting->sunDirection, &direction, sizeof(lighting->sunDirection));
+    for (int c = 0; c < 3; c++) {
+        lighting->sunColor[c] = Lerp(color[c], part > 0.0f ? lamp->color[c] : 0.0f, part) * strength;
+        lighting->ambient[c] *= CHARACTERLIGHT_SUN_AMBIENT;
+    }
+    lighting->lights = NULL;
+    lighting->lightCount = 0;
+}
+
 void CharacterLight_Add(MT5Render_Lighting* lighting, const SCNMap_Light* light, const MT5Mesh* mesh, const Matrix* pose, Matrix transform,
     Camera3D camera) {
     Vector3 facing;
@@ -47,8 +89,7 @@ void CharacterLight_Add(MT5Render_Lighting* lighting, const SCNMap_Light* light,
     Vector3 from = camera.position;
     if (light->mode != SCNMAP_LIGHT_CAMERA && light->mode != SCNMAP_LIGHT_CAMERA_POINT) {
         // From the camera turned around the point it looks at, at the height of this point (0x0C144BAE)
-        Vector3 forward = Vector3Subtract(camera.target, camera.position);
-        float yaw = atan2f(forward.x, -forward.z), distance = Vector3Length(forward);
+        float yaw = CameraYaw(camera), distance = Vector3Distance(camera.target, camera.position);
         float angle = light->mode == SCNMAP_LIGHT_ANGLE || light->mode == SCNMAP_LIGHT_ANGLE_POINT ?
             (float)(uint16_t)light->angle * (2.0f * PI / 65536.0f) : AngleFromFacing(yaw, facing) * DEG2RAD;
         from = (Vector3) { camera.target.x - sinf(angle + yaw) * distance, camera.target.y,

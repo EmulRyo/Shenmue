@@ -25,7 +25,7 @@ static const uint32_t g_airBits[6] = { SCNSKY_AIR_FOG, SCNSKY_AIR_BACK, SCNSKY_A
 #define SCNSKY_AIR_SET      SCNSKY_AIR_SET_OP
 #define SCNSKY_AIR_CLEAR    SCNSKY_AIR_CLEAR_OP
 // The flags at the start of every map: all of them (0x0C1BC470, in the setup of the map 0x0C0F0432)
-#define SCNSKY_AIR_START    (SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT)
+#define SCNSKY_AIR_START    (SCNSKY_AIR_FOG | SCNSKY_AIR_BACK | SCNSKY_AIR_LIGHT | SCNSKY_AIR_SUN)
 #define SCNSKY_DAY_SECONDS  86400
 
 // The tables of the hours of the weather module, copied from 1ST_READ.BIN PAL (0x0C2AEEC0 to 0x0C2AFE60): a clear sky,

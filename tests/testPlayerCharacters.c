@@ -227,6 +227,86 @@ static void CheckNight(const TestContext* context) {
     }
 }
 
+// The light of the sun for a person (0x1C9): the nearest lamp up to its full range, the light 0 (coming down towards the
+// camera) from its range, and a mix between them
+static void CheckSunMix(void) {
+    SCNMap_State state = { .characterSun = { 1, 2 } };
+    CHECK(!CharacterLight_HasSun(&state, SCNCUTSCENE_RYO, true) && CharacterLight_HasSun(&state, 0x41524D54, true) &&
+        !CharacterLight_HasSun(&state, 0x41524D54, false) && !CharacterLight_HasSun(NULL, 0x41524D54, true),
+        "the light of the sun for the others, not for the player nor for the objects");
+    MT5Render_Light lamps[2] = {
+        { { 0.0f, 10.0f, 0.0f }, { 1.0f, 0.5f, 0.0f }, 2.0f, 2.0f, 6.0f },
+        { { 50.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, 1.0f, 2.0f, 6.0f },
+    };
+    const float color[3] = { 0.2f, 0.4f, 0.6f };
+    Camera3D camera = { .position = { 0.0f, 0.0f, 10.0f } };   // Towards -Z
+    static const struct { float height, part; } places[] = { { 8.5f, 1.0f }, { 6.0f, 0.0625f }, { 0.0f, 0.0f } };
+    for (uint32_t i = 0; i < sizeof(places) / sizeof(places[0]); i++) {
+        MT5Render_Lighting lighting = { .ambient = { 0.4f, 0.4f, 0.4f }, .lights = lamps, .lightCount = 2 };
+        CharacterLight_Sun(&lighting, color, 0.8f, (Vector3) { 0.0f, places[i].height, 0.0f }, camera);
+        float part = places[i].part, strength = 1.2f * (1.0f - part) + 2.0f * part;
+        float down = -0.7071f * (1.0f - part) - part, back = 0.7071f * (1.0f - part), length = sqrtf(down * down + back * back);
+        CHECK(lighting.lightCount == 0 && fabsf(lighting.ambient[0] - 0.5f) < 0.001f &&
+            fabsf(lighting.sunColor[0] - (0.2f * (1.0f - part) + part) * strength) < 0.001f &&
+            fabsf(lighting.sunColor[2] - 0.6f * (1.0f - part) * strength) < 0.001f &&
+            fabsf(lighting.sunDirection[1] - down / length) < 0.001f && fabsf(lighting.sunDirection[2] - back / length) < 0.001f,
+            "at %.1f m of the lamp: color %.3f %.3f %.3f, direction %.3f %.3f", 10.0f - places[i].height, lighting.sunColor[0],
+            lighting.sunColor[1], lighting.sunColor[2], lighting.sunDirection[1], lighting.sunDirection[2]);
+    }
+}
+
+// The cutscenes in interiors whose program lights with the sun some slots of the map (0x1AD) or the persons (0x1C9)
+static void CheckSunCalls(const TestContext* context) {
+    static const struct { const char* map, * name, * folder; int number, hour; uint32_t slots; bool player, others; } cutscenes[] = {
+        { "01/jomo", NULL, NULL, 5, 1, 2, false, false },
+        { "01/jomo", "seqdata1.bin", "BEBF", 0, 1, 2, false, false },
+        { "01/tatq", NULL, NULL, 0, 1, 2, false, false },
+        { "02/ms08", "SEQDATA0.BIN", "MS08", 0, 1, 0x10, false, false },
+        { "03/ms08", "SEQDATA5.BIN", "MS08", 0, 1, 2, false, false },
+        { "03/m3fb", "seqdata2.bin", "M3FB", 0, 1, 0x61A, false, false },
+        { "02/jhd0", "seqdataD.bin", "HOUO", 0, 1, 0xA, false, false },
+        { "03/mfsy", "seqdata0.bin", "MARU", 0, 2, 0x1FFFF, false, true },
+        { "03/tery", "seqdataC", "TER2", 0, 1, 0, true, true },
+    };
+    for (uint32_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]); n++) {
+        const char* map = cutscenes[n].map;
+        char path[1024];
+        TestPlayer_MapPath(context, map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .lights = true, .date = true };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            Test_Info("No %s", path);
+            continue;
+        }
+        if (scene.hasDate && options.hour != cutscenes[n].hour) {
+            MapSceneDate_SetOptionsHour(&options, cutscenes[n].hour);
+            MapSceneDate_Set(&scene, options.gameDate);
+        }
+        TestPlayer_WaitDate();
+        CutscenePlayer player;
+        if (cutscenes[n].name != NULL ? TestPlayer_OpenSequence(context, map, cutscenes[n].name, cutscenes[n].folder, &scene, &player) :
+            TestPlayer_OpenCutscene(context, map, cutscenes[n].number, &scene, &player)) {
+            SCNMap_State state = { 0 };
+            CHECK(player.hasMapSetup && SCNCutscene_MapAt(&player.program, &player.mapSetup, 0, &state), "%s: state of the map", map);
+            CHECK(state.slotSun == cutscenes[n].slots && (state.characterSun[0] == 2) == cutscenes[n].player &&
+                (state.characterSun[1] == 2) == cutscenes[n].others, "%s: slots %X lit by the sun, baked %08X, player %d, others %d",
+                map, state.slotSun, state.baked, state.characterSun[0], state.characterSun[1]);
+            MT5Render_Lighting sun;
+            CHECK(MapScene_SunLighting(&scene, &sun) || state.slotSun == 0, "%s: the weather module gives the light of the sun", map);
+            // LightGroup gives the intensity 1 to the light 0, and only m3fb takes its color from the weather module
+            float color[3], intensity;
+            MapScene_SunColor(&scene, &state, color, &intensity);
+            if (state.airLight == SCNMAP_SET && !state.airLightOn)
+                CHECK(intensity == 1.0f, "%s: intensity %.2f of the light 0 without the module", map, intensity);
+            bool white = color[0] == 1.0f && color[1] == 1.0f && color[2] == 1.0f;
+            CHECK(white == (strcmp(map, "03/m3fb") == 0), "%s: color %.2f %.2f %.2f of the light 0", map, color[0], color[1], color[2]);
+            CutscenePlayer_Close(&player);
+        }
+        MapScene_Free(&scene);
+    }
+}
+
 // The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
 // and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
 // before the cutscene
@@ -1099,6 +1179,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckSun(context);
     CheckNightCalls();
     CheckNight(context);
+    CheckSunMix();
+    CheckSunCalls(context);
     CheckLightModes();
     CheckMotorbike(context);
     CheckHawk(context);

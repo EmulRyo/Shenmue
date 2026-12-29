@@ -880,7 +880,9 @@ At night the programs of the exteriors choose the lamps with LightGroup and call
 
 `d000` and `mksg` play a cutscene when the clock gets to 19:00 with the map open: those of `YORU` and `NIGHT`. They light a map without baked lamps, so that they can change: `NIGHT` puts the intensity of the lamps 4 to 11 at 0 with LightControl, and a thread raises it, some lamps before others. The programs bake the lamps after it.
 
-With `0x1C9` a character is drawn with the light 0 and its own light only. Let *d* be its distance to the nearest lamp (of the lights 1 to 27 that are on), and *w* 1 up to `range × full` and `(1 − (d − range × full) / (range − range × full))^4` from there to `range`, 0 beyond it. The color, the intensity and the direction of the light are those of the lamp (towards the character) by *w* plus those of the light 0 (its intensity by 1.5) by 1 − *w*, and the ambient light is multiplied by 1.25.
+With `0x1C9` a person (the objects don't change) is drawn with the light 0 and its own light only. The light 0 comes down at 45 degrees from beyond the character towards the camera, whatever the hour. Let *d* be its distance to the nearest lamp (of the lights 1 to 27 that are on), and *w* 1 up to `range × full` and `(1 − (d − range × full) / (range − range × full))^4` from there to `range`, 0 beyond it. The color, the intensity and the direction of the light are those of the lamp (towards the character) by *w* plus those of the light 0 (its intensity by 1.5) by 1 − *w*, and the ambient light is multiplied by 1.25. The interiors of `scene/03/mfsy` (`MARU`) and `scene/03/tery` (`TER2`) also play cutscenes with it.
+
+With `0x1AD` a MAP model is drawn with the light 0 only, with the ambient light and the intensity of the weather module, which keeps them even if the program doesn't let it set them in the scene (`0x0C228058`, `0x0C22805C`). It lights so what is outside of an interior, seen through its windows and doors: e.g. the slot 1 of `jomo`. A model with its lamps baked by `0x170` isn't lit by it.
 
 #### Light of the characters
 

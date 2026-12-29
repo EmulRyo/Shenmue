@@ -174,12 +174,21 @@ static const MT5Render_Lighting* CharacterLighting(MapScene* scene, uint32_t ind
     SCNMap_Light light;
     uint32_t idValue = 0;
     memcpy(&idValue, info->id, strlen(info->id) < 4 ? strlen(info->id) : 4);
-    if (lighting == NULL || !lighting->characterLights || scene->characterLighting == NULL ||
-        !SCNMap_CharacterLight(state, idValue, info->refBoard, info->human, &light))
+    if (lighting == NULL || scene->characterLighting == NULL)
+        return lighting;
+    bool lit = lighting->characterLights && SCNMap_CharacterLight(state, idValue, info->refBoard, info->human, &light);
+    bool sun = lighting->lights != NULL && CharacterLight_HasSun(state, idValue, info->human);
+    if (!lit && !sun)
         return lighting;
     MT5Render_Lighting* own = &scene->characterLighting[index];
     *own = *lighting;
-    CharacterLight_Add(own, &light, &instance->model->mesh, NULL, instance->transform, camera);
+    if (sun) {
+        float color[3], intensity;
+        MapScene_SunColor(scene, state, color, &intensity);
+        CharacterLight_Sun(own, color, intensity, (Vector3) { instance->transform.m12, instance->transform.m13, instance->transform.m14 }, camera);
+    }
+    if (lit)
+        CharacterLight_Add(own, &light, &instance->model->mesh, NULL, instance->transform, camera);
     return own;
 }
 
@@ -256,7 +265,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             scene->visibleInstances[count].transform = MatrixMultiply(scene->instances[i].transform,
                 MatrixMultiply(MatrixRotateY(angle), MatrixTranslate(translation[0], translation[1], translation[2])));
         bool baked = changes != NULL && slot >= 0 && slot < SCNMAP_SLOTS && (changes->bakedSlots & (1u << slot)) != 0;
-        scene->visibleInstances[count].lighting = baked ? changes->bakedLighting : mapLighting;
+        bool sun = changes != NULL && slot >= 0 && slot < SCNMAP_SLOTS && (changes->sunSlots & (1u << slot)) != 0;
+        scene->visibleInstances[count].lighting = baked ? changes->bakedLighting : sun ? changes->sunLighting : mapLighting;
         scene->visibleInstances[count].fade = fade;
         // Those out of the view aren't drawn, nor their translucent triangles sorted
         if (MT5Render_InView(scene->visibleInstances[count].model, scene->visibleInstances[count].transform))
@@ -319,17 +329,51 @@ uint32_t MapScene_LightCount(MapScene* scene) {
     return scene != NULL ? scene->file.lightCount : 0;
 }
 
+// The tables of the weather module at the date. The module keeps the ambient light and the intensity even if the program
+// doesn't let it set them in the scene (0x0C1BBD64, 0x0C1BBD70). Without its direction and its color, the light 0 has those
+// that LightGroup and LightsReset give it (0x0C0EB8B4): white and downwards
+static SCNSky_Air SunAt(MapScene* scene) {
+    SCNSky_Air air = { .ambient = 1.0f, .intensity = 1.0f };
+    if (scene->sky.source == SCNSKY_WEATHER)
+        SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
+    if ((scene->sky.air & SCNSKY_AIR_SUN) != SCNSKY_AIR_SUN) {
+        for (int c = 0; c < 3; c++) {
+            air.light[c] = 1.0f;
+            air.direction[c] = c == 1 ? -1.0f : 0.0f;
+        }
+    }
+    return air;
+}
+
+// The light 0, directional, with the ambient light and the intensity of the weather module
+static void FillSun(MapScene* scene, MT5Render_Lighting* lighting) {
+    SCNSky_Air air = SunAt(scene);
+    Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
+    *lighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
+        { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
+}
+
 // The light that the weather module sets at the date, every frame, over the one of the group of lights (the ambient light
 // and the intensity of the light 0, shown with the direction and the color of its tables), with the one of the characters of
 // a group
 static const MT5Render_Lighting* FillAirLighting(MapScene* scene, uint32_t group) {
-    SCNSky_Air air = { 0 };
-    SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
-    Vector3 direction = Vector3Normalize((Vector3) { air.direction[0], air.direction[1], -air.direction[2] });
-    scene->airLighting = (MT5Render_Lighting) { { air.ambient, air.ambient, air.ambient }, 0, NULL, { direction.x, direction.y, direction.z },
-        { air.light[0] * air.intensity, air.light[1] * air.intensity, air.light[2] * air.intensity } };
+    FillSun(scene, &scene->airLighting);
     scene->airLighting.characterLights = MapScene_HasCharacterLights(scene, group);
     return &scene->airLighting;
+}
+
+bool MapScene_SunLighting(MapScene* scene, MT5Render_Lighting* lighting) {
+    if (scene == NULL || scene->sky.source != SCNSKY_WEATHER)
+        return false;
+    FillSun(scene, lighting);
+    return true;
+}
+
+void MapScene_SunColor(MapScene* scene, const SCNMap_State* state, float color[3], float* intensity) {
+    SCNSky_Air air = SunAt(scene);
+    memcpy(color, air.light, sizeof(air.light));
+    bool sets = (scene->sky.air & SCNSKY_AIR_LIGHT) != 0 && !(state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn);
+    *intensity = sets ? air.intensity : 1.0f;
 }
 
 const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) {

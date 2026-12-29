@@ -24,6 +24,7 @@
 #define SCNSKY_CHOOSE           27      // Operation of SCNGAME_SKY_WEATHER that chooses the sky by the hour and the weather
 #define SCNSKY_FILE_SIZE        16      // e.g. "SCROLL61.SPR"
 // What the weather module sets every frame (bits of its flags, set by the operations 23 to 28 of SCNGAME_SKY_WEATHER with 1)
+#define SCNSKY_AIR_SUN          0x03    // The direction (0x01) and the color (0x02) of the light 0: only scene/03/m3fb clears them
 #define SCNSKY_AIR_LIGHT        0x0C    // Operation 25: the ambient light and the intensity of the light 0
 #define SCNSKY_AIR_FOG          0x780   // Operation 23: the fog (start, end, density, color)
 #define SCNSKY_AIR_BACK         0x1800  // Operation 24: the 4 colors of the background of the sky

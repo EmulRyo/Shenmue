@@ -289,6 +289,9 @@ typedef struct {
     // The lights of the MAP models of some slots instead (bit s: the slot s), those of the lamps baked in them (nightLight.h)
     const MT5Render_Lighting* bakedLighting;
     uint32_t bakedSlots;
+    // The same for the slots lit by the sun (0x1AD, MapScene_SunLighting), but those with the lamps baked
+    const MT5Render_Lighting* sunLighting;
+    uint32_t sunSlots;
     // The state of the map at the frame, for the light of each character; NULL: as at the start of the map
     const SCNMap_State* state;
     // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
@@ -308,6 +311,13 @@ const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group);
 // (e.g. the night of the shrine of the cutscene of seqdata0.bin of NZOM there), or if the group is of an exterior and the
 // sun isn't in its place (MapSceneDate_SunLight)
 const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMap_State* state);
+// The light of the slots of the map that the program lights with the sun whatever the group of lights (0x1AD): the light 0,
+// with the ambient light and the intensity of the weather module, also when the program keeps it from setting them in the
+// scene. Returns false if the program of the map doesn't start the module
+bool MapScene_SunLighting(MapScene* scene, MT5Render_Lighting* lighting);
+// The color and the intensity of the light 0 in a state of the map: those that the weather module sets every frame, or the
+// ones that LightGroup gives it (white, 1) if the program doesn't let the module set them
+void MapScene_SunColor(MapScene* scene, const SCNMap_State* state, float color[3], float* intensity);
 // The ambient light that the weather module sets every frame in a state of the map, also over the lamps of an exterior at
 // night. Returns false, without changing it, if it doesn't set it
 bool MapScene_AirAmbient(MapScene* scene, const SCNMap_State* state, float ambient[3]);

@@ -174,6 +174,7 @@ static struct {
     uint16_t*           ids;
     MT5Render_Lighting  lighting;
     NightLight          night;
+    MT5Render_Lighting  sun;        // Of the slots of the map lit by the sun (0x1AD)
     // The same for each character, with its own light, and for those reflected in the mirror
     uint32_t            characterCapacity, characterCount;
     MT5Render_Lighting* characters;
@@ -191,19 +192,29 @@ static void ResetCharacterLights(uint32_t count) {
     g_lights.characterCapacity = count;
 }
 
-// The lighting of a character of the cutscene: the one of the scene, with its own light, as its script (RefBoard) and the
-// program leave it (e.g. dim blue at night in scene/01/op00). The objects without RefBoard (e.g. the constellations SEZ1
-// and SEZ2 of the cutscene of seqdata0.bin of scene/02/toki) don't have it
+// The lighting of a character of the cutscene: the one of the scene, or that of the sun if the program chooses it for the
+// persons (0x1C9), with its own light, as its script (RefBoard) and the program leave it (e.g. dim blue at night in
+// scene/01/op00). The objects without RefBoard (e.g. the constellations SEZ1 and SEZ2 of the cutscene of seqdata0.bin of
+// scene/02/toki) don't have it
 static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoard, bool human, const MT5Mesh* mesh, const Matrix* pose,
     Matrix transform, Camera3D camera) {
     const MT5Render_Lighting* lighting = g_mapChanges.lighting;
     SCNMap_Light light;
-    if (lighting == NULL || !lighting->characterLights || g_lights.characterCount >= g_lights.characterCapacity ||
-        !SCNMap_CharacterLight(g_mapChanges.state, idValue, refBoard, human, &light))
+    if (lighting == NULL || g_lights.characterCount >= g_lights.characterCapacity)
+        return lighting;
+    bool lit = lighting->characterLights && SCNMap_CharacterLight(g_mapChanges.state, idValue, refBoard, human, &light);
+    bool sun = lighting->lights != NULL && CharacterLight_HasSun(g_mapChanges.state, idValue, human);
+    if (!lit && !sun)
         return lighting;
     MT5Render_Lighting* own = &g_lights.characters[g_lights.characterCount++];
     *own = *lighting;
-    CharacterLight_Add(own, &light, mesh, pose, transform, camera);
+    if (sun) {
+        float color[3], intensity;
+        MapScene_SunColor(MAPINFOView_Scene(), g_mapChanges.state, color, &intensity);
+        CharacterLight_Sun(own, color, intensity, (Vector3) { transform.m12, transform.m13, transform.m14 }, camera);
+    }
+    if (lit)
+        CharacterLight_Add(own, &light, mesh, pose, transform, camera);
     return own;
 }
 
@@ -217,6 +228,7 @@ static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoa
 static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
     g_mapChanges.bakedLighting = NULL;
     g_mapChanges.bakedSlots = 0;
+    g_mapChanges.sunSlots = 0;
     uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
     if (!g_authOptions.lights || !AUTHView_UsesMap() || total == 0)
         return NULL;
@@ -235,6 +247,11 @@ static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
     SCNMap_State mapState;
     bool hasState = AUTHView_MapState(&mapState);
     uint32_t group = hasState ? mapState.lightGroup : 0;
+    // The slots lit by the sun whatever the group (0x1AD). The game adds no light to those with the lamps baked
+    if (hasState && (mapState.slotSun & ~mapState.baked) != 0 && MapScene_SunLighting(MAPINFOView_Scene(), &g_lights.sun)) {
+        g_mapChanges.sunLighting = &g_lights.sun;
+        g_mapChanges.sunSlots = mapState.slotSun & ~mapState.baked;
+    }
     const MT5Render_Lighting* air = MapScene_StateAirLighting(MAPINFOView_Scene(), hasState ? &mapState : NULL);
     if (air == NULL && hasState && NightLight_Fill(&g_lights.night, MAPINFOView_Scene(), &mapState, camera.position)) {
         g_mapChanges.bakedLighting = &g_lights.night.baked;
