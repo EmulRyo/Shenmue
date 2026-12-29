@@ -61,6 +61,8 @@
 #define SCNGAME_CHARACTER_IMAGE     0x08F   // (character, image, frames): the model, a DefImage of the CHRT scripts (0
                                             // none)
 #define SCNGAME_EYELIDS             0x094   // (character, mode, frames, lock)
+#define SCNGAME_TEXT                0x096   // (text): puts a text on the screen, as the subtitles
+#define SCNGAME_TEXT_HIDE           0x097   // (): takes it away
 #define SCNGAME_MAP_DISPLAY         0x098   // (slot, 1 / 0): shows or hides a MAP model
 #define SCNGAME_EYES                0x099   // (character, mode, &point or frames, frames)
 #define SCNGAME_ARRAY_ACCESS        0x09A   // (array, operation, index[, value])

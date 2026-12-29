@@ -34,5 +34,7 @@ bool FON_IsEmpty(const FON_Font* font, uint32_t glyph);
 uint16_t FON_Code(const FON_Font* font, uint32_t glyph);
 // The Shift-JIS code of a JIS X 0208 code
 uint16_t FON_JISToShiftJIS(uint16_t jis);
+// The JIS X 0208 code of a Shift-JIS code of two bytes, 0 if it isn't one
+uint16_t FON_ShiftJISToJIS(uint16_t code);
 
 #endif

@@ -18,6 +18,7 @@ typedef struct {
 } Value;
 
 #define VM_STARTED_THREADS  8   // Kept by a path since its last wait
+#define VM_LIVING_THREADS   16  // Kept by a path, the last ones (scene/03/nbik starts 12 in the same function)
 // The answer of StartThread in a run without time: this bit with the address of the call. A run with time from the
 // call starts again the threads that the path started (VM_RunTimed), and KillThread with that answer ends them: the
 // thread of a cutscene that the program ends after it (e.g. the loop of the cutscene 3 of ARAR, which fades the screen
@@ -32,6 +33,8 @@ typedef struct {
     uint32_t    handle;     // Answered by StartThread (VM_THREAD_HANDLE)
     uint32_t    fp;         // Of the function that started it
     uint32_t    frames;     // Let pass since by the calls of the path (VM_Answer.frames) and by its waits
+    bool        during;     // Started after a call that plays a cutscene, whose frames pass until the path sees it end
+    bool        last;       // That was the last cutscene that the path has seen end
 } Started;
 
 static const Value g_unknown = { 0, false };
@@ -83,10 +86,11 @@ typedef struct {
     uint32_t    waits;          // Yields on the path (VM_Environment.maxWaits)
     uint32_t    startedCount;   // Threads started by the path since its last yield (run without time)
     uint32_t    livingCount;    // Threads in living
+    uint32_t    playFrames;     // Of the cutscene played by the path, until it sees its end
     // From here, not cleared when the state is reused (AllocState)
     Started     started[VM_STARTED_THREADS];
     // Threads started by the functions of the path that haven't returned yet, and not killed by it (run without time)
-    Started     living[VM_STARTED_THREADS];
+    Started     living[VM_LIVING_THREADS];
 } State;
 
 typedef enum {
@@ -444,6 +448,7 @@ static State* CopyState(Machine* machine, const State* source) {
     state->startedCount = source->startedCount;
     memcpy(state->started, source->started, source->startedCount * sizeof(Started));
     state->livingCount = source->livingCount;
+    state->playFrames = source->playFrames;
     memcpy(state->living, source->living, source->livingCount * sizeof(Started));
     if (machine->timeline == NULL)
         SharePages(state->pages, source->pages, machine->pageCount);
@@ -953,7 +958,26 @@ static Value Answer(Machine* machine, State* state, const VM_Call* call) {
         WriteByte(machine, state, answer.address + i, answer.bytes[i], (answer.knownBytes >> i) & 1);
     for (uint32_t i = 0; i < state->livingCount; i++)
         state->living[i].frames += answer.frames;
+    if (answer.frames > 0)
+        state->playFrames = answer.frames;
     return answer.known ? Known(answer.value) : g_unknown;
+}
+
+// The path sees the end of the cutscene that it plays (Cutscene(-1), or it plays another one): the threads started for it
+// have run during it, and aren't those of the next one (e.g. those of the lines of the song of scene/03/nbik, one after
+// each call that plays a cutscene)
+static void EndPlay(State* state) {
+    if (state->playFrames == 0)
+        return;
+    for (uint32_t i = 0; i < state->livingCount; i++) {
+        Started* started = &state->living[i];
+        if (started->during)
+            started->frames += state->playFrames;
+        started->last = started->during;
+        started->during = false;
+    }
+    state->startedCount = 0;
+    state->playFrames = 0;
 }
 
 // The environment is told when a path settles: it yields for the first time, or ends its thread
@@ -1122,8 +1146,11 @@ static Value GameCall(Machine* machine, State* state, const Decoded* decoded) {
     if (call.known != 0)
         AddCall(machine, &call);
     // The threads started for a cutscene are those after the call that plays the one before
-    if (call.id == SCNGAME_CUTSCENE && call.count >= 1 && arguments[0].known && (int32_t)arguments[0].value >= 0)
-        state->startedCount = 0;
+    if (call.id == SCNGAME_CUTSCENE && call.count >= 1 && arguments[0].known && (int32_t)arguments[0].value >= -1) {
+        EndPlay(state);
+        if ((int32_t)arguments[0].value >= 0)
+            state->startedCount = 0;
+    }
     // A thread: the function (an address of the code) and its arguments
     if (call.id == SCNGAME_START_THREAD && call.count >= 2 && arguments[0].known && arguments[1].known &&
         arguments[0].value >= VM_PROGRAM_BASE + program->scn->header.codeStart &&
@@ -1132,12 +1159,13 @@ static Value GameCall(Machine* machine, State* state, const Decoded* decoded) {
         AddRoot(machine, arguments[0].value - VM_PROGRAM_BASE, threadArguments, arguments + 2, state, true);
         uint32_t handle = VM_THREAD_HANDLE | call.address;
         Started started = { .function = arguments[0].value - VM_PROGRAM_BASE, .count = threadArguments, .handle = handle,
-            .fp = state->fp };
+            .fp = state->fp, .during = state->playFrames > 0 };
         memcpy(started.arguments, arguments + 2, threadArguments * sizeof(Value));
         if (state->startedCount < VM_STARTED_THREADS)
             state->started[state->startedCount++] = started;
-        if (state->livingCount < VM_STARTED_THREADS)
-            state->living[state->livingCount++] = started;
+        if (state->livingCount == VM_LIVING_THREADS)
+            memmove(state->living, state->living + 1, --state->livingCount * sizeof(Started));
+        state->living[state->livingCount++] = started;
         Value answer = Answer(machine, state, &call);
         return answer.known ? answer : Known(handle);
     }
@@ -1754,7 +1782,11 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     Value caller = Load(&machine, first, Known(snapshot->state->fp), 4);
     for (uint32_t i = 0; caller.known && i < snapshot->state->livingCount && timeline.count < VM_TIMED_THREADS; i++) {
         const Started* started = &snapshot->state->living[i];
-        bool running = started->fp != caller.value;
+        // And those that the function of the call started for the cutscene before it, unless the run starts them again (e.g.
+        // the one of scene/03/nbik started with its cutscene 17, of 42 frames, that waits 50). Not the older ones: many
+        // wait for the end of their cutscene (scene/01/op00), and here they would go on past it
+        bool running = started->fp != caller.value &&
+            (function >= 0 || !started->last || started->fp != snapshot->state->fp);
         for (uint32_t t = 1; t < timeline.count && !running; t++)
             running = timeline.handles[t] == started->handle;
         if (running)

@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "core/text.h"
+#include "formats/font/fon.h"
 #include "formats/map/mapinfo.h"
 #include "scenario/scnCutsceneInternal.h"
 
@@ -595,6 +596,48 @@ static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
         poem.y = Bytes_FloatFromBits(call->values[2]);
     }
     ADD_CALL(c, poems, poemCount, 16, poem);
+}
+
+#define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
+#define JIS_BLUE    0x4044
+#define JIS_RED     0x4056  // Of the brown border
+
+// A call that puts a text on the screen, in Shift-JIS, or that takes it away: false if the text isn't known
+bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* out) {
+    *out = (SCNCutscene_Text) { .frame = frame, .address = call->address, .shown = call->id == SCNGAME_TEXT };
+    if (!out->shown)
+        return true;
+    int64_t offset = VM_Known(call, 0) ? VM_DataOffset(c->program, call->values[0]) : -1;
+    if (offset < 0)
+        return false;
+    const uint8_t* data = c->program->scn->data;
+    const SCN_Header* header = &c->program->scn->header;
+    uint32_t end = header->end < header->size ? header->end : header->size, length = 0;
+    bool color = false;
+    for (uint32_t at = header->dataStart + (uint32_t)offset; at < end && data[at] != 0 && length + 2 < SCNCUTSCENE_TEXT_SIZE;) {
+        uint16_t jis = at + 1 < end ? FON_ShiftJISToJIS((uint16_t)(data[at] << 8 | data[at + 1])) : 0;
+        if (jis == 0)
+            out->text[length++] = (char)data[at];
+        else if (color && (jis == JIS_BLUE || jis == JIS_RED))
+            out->blue = jis == JIS_BLUE;
+        else if (jis != JIS_COLOR) {
+            out->text[length++] = (char)(jis >> 8 | 0x80);
+            out->text[length++] = (char)(jis | 0x80);
+        }
+        color = jis == JIS_COLOR;
+        at += jis == 0 ? 1 : 2;
+    }
+    return true;
+}
+
+void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text) {
+    ADD_CALL(c, texts, textCount, 8, *text);
+}
+
+static void TextCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Text text;
+    if (CutsceneCalls_ReadText(c, frame, call, &text))
+        CutsceneCalls_AddText(c, &text);
 }
 
 // A call that fades the screen: false if its arguments aren't known, or if it asks whether the last fade is going (-1)
@@ -1902,6 +1945,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_SCREEN_FADE:
         ScreenCall(c, frame, call, answer);
+        break;
+    case SCNGAME_TEXT:
+    case SCNGAME_TEXT_HIDE:
+        TextCall(c, frame, call);
         break;
     case SCNGAME_POEM:
         PoemCall(c, frame, call);

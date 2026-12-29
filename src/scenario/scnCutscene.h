@@ -131,6 +131,9 @@
 //                 x is the right edge of the first texture (ED_C01, 512 x 512), the second one (ED_C02) is at its left
 //                 and the third (ED_C03, 128 x 128) at the left of that, 42 pixels higher; y is their middle, in the
 //                 640 x 480 pixels of the screen
+//   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
+//                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
+//                 of scene/03/nbik, from its cutscene 3 to the 21
 // The state of the map (scnMap.h), when the scene gives what the map loads at its start: the MAP models of the slots
 // (the packages loaded and freed by the program before the cutscene take and free them), the sky, the colors of the
 // background and the fog, as the path of the program to the call that plays the cutscene leaves them (from the start of
@@ -443,6 +446,18 @@ typedef struct {
     float       y;
 } SCNCutscene_Poem;
 
+#define SCNCUTSCENE_TEXT_SIZE   128
+
+// A call that puts a text on the screen (Text), or takes it away (TextHide)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    bool        carried;    // Made before the cutscene
+    bool        shown;      // Text
+    bool        blue;       // Of the border: blue, as that of the subtitles of Ryo, or brown
+    char        text[SCNCUTSCENE_TEXT_SIZE]; // In EUC-JP, as the subtitles (A1F5 for the line breaks), without its color
+} SCNCutscene_Text;
+
 // A call that fades the screen (Fade), with its arguments known
 typedef struct {
     uint32_t    frame;      // Can be after the end of the cutscene, before the next one is played
@@ -600,6 +615,8 @@ typedef struct {
     SCNCutscene_Shake*  shakes;     // In the order of the calls
     uint32_t            poemCount;
     SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
+    uint32_t            textCount;
+    SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
     SCNCutscene_Scale*  scales;     // In the order of the calls
     uint32_t            clothTypeCount;
@@ -809,6 +826,8 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
 // The place of the poem of the ending at a frame (included): the right edge of its first texture and the middle of the
 // textures, in the pixels of the screen. Returns false if it isn't drawn (not loaded, or freed)
 bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);
+// The text that the program keeps on the screen at a frame (included), NULL if none
+const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame);
 // The frames since the program started the streamed music clip that plays at a frame (included), from before the
 // cutscene (StreamMusic, carried), and its name (e.g. "END"). -1 if none plays
 int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const char** name);

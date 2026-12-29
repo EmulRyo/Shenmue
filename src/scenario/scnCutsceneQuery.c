@@ -55,6 +55,13 @@ bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place
     return drawn;
 }
 
+const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame) {
+    const SCNCutscene_Text* last = NULL;
+    CALLS_UNTIL(text, SCNCutscene_Text, texts, textCount, frame)
+        last = text;
+    return last != NULL && last->shown ? last : NULL;
+}
+
 int32_t SCNCutscene_StreamAt(const SCNCutscene* cutscene, uint32_t frame, const char** name) {
     const SCNCutscene_Bank* stream = NULL;
     CALLS_UNTIL(bank, SCNCutscene_Bank, banks, bankCount, frame) {

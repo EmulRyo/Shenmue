@@ -74,6 +74,7 @@ typedef enum {
     PROGRAM_CLOTH_FLAGS,
     PROGRAM_CLOTH_RESET,
     PROGRAM_SCREEN,
+    PROGRAM_TEXT,
 } ProgramKind;
 
 typedef struct {

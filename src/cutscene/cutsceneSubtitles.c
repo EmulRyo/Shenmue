@@ -156,7 +156,14 @@ const char* CutsceneSubtitles_At(const CutscenePlayer* player, float time, bool*
         return text;
     // Else the voice that reads the poem of the ending, in the streamed music
     *ryo = false;
-    return CutscenePoem_Line(player, SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE)));
+    uint32_t frame = SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE + 0.01f));
+    const char* line = CutscenePoem_Line(player, frame);
+    if (line != NULL)
+        return line;
+    // Or the text that the program keeps on the screen (0x0C174076)
+    const SCNCutscene_Text* shown = SCNCutscene_TextAt(&player->program, frame);
+    *ryo = shown != NULL && shown->blue;
+    return shown != NULL ? shown->text : NULL;
 }
 
 static void LoadFonts(CutscenePlayer* player) {

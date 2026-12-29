@@ -322,6 +322,41 @@ static uint32_t CountSubtitles(const TestContext* context, uint32_t cutscene, co
     return count;
 }
 
+// The lines of the song of scene/03/nbik, that the threads of its program put on the screen: each one stays through the next
+// cutscenes until another one replaces it, and the last one is taken away
+static void CheckLyrics(const TestContext* context) {
+    static const struct { uint32_t cutscene, frame; const char* text; } lines[] = {
+        { 2, 100, NULL },
+        { 3, 20, "Like a dream I once saw,\xA1\xF5it passes by as it touches my cheek." },
+        { 4, 60, "Like a dream I once saw,\xA1\xF5it passes by as it touches my cheek." },
+        { 4, 80, "This street leading to the ocean\xA1\xF5" "carries the smell of sea." },
+        { 4, 440, "Before love makes me tell a white lie." },
+        // The threads of the cutscene 4 don't start again
+        { 5, 100, "Before love makes me tell a white lie." },
+        { 6, 80, "This loneliness...\xA1\xF5I want you to hold it in your arms now." },
+        { 10, 60, "If you will always be by my side," },
+        { 11, 170, "Can't live without you.\xA1\xF5Why did you have to decide?" },
+        { 17, 30, "You won't be aware of my pains and lies." },
+        // The thread started with the cutscene 17, of 42 frames, waits 50
+        { 18, 5, "You won't be aware of my pains and lies." },
+        { 18, 12, "Don't leave me alone, stay with me." },
+        { 21, 100, "I'll remember you forever." },
+        { 21, 160, NULL },
+        { 22, 100, NULL },
+    };
+    CutsceneSounds_Free();
+    for (uint32_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, "03/nbik", lines[i].cutscene, NULL, &player))
+            continue;
+        bool blue = false;
+        const char* text = CutsceneSubtitles_At(&player, (float)lines[i].frame / AUTH_FRAME_RATE, &blue);
+        CHECK(lines[i].text == NULL ? text == NULL : text != NULL && strcmp(text, lines[i].text) == 0 && blue,
+            "nbik %u, frame %u: \"%s\"%s", lines[i].cutscene, lines[i].frame, text != NULL ? text : "", blue ? ", blue" : "");
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The subtitles of the cutscenes: the lines of a text, its image with the fonts of the game, and the time it is shown
 static void CheckSubtitles(const TestContext* context) {
     CutsceneSubtitles_Layout layout;
@@ -377,5 +412,6 @@ void Test_PlayerSound(const TestContext* context) {
     CheckAmbientSound(context);
     CheckMusicBefore(context);
     CheckSubtitles(context);
+    CheckLyrics(context);
     CheckEffectBanks(context);
 }

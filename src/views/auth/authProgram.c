@@ -505,6 +505,36 @@ static void ShakeProperties(Properties* properties, const AUTHView_ProgramItem* 
     Properties_Text(properties, "Damping", TextFormat("%g", shake->damping));
 }
 
+// The text without its Japanese characters, which are only its line breaks
+static const char* PlainText(const SCNCutscene_Text* text) {
+    static char plain[SCNCUTSCENE_TEXT_SIZE];
+    uint32_t length = 0;
+    for (const uint8_t* c = (const uint8_t*)text->text; *c != 0; c++) {
+        if (*c < 0x80)
+            plain[length++] = (char)*c;
+        else if (c[1] != 0) {
+            plain[length++] = ' ';
+            c++;
+        }
+    }
+    plain[length] = '\0';
+    return plain;
+}
+
+static void TextText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Text* call = first;
+    snprintf(text, size, call->shown ? "Text \"%s\"" : "Hide text", PlainText(call));
+}
+
+static void TextProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Text* text = first;
+    FunctionRow(properties, text->shown ? SCNGAME_TEXT : SCNGAME_TEXT_HIDE);
+    if (!text->shown)
+        return;
+    Properties_Text(properties, "Text", PlainText(text));
+    Properties_Text(properties, "Border", text->blue ? "blue" : "brown");
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -544,6 +574,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_CLOTH_FLAGS] = { KIND(clothFlags, clothFlagCount, SCNCutscene_ClothFlags), NULL, ClothFlagsText, ClothFlagsProperties },
     [PROGRAM_CLOTH_RESET] = { KIND(clothResets, clothResetCount, SCNCutscene_ClothReset), ClothResetContinues, ClothResetText,
         ClothResetProperties },
+    [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };
 

@@ -144,6 +144,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->clothFlags);
     SET_NONE(carry->clothResets);
     SET_NONE(carry->sources);
+    carry->text = -1;
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -410,6 +411,10 @@ static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* 
 }
 
 // A Fade: its last color stays over the screen (the first one with 0 frames)
+static void CarryTextCall(Context* c, Carry* carry, const SCNCutscene_Text* call) {
+    carry->text = call->shown ? POOL(c, poolTexts, poolTextCount, *call) : -1;
+}
+
 static void CarryScreenCall(Carry* carry, const SCNCutscene_Screen* call) {
     const uint8_t* color = call->frames == 0 ? call->from : call->to;
     carry->screen = (SCNCutscene_Screen) { .address = call->address };
@@ -499,6 +504,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryImageCall(c, carry, &played->images[i]);
     OWN_CALLS(scales, scaleCount)
         CarryScaleCall(c, carry, &played->scales[i]);
+    OWN_CALLS(texts, textCount)
+        CarryTextCall(c, carry, &played->texts[i]);
     OWN_CALLS(clothTypes, clothTypeCount)
         CarryClothCall(c, carry, &played->clothTypes[i]);
     OWN_CALLS(clothFlags, clothFlagCount) {
@@ -769,6 +776,15 @@ static bool CarryClothReset(Context* c, Carry* carry, const VM_Call* call, VM_Me
     return true;
 }
 
+static bool CarryText(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_Text text;
+    if (!CutsceneCalls_ReadText(c, 0, call, &text))
+        return false;
+    CarryTextCall(c, carry, &text);
+    return true;
+}
+
 static bool CarryScreen(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)c;
     (void)memory;
@@ -817,6 +833,9 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryClothFlags;
     case SCNGAME_CLOTH_RESET:
         return CarryClothReset;
+    case SCNGAME_TEXT:
+    case SCNGAME_TEXT_HIDE:
+        return CarryText;
     case SCNGAME_SCREEN_FADE:
         return CarryScreen;
     default:
@@ -889,6 +908,7 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_ClothFlags, poolClothFlags, carry->clothFlags[i], CutsceneCalls_AddClothFlags, SET_CARRIED);
     for (int i = 0; i < CARRY_CLOTH_RESETS; i++)
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
+    ADD_CARRIED(SCNCutscene_Text, poolTexts, carry->text, CutsceneCalls_AddText, SET_CARRIED);
     // The state of the sources doesn't tell that it is carried
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
         ADD_CARRIED(SCNCutscene_Source, poolSources, carry->sources[s], CutsceneCalls_AddSource, (void)0);

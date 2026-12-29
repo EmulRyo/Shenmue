@@ -149,8 +149,8 @@ id	handler	arguments	name	description	character
 093	0x0C174056				
 094	0x0C165874	4	Eyelids	Eyelids of the character of ID argument 0, the mode in argument 1: 0 blinks by itself (every 60 to 90 frames), 1 closes the eyes, 2 opens them, in the number of frames of argument 2, and keeps them so until the next call. Mode 3 (unused by the programs) closes them too. With argument 3 at 2 or more the eyes stop blinking after the change	yes
 095	0x0C164C6C				
-096	0x0C174076	1			
-097	0x0C174098	0			
+096	0x0C174076	1	Text	Puts the text of argument 0 (Shift-JIS) at the bottom of the screen, as the subtitles of the voices, until another one replaces it or 0x097 takes it away: the characters 819C 90C2 at its start make its border blue, 819C 90D4 brown, and 8195 starts a line	
+097	0x0C174098	0	TextHide	Takes away the text of 0x096	
 098	0x0C1651D2	2	MapModelDisplay	Shows (argument 1: 1) or hides (0) the MAP model of the slot of argument 0, in a table of 32 (0x0C21E328, 0x60 bytes each): MAP.MT5 and MAPnn.MT5 loaded by the map in the slots 0 and nn, the MAPM models of a package in the first free slots when it is loaded. Returns the previous value	
 099	0x0C1658B8	2-4	EyesLook	Where the eyes of the character of ID argument 0 look, the mode in argument 1: 0 to the front, 2 to the point of 3 floats pointed by argument 2 in argument 3 frames (within the limits of its FTBL file), 1 probably to a target chosen by the game in argument 2 frames	yes
 09A	0x0C17412C	3, 4	ArrayAccess	Operation chosen by argument 1 (18 operations) on the element of argument 2 of the array of argument 0, of bytes, halfwords or words	

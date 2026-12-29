@@ -71,6 +71,19 @@ uint16_t FON_Code(const FON_Font* font, uint32_t glyph) {
     return (uint16_t)(((0x21 + glyph / FON_JIS_CELLS) << 8) | (0x21 + glyph % FON_JIS_CELLS));
 }
 
+uint16_t FON_ShiftJISToJIS(uint16_t code) {
+    uint32_t lead = code >> 8, trail = code & 0xFF;
+    if (!((lead >= 0x81 && lead <= 0x9F) || (lead >= 0xE0 && lead <= 0xEF)) || trail < 0x40 || trail == 0x7F || trail > 0xFC)
+        return 0;
+    // Two rows of 94 per lead byte
+    uint32_t row = (lead - (lead >= 0xE0 ? 0xC1 : 0x81)) * 2, cell = trail - (trail > 0x7F ? 0x41 : 0x40);
+    if (cell >= 94) {
+        row++;
+        cell -= 94;
+    }
+    return (uint16_t)((row + 0x21) << 8 | (cell + 0x21));
+}
+
 uint16_t FON_JISToShiftJIS(uint16_t jis) {
     uint32_t j1 = jis >> 8, j2 = jis & 0xFF;
     uint32_t s1 = ((j1 + 1) >> 1) + (j1 <= 0x5E ? 0x70 : 0xB0);

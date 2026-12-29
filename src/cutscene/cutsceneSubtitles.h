@@ -10,7 +10,8 @@
 // fonts of the game (misc/dc_kana.fon, and misc/dc_kanji.fon for the Japanese texts), in two lines of up to 46 columns
 // centred at the bottom of its 640x480 screen. The text is white, with a soft border, blue for Ryo and brown for the
 // others. The subtitles that only the PC version has (the voice that reads the poem of the ending, cutscenePoem.h) are
-// drawn the same way, in their lines
+// drawn the same way, in their lines, as the texts that the program puts on the screen (Text, scnCutscene.h: the song of
+// scene/03/nbik), blue or brown
 
 #define CUTSCENESUBTITLES_LINES     2
 #define CUTSCENESUBTITLES_COLUMNS   56      // 46 in the game; the lines of the PC version have up to 53
@@ -49,7 +50,7 @@ void CutsceneSubtitles_LayOutLines(const char* text, bool wrap, CutsceneSubtitle
 void CutsceneSubtitles_Render(const CutsceneSubtitles_Layout* layout, const FON_Font* kana, const FON_Font* kanji, bool ryo,
     uint16_t* pixels);
 // The text shown at a time of the cutscene (seconds) and whether Ryo says it, NULL if none: the text of the last voice with
-// one, from its start until the end of the last voice
+// one, from its start until the end of the last voice, else that of the poem or of the program
 const char* CutsceneSubtitles_At(const struct CutscenePlayer* player, float time, bool* ryo);
 // Draws the subtitle of a time over a view, on the 4:3 screen of the game centred in it. If
 // the text goes out of left and right (x, what isn't covered), it is moved between them, and made smaller if it doesn't fit
