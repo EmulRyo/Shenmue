@@ -343,6 +343,7 @@ typedef struct {
     int32_t         preloads[SCNMAP_SCROLL_SLOTS]; // SCLM: the scrolls of the slots
     uint32_t        fogSetCount;
     MAPINFO_Fog     fogSets[MAPINFO_FOG_SETS];  // Of the FOG chunk
+    uint32_t        outdoorGroups;  // Bit g: the group of lights g is of an exterior
     uint32_t        packageCount;
     SCNMap_Package* packages;
 } SCNMap_Setup;
@@ -468,7 +469,8 @@ typedef struct {
     SCNMap_Emitter emitters[SCNMAP_EMITTERS];
     // Lights: the group of LightGroup (0x10F), 0 at the start of the map, and what AmbientColor (0x064) and LightControl
     // (0x066) change of it until the next LightGroup, which reads it again. LightsReset (0x062) with 1 puts the light of
-    // the sun in its place, until the next LightGroup or LightsReset
+    // the sun in its place, until the next LightGroup or LightsReset. The game function 0x170 bakes the lamps of the group
+    // of the moment in the models of the slots, which keep them whatever is called later
     uint8_t     lightGroup;
     uint8_t     ambientSet;                     // SCNMAP_UNSET (the ambient color of the group) or SCNMAP_SET
     uint8_t     sun;                            // SCNMAP_UNSET (neither has been called) or SCNMAP_SET
@@ -476,6 +478,11 @@ typedef struct {
     float       ambient[3];
     uint32_t    intensitySet;                   // Bit l: the intensity of the light of ID l is set
     float       intensities[SCNMAP_LIGHTS];
+    uint32_t    baked;                          // Bit s: the lamps of bakedGroup baked in the slot s
+    uint32_t    slotSun;                        // Bit s: the slot s lit by the sun (0x1AD)
+    uint8_t     bakedGroup;
+    uint8_t     lamps;                          // The last of LightGroup and LightsReset was LightGroup
+    uint8_t     characterSun[2];                // 0x1C9: of the player, of the others: SCNMAP_UNSET, or 1 + its value
     // The light of each character (SCNMap_CharacterLight): the one of those without their own, and what the program sets of
     // each one, in the order of the first calls
     uint8_t     characterLightsOff;             // 0x105 with 0

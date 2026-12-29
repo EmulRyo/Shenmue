@@ -345,7 +345,7 @@ static void FadeProperties(Properties* properties, const AUTHView_ProgramItem* i
 static bool LightContinues(const void* lastCall, const void* call) {
     const SCNCutscene_Light* last = lastCall, * light = call;
     return light->function != SCNGAME_LIGHT_GROUP && light->function != SCNGAME_LIGHTS_RESET &&
-        light->function != SCNGAME_OWN_LIGHT && light->function != SCNGAME_OWN_LIGHT_MODE &&
+        light->function != SCNGAME_BAKE_LIGHTS && light->function != SCNGAME_OWN_LIGHT && light->function != SCNGAME_OWN_LIGHT_MODE &&
         last->function == light->function && last->light == light->light &&
         last->operation == light->operation;
 }
@@ -371,6 +371,13 @@ static void LightText(const AUTHView_ProgramItem* item, const void* firstCall, c
     }
     if (first->function == SCNGAME_LIGHTS_RESET) {
         snprintf(text, size, first->light == SCNMAP_LIGHTS_SUN ? "Light of the sun" : "Lights off");
+        return;
+    }
+    if (first->function == SCNGAME_BAKE_LIGHTS) {
+        char slot[32] = "the map";
+        if (first->light != UINT32_MAX)
+            snprintf(slot, sizeof(slot), "the MAP slot %u", first->light);
+        snprintf(text, size, first->operation == 1 ? "Lamps baked in %s" : "Lamps not baked in %s", slot);
         return;
     }
     if (first->function == SCNGAME_CHARACTER_LIGHTS) {
@@ -411,6 +418,11 @@ static void LightProperties(Properties* properties, const AUTHView_ProgramItem* 
     }
     if (first->function == SCNGAME_LIGHTS_RESET) {
         Properties_Int(properties, "Mode", (int)first->light);
+        return;
+    }
+    if (first->function == SCNGAME_BAKE_LIGHTS) {
+        Properties_Int(properties, "Slot", (int)first->light);
+        Properties_Int(properties, "Baked", (int)first->operation);
         return;
     }
     bool own = first->function == SCNGAME_OWN_LIGHT || first->function == SCNGAME_OWN_LIGHT_MODE;

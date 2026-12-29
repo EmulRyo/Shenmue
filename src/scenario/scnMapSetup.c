@@ -38,6 +38,8 @@ void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
     setup->mapModels = mapModels > 31 ? 31 : mapModels < 0 ? -1 : mapModels;
     setup->mapPackages = MAPINFO_ChunkValue(file, "MAPT", &value) && value != 0;
     setup->hiddenSlots = SCNMap_HiddenSlots(file);
+    for (uint32_t g = 0; g < file->lightGroupCount && g < MAPINFO_LIGHT_GROUPS; g++)
+        setup->outdoorGroups |= file->lightGroups[g].mode == MAPINFO_LIGHTS_OUTDOOR ? 1u << g : 0;
     // MAPE: the model of each slot until -1 (0x0C1309D0)
     const MAPINFO_Chunk* table = MAPINFO_FindChunk(file, "MAPE");
     int32_t model;

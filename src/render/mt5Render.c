@@ -30,7 +30,7 @@ typedef struct {
 // triangles with vertex colors (prelit) aren't lit by the lights
 static const char* g_vertexShader =
     "#version 330\n"
-    "#define LIGHTS 32\n"
+    "#define LIGHTS 128\n"
     "in vec3 vertexPosition;\n"
     "in vec2 vertexTexCoord;\n"
     "in vec3 vertexNormal;\n"

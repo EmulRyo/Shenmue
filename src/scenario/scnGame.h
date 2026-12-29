@@ -106,6 +106,8 @@
                                             // source (over 16: all) or sounds it again
 #define SCNGAME_AMBIENT_SOURCE      0x18B   // (source, centered, &position, near, range, volume, weather, &hours): a
                                             // source of the ambient sound, in a place of the map
+#define SCNGAME_BAKE_LIGHTS         0x170   // (slot or -1, 1 / 0): the lamps that are on, added once to the vertices of the
+                                            // MAP models (0x0C131394), or the lights of every frame again
 #define SCNGAME_WEATHER_ENABLE      0x174   // (1, 1 / 0)
 #define SCNGAME_SKY_WEATHER         0x175   // (operation, value): the sky and the light of the weather (scnSky.h)
 #define SCNGAME_WEATHER             0x176   // (1, 0 / 1): follow the date or not; (12, n): the events; (13, kind, back,
@@ -117,6 +119,9 @@
                                             // character with a model of the list, (2, character): removes it
 #define SCNGAME_OWN_LIGHT_MODE      0x1A0   // (character, mode, &angle): 0 for the one of those without their own
 #define SCNGAME_MAP_OPACITY         0x1A3   // (slot, opacity)
+#define SCNGAME_SLOT_SUN            0x1AD   // (slot, 1 / 0): the light of the sun for a MAP slot, whatever the group
+#define SCNGAME_CHARACTER_SUN       0x1C9   // (0 the player / 1 the others, 1 / 0): the light of the sun for the
+                                            // characters, whatever the group, turned to their nearest lamp
 
 // The random numbers of the game (0x0C1CFE80 of 1ST_READ.BIN PAL), shared by all the characters: 15 bits
 static inline uint32_t SCNGame_Random(uint32_t* state) {

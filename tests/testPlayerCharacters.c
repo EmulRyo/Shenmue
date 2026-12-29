@@ -10,6 +10,7 @@
 #include "formats/animation/motn.h"
 #include "formats/archive/pks.h"
 #include "game/characterLight.h"
+#include "game/nightLight.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
 #include "testPlayer.h"
@@ -127,6 +128,99 @@ static void CheckSun(const TestContext* context) {
             bool lit = MapScene_StateAirLighting(&scene, &state) != NULL;
             CHECK(MapScene_IsOutdoorGroup(&scene, state.lightGroup) && sun == cutscenes[n].sun && lit == cutscenes[n].lit,
                 "%s %s: the sun %d, lit by it %d, group %u", cutscenes[n].map, cutscenes[n].folder, sun, lit, state.lightGroup);
+            CutscenePlayer_Close(&player);
+        }
+        MapScene_Free(&scene);
+    }
+}
+
+// A call of the program with two known arguments, over a state of the map
+static void ApplyCall(const SCNMap_Setup* setup, SCNMap_State* state, int32_t id, uint32_t first, uint32_t second) {
+    SCNMap_Call call = { .frame = INT32_MIN, .id = id, .count = 2, .values = { first, second }, .known = 3 };
+    SCNMap_Apply(setup, state, &call);
+}
+
+// The lamps baked in the slots (0x170), and the light of the sun for a slot (0x1AD) and for the characters (0x1C9). The
+// start of a map at night is undone by the cutscene that the program plays when the night falls, which chooses its lamps
+static void CheckNightCalls(void) {
+    SCNMap_Setup setup = { .outdoorGroups = 3 };
+    SCNMap_State state = { 0 };
+    ApplyCall(&setup, &state, SCNGAME_LIGHT_GROUP, 1, 0);
+    ApplyCall(&setup, &state, SCNGAME_BAKE_LIGHTS, UINT32_MAX, 1);
+    ApplyCall(&setup, &state, SCNGAME_BAKE_LIGHTS, 2, 0);
+    ApplyCall(&setup, &state, SCNGAME_SLOT_SUN, 4, 1);
+    ApplyCall(&setup, &state, SCNGAME_CHARACTER_SUN, 1, 1);
+    CHECK(state.lamps && state.baked == ~4u && state.bakedGroup == 1 && state.slotSun == 0x10 && state.characterSun[0] == SCNMAP_UNSET &&
+        state.characterSun[1] == 2, "the calls of the night: baked %08X of the group %u, slots %X", state.baked, state.bakedGroup, state.slotSun);
+    SCNMap_State shop = state;
+    ApplyCall(&setup, &shop, SCNGAME_LIGHT_GROUP, 2, 0);
+    CHECK(shop.baked == ~4u && shop.characterSun[1] == 2, "the group of an interior keeps the lamps baked");
+    ApplyCall(&setup, &state, SCNGAME_LIGHT_GROUP, 0, 0);
+    CHECK(state.lamps && state.baked == 0 && state.characterSun[1] == SCNMAP_UNSET, "the night that falls with the map open");
+    ApplyCall(&setup, &state, SCNGAME_LIGHTS_RESET, 1, 0);
+    CHECK(!state.lamps && state.sunOn, "the sun switches off the lamps");
+}
+
+// The night of the exteriors. The lamps of scene/03/nbik are baked in its map (0x170), with the ambient light of their
+// group: its program doesn't start the weather module. The cutscenes of YORU in scene/01/d000 and of NIGHT in
+// scene/03/mksg, played when the night falls with the map open, light a map without baked lamps, with the ambient light
+// of the weather module; NIGHT switches on its lamps one by one. The program of scene/01/jomo doesn't choose lamps
+static void CheckNight(const TestContext* context) {
+    static const struct { const char* map, * name, * folder; int hour; bool night, baked; uint32_t lamps; } cutscenes[] = {
+        { "03/nbik", NULL, NULL, 1, true, true, 123 },
+        { "01/d000", "seqdata3.bin", "YORU", 4, true, false, 0 },
+        { "03/mksg", "seqdata0.bin", "NIGHT", 4, true, false, 0 },
+        { "01/jomo", NULL, NULL, 1, false, false, 0 },
+    };
+    for (uint32_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]); n++) {
+        const char* map = cutscenes[n].map;
+        char path[1024];
+        TestPlayer_MapPath(context, map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .lights = true, .date = true, .hour = cutscenes[n].hour };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            Test_Info("No %s", path);
+            continue;
+        }
+        TestPlayer_WaitDate();
+        CutscenePlayer player;
+        if (cutscenes[n].name != NULL ? TestPlayer_OpenSequence(context, map, cutscenes[n].name, cutscenes[n].folder, &scene, &player) :
+            TestPlayer_OpenCutscene(context, map, 2, &scene, &player)) {
+            SCNMap_State state;
+            NightLight night = { 0 };
+            CHECK(player.hasMapSetup && SCNCutscene_MapAt(&player.program, &player.mapSetup, 0, &state), "%s: state of the map", map);
+            bool filled = false;
+            if (scene.file.lightCount > 0) {
+                const float* lamp = scene.file.lights[0].position;
+                filled = NightLight_Fill(&night, &scene, &state, (Vector3) { lamp[0], lamp[1], lamp[2] });
+            }
+            CHECK(filled == cutscenes[n].night, "%s: lit by lamps %d", map, filled);
+            if (filled) {
+                float ambient = night.lighting.ambient[0], air[3] = { -1.0f, -1.0f, -1.0f };
+                bool weather = MapScene_AirAmbient(&scene, &state, air);
+                CHECK(state.characterSun[0] != 2 && state.characterSun[1] != 2 && state.slotSun == 0, "%s: no light of the sun", map);
+                CHECK((state.baked == UINT32_MAX) == cutscenes[n].baked && (state.baked == 0) == !cutscenes[n].baked,
+                    "%s: slots with the lamps baked %08X", map, state.baked);
+                CHECK(weather == !cutscenes[n].baked && ambient == (weather ? air[0] : night.baked.ambient[0]),
+                    "%s: ambient light %.3f, of the weather module %.3f", map, ambient, air[0]);
+                CHECK(night.lighting.lightCount > 0 && night.lighting.lightCount <= NIGHTLIGHT_LAMPS && night.lighting.characterLights,
+                    "%s: %u lamps lit at once", map, night.lighting.lightCount);
+                if (cutscenes[n].baked)
+                    CHECK(night.baked.lightCount == cutscenes[n].lamps, "%s: %u lamps baked", map, night.baked.lightCount);
+                else {
+                    // Far from the lamps, none
+                    NightLight_Fill(&night, &scene, &state, (Vector3) { 0.0f, 5000.0f, 0.0f });
+                    CHECK(night.lighting.lightCount == 0, "%s: %u lamps far from the camera", map, night.lighting.lightCount);
+                }
+            }
+            if (strcmp(map, "03/mksg") == 0) {
+                SCNMap_State end;
+                uint32_t last = (uint32_t)player.sequence.duration - 1;
+                CHECK(state.intensities[5] == 0.0f && SCNCutscene_MapAt(&player.program, &player.mapSetup, last, &end) &&
+                    end.intensities[5] > 0.9f, "mksg: intensity of the lamp 5 from %.2f to %.2f", state.intensities[5], end.intensities[5]);
+            }
+            NightLight_Free(&night);
             CutscenePlayer_Close(&player);
         }
         MapScene_Free(&scene);
@@ -1003,6 +1097,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckTerry(context);
     CheckCharacterLights(context);
     CheckSun(context);
+    CheckNightCalls();
+    CheckNight(context);
     CheckLightModes();
     CheckMotorbike(context);
     CheckHawk(context);

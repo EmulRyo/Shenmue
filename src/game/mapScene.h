@@ -286,6 +286,9 @@ typedef struct {
     bool    waterAfter;
     // The lights of the characters, instead of those of the group 0 of the map (the Lights toggle); NULL: from the camera
     const MT5Render_Lighting* lighting;
+    // The lights of the MAP models of some slots instead (bit s: the slot s), those of the lamps baked in them (nightLight.h)
+    const MT5Render_Lighting* bakedLighting;
+    uint32_t bakedSlots;
     // The state of the map at the frame, for the light of each character; NULL: as at the start of the map
     const SCNMap_State* state;
     // The frame of the game (1/30 s) at which the characters that follow a path and the water are drawn, instead of the
@@ -296,7 +299,7 @@ typedef struct {
 // Number of lights of the open map (of all its groups), 0 if scene is NULL
 uint32_t MapScene_LightCount(MapScene* scene);
 // Whether a group of lights of the open map is of an exterior: its lamps at night, which the game also adds to the colors
-// of the models of the map (0x170, not done, so not lit by its lights). By day it has the light of the sun in their place
+// of the models of the map (0x170, nightLight.h, only in the cutscenes). By day it has the light of the sun in their place
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group);
 // The light of the weather module, with the one of the characters of a group. NULL if it doesn't set it
 const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group);
@@ -305,10 +308,13 @@ const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group);
 // (e.g. the night of the shrine of the cutscene of seqdata0.bin of NZOM there), or if the group is of an exterior and the
 // sun isn't in its place (MapSceneDate_SunLight)
 const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMap_State* state);
+// The ambient light that the weather module sets every frame in a state of the map, also over the lamps of an exterior at
+// night. Returns false, without changing it, if it doesn't set it
+bool MapScene_AirAmbient(MapScene* scene, const SCNMap_State* state, float ambient[3]);
 // The switched-on lights of a group of lights of the open map (its LGHT chunk of that number) as the scene has them (they
-// can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Returns their
-// number
-uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max);
+// can be edited), into lights, with their IDs into ids (if not NULL), up to max, and its ambient color. Only those with
+// all the bits of flags (0: all of them). Returns their number
+uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, uint16_t flags, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max);
 // Whether the game gives a light to each character with a group (MAPSCENE_CHARACTER_LIGHT, see game/characterLight.h):
 // unless the group has it switched on, which lights then the whole scene as the others
 #define MAPSCENE_CHARACTER_LIGHT 31

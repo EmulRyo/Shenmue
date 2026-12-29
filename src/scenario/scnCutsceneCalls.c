@@ -1164,8 +1164,8 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     ADD_CALL(c, lights, lightCount, 16, *light);
 }
 
-// LightGroup, LightsReset and LightControl with known arguments, AmbientColor with the values it points to, and those of the light of
-// the characters
+// LightGroup, LightsReset, the baking of the lamps and LightControl with known arguments, AmbientColor with the values it
+// points to, and those of the light of the characters
 static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Light light = { frame, call->address, (uint32_t)call->id, 0, 0, { 0.0f }, 0 };
     if ((call->id == SCNGAME_LIGHT_GROUP || call->id == SCNGAME_LIGHTS_RESET) && call->count >= 1 && VM_Known(call, 0))
@@ -1177,6 +1177,9 @@ static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
             memcpy(&light.values[0], &call->values[2], sizeof(float));
             light.known = 1;
         }
+    } else if (call->id == SCNGAME_BAKE_LIGHTS && call->count >= 2 && VM_KnownAll(call, 0, 2)) {
+        light.light = call->values[0];
+        light.operation = call->values[1];
     } else if (call->id == SCNGAME_CHARACTER_LIGHTS && call->count >= 1 && VM_Known(call, 0))
         light.operation = call->values[0];
     else if ((call->id == SCNGAME_OWN_LIGHT || call->id == SCNGAME_OWN_LIGHT_MODE) && call->count >= 2 && VM_KnownAll(call, 0, 2)) {
@@ -1611,6 +1614,7 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_MAP_OPACITY:
     case SCNGAME_LIGHT_GROUP:
     case SCNGAME_LIGHTS_RESET:
+    case SCNGAME_BAKE_LIGHTS:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:
@@ -1733,6 +1737,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_LIGHT_GROUP:
     case SCNGAME_LIGHTS_RESET:
+    case SCNGAME_BAKE_LIGHTS:
     case SCNGAME_LIGHT:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:

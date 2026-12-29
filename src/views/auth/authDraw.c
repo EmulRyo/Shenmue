@@ -3,6 +3,7 @@
 #include "app/gameDB.h"
 #include "core/growArray.h"
 #include "game/characterLight.h"
+#include "game/nightLight.h"
 #include "render/mt5Render.h"
 #include "render/particlesRender.h"
 #include "render/scene3D.h"
@@ -172,6 +173,7 @@ static struct {
     MT5Render_Light*    lights;
     uint16_t*           ids;
     MT5Render_Lighting  lighting;
+    NightLight          night;
     // The same for each character, with its own light, and for those reflected in the mirror
     uint32_t            characterCapacity, characterCount;
     MT5Render_Lighting* characters;
@@ -206,12 +208,15 @@ static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoa
 }
 
 // The lights that light the characters at the current frame, NULL if from the camera (the Lights toggle is off, the
-// map has no lights, or they are the lamps of an exterior at night, which the game also adds to the colors of the map):
-// the light of the weather module (MapScene_StateAirLighting), or else the group of lights of the map chosen by the last call to LightGroup, before the cutscene (e.g. the group 6 of scene/03/mfbt for
-// those of TERY) or in it, with the ambient color and the intensities that the calls to AmbientColor and LightControl
-// after it give (e.g. the blue light 4 of the group 1 of scene/02/toki, which fades out from the frame 2501 to 2530 of
-// the cutscene of seqdata0.bin)
-static const MT5Render_Lighting* CutsceneLighting(void) {
+// map has no lights, or it is an exterior where the program puts neither the light of the sun nor the lamps): the light of
+// the weather module (MapScene_StateAirLighting), the lamps of the night (nightLight.h, which also gives the lights of the
+// slots of the map where they are baked), or else the group of lights of the map chosen by the last call to LightGroup,
+// before the cutscene (e.g. the group 6 of scene/03/mfbt for those of TERY) or in it, with the ambient color and the
+// intensities that the calls to AmbientColor and LightControl after it give (e.g. the blue light 4 of the group 1 of
+// scene/02/toki, which fades out from the frame 2501 to 2530 of the cutscene of seqdata0.bin)
+static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
+    g_mapChanges.bakedLighting = NULL;
+    g_mapChanges.bakedSlots = 0;
     uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
     if (!g_authOptions.lights || !AUTHView_UsesMap() || total == 0)
         return NULL;
@@ -231,10 +236,15 @@ static const MT5Render_Lighting* CutsceneLighting(void) {
     bool hasState = AUTHView_MapState(&mapState);
     uint32_t group = hasState ? mapState.lightGroup : 0;
     const MT5Render_Lighting* air = MapScene_StateAirLighting(MAPINFOView_Scene(), hasState ? &mapState : NULL);
+    if (air == NULL && hasState && NightLight_Fill(&g_lights.night, MAPINFOView_Scene(), &mapState, camera.position)) {
+        g_mapChanges.bakedLighting = &g_lights.night.baked;
+        g_mapChanges.bakedSlots = mapState.baked;
+        return &g_lights.night.lighting;
+    }
     if (air != NULL || MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
         return air;
     MT5Render_Lighting* lighting = &g_lights.lighting;
-    lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, lighting->ambient, g_lights.lights, g_lights.ids, total);
+    lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, 0, lighting->ambient, g_lights.lights, g_lights.ids, total);
     lighting->lights = g_lights.lights;
     lighting->characterLights = MapScene_HasCharacterLights(MAPINFOView_Scene(), group);
     if (hasState && mapState.ambientSet == SCNMAP_SET)
@@ -514,7 +524,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
     else
         camera = FreeCamera_Begin3D(&g_auth.camera, view);
 
-    g_mapChanges.lighting = CutsceneLighting();
+    g_mapChanges.lighting = CutsceneLighting(camera);
     g_mapChanges.state = hasState ? &mapState : NULL;
     g_mapChanges.frame = CutscenePlayer_ProgramTime(&g_auth.player);
     if (map) {

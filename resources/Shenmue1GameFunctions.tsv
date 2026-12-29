@@ -367,7 +367,7 @@ id	handler	arguments	name	description	character
 16D	0x0C16BCD0	4	SoundBank	Sound banks in slots, the operation in argument 0: with 0, loads the bank of argument 2 (or "FREE", or "SELECT", the music chosen by the game) in the slot of argument 1	
 16E	0x0C167390	1			yes
 16F	0x0C171638	6			yes
-170	0x0C1653DA	2		For the MAP model of the slot of argument 0 (-1: every slot), creates (argument 1: -1, 0x0C131700, by 0x0C0FBEDE) or frees (0, 0x0C131556, by 0x0C0FC080 which clears bit 4 of a word of each node; other values free it if it exists) a structure kept at 0x50 and 0x54 of the slot (table 0x0C21E328); 1 jumps to 0x0C131394. Doesn't change its display
+170	0x0C1653DA	2	BakeLights	Bakes the lamps in the MAP model of the slot of argument 0 (-1: every slot), with argument 1 equal to 1 (0x0C131394, 0x0C13145E): the ambient color and every light that is on and has the bit 8 of its flags, added once to the colors of its vertices (0x0C1EFDC0), instead of the lights of every frame; nothing if the mode of the lights is 1 (the sun). 0 (0x0C131556) frees those colors: the model is lit every frame again. -1 (0x0C131700) creates them without lighting them. They are kept at 0x50 and 0x54 of the slot (table 0x0C21E328). Doesn't change its display
 171	0x0C1579BC				
 172	0x0C158D20	2	FindNode	Returns the node of the model of the character of ID argument 0 whose ID has argument 1 in its low 16 bits (0x0C0924A0, the search of NodeTransform 0x0C9), or 0	yes
 173	0x0C1579CA	1, 4			
@@ -428,7 +428,7 @@ id	handler	arguments	name	description	character
 1AA	0x0C158D5C	6			yes
 1AB	0x0C15417A	1			
 1AC	0x0C1676B8				yes
-1AD	0x0C165366	2			
+1AD	0x0C165366	2	SlotSun	Whether (argument 1) the MAP model of the slot of argument 0 is drawn with the mode 1 of the lights: only the light 0, with the ambient light and the intensity of the weather module, whatever the group (0x0C130EB8, 0x0C12FE06)	
 1AE	0x0C1660C4	1			
 1AF	0x0C16BFC6	1-4	GameValues	Values of the state of the game in the structure at 0x0C222644 (0x0C151E0A), the operation in argument 0 (0 to 0x4D) and returns the value: mostly pairs, the even one sets a value from argument 1 (or the element of argument 1 of an array from argument 2), the next one reads it; bytes limited to 255 and words to 65535. 0x41 and 0x42 set and read a byte per character, its ID in argument 1 (e.g. (66, 'HATO')); 0x3F and 0x40 set and clear a bit of a word; 0x2A increments a counter and marks other values for some numbers; 0x4D returns the word at 0x0C223E08
 1B0	0x0C16829A	2			
@@ -456,7 +456,7 @@ id	handler	arguments	name	description	character
 1C6	0x0C1699F4	1, 2			
 1C7	0x0C16AB54	1-4			
 1C8	0x0C16BFE0	1			
-1C9	0x0C16512A	2			
+1C9	0x0C16512A	2	CharacterSun	Whether (argument 1) the player (argument 0: 0) or the other characters (1) are drawn with only the light 0 and their own light (flags 0x0C20386C and 0x0C203870, off at the start, read at 0x0C0A47DE): the light 0 mixes the one of the weather module (intensity by 1.5) with the lamp nearest to the character, from its direction, by the distance to it, and the ambient light is multiplied by 1.25	
 1CA	0x0C16BD86	3			
 1CB	0x0C1686EC	3			
 1CC	0x0C165148	1			

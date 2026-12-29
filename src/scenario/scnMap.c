@@ -121,6 +121,11 @@ void SCNMap_Init(const SCNMap_Setup* setup, SCNMap_State* state) {
     state->shown &= ~setup->hiddenSlots;
 }
 
+// The bits of a slot of the MAP models, of all of them if -1
+static uint32_t SlotBits(uint32_t slot) {
+    return slot == UINT32_MAX ? UINT32_MAX : slot < SCNMAP_SLOTS ? 1u << slot : 0;
+}
+
 bool SCNMap_Changes(int32_t id) {
     switch (id) {
     case SCNGAME_PACKAGE: case SCNGAME_MAP_DISPLAY: case SCNGAME_MAP_OPACITY: case SCNGAME_MAP_POSITION: case SCNGAME_SCROLL:
@@ -130,7 +135,8 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
     case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHTS_RESET: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS: case SCNGAME_CHARACTER_LIGHT_COLOR: case SCNGAME_OWN_LIGHT: case SCNGAME_OWN_LIGHT_COLOR:
-    case SCNGAME_OWN_LIGHT_MODE: case SCNGAME_ITEM_MODEL:
+    case SCNGAME_OWN_LIGHT_MODE: case SCNGAME_ITEM_MODEL: case SCNGAME_BAKE_LIGHTS: case SCNGAME_SLOT_SUN:
+    case SCNGAME_CHARACTER_SUN:
         return true;
     default:
         return false;
@@ -461,6 +467,10 @@ bool SCNMap_CharacterLight(const SCNMap_State* state, uint32_t character, bool r
     return true;
 }
 
+static bool IsOutdoorGroup(const SCNMap_Setup* setup, uint32_t group) {
+    return (setup->outdoorGroups & (1u << group)) != 0;
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -492,17 +502,43 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         break;
     case SCNGAME_LIGHT_GROUP:
         if (Known(call, 0) && call->values[0] < MAPINFO_LIGHT_GROUPS) {
+            // The programs only choose lamps of an exterior over others for the cutscenes that they play when the night
+            // falls with the map open (YORU in d000, NIGHT in mksg). The emulation starts the map at the hour of the
+            // cutscene, already at night, but in the game it started by day: without what a start at night does
+            if (state->lamps && IsOutdoorGroup(setup, state->lightGroup) && IsOutdoorGroup(setup, call->values[0])) {
+                state->baked = 0;
+                memset(state->characterSun, SCNMAP_UNSET, sizeof(state->characterSun));
+            }
             state->lightGroup = (uint8_t)call->values[0];
             state->ambientSet = SCNMAP_UNSET;
             state->intensitySet = 0;
             state->sun = SCNMAP_SET;
             state->sunOn = 0;
+            state->lamps = 1;
         }
         break;
     case SCNGAME_LIGHTS_RESET:
         // The light 0 is the only one on in the mode 1 (0x0C0EB920), and the weather module gives it the values of the hour
         state->sun = SCNMAP_SET;
         state->sunOn = Known(call, 0) && call->values[0] == SCNMAP_LIGHTS_SUN;
+        state->lamps = 0;
+        break;
+    case SCNGAME_BAKE_LIGHTS:
+        if (KnownAll(call, 0, 2) && call->values[1] <= 1) {
+            uint32_t slots = SlotBits(call->values[0]);
+            state->baked = call->values[1] == 1 ? state->baked | slots : state->baked & ~slots;
+            if (call->values[1] == 1)
+                state->bakedGroup = state->lightGroup;
+        }
+        break;
+    case SCNGAME_SLOT_SUN:
+        if (KnownAll(call, 0, 2))
+            state->slotSun = call->values[1] != 0 ? state->slotSun | SlotBits(call->values[0]) :
+                state->slotSun & ~SlotBits(call->values[0]);
+        break;
+    case SCNGAME_CHARACTER_SUN:
+        if (KnownAll(call, 0, 2) && call->values[0] < 2)
+            state->characterSun[call->values[0]] = call->values[1] != 0 ? 2 : 1;
         break;
     case SCNGAME_AMBIENT:
         // The first value is replaced by the luminance of the color

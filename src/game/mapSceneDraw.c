@@ -221,7 +221,7 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT))
         lighting = MapScene_AirLighting(scene, 0);
     else if (scene->options->lights && scene->renderLights != NULL && !MapScene_IsOutdoorGroup(scene, 0)) {
-        scene->lighting.lightCount = MapScene_GroupLights(scene, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
+        scene->lighting.lightCount = MapScene_GroupLights(scene, 0, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
         scene->lighting.lights = scene->renderLights;
         scene->lighting.characterLights = MapScene_HasCharacterLights(scene, 0);
         lighting = &scene->lighting;
@@ -255,7 +255,8 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
         if (placed)
             scene->visibleInstances[count].transform = MatrixMultiply(scene->instances[i].transform,
                 MatrixMultiply(MatrixRotateY(angle), MatrixTranslate(translation[0], translation[1], translation[2])));
-        scene->visibleInstances[count].lighting = mapLighting;
+        bool baked = changes != NULL && slot >= 0 && slot < SCNMAP_SLOTS && (changes->bakedSlots & (1u << slot)) != 0;
+        scene->visibleInstances[count].lighting = baked ? changes->bakedLighting : mapLighting;
         scene->visibleInstances[count].fade = fade;
         // Those out of the view aren't drawn, nor their translucent triangles sorted
         if (MT5Render_InView(scene->visibleInstances[count].model, scene->visibleInstances[count].transform))
@@ -346,12 +347,23 @@ const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMa
     return MapScene_AirLighting(scene, group);
 }
 
+bool MapScene_AirAmbient(MapScene* scene, const SCNMap_State* state, float ambient[3]) {
+    if (scene == NULL || (scene->sky.air & SCNSKY_AIR_LIGHT) == 0 || (state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn))
+        return false;
+    SCNSky_Air air = { 0 };
+    SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
+    for (int c = 0; c < 3; c++)
+        ambient[c] = air.ambient;
+    return true;
+}
+
 bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group) {
     return scene != NULL && group < scene->file.lightGroupCount && scene->file.lightGroups[group].mode == MAPINFO_LIGHTS_OUTDOOR;
 }
 
 // The ambient color is the last 3 values of the group
-uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3], MT5Render_Light* lights, uint16_t* ids, uint32_t max) {
+uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, uint16_t flags, float ambient[3], MT5Render_Light* lights, uint16_t* ids,
+    uint32_t max) {
     for (int c = 0; c < 3; c++)
         ambient[c] = scene != NULL && group < scene->file.lightGroupCount ? scene->file.lightGroups[group].ambient[c + 1] : 1.0f;
     if (scene == NULL)
@@ -360,7 +372,7 @@ uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, float ambient[3],
     uint32_t count = 0;
     for (uint32_t i = 0; i < file->lightCount && count < max; i++) {
         const MAPINFO_Light* light = &file->lights[i];
-        if (light->group != group || !light->on)
+        if (light->group != group || !light->on || (light->flags & flags) != flags)
             continue;
         MT5Render_Light* l = &lights[count];
         for (int c = 0; c < 3; c++) {

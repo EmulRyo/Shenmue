@@ -194,6 +194,8 @@ set(SRC_ENGINE
     src/game/mapSceneDate.c
     src/game/mapSceneDraw.c
     src/game/mapSceneModels.c
+    src/game/nightLight.c
+    src/game/nightLight.h
     src/game/particles.c
     src/game/particles.h
     src/game/waterWaves.c

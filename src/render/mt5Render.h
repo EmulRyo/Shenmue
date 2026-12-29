@@ -13,7 +13,7 @@
 // searched in the folder of the model, where the PKF of the scene is extracted (tex_<index>_<texture ID>.pvr files),
 // or in the files of the PKF loaded in memory
 
-#define MT5RENDER_LIGHTS    32  // Lights that light an instance at most, as the table of the game (0x0C22FBA8): the nearest
+#define MT5RENDER_LIGHTS    128 // Lights that light an instance at most (the game bakes up to 123 lamps in a map): the nearest
                                 // ones that reach it. LIGHTS of the shader
 
 // Shader and material shared by the models
