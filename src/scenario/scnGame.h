@@ -82,6 +82,7 @@
 #define SCNGAME_HAND_TURN           0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
 #define SCNGAME_OBJECT_MOTION       0x0EC   // (character, motion, first, last, current, speed, flags): a sampled
                                             // motion on the nodes of the model
+#define SCNGAME_PHONE               0x0F1   // (operation, telephone, ...): the receiver in the hand of a character
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
 #define SCNGAME_SMOKE               0x100   // (operation, ...): the emitters of puffs of smoke (scnMap.h)
 #define SCNGAME_CHARACTER_LIGHTS    0x105   // (0 / 1): the light of the characters (SCNMap_CharacterLight), all of them

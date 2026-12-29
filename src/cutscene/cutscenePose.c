@@ -415,7 +415,8 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     }
     if (motion == NULL)
         model->posed = ObjectMotionPose(player, character->idValue, model);
-    model->programPosed = !model->posed && ProgramPose(player, character->idValue, model);
+    model->programPosed = !model->posed && (ProgramPose(player, character->idValue, model) ||
+        CutscenePhone_Pose(player, character->idValue, CutscenePose_CharacterTransform(player, index), model));
 }
 
 void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
@@ -516,7 +517,9 @@ bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Place
 void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed* placed) {
     CutscenePlayer_Model* model = &player->models[placed->model];
     model->posed = false;
-    model->programPosed = ProgramPose(player, placed->idValue, model);
+    Matrix transform;
+    model->programPosed = ProgramPose(player, placed->idValue, model) || (CutscenePose_ProgramTransform(player, placed, &transform) &&
+        CutscenePhone_Pose(player, placed->idValue, transform, model));
     if (!model->programPosed)
         MT5Render_Pose(&model->model, NULL);
 }

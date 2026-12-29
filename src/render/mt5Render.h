@@ -103,6 +103,9 @@ bool MT5Render_LoadPackedModel(const IPAC_File* file, const IPAC_FileList* files
 // Loads a part (a face or a hand) to attach to a body: the negative vertex indices of its root point to the mesh of a node
 // of the body (external, see MT5Mesh_BuildPart)
 bool MT5Render_LoadPart(const char* filepath, const MT5_Node* external, MT5Render_Model* model);
+// Loads a model file, or a packed one if packed isn't NULL, with copies of a node and of its mesh (MT5_RepeatNode)
+bool MT5Render_LoadRepeating(const char* filepath, const IPAC_File* packed, const IPAC_FileList* files, uint32_t node, uint32_t copies,
+    MT5Render_Model* model);
 void MT5Render_FreeModel(MT5Render_Model* model);
 // Moves the model to the pose given by the world matrix of each node (see MT5Mesh_Pose), NULL for the pose of the file
 void MT5Render_Pose(MT5Render_Model* model, const Matrix* world);

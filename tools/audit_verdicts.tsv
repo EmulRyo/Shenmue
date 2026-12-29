@@ -205,3 +205,9 @@ JOMO	seqdata3.bin	KKYD	program	seqdata3.bin	0	ok	A loop over a list, at or after
 JOMO	seqdata4.bin	KKYE	program	seqdata4.bin	0	ok	A loop over a list, at or after the end of the cutscene
 JOMO	seqdata5.bin	KKYF	program	seqdata5.bin	0	ok	A loop over a list, at or after the end of the cutscene
 JU00	seqdata1.bin	CATA3	*	DRUG	652	ok	The curves of the file move it there, nothing odd in the picture
+JOMO	14		*	TEL_	945	ok	The receiver goes from the hook to the hand of Ryo
+JOMO	14		*	TEL_	2174	ok	The receiver is hung up
+JOMO	46		*	TEL_	791	ok	The receiver goes from the hook to the hand of Ryo
+JOMO	46		*	TEL_	2019	ok	The receiver is hung up
+JOMO	8		*	AKID	90	ok	Out of the picture, moved by the curves of the file
+JOMO	45		*	AKID	242	ok	Nothing odd in the picture, moved by the curves of the file

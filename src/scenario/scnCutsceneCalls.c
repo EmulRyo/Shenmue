@@ -1378,6 +1378,36 @@ static void AttachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memor
         CutsceneCalls_AddAttach(c, &attach);
 }
 
+static void PhoneCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1))
+        return;
+    SCNCutscene_Phone phone = { frame, call->address, call->values[1], call->values[0] };
+    switch (phone.operation) {
+    case SCNCUTSCENE_PHONE_TAKE:
+        if (!VM_Known(call, 2) || !VM_Known(call, 3))
+            return;
+        phone.holder = call->values[2];
+        phone.side = call->values[3];
+        break;
+    case SCNCUTSCENE_PHONE_HANG:
+        break;
+    case SCNCUTSCENE_PHONE_POSITION:
+    case SCNCUTSCENE_PHONE_ANGLES: {
+        uint32_t known = 0;
+        if (!VM_Known(call, 2) || !VM_ReadMemory(memory, call->values[2], sizeof(phone.values), (uint8_t*)phone.values, &known))
+            return;
+        for (int v = 0; v < 3; v++) {
+            if (((known >> (v * 4)) & 0xF) == 0xF)
+                phone.known |= (uint8_t)(1 << v);
+        }
+        break;
+    }
+    default:
+        return;
+    }
+    ADD_CALL(c, phones, phoneCount, 8, phone);
+}
+
 // The variable pushed as an argument of a call just before it (0: the last push), -1 if it isn't one
 static int64_t PushedVariable(const BC_Program* program, uint32_t address, uint32_t argument) {
     uint32_t pc = address;
@@ -1784,6 +1814,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_ATTACH:
     case SCNGAME_DETACH:
         AttachCall(c, frame, call, memory);
+        break;
+    case SCNGAME_PHONE:
+        PhoneCall(c, frame, call, memory);
         break;
     case SCNGAME_SOUND:
         SoundCall(c, frame, call);

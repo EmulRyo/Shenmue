@@ -79,6 +79,9 @@ bool MT5_Load(const char* filepath, MT5_Model* model);
 // Loads a model already in memory, not gzipped. The data is copied. name is used in the error messages
 bool MT5_LoadFromMemory(const uint8_t* data, size_t size, const char* name, MT5_Model* model);
 void MT5_Free(MT5_Model* model);
+// Adds copies of the first node with an ID and of its mesh, with the same parent, at the end of the nodes (for the parts
+// that the game draws several times, as the links of the cord of the telephones). Returns false on memory error
+bool MT5_RepeatNode(MT5_Model* model, uint32_t id, uint32_t copies);
 
 // Node whose mesh is used by the negative vertex indices of the children of parent: the nearest ancestor that has a
 // mesh, or another node with the same ID (e.g. the alternative faces of a character hang from a copy of the head node

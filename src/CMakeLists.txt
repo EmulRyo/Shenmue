@@ -168,6 +168,7 @@ set(SRC_ENGINE
     src/cutscene/cutsceneMotions.c
     src/cutscene/cutsceneMusic.c
     src/cutscene/cutsceneMusic.h
+    src/cutscene/cutscenePhone.c
     src/cutscene/cutscenePlayer.c
     src/cutscene/cutscenePlayer.h
     src/cutscene/cutscenePoem.c

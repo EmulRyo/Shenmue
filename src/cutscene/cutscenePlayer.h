@@ -417,6 +417,12 @@ bool CutscenePose_PlacedDrawn(CutscenePlayer* player, const CutscenePlayer_Place
 bool CutscenePose_ProgramTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, Matrix* transform);
 void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed* placed);
 
+// cutscenePhone.c: the telephones that the program puts in the hand of a character. Their model is loaded with all the
+// links of the cord (packed: NULL if path is a file), and posed at the current frame, with the telephone at a transform.
+// Returns false if the character isn't one of them
+bool CutscenePhone_LoadModel(const char* path, const IPAC_File* packed, const IPAC_FileList* textures, MT5Render_Model* model);
+bool CutscenePhone_Pose(CutscenePlayer* player, uint32_t character, Matrix transform, CutscenePlayer_Model* model);
+
 // cutsceneProgram.c: runs the program of the map for the cutscene of its table (player->cutscene), loaded from file (NULL
 // for a cutscene of the SCEX chunk), after those that the program plays before it, with the state of the map at the date
 // of map (NULL if none), or that of display if it isn't NULL. ran: false if there is no program (no map, or the cutscene

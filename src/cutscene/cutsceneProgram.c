@@ -507,6 +507,8 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
         ok = ok && (!player->program.found || SCNCutscene_ReadProps(bytecode, &player->program)) &&
             FindDoors(player, &session->mapinfo);
+        for (uint32_t i = 0; i < sequence->characterCount && ok && player->program.found; i++)
+            ok = SCNCutscene_ReadFurniture(bytecode, &player->program, sequence->characters[i].idValue);
         Log_Info("[Timing]: cutscene: files %.0f ms, program %.0f ms\n", (cutscenes - start) * 1000.0, (GetTime() - cutscenes) * 1000.0);
         // The names are kept: the data of the program is freed
         const SD_Reference* nextFile = ok ? player->program.nextFile : NULL;

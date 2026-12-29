@@ -376,11 +376,14 @@ static bool ImageModel(CutscenePlayer* player, const SCNCutscene_Image* programI
 
 // Index of the loaded model of a file (on disk, or packed: path is then its package and name), for one character.
 // Returns -1 if it can't be loaded
-static int LoadModelFile(CutscenePlayer* player, const char* path, const IPAC_File* packed, const IPAC_FileList* textures) {
+static int LoadModelFile(CutscenePlayer* player, uint32_t character, const char* path, const IPAC_File* packed, const IPAC_FileList* textures) {
     CutscenePlayer_Model* model = &player->models[player->modelCount++];
     snprintf(model->path, sizeof(model->path), "%s", path);
-    model->loaded = packed != NULL ? MT5Render_LoadPackedModel(packed, textures, &model->model) :
-        MT5Render_LoadModel(path, &model->model);
+    if (SCNCutscene_PhoneAt(&player->program, character, 0, &(SCNCutscene_PhoneState) { 0 }))
+        model->loaded = CutscenePhone_LoadModel(path, packed, textures, &model->model);
+    else
+        model->loaded = packed != NULL ? MT5Render_LoadPackedModel(packed, textures, &model->model) :
+            MT5Render_LoadModel(path, &model->model);
     if (model->loaded) {
         model->lift = -MT5Render_Bottom(&model->model);
         model->top = MT5Render_Top(&model->model);
@@ -396,7 +399,7 @@ static void LoadCharacterModel(CutscenePlayer* player, uint32_t index, const CHR
     const IPAC_FileList* textures) {
     CutscenePlayer_CharacterModel* characterModel = &player->characterModels[index];
     const char* body = packed != NULL ? packed->filename : path;
-    characterModel->model = LoadModelFile(player, path, packed, textures);
+    characterModel->model = LoadModelFile(player, player->sequence.characters[index].idValue, path, packed, textures);
     if (characterModel->model < 0 || !characterModel->human)
         return;
     CutsceneFaces_Load(player, index, info->face, body, packed);
@@ -479,6 +482,16 @@ static void LoadImages(CutscenePlayer* player, uint32_t index, const CHRT_Charac
     }
 }
 
+// A character of the cutscene that its script hides, but that the program shows before it, out of the path that is run: the
+// furniture, and the persons that the path neither shows nor hides (e.g. AKID, Ryo without his jacket, in the cutscene 21
+// of scene/01/jomo: shown by the function that starts the scenes of his room). Not the objects, which can have nothing to
+// do in it (e.g. the lightning bolt THN2 of the cutscene 24 of scene/01/op00, which the program never shows)
+static bool ShownBefore(const SCNCutscene* program, uint32_t character, bool human) {
+    bool shown;
+    return SCNCutscene_IsShownFurniture(program, character) || (human && !SCNCutscene_IsProp(program, character) &&
+        !SCNCutscene_ShownAt(program, character, UINT32_MAX, &shown));
+}
+
 // Whether the program creates the character (ItemModel, CreateCharacter, or one of those of the doors)
 static bool HasItem(const SCNCutscene* program, uint32_t character) {
     for (uint32_t i = 0; i < program->imageCount; i++) {
@@ -538,7 +551,8 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             if (source != NULL)
                 strcpy(source, characterModel->source);
             characterModel->source = source;
-            characterModel->displayed = !info.flags || info.display;
+            characterModel->displayed = !info.flags || info.display ||
+                ShownBefore(&player->program, character->idValue, characterModel->human);
             characterModel->mirrored = !info.notMirrored;
             characterModel->refBoard = info.refBoard;
             // That of the script, unless the program changes it before the cutscene
@@ -667,7 +681,7 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
             if (strcmp(placed->source, CUTSCENEMODELS_PROGRAM) == 0)
                 continue;
         }
-        placed->model = LoadModelFile(player, path, packed, textures);
+        placed->model = LoadModelFile(player, placed->idValue, path, packed, textures);
         Log_Debug("  %s: %s (%s), %s by the program\n", placed->id, GetFileName(path), placed->source,
             placed->shownOnly ? "shown" : "placed");
     }

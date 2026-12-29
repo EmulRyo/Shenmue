@@ -342,6 +342,35 @@ void MT5_Free(MT5_Model* model) {
     memset(model, 0, sizeof(MT5_Model));
 }
 
+bool MT5_RepeatNode(MT5_Model* model, uint32_t id, uint32_t copies) {
+    uint32_t source = 0;
+    while (source < model->nodeCount && (model->nodes[source].id & 0xFFFF) != id)
+        source++;
+    if (source == model->nodeCount)
+        return true;
+    MT5_Node* nodes = realloc(model->nodes, (model->nodeCount + copies) * sizeof(MT5_Node));
+    if (nodes == NULL)
+        return false;
+    model->nodes = nodes;
+    for (uint32_t i = 0; i < copies; i++) {
+        MT5_Node copy = nodes[source];
+        size_t vertices = copy.vertexCount * sizeof(MT5_Vertex), triangles = copy.triangleCount * sizeof(MT5_Triangle);
+        copy.vertices = malloc(vertices + 1);
+        copy.triangles = malloc(triangles + 1);
+        if (copy.vertices == NULL || copy.triangles == NULL) {
+            free(copy.vertices);
+            free(copy.triangles);
+            return false;
+        }
+        if (vertices > 0)
+            memcpy(copy.vertices, nodes[source].vertices, vertices);
+        if (triangles > 0)
+            memcpy(copy.triangles, nodes[source].triangles, triangles);
+        nodes[model->nodeCount++] = copy;
+    }
+    return true;
+}
+
 // Parses model->buffer. name is used in the error messages
 static bool Parse(MT5_Model* model, const char* name) {
     MT5_Header header;

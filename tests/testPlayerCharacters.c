@@ -385,6 +385,102 @@ static void CheckLightCalls(const TestContext* context) {
     MapScene_Free(&scene);
 }
 
+static Vector3 NodePlace(const CutscenePlayer_Model* model, int32_t node, Matrix transform) {
+    return Vector3Transform(Vector3Transform(Vector3Zero(), model->pose[node]), transform);
+}
+
+// The receiver of the telephone of the house, at the ear of who holds it while the program puts it in their hand, with the
+// links of its cord one after the other up to the base; on the hook before and after
+static void CheckPhones(const TestContext* context) {
+    static const struct { const char* map; uint32_t number, frame; const char* holder; } calls[] = {
+        { "01/jomo", 44, 20, NULL }, { "01/jomo", 44, 240, "AKIR" }, { "01/jomo", 44, 450, "AKIR" }, { "01/jomo", 44, 680, NULL },
+        { "02/jomo", 4, 100, NULL }, { "02/jomo", 4, 486, "FUKU" }, { "02/jomo", 4, 813, "AKIR" }, { "02/jomo", 4, 1200, NULL },
+        { "03/jomo", 14, 900, NULL }, { "03/jomo", 14, 1766, "AKIR" }, { "03/jomo", 14, 2200, NULL },
+        { "03/jomo", 46, 700, NULL }, { "03/jomo", 46, 1612, "AKIR" }, { "03/jomo", 46, 2100, NULL },
+    };
+    CutscenePlayer player;
+    bool open = false;
+    for (uint32_t n = 0; n < sizeof(calls) / sizeof(calls[0]); n++) {
+        if (n == 0 || calls[n].number != calls[n - 1].number) {
+            if (open)
+                CutscenePlayer_Close(&player);
+            open = TestPlayer_OpenCutscene(context, calls[n].map, calls[n].number, NULL, &player);
+        }
+        if (!open)
+            continue;
+        const char* map = calls[n].map;
+        uint32_t frame = calls[n].frame;
+        int32_t phone = TestPlayer_FindCharacter(&player, "TEL_");
+        CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, phone);
+        bool visible = model != NULL && player.characterModels[phone].displayed;
+        SCNCutscene_ShownAt(&player.program, player.sequence.characters[phone >= 0 ? phone : 0].idValue, frame, &visible);
+        CHECK(model != NULL && visible, "%s %u: the telephone is shown", map, calls[n].number);
+        if (model == NULL)
+            continue;
+        player.time = frame / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)phone);
+        const MT5Mesh* mesh = &model->model.mesh;
+        int32_t receiver = MT5Mesh_FindNode(mesh, 3, MT5MESH_ANY_PARENT), base = MT5Mesh_FindNode(mesh, 0xFC, MT5MESH_ANY_PARENT);
+        CHECK(model->programPosed && receiver >= 0 && base >= 0, "%s %u: its receiver and its cord", map, calls[n].number);
+        if (!model->programPosed || receiver < 0 || base < 0)
+            continue;
+        Matrix transform = CutscenePose_CharacterTransform(&player, (uint32_t)phone);
+        Vector3 place = NodePlace(model, receiver, transform);
+        float moved = Vector3Distance(place, Vector3Transform(Vector3Transform(Vector3Zero(), mesh->pose[receiver]), transform));
+        int32_t holder = calls[n].holder != NULL ? TestPlayer_FindCharacter(&player, calls[n].holder) : -1;
+        CutscenePlayer_Model* body = TestPlayer_ModelOf(&player, holder);
+        if (body != NULL) {
+            int32_t head = MT5Mesh_FindNode(&body->model.mesh, 0xFFBD, MT5MESH_ANY_PARENT);
+            Vector3 ear = head >= 0 ? Vector3Transform(Vector3Transform(Vector3Zero(), CutscenePose_BodyWorld(&player, (uint32_t)holder)[head]),
+                CutscenePose_CharacterTransform(&player, (uint32_t)holder)) : Vector3Zero();
+            CHECK(moved > 0.3f && Vector3Distance(place, ear) < 0.25f, "%s %u at %u: the receiver %.3f m from the head of %s", map,
+                calls[n].number, frame, Vector3Distance(place, ear), calls[n].holder);
+        } else {
+            CHECK(calls[n].holder == NULL && moved < 0.0001f, "%s %u at %u: the receiver on the hook (%.3f m)", map, calls[n].number,
+                frame, moved);
+        }
+        // From the receiver to the base, a link after the other
+        Vector3 last = Vector3Zero();
+        uint32_t links = 0;
+        float shortest = 1000.0f, longest = 0.0f, first = 0.0f;
+        for (uint32_t i = 0; i < mesh->nodeCount; i++) {
+            if ((mesh->nodes[i].id & 0xFFFF) != 0xFC)
+                continue;
+            Vector3 link = NodePlace(model, (int32_t)i, transform);
+            if (links++ == 0) {
+                first = Vector3Distance(link, place);
+            } else {
+                shortest = fminf(shortest, Vector3Distance(link, last));
+                longest = fmaxf(longest, Vector3Distance(link, last));
+            }
+            last = link;
+        }
+        Vector3 end = Vector3Transform(Vector3Transform(Vector3Zero(), mesh->pose[base]), transform);
+        // On the hook the ends are near, and the arc of the game (from the first terms of the sine) goes 1 cm past them
+        float gap = calls[n].holder != NULL ? 0.001f : 0.01f;
+        CHECK(links == 30 && first < 0.12f && longest - shortest < 0.001f && fabsf(Vector3Distance(last, end) - longest) < gap,
+            "%s %u at %u: %u links of the cord, %.4f m apart, the last one %.4f m from the base", map, calls[n].number, frame, links,
+            longest, Vector3Distance(last, end));
+    }
+    if (open)
+        CutscenePlayer_Close(&player);
+    // Neither shown nor hidden by the program in the path to them: the letter of the father of Ryo, and Ryo without his
+    // jacket. The lightning bolts are only shown for some frames, by the program
+    static const struct { const char* map; uint32_t number; const char* id; bool displayed; } shown[] = {
+        { "01/jomo", 7, "TEGA", true }, { "01/jomo", 21, "AKID", true }, { "03/jomo", 47, "AKID", true },
+        { "01/op00", 24, "THN1", false }, { "01/op00", 24, "THN2", false }, { "01/op00", 24, "THN3", false },
+        { "01/op00", 24, "THN4", false },
+    };
+    for (uint32_t n = 0; n < sizeof(shown) / sizeof(shown[0]); n++) {
+        if (!TestPlayer_OpenCutscene(context, shown[n].map, shown[n].number, NULL, &player))
+            continue;
+        int32_t character = TestPlayer_FindCharacter(&player, shown[n].id);
+        CHECK(character >= 0 && player.characterModels[character].displayed == shown[n].displayed, "%s %u: %s is %s at the start", shown[n].map,
+            shown[n].number, shown[n].id, shown[n].displayed ? "shown" : "hidden");
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The lights of the cutscenes at a frame: the lamps on, the spot lights of them, the red of the directional light and of the
 // ambient light. None of them depends on the hour
 static void CheckLightsSet(const TestContext* context) {
@@ -1317,6 +1413,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLightCalls(context);
     CheckLightsSet(context);
     CheckLightModes();
+    CheckPhones(context);
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

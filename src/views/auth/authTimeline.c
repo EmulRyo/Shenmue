@@ -227,7 +227,7 @@ static void DrawTimeline(Rectangle area) {
         float width = fmaxf((item->lastFrame - item->firstFrame) / AUTH_FRAME_RATE * scale, 2.0f);
         bool sound = item->kind == PROGRAM_SOUND || item->kind == PROGRAM_BANK;
         float y = area.y + 3.0f * laneHeight + (sound ? 2.0f : laneHeight * 0.5f);
-        if (item->kind == PROGRAM_DISPLAY || item->kind == PROGRAM_ATTACH)
+        if (item->kind == PROGRAM_DISPLAY || item->kind == PROGRAM_ATTACH || item->kind == PROGRAM_PHONE)
             width = 2.0f;
         DrawBlock((Rectangle) { x, y, width, laneHeight * 0.5f - 2.0f }, Fade(g_programColor, sound ? 1.0f : 0.6f));
     }

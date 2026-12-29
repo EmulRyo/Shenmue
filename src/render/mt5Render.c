@@ -304,6 +304,19 @@ bool MT5Render_LoadPackedModel(const IPAC_File* file, const IPAC_FileList* files
     return Build(&source, file->filename, files, NULL, model);
 }
 
+bool MT5Render_LoadRepeating(const char* filepath, const IPAC_File* packed, const IPAC_FileList* files, uint32_t node, uint32_t copies,
+    MT5Render_Model* model) {
+    memset(model, 0, sizeof(*model));
+    MT5_Model source;
+    if (!(packed != NULL ? MT5_LoadFromMemory(packed->data, packed->size, packed->filename, &source) : MT5_Load(filepath, &source)))
+        return false;
+    if (!MT5_RepeatNode(&source, node, copies)) {
+        MT5_Free(&source);
+        return false;
+    }
+    return Build(&source, packed != NULL ? packed->filename : filepath, packed != NULL ? files : NULL, NULL, model);
+}
+
 void MT5Render_FreeModel(MT5Render_Model* model) {
     MT5Mesh_Free(&model->mesh);
     for (uint32_t i = 0; model->textures != NULL && i < model->textureCount; i++)

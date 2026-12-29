@@ -10,7 +10,7 @@
 // The arrays of the calls recorded in a cutscene, with their counts: a new kind of call is added here
 #define CUTSCENE_CALLS(X) \
     X(nodes, nodeCount) X(sounds, soundCount) X(banks, bankCount) X(places, placeCount) X(displays, displayCount) \
-    X(attaches, attachCount) X(reaches, reachCount) X(fades, fadeCount) X(lights, lightCount) X(faces, faceCount) \
+    X(attaches, attachCount) X(phones, phoneCount) X(reaches, reachCount) X(fades, fadeCount) X(lights, lightCount) X(faces, faceCount) \
     X(hands, handCount) X(shakes, shakeCount) X(poems, poemCount) X(scales, scaleCount) \
     X(clothTypes, clothTypeCount) X(clothFlags, clothFlagCount) X(clothResets, clothResetCount) \
     X(objectMotions, objectMotionCount) X(playMotions, playMotionCount) X(partMotions, partMotionCount) \
@@ -484,11 +484,16 @@ bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene) {
     return true;
 }
 
+bool SCNCutscene_ReadFurniture(const BC_Program* program, SCNCutscene* cutscene, uint32_t character) {
+    return !IsInData(program, character) || GROWARRAY_PUSH(cutscene->furniture, cutscene->furnitureCount, 16, character);
+}
+
 void SCNCutscene_Free(SCNCutscene* cutscene) {
 #define FREE(calls, count) free(cutscene->calls);
     CUTSCENE_CALLS(FREE)
 #undef FREE
     free(cutscene->packages);
     free(cutscene->props);
+    free(cutscene->furniture);
     memset(cutscene, 0, sizeof(*cutscene));
 }

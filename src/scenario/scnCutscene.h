@@ -59,6 +59,9 @@
 //                 one (the node whose ID has node in its low 16 bits; the character itself if it has none), at a position
 //                 (3 floats) and angles (3 integers, 0x10000 = 360°) relative to it: the can CAN1 in the hand (node 18)
 //                 of Ryo, then of YKHI, and the letter MALS in the hand of Ryo in the cutscene 22 of scene/01/d000
+//   Phone         (0x0F1): (operation, telephone, ...) puts the receiver of a telephone in the hand of a character (0),
+//                 hangs it up (1), and gives its position (11) and its angles (12) in the hand (e.g. TEL_ and Ryo in the
+//                 cutscene 44 of scene/01/jomo)
 //   Detach        (0x01B): (character) detaches it: it stays where it was (while attached, the game writes each frame
 //                 the position and the angles in the world into the character, 0x0C0BE4D6; Detach only stops it), so the
 //                 SetPosition and SetAngle from the frame of the Detach move it from there (e.g. the letter FUTO put away
@@ -242,6 +245,35 @@ typedef struct {
     uint8_t     known;      // Bit i: position[i] is known, bit 3 + i: angles[i] (an unknown value is 0)
     bool        carried;    // Attached before the cutscene, at the frame 0
 } SCNCutscene_Attach;
+
+// Operations of Phone
+#define SCNCUTSCENE_PHONE_TAKE      0   // (telephone, character, hand)
+#define SCNCUTSCENE_PHONE_HANG      1   // (telephone)
+#define SCNCUTSCENE_PHONE_POSITION  11  // (telephone, &position): of the receiver from its place in the hand
+#define SCNCUTSCENE_PHONE_ANGLES    12  // (telephone, &angles)
+
+#define SCNCUTSCENE_PHONE_LEFT      3   // The hand 0xFFBE; the others, 0xFFBF
+
+// A call that puts the receiver of a telephone in the hand of a character, moves it there or hangs it up
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    phone;      // Its character
+    uint32_t    operation;  // SCNCUTSCENE_PHONE_*
+    uint32_t    holder;     // Of PHONE_TAKE
+    uint32_t    side;
+    uint32_t    values[3];  // Bits of the floats of the position, or the angles (0x10000 = 360°)
+    uint8_t     known;      // Bit i: values[i] is known
+} SCNCutscene_Phone;
+
+// A telephone at a frame
+typedef struct {
+    uint32_t    holder;     // 0: hung up
+    uint32_t    side;
+    float       position[3];
+    int32_t     angles[3];
+    float       lift;       // Of the switch under the receiver (meters)
+} SCNCutscene_PhoneState;
 
 // A Reach with SCNCUTSCENE_REACH_WORLD: the bone of the skeleton of the character (11 the hand of the −Z side, 17 the
 // one of the +Z side) goes to a position of the map, from where the game places the bone again
@@ -550,6 +582,8 @@ typedef struct {
     SCNCutscene_Display* displays;  // In the order of the calls
     uint32_t            attachCount;
     SCNCutscene_Attach* attaches;   // In the order of the calls
+    uint32_t            phoneCount;
+    SCNCutscene_Phone*  phones;     // In the order of the calls
     uint32_t            reachCount;
     SCNCutscene_Reach*  reaches;    // In the order of the calls
     uint32_t            packageCount;
@@ -588,6 +622,8 @@ typedef struct {
     SCNCutscene_Screen* screens;    // In the order of the calls
     uint32_t            propCount;  // SCNCutscene_ReadProps
     uint32_t*           props;      // Character IDs
+    uint32_t            furnitureCount; // SCNCutscene_ReadFurniture
+    uint32_t*           furniture;  // Character IDs
     uint32_t            hiddenDoor; // Record of the door of the door table that a thread of the program hides while the
                                     // cutscene plays, plus 1, 0 if none (e.g. the door of the travel agency of
                                     // scene/02/d000 in seqdata3.bin of CTERMO1, whose leaves are the characters DOR1 and
@@ -718,6 +754,13 @@ void SCNCutscene_SetObserver(SCNCutscene_Observer observer, void* context);
 // Ryo wakes up, and not FUT2, the one of the made bed). Returns false on memory error
 bool SCNCutscene_ReadProps(const BC_Program* program, SCNCutscene* cutscene);
 bool SCNCutscene_IsProp(const SCNCutscene* cutscene, uint32_t character);
+// Adds a character to the furniture (SCNCutscene.furniture) if its ID is in the data of the program, as in its lists for
+// each room. The path to a cutscene doesn't always go through them (e.g. the telephone TEL_ of the cutscene 14 of
+// scene/03/jomo). Returns false on memory error
+bool SCNCutscene_ReadFurniture(const BC_Program* program, SCNCutscene* cutscene, uint32_t character);
+// It is furniture that the program neither shows nor hides, one by one, in the path to the cutscene nor in it: shown, though
+// its script hides it
+bool SCNCutscene_IsShownFurniture(const SCNCutscene* cutscene, uint32_t character);
 // A chain of the cutscenes of a program: frames[slot] the frames of the AUTH file of each slot of the table (0 if not
 // known: the cutscene isn't carried), files[slot] its load (SD_SEQUENCE) if the program loads it there, NULL if the map has
 // it (its SCEX chunk); files can be NULL. After the path loads another file in a slot, the cutscene carried is that of the load
@@ -822,6 +865,8 @@ bool SCNCutscene_MapModelAt(const SCNCutscene* cutscene, uint32_t slot, uint32_t
 bool SCNCutscene_AttachesCharacter(const SCNCutscene* cutscene, uint32_t character);
 // The last call that attaches or detaches the character up to a frame (included), NULL if none
 const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// The state of a telephone at a frame (included). Returns false if the program never puts it in a hand
+bool SCNCutscene_PhoneAt(const SCNCutscene* cutscene, uint32_t phone, uint32_t frame, SCNCutscene_PhoneState* state);
 // The last Reach of a bone of the character up to a frame (included), NULL if none
 const SCNCutscene_Reach* SCNCutscene_ReachAt(const SCNCutscene* cutscene, uint32_t character, uint32_t bone, uint32_t frame);
 // The package that the program loads for the character, NULL if none

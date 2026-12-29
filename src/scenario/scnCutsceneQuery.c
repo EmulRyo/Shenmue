@@ -123,12 +123,68 @@ const SCNCutscene_Attach* SCNCutscene_AttachAt(const SCNCutscene* cutscene, uint
     return last;
 }
 
+// How far the switch goes up without the receiver, and its speed (0x0C16C6CC)
+#define PHONE_LIFT          0.011247f
+#define PHONE_LIFT_SPEED    0.002f  // Per frame
+
+static float PhoneLift(const SCNCutscene_PhoneState* state, uint32_t frames) {
+    float moved = PHONE_LIFT_SPEED * frames;
+    return state->holder != 0 ? fminf(state->lift + moved, PHONE_LIFT) : fmaxf(state->lift - moved, 0.0f);
+}
+
+bool SCNCutscene_PhoneAt(const SCNCutscene* cutscene, uint32_t phone, uint32_t frame, SCNCutscene_PhoneState* state) {
+    *state = (SCNCutscene_PhoneState) { 0 };
+    bool taken = false;
+    for (uint32_t i = 0; i < cutscene->phoneCount && !taken; i++)
+        taken = cutscene->phones[i].phone == phone && cutscene->phones[i].operation == SCNCUTSCENE_PHONE_TAKE;
+    if (!taken)
+        return false;
+    uint32_t since = 0;
+    CALLS_UNTIL(call, SCNCutscene_Phone, phones, phoneCount, frame) {
+        if (call->phone != phone)
+            continue;
+        switch (call->operation) {
+        case SCNCUTSCENE_PHONE_TAKE:
+        case SCNCUTSCENE_PHONE_HANG:
+            state->lift = PhoneLift(state, call->frame - since);
+            since = call->frame;
+            state->holder = call->holder;
+            state->side = call->side;
+            break;
+        case SCNCUTSCENE_PHONE_POSITION:
+            for (int v = 0; v < 3; v++) {
+                if (call->known & (1 << v))
+                    memcpy(&state->position[v], &call->values[v], sizeof(float));
+            }
+            break;
+        case SCNCUTSCENE_PHONE_ANGLES:
+            for (int v = 0; v < 3; v++) {
+                if (call->known & (1 << v))
+                    state->angles[v] = (int32_t)call->values[v];
+            }
+            break;
+        }
+    }
+    // The game moves it when it draws the telephone, from the frame of the call
+    state->lift = PhoneLift(state, frame - since + 1);
+    return true;
+}
+
 const SCNCutscene_Package* SCNCutscene_PackageOf(const SCNCutscene* cutscene, uint32_t character) {
     for (uint32_t i = 0; i < cutscene->packageCount; i++) {
         if (cutscene->packages[i].character == character)
             return &cutscene->packages[i];
     }
     return NULL;
+}
+
+bool SCNCutscene_IsShownFurniture(const SCNCutscene* cutscene, uint32_t character) {
+    bool shown;
+    for (uint32_t i = 0; i < cutscene->furnitureCount; i++) {
+        if (cutscene->furniture[i] == character)
+            return !SCNCutscene_ShownAt(cutscene, character, UINT32_MAX, &shown);
+    }
+    return false;
 }
 
 bool SCNCutscene_IsProp(const SCNCutscene* cutscene, uint32_t character) {

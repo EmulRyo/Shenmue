@@ -171,6 +171,29 @@ static void AttachProperties(Properties* properties, const AUTHView_ProgramItem*
         Properties_Text(properties, "Script", source);
 }
 
+static void PhoneText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Phone* phone = first;
+    if (phone->operation == SCNCUTSCENE_PHONE_TAKE)
+        snprintf(text, size, "Phone %s to %s", IDText(phone->phone), IDText(phone->holder));
+    else
+        snprintf(text, size, "Phone %s %s", IDText(phone->phone), phone->operation == SCNCUTSCENE_PHONE_HANG ? "hung up" :
+            phone->operation == SCNCUTSCENE_PHONE_POSITION ? "position" : "angles");
+}
+
+static void PhoneProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Phone* phone = first;
+    FunctionRow(properties, SCNGAME_PHONE);
+    CharacterRow(properties, "Telephone", phone->phone);
+    if (phone->operation == SCNCUTSCENE_PHONE_TAKE) {
+        CharacterRow(properties, "Character", phone->holder);
+        Properties_Text(properties, "Hand", phone->side == SCNCUTSCENE_PHONE_LEFT ? "left" : "right");
+    } else if (phone->operation == SCNCUTSCENE_PHONE_POSITION) {
+        Properties_Text(properties, "Position", VectorText(phone->values, false, phone->known, "?"));
+    } else if (phone->operation == SCNCUTSCENE_PHONE_ANGLES) {
+        Properties_Text(properties, "Angles", VectorText(phone->values, true, phone->known, "?"));
+    }
+}
+
 static void ScaleText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Scale %s", IDText(((const SCNCutscene_Scale*)first)->character));
 }
@@ -510,6 +533,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_PLACE] = { KIND(places, placeCount, SCNCutscene_Place), PlaceContinues, PlaceText, PlaceProperties },
     [PROGRAM_DISPLAY] = { KIND(displays, displayCount, SCNCutscene_Display), NULL, DisplayText, DisplayProperties },
     [PROGRAM_ATTACH] = { KIND(attaches, attachCount, SCNCutscene_Attach), NULL, AttachText, AttachProperties },
+    [PROGRAM_PHONE] = { KIND(phones, phoneCount, SCNCutscene_Phone), NULL, PhoneText, PhoneProperties },
     [PROGRAM_SOUND] = { KIND(sounds, soundCount, SCNCutscene_Sound), NULL, SoundText, SoundProperties },
     [PROGRAM_BANK] = { KIND(banks, bankCount, SCNCutscene_Bank), NULL, BankText, BankProperties },
     [PROGRAM_FADE] = { KIND(fades, fadeCount, SCNCutscene_Fade), FadeContinues, FadeText, FadeProperties },

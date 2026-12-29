@@ -240,7 +240,7 @@ id	handler	arguments	name	description	character
 0EE	0x0C172E30				
 0EF	0x0C1590B2	3			yes
 0F0	0x0C158B3A	1			yes
-0F1	0x0C170D30	2-4			yes
+0F1	0x0C170D30	2-4	Phone	Operation of argument 0 on the telephone of ID argument 1 (module TELM): 0 puts its receiver in the hand of the character of argument 2 (argument 3: 3 the hand 0xFFBE, else 0xFFBF); 1 hangs it up; 11 and 12 the position (3 floats) and the angles (3 integers, 0x10000 = 360) of the receiver from its place in the hand, at argument 2; 2-10 and 13-17 others, not decoded	yes
 0F2	0x0C17421A	1			
 0F3	0x0C16BCC8	8	SoundBanks	Sets the sound banks of the 8 slots at once, a name per argument (e.g. "system1.snd", "amb022.snd"), "FREE" to empty the slot, "SELECT" for the music chosen by the game, 0 to keep it, as the commands of the SNDD chunk	
 0F4	0x0C164E70	2			
