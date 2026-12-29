@@ -7,7 +7,6 @@
 #include "core/path.h"
 #include "cutscene/cutscenePlayer.h"
 #include "formats/font/sub.h"
-#include "formats/texture/spr.h"
 
 #define SCREEN_WIDTH    640.0f  // Of the game
 #define SCREEN_HEIGHT   480.0f
@@ -26,42 +25,14 @@ static const float g_offsets[CUTSCENEPOEM_TEXTURES][2] = { { 0.0f, 0.0f }, { -51
 static const float g_times[CUTSCENEPOEM_LINES + 1] = { 96.8f, 101.955f, 107.553f, 115.502f, 121.524f, 124.766f, 128.233f,
     135.99f, 138.974f, 141.913f, 146.702f };
 
-static void Load(CutscenePlayer* player) {
-    CutscenePoem* poem = &player->poem;
-    if (poem->read)
-        return;
-    poem->read = true;
-    // Next to the scene folder (.../scene/03)
-    char root[CUTSCENEPLAYER_PATH_SIZE], path[CUTSCENEPLAYER_PATH_SIZE + 32];
-    snprintf(root, sizeof(root), "%s", player->sceneFolder);
-    if (root[0] == '\0' || !Path_ToParent(root) || !Path_ToParent(root))
-        return;
-    snprintf(path, sizeof(path), "%s/sprite/endmoji0.spr", root);
-    SPR_File file;
-    if (!FS_FileExists(path) || !SPR_Open(path, &file)) {
-        Log_Warning("[CutscenePoem_Draw]: Textures not found: %s\n", path);
-        return;
-    }
-    for (uint32_t i = 0; i < CUTSCENEPOEM_TEXTURES && i < file.count; i++) {
-        uint32_t* pixels = NULL;
-        uint16_t width = 0, height = 0;
-        if (!SPR_Decode(&file, i, &width, &height, &pixels))
-            continue;
-        poem->textures[i] = LoadTextureFromImage((Image) { pixels, width, height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 });
-        free(pixels);
-        if (poem->textures[i].id != 0) {
-            SetTextureFilter(poem->textures[i], TEXTURE_FILTER_BILINEAR);
-            SetTextureWrap(poem->textures[i], TEXTURE_WRAP_CLAMP);
-        }
-    }
-    SPR_Close(&file);
-}
-
 void CutscenePoem_Draw(CutscenePlayer* player, uint32_t frame, Rectangle view) {
     float place[2];
     if (view.width <= 0.0f || view.height <= 0.0f || !SCNCutscene_PoemAt(&player->program, frame, place))
         return;
-    Load(player);
+    if (!player->poem.read) {
+        player->poem.read = true;
+        CutscenePlayer_LoadSprite(player, "endmoji0.spr", player->poem.textures, CUTSCENEPOEM_TEXTURES);
+    }
     float scale = fminf(view.width / SCREEN_WIDTH, view.height / SCREEN_HEIGHT);
     float left = view.x + (view.width - SCREEN_WIDTH * scale) * 0.5f, top = view.y + view.height - SCREEN_HEIGHT * scale;
     // The game truncates the place to whole pixels (0x0C17FDCE)

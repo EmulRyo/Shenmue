@@ -171,6 +171,8 @@ set(SRC_ENGINE
     src/cutscene/cutscenePhone.c
     src/cutscene/cutscenePlayer.c
     src/cutscene/cutscenePlayer.h
+    src/cutscene/cutsceneBorder.c
+    src/cutscene/cutsceneBorder.h
     src/cutscene/cutscenePoem.c
     src/cutscene/cutscenePoem.h
     src/cutscene/cutscenePose.c

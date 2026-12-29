@@ -105,6 +105,8 @@ typedef struct {
     SCNCutscene_ClothReset* poolClothResets;
     uint32_t            poolSourceCount;
     SCNCutscene_Source* poolSources;
+    uint32_t            poolBorderCount;
+    SCNCutscene_Border* poolBorders;
     uint32_t            poolTextCount;
     SCNCutscene_Text*   poolTexts;
     int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
@@ -171,6 +173,10 @@ typedef struct {
     int32_t     clothResets[CARRY_CLOTH_RESETS]; // And of the OsageReset of each character since the last cutscene played
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     int32_t     text;                   // Index in the pool of the text left on the screen, -1 if none
+    int32_t     border;                 // Index in the pool of the Border left on the screen, -1 if none
+    SCNCutscene_Screen screenCall;      // The last fade, at the clock screenClock
+    uint32_t    screenClock;
+    uint32_t    screenEnded;            // The path has asked whether it goes on (-1): it waits for its end
     SCNCutscene_Screen screen;          // The color that the last fade leaves over the screen (its frames 0), alpha 0 if none
     uint32_t    otherFiles[CARRY_SLOTS / 32]; // Bit s: the path has loaded in the slot s another file than the one of the
                                         // chain
@@ -212,6 +218,8 @@ bool CutsceneCalls_ReadClothFlags(uint32_t frame, const VM_Call* call, SCNCutsce
 void CutsceneCalls_AddClothFlags(Context* c, const SCNCutscene_ClothFlags* cloth);
 bool CutsceneCalls_ReadClothReset(uint32_t frame, const VM_Call* call, SCNCutscene_ClothReset* reset);
 void CutsceneCalls_AddClothReset(Context* c, const SCNCutscene_ClothReset* reset);
+bool CutsceneCalls_ReadBorder(uint32_t frame, const VM_Call* call, SCNCutscene_Border* border);
+void CutsceneCalls_AddBorder(Context* c, const SCNCutscene_Border* border);
 bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* text);
 void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text);
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen);

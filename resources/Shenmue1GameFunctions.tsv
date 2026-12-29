@@ -341,7 +341,7 @@ id	handler	arguments	name	description	character
 153	0x0C1579AE	1			
 154	0x0C158DF8				
 155	0x0C158DFC				
-156	0x0C163E4A	3			
+156	0x0C163E4A	3	Border	The border of the memories (sprite/MEMORIES.SPR) over the corners of the screen: with 0 in argument 0, appears with the kind of argument 1 in the frames of argument 2; with 1, disappears in the frames of argument 2	
 157	0x0C163E7E	2			
 158	0x0C1662A4	1			yes
 159	0x0C16BB80	6			

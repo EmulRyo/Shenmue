@@ -598,6 +598,25 @@ static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
     ADD_CALL(c, poems, poemCount, 16, poem);
 }
 
+// A call that puts the border of the memories over the screen or takes it away: false if its arguments aren't known
+bool CutsceneCalls_ReadBorder(uint32_t frame, const VM_Call* call, SCNCutscene_Border* border) {
+    if (!VM_Known(call, 0) || call->values[0] > 1 || !VM_Known(call, 1) || !VM_Known(call, 2))
+        return false;
+    *border = (SCNCutscene_Border) { .frame = frame, .address = call->address, .shown = call->values[0] == 0,
+        .kind = call->values[1], .frames = call->values[2] };
+    return true;
+}
+
+void CutsceneCalls_AddBorder(Context* c, const SCNCutscene_Border* border) {
+    ADD_CALL(c, borders, borderCount, 4, *border);
+}
+
+static void BorderCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Border border;
+    if (CutsceneCalls_ReadBorder(frame, call, &border))
+        CutsceneCalls_AddBorder(c, &border);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -1950,6 +1969,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_SCREEN_FADE:
     case SCNGAME_SCREEN_FADE_KEPT:
         ScreenCall(c, frame, call, answer);
+        break;
+    case SCNGAME_BORDER:
+        BorderCall(c, frame, call);
         break;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:

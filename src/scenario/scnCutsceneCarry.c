@@ -145,6 +145,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->clothResets);
     SET_NONE(carry->sources);
     carry->text = -1;
+    carry->border = -1;
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -410,12 +411,25 @@ static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* 
     carry->sources[call->source - 1] = POOL(c, poolSources, poolSourceCount, *call);
 }
 
+// The first Border shown stays until it is taken away
+static void CarryBorderCall(Context* c, Carry* carry, const SCNCutscene_Border* call, uint32_t clock) {
+    SCNCutscene_Border border = *call;
+    border.before = clock;
+    if (!call->shown)
+        carry->border = -1;
+    else if (carry->border < 0)
+        carry->border = POOL(c, poolBorders, poolBorderCount, border);
+}
+
 static void CarryTextCall(Context* c, Carry* carry, const SCNCutscene_Text* call) {
     carry->text = call->shown ? POOL(c, poolTexts, poolTextCount, *call) : -1;
 }
 
 // A Fade: its last color stays over the screen (the first one with 0 frames)
-static void CarryScreenCall(Carry* carry, const SCNCutscene_Screen* call) {
+static void CarryScreenCall(Carry* carry, const SCNCutscene_Screen* call, uint32_t clock) {
+    carry->screenCall = *call;
+    carry->screenClock = clock;
+    carry->screenEnded = 0;
     const uint8_t* color = call->frames == 0 ? call->from : call->to;
     carry->screen = (SCNCutscene_Screen) { .address = call->address, .function = call->function };
     memcpy(carry->screen.from, color, sizeof(carry->screen.from));
@@ -504,6 +518,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryImageCall(c, carry, &played->images[i]);
     OWN_CALLS(scales, scaleCount)
         CarryScaleCall(c, carry, &played->scales[i]);
+    OWN_CALLS(borders, borderCount)
+        CarryBorderCall(c, carry, &played->borders[i], carry->clock + played->borders[i].frame);
     OWN_CALLS(texts, textCount)
         CarryTextCall(c, carry, &played->texts[i]);
     OWN_CALLS(clothTypes, clothTypeCount)
@@ -518,8 +534,10 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
     // Those carried to it are the same as here
     for (uint32_t i = 0; i < played->sourceCount; i++)
         CarrySourceCall(c, carry, &played->sources[i]);
-    if (played->screenCount > 0)
-        CarryScreenCall(carry, &played->screens[played->screenCount - 1]);
+    if (played->screenCount > 0) {
+        const SCNCutscene_Screen* last = &played->screens[played->screenCount - 1];
+        CarryScreenCall(carry, last, carry->clock + last->frame);
+    }
 }
 
 // What a cutscene played before leaves: its calls change the carried state, the state of the map and the characters,
@@ -776,6 +794,15 @@ static bool CarryClothReset(Context* c, Carry* carry, const VM_Call* call, VM_Me
     return true;
 }
 
+static bool CarryBorder(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_Border border;
+    if (!CutsceneCalls_ReadBorder(0, call, &border))
+        return false;
+    CarryBorderCall(c, carry, &border, carry->clock);
+    return true;
+}
+
 static bool CarryText(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_Text text;
@@ -788,10 +815,14 @@ static bool CarryText(Context* c, Carry* carry, const VM_Call* call, VM_Memory* 
 static bool CarryScreen(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)c;
     (void)memory;
+    if (VM_Known(call, 0) && call->values[0] == 0xFFFFFFFF) {
+        carry->screenEnded = 1;
+        return true;
+    }
     SCNCutscene_Screen screen;
     if (!CutsceneCalls_ReadScreen(0, call, &screen))
         return false;
-    CarryScreenCall(carry, &screen);
+    CarryScreenCall(carry, &screen, carry->clock);
     return true;
 }
 
@@ -833,6 +864,8 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryClothFlags;
     case SCNGAME_CLOTH_RESET:
         return CarryClothReset;
+    case SCNGAME_BORDER:
+        return CarryBorder;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:
         return CarryText;
@@ -909,26 +942,53 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_ClothFlags, poolClothFlags, carry->clothFlags[i], CutsceneCalls_AddClothFlags, SET_CARRIED);
     for (int i = 0; i < CARRY_CLOTH_RESETS; i++)
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
+    ADD_CARRIED(SCNCutscene_Border, poolBorders, carry->border, CutsceneCalls_AddBorder, SET_CARRIED_BEFORE);
     ADD_CARRIED(SCNCutscene_Text, poolTexts, carry->text, CutsceneCalls_AddText, SET_CARRIED);
     // The state of the sources doesn't tell that it is carried
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)
         ADD_CARRIED(SCNCutscene_Source, poolSources, carry->sources[s], CutsceneCalls_AddSource, (void)0);
 }
 
-// Only if the first fade of the cutscene starts later from that same opaque color: e.g. the program of scene/01/d000 fades
+// What the last fade leaves at the frame 0, if it doesn't cover the screen: its last frames, or its last color. Returns
+// false if it leaves the screen clear or covered
+static bool LeftScreen(const Carry* carry, SCNCutscene_Screen* left) {
+    *left = carry->screen;
+    const SCNCutscene_Screen* call = &carry->screenCall;
+    uint32_t before = carry->clock > carry->screenClock ? carry->clock - carry->screenClock : 0;
+    if (!carry->screenEnded && before < call->frames) {
+        for (int i = 0; i < 4; i++)
+            left->from[i] = (uint8_t)(call->from[i] + ((int32_t)call->to[i] - call->from[i]) * (int32_t)before / (int32_t)call->frames);
+        left->frames = call->frames - before;
+    }
+    return left->to[0] != 255 && (left->from[0] != 0 || left->to[0] != 0);
+}
+
+static void AddFirstScreen(Context* c, const SCNCutscene_Screen* screen) {
+    SCNCutscene* cutscene = c->cutscene;
+    if (!GROWARRAY_PUSH(cutscene->screens, cutscene->screenCount, 8, *screen)) {
+        c->ok = false;
+        return;
+    }
+    memmove(&cutscene->screens[1], &cutscene->screens[0], (cutscene->screenCount - 1) * sizeof(*cutscene->screens));
+    cutscene->screens[0] = *screen;
+}
+
+// A covered screen, only if the first fade of the cutscene starts later from that same opaque color: e.g. the program of scene/01/d000 fades
 // to black before the cutscene of seqdata1.bin of DRAUTH, and its thread waits 15 frames before it fades in. Without such
 // a fade, what shows the screen again isn't known
 void CutsceneCarry_CoverScreen(Context* c, const Carry* carry) {
     SCNCutscene* cutscene = c->cutscene;
+    SCNCutscene_Screen left;
+    if (LeftScreen(carry, &left)) {
+        // Unless the cutscene starts with a fade
+        if (cutscene->screenCount == 0 || cutscene->screens[0].frame > 0)
+            AddFirstScreen(c, &left);
+        return;
+    }
     if (carry->screen.from[0] != 255 || cutscene->screenCount == 0)
         return;
     const SCNCutscene_Screen first = cutscene->screens[0];
     if (first.frame == 0 || first.frame >= c->frames || memcmp(first.from, carry->screen.from, sizeof(first.from)) != 0)
         return;
-    if (!GROWARRAY_PUSH(cutscene->screens, cutscene->screenCount, 8, first)) {
-        c->ok = false;
-        return;
-    }
-    memmove(&cutscene->screens[1], &cutscene->screens[0], (cutscene->screenCount - 1) * sizeof(*cutscene->screens));
-    cutscene->screens[0] = carry->screen;
+    AddFirstScreen(c, &carry->screen);
 }

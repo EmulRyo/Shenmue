@@ -18,6 +18,7 @@
 #include "core/path.h"
 #include "core/text.h"
 #include "cutscene/cutsceneSounds.h"
+#include "cutscene/cutsceneBorder.h"
 #include "cutscene/cutscenePoem.h"
 #include "cutscene/cutsceneSubtitles.h"
 #include "formats/animation/auth.h"
@@ -252,6 +253,7 @@ typedef struct CutscenePlayer {
     bool*           detachedKnown;
     CutsceneSubtitles subtitles; // The last one drawn
     CutscenePoem    poem;       // The textures of the poem of the ending
+    CutsceneBorder  border;     // And those of the border of the memories
     // The particles of the emitters of the program (ParticleSpray, 0x114), moved from the frame 0 to their frame with the
     // state of the map at each frame (CutscenePlayer_Particles)
     Particles       particles;
@@ -323,6 +325,8 @@ bool CutscenePlayer_Load(CutscenePlayer* player, const char* package);
 bool CutscenePlayer_Upload(CutscenePlayer* player, double seconds);
 bool CutscenePlayer_Finish(CutscenePlayer* player, const char* package);
 void CutscenePlayer_Close(CutscenePlayer* player);
+// Loads the first count textures of a file of the sprite folder of the game (e.g. "memories.spr"), those found
+void CutscenePlayer_LoadSprite(const CutscenePlayer* player, const char* name, Texture* textures, uint32_t count);
 // The particles of the emitters of the program at the frame of the player, and the state of the map that they were moved
 // with up to it (its emitters say which are drawn); NULL if the program creates none. Moved from where they were, or from
 // the frame 0 again for an earlier frame (the particles of the emitters shown before the cutscene aren't there)

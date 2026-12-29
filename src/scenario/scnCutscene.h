@@ -127,13 +127,21 @@
 //                 fades in from black in the first 80 frames of the cutscene 26. The run goes on after the end of the
 //                 cutscene until the next cutscene is played, so the fades after it are kept. A screen that the path to
 //                 the cutscene leaves covered stays so until the cutscene fades it in from that color (a call of 0
-//                 frames at the frame 0, e.g. the first 15 frames of seqdata1.bin of DRAUTH in scene/01/d000)
+//                 frames at the frame 0, e.g. the first 15 frames of seqdata1.bin of DRAUTH in scene/01/d000). What is
+//                 left of a fade to another color, and that color, is a call at the frame 0 too (e.g. the cutscene 2 of
+//                 scene/01/jomo, whose program fades from white to the green of its dream just before it)
 //   Poem          (0x152): (operation, ...) the poem of the letter in Japanese over the screen, at the end of the game
 //                 (0x0C163E0C of 1ST_READ.BIN): (0) puts it at -256, 0 (0x0C17FBF4); (1) loads the 3 textures of
 //                 sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); (2) frees them; (3, x, y) moves it.
 //                 x is the right edge of the first texture (ED_C01, 512 x 512), the second one (ED_C02) is at its left
 //                 and the third (ED_C03, 128 x 128) at the left of that, 42 pixels higher; y is their middle, in the
 //                 640 x 480 pixels of the screen
+//   Border        (0x156): (0, kind, frames) puts over the screen, and over the color of Fade, the border of the memories:
+//                 a texture of sprite/MEMORIES.SPR at each corner, that appears in the frames (0x0C17F8A8, 0x0C17F9AC:
+//                 256 / frames is added to its opacity every frame). (1, 0, frames) takes it away the same way, from the
+//                 whole opacity (0x0C17F932). It stays through the next cutscenes, and showing it again while it is there
+//                 does nothing. The kind 5, the black corners, is that of the memories: SAKR of scene/01/yd01, HIHY of
+//                 scene/01/jhd0 and the cutscene 2 of scene/01/jomo
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -449,6 +457,17 @@ typedef struct {
     float       y;
 } SCNCutscene_Poem;
 
+// A call that puts the border of the memories over the screen (Border), or takes it away
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    bool        carried;    // Made before the cutscene
+    uint32_t    before;     // The frames since then
+    bool        shown;
+    uint32_t    kind;       // Of the shown one
+    uint32_t    frames;
+} SCNCutscene_Border;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -619,6 +638,8 @@ typedef struct {
     SCNCutscene_Shake*  shakes;     // In the order of the calls
     uint32_t            poemCount;
     SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
+    uint32_t            borderCount;
+    SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
@@ -830,6 +851,8 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
 // The place of the poem of the ending at a frame (included): the right edge of its first texture and the middle of the
 // textures, in the pixels of the screen. Returns false if it isn't drawn (not loaded, or freed)
 bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);
+// The kind and the opacity (1 to 255) of the border of the memories at a frame (included). Returns false if none
+bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t* kind, uint8_t* opacity);
 // The text that the program keeps on the screen at a frame (included), NULL if none
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame);
 // The frames since the program started the streamed music clip that plays at a frame (included), from before the

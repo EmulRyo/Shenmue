@@ -55,6 +55,31 @@ bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place
     return drawn;
 }
 
+// The opacity that the game adds or takes away every frame, from the one of the call (0x0C17F9AC)
+static uint32_t BorderSteps(const SCNCutscene_Border* call, uint32_t frame) {
+    return 256 / ((int32_t)call->frames > 0 ? call->frames : 1) * (frame - call->frame + call->before + 1);
+}
+
+bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t* kind, uint8_t* opacity) {
+    const SCNCutscene_Border* shown = NULL;
+    const SCNCutscene_Border* hidden = NULL;
+    CALLS_UNTIL(call, SCNCutscene_Border, borders, borderCount, frame) {
+        if (!call->shown)
+            hidden = shown != NULL ? call : NULL;
+        else if (shown == NULL || (hidden != NULL && BorderSteps(hidden, call->frame) >= 255)) {
+            shown = call;
+            hidden = NULL;
+        }
+    }
+    if (shown == NULL)
+        return false;
+    uint32_t steps = BorderSteps(hidden != NULL ? hidden : shown, frame);
+    steps = steps < 255 ? steps : 255;
+    *kind = shown->kind;
+    *opacity = (uint8_t)(hidden != NULL ? 255 - steps : steps);
+    return *opacity != 0;
+}
+
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame) {
     const SCNCutscene_Text* last = NULL;
     CALLS_UNTIL(text, SCNCutscene_Text, texts, textCount, frame)

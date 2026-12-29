@@ -1,5 +1,5 @@
 // The scene of the cutscene: its camera, its characters, the map around them with what its program changes, and what is
-// drawn over it (the poem, the fades of the screen, the labels and the subtitles)
+// drawn over it (the poem, the fades of the screen, the border, the labels and the subtitles)
 #include "app/gameDB.h"
 #include "core/growArray.h"
 #include "game/characterLight.h"
@@ -470,8 +470,8 @@ static void DrawGround(void) {
     }
 }
 
-// Over the scene: the poem, the color of the screen, the labels of the characters and the subtitles. view: the scene inside
-// area, with the letterbox of the camera of the cutscene
+// Over the scene: the poem, the color of the screen, its border, the labels of the characters and the subtitles. view: the
+// scene inside area, with the letterbox of the camera of the cutscene
 static void DrawOverlay(Rectangle area, Camera3D camera, Rectangle view, Font font, float fontSize) {
     // The poem that the program of the ending moves over the screen, and the color it puts over it (Fade), seen with
     // the camera of the cutscene
@@ -480,6 +480,9 @@ static void DrawOverlay(Rectangle area, Camera3D camera, Rectangle view, Font fo
     uint8_t color[4];
     if (g_authOptions.cutsceneCamera && SCNCutscene_ScreenAt(&g_auth.player.program, ProgramFrame(), color))
         DrawRectangleRec(view, (Color) { color[1], color[2], color[3], color[0] });
+    // The game draws the border of the memories over that color (0x0C17FBC4: 1 in front of 0)
+    if (g_authOptions.cutsceneCamera)
+        CutsceneBorder_Draw(&g_auth.player, ProgramFrame(), view);
     if (g_authOptions.labels) {
         // Clipped to the rendered view, inside the letterbox of the cutscene camera
         BeginScissorMode((int)view.x, (int)view.y, (int)view.width, (int)view.height);

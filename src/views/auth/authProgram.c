@@ -535,6 +535,18 @@ static void TextProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Border", text->blue ? "blue" : "brown");
 }
 
+static void BorderText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    snprintf(text, size, ((const SCNCutscene_Border*)first)->shown ? "Show border" : "Hide border");
+}
+
+static void BorderProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Border* border = first;
+    FunctionRow(properties, SCNGAME_BORDER);
+    if (border->shown)
+        Properties_Int(properties, "Kind", (int)border->kind);
+    Properties_Int(properties, "Frames", (int)border->frames);
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -574,6 +586,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_CLOTH_FLAGS] = { KIND(clothFlags, clothFlagCount, SCNCutscene_ClothFlags), NULL, ClothFlagsText, ClothFlagsProperties },
     [PROGRAM_CLOTH_RESET] = { KIND(clothResets, clothResetCount, SCNCutscene_ClothReset), ClothResetContinues, ClothResetText,
         ClothResetProperties },
+    [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

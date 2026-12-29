@@ -262,6 +262,35 @@ static void CheckFadeToWhite(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The border of the memories: over the flashback of yd01 from its start, taken away with the fade to white, and over the
+// dream of the cutscene 2 of jomo, whose program puts it, and fades from white, just before it
+static void CheckBorder(const TestContext* context) {
+    CutscenePlayer player;
+    uint32_t kind = 0;
+    uint8_t opacity = 0;
+    if (TestPlayer_OpenSequence(context, "01/yd01", "seqdata0.bin", "SAKR", NULL, &player)) {
+        // 256 / 60 = 4 every frame, then 256 / 50 = 5
+        static const struct { uint32_t frame; uint8_t opacity; } steps[] = { { 0, 4 }, { 30, 124 }, { 100, 255 },
+            { 1439, 255 }, { 1440, 250 }, { 1465, 125 }, { 1495, 0 } };
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            bool shown = SCNCutscene_BorderAt(&player.program, steps[i].frame, &kind, &opacity);
+            CHECK(shown == (steps[i].opacity != 0) && (!shown || (kind == 5 && opacity == steps[i].opacity)),
+                "yd01 SAKR: border %u with the opacity %u at %u", kind, shown ? opacity : 0, steps[i].frame);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenCutscene(context, "01/jomo", 2, NULL, &player)) {
+        uint8_t start[4] = { 0 }, end[4] = { 0 };
+        bool shown = SCNCutscene_BorderAt(&player.program, 0, &kind, &opacity);
+        CHECK(shown && kind == 5 && opacity == 4, "jomo 2: border %u with the opacity %u at the start", kind, opacity);
+        SCNCutscene_ScreenAt(&player.program, 0, start);
+        SCNCutscene_ScreenAt(&player.program, 600, end);
+        CHECK(start[0] > 245 && start[3] > 245 && end[0] == 70 && end[1] == 211 && end[2] == 59 && end[3] == 0,
+            "jomo 2: from white (alpha %u, blue %u) to %u %u %u %u", start[0], start[3], end[0], end[1], end[2], end[3]);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The two cutscenes of the sailors of scene/01/d000, loaded by their number in the package (DRAUTH without file): they are
 // played by their own functions, one after the other, and not by that of seqdata1.bin of YQ14, which plays the same slot
 static void CheckPackageNumbers(const TestContext* context) {
@@ -357,6 +386,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckOp00(context);
     CheckPackageNumbers(context);
     CheckFadeToWhite(context);
+    CheckBorder(context);
     CheckLoadedMaps(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)

@@ -2,6 +2,7 @@
 #include "core/log.h"
 #include "core/path.h"
 #include "cutscene/cutscenePlayer.h"
+#include "formats/texture/spr.h"
 #include "scenario/scnGame.h"
 
 bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence) {
@@ -111,6 +112,33 @@ bool CutscenePlayer_Open(CutscenePlayer* player, const AUTH_Sequence* sequence, 
     return ok;
 }
 
+void CutscenePlayer_LoadSprite(const CutscenePlayer* player, const char* name, Texture* textures, uint32_t count) {
+    // Next to the scene folder (.../scene/03)
+    char root[CUTSCENEPLAYER_PATH_SIZE], path[CUTSCENEPLAYER_PATH_SIZE + 64];
+    snprintf(root, sizeof(root), "%s", player->sceneFolder);
+    if (root[0] == '\0' || !Path_ToParent(root) || !Path_ToParent(root))
+        return;
+    snprintf(path, sizeof(path), "%s/sprite/%s", root, name);
+    SPR_File file;
+    if (!FS_FileExists(path) || !SPR_Open(path, &file)) {
+        Log_Warning("[CutscenePlayer_LoadSprite]: Textures not found: %s\n", path);
+        return;
+    }
+    for (uint32_t i = 0; i < count && i < file.count; i++) {
+        uint32_t* pixels = NULL;
+        uint16_t width = 0, height = 0;
+        if (!SPR_Decode(&file, i, &width, &height, &pixels))
+            continue;
+        textures[i] = LoadTextureFromImage((Image) { pixels, width, height, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 });
+        free(pixels);
+        if (textures[i].id != 0) {
+            SetTextureFilter(textures[i], TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(textures[i], TEXTURE_WRAP_CLAMP);
+        }
+    }
+    SPR_Close(&file);
+}
+
 void CutscenePlayer_Close(CutscenePlayer* player) {
     UploadQueue_Free(&player->uploads);
     for (uint32_t i = 0; i < player->modelCount; i++) {
@@ -157,6 +185,7 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
         MT5Render_Free(&player->render);
     CutsceneSubtitles_Free(&player->subtitles);
     CutscenePoem_Free(&player->poem);
+    CutsceneBorder_Free(&player->border);
     free(player->models);
     free(player->characterModels);
     free(player->instances);
