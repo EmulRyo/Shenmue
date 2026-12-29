@@ -1697,6 +1697,46 @@ static void NodeCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
     }
 }
 
+// ArrayAccess: reads or writes an element of an array of the memory of the program (0x0C17412C), e.g. the nodes that it
+// moves one by one
+static void ArrayCall(const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
+    // The size of the element of each operation: those that read it, then those that write argument 3
+    static const uint8_t reads[] = { [1] = 1, [2] = 2, [4] = 4, [5] = 4 };
+    static const uint8_t writes[] = { [0x0B] = 1, [0x0C] = 2, [0x0E] = 4, [0x0F] = 4, [0x12] = 4 };
+    if (call->count < 3 || !VM_KnownAll(call, 0, 3))
+        return;
+    uint32_t operation = call->values[1];
+    uint32_t size = operation < sizeof(reads) ? reads[operation] : 0;
+    uint8_t bytes[4] = { 0 };
+    if (size > 0) {
+        uint32_t known = 0;
+        if (VM_ReadMemory(memory, call->values[0] + call->values[2] * size, size, bytes, &known) && known == (1u << size) - 1)
+            *answer = (VM_Answer) { .known = true, .value = Bytes_ReadU32(bytes) };
+        return;
+    }
+    size = operation < sizeof(writes) ? writes[operation] : 0;
+    if (size == 0 || call->count < 4)
+        return;
+    memcpy(bytes, &call->values[3], sizeof(bytes));
+    VM_WriteMemory(memory, call->values[0] + call->values[2] * size, size, bytes, VM_Known(call, 3) ? (1u << size) - 1 : 0);
+}
+
+// The place of an object at a frame, that the program then gives to a node of a character (e.g. the keys KEY_ of the
+// motorbike in seqdata1.bin of BIKE in scene/03/jd00). The position is that of the file: the program multiplies it
+static void PathCall(Context* c, const VM_Call* call, VM_Memory* memory) {
+    char name[8];
+    if (c->scene == NULL || c->scene->paths == NULL || call->count < 5 || !VM_KnownAll(call, 0, 5) ||
+        !VM_DataString(c->program, call->values[4], name, sizeof(name)))
+        return;
+    const DYNA_Paths* paths = DYNA_Find(c->scene->paths, name);
+    float position[3];
+    int32_t angles[3];
+    if (paths == NULL || !DYNA_At(paths, call->values[0], (int32_t)call->values[1], position, angles))
+        return;
+    VM_WriteMemory(memory, call->values[2], sizeof(position), (const uint8_t*)position, 0xFFF);
+    VM_WriteMemory(memory, call->values[3], sizeof(angles), (const uint8_t*)angles, 0xFFF);
+}
+
 static void DisplayCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     int on = SetsDisplay(memory, call);
     if (on >= 0)
@@ -1794,6 +1834,8 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_HAND_POSE:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
+    case SCNGAME_PATH:
+    case SCNGAME_ARRAY_ACCESS:
     case SCNGAME_FLOAT_MATH:
     case SCNGAME_GET_DATE:
         CutsceneCalls_OnTimedCall(context, 0, 0, call, memory, answer);
@@ -1979,6 +2021,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_POEM:
         PoemCall(c, frame, call);
+        break;
+    case SCNGAME_PATH:
+        PathCall(c, call, memory);
+        break;
+    case SCNGAME_ARRAY_ACCESS:
+        ArrayCall(call, memory, answer);
         break;
     case SCNGAME_FLOAT_MATH:
         RandomCall(c, call, answer);

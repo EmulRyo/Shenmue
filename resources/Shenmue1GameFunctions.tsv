@@ -137,7 +137,7 @@ id	handler	arguments	name	description	character
 087	0x0C16A9DA				yes
 088	0x0C1563DA	2	FightState	State of the fighters of a free battle (table 0x0C2273D0, 16 fighters): second argument 0 state of a character, 1 number of fighters, 3 state by ID, 4 float of a character, 5 result of the battle.	yes
 089	0x0C1564CA	0			
-08A	0x0C16C08A	5			
+08A	0x0C16C08A	5	Path	Writes the position (3 floats) and the rotation (3 integers, 0x10000 = 360 degrees) of the object of argument 0 at the frame of argument 1 to the vectors of arguments 2 and 3, from the chunk named in argument 4 (e.g. "DAT0") of the DYNA chunks of the current package	
 08B	0x0C16C0B8				
 08C	0x0C1657F2	2			yes
 08D	0x0C16581A				yes

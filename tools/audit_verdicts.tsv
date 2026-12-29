@@ -211,3 +211,5 @@ JOMO	46		*	TEL_	791	ok	The receiver goes from the hook to the hand of Ryo
 JOMO	46		*	TEL_	2019	ok	The receiver is hung up
 JOMO	8		*	AKID	90	ok	Out of the picture, moved by the curves of the file
 JOMO	45		*	AKID	242	ok	Nothing odd in the picture, moved by the curves of the file
+MFSY	seqdata5.bin	M0W1	spike	BTL2	624	ok	The kick that breaks the bottle
+MFSY	seqdata6.bin	M0W1	spike	BTL2	624	ok	The kick that breaks the bottle

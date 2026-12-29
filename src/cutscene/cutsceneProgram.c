@@ -451,6 +451,26 @@ static bool FindDoors(CutscenePlayer* player, const MAPINFO_File* mapinfo) {
     return true;
 }
 
+// The paths of the objects of a cutscene: those of the PKS file of its package (files, to free after them), then those of the
+// mapinfo.bin of its map
+static bool LoadPaths(const char* mapinfoPath, const SD_Reference* file, const MAPINFO_File* mapinfo, IPAC_FileList* files,
+    DYNA_List* paths) {
+    bool ok = true;
+    if (file != NULL) {
+        char folder[CUTSCENEPLAYER_PATH_SIZE];
+        Path_Directory(mapinfoPath, folder, sizeof(folder));
+        const char* name = strrchr(file->folder, '/');
+        char path[CUTSCENEPLAYER_PATH_SIZE + SD_NAME_SIZE];
+        snprintf(path, sizeof(path), "%s/%s.pks", folder, name != NULL ? name + 1 : file->folder);
+        if (FS_FileExists(path))
+            PKS_LoadFiles(path, files);
+    }
+    for (uint32_t i = 0; i < files->count && ok; i++)
+        ok = DYNA_Add(paths, files->files[i].data, files->files[i].size);
+    const MAPINFO_Chunk* chunk = MAPINFO_FindChunk(mapinfo, "DYNA");
+    return ok && (chunk == NULL || DYNA_Add(paths, mapinfo->data + chunk->offset, chunk->size));
+}
+
 // Runs the program of the map for a cutscene of its table: the slot cutscene, loaded from file (NULL for a cutscene of
 // the SCEX chunk), after those that the program plays before it (their hands, music and map go on in it)
 bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Reference* file, MapScene* map,
@@ -503,8 +523,14 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
         double cutscenes = GetTime();
         scene.next = true;
         scene.folder = file != NULL ? file->folder : NULL;
-        ok = characters != NULL && motions != NULL && SCNCutscene_Run(bytecode, (uint32_t)cutscene,
+        IPAC_FileList files = { 0 };
+        DYNA_List paths = { 0 };
+        ok = LoadPaths(player->mapinfoPath, file, &session->mapinfo, &files, &paths);
+        scene.paths = &paths;
+        ok = ok && characters != NULL && motions != NULL && SCNCutscene_Run(bytecode, (uint32_t)cutscene,
             file != NULL ? file->name : NULL, sequence->duration, &scene, &player->program);
+        DYNA_Free(&paths);
+        IPAC_FreeFiles(&files);
         ok = ok && (!player->program.found || SCNCutscene_ReadProps(bytecode, &player->program)) &&
             FindDoors(player, &session->mapinfo);
         for (uint32_t i = 0; i < sequence->characterCount && ok && player->program.found; i++)

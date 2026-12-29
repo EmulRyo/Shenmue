@@ -58,6 +58,8 @@
                                             // fingers of the hands of the body
 #define SCNGAME_MOTION_BANK         0x084   // (NN, folder ID, file): loads a motion file of scene/NN/<folder> (e.g.
                                             // "M_01SKI.BIN")
+#define SCNGAME_PATH                0x08A   // (object, frame, &position, &rotation, name): writes the place of an object at a
+                                            // frame, from the DYNA chunks of the package ("DAT0")
 #define SCNGAME_CHARACTER_IMAGE     0x08F   // (character, image, frames): the model, a DefImage of the CHRT scripts (0
                                             // none)
 #define SCNGAME_EYELIDS             0x094   // (character, mode, frames, lock)

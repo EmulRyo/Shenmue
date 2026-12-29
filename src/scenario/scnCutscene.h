@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "formats/animation/dyna.h"
 #include "scenario/scnBytecode.h"
 #include "scenario/scnData.h"
 #include "scenario/scnDisplay.h"
@@ -764,6 +765,8 @@ typedef struct {
     const char*         folder;     // With the file of the cutscene: the folder that the program gives with it, usually its
                                     // package (two files of a slot can have the same name, e.g. seqdata0.bin of CHAIAUTH
                                     // and of NZOM in scene/03/mend), NULL if not known
+    const DYNA_List*    paths;      // Of the objects that the program moves (Path, 0x08A): those of the package of the
+                                    // cutscene, then those of the map. NULL if not known: the objects aren't moved
     const SCNCutscene_Way* way;     // Of the same slot, file and folder (SCNCutscene_FindWay), NULL to find it
 } SCNCutscene_Scene;
 

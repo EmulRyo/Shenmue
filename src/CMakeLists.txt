@@ -30,6 +30,8 @@ set(SRC_CORE
 
     src/formats/animation/auth.c
     src/formats/animation/auth.h
+    src/formats/animation/dyna.c
+    src/formats/animation/dyna.h
     src/formats/animation/hmot.c
     src/formats/animation/hmot.h
     src/formats/animation/motn.c

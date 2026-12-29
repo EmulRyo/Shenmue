@@ -262,6 +262,49 @@ static void CheckFadeToWhite(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The place of a node of a character at a frame. Returns false if the program doesn't move it
+static bool NodePlace(const CutscenePlayer* player, const char* character, uint16_t node, uint32_t frame,
+    SCNCutscene_Transform* place) {
+    uint32_t id = 0;
+    memcpy(&id, character, 4);
+    memset(place, 0, sizeof(*place));
+    return SCNCutscene_NodeAt(&player->program, id, node, frame, place);
+}
+
+// The objects moved by the paths of the DYNA chunks of the package (0x08A): the plate that Ryo drops in ms08, whole until
+// it breaks on the floor, the bottle that Tom kicks in mfsy, and the keys of the motorbike in jd00, thrown to Ryo
+static void CheckPaths(const TestContext* context) {
+    CutscenePlayer player;
+    SCNCutscene_Transform first, second;
+    if (TestPlayer_OpenSequence(context, "02/ms08", "SEQDATA0.BIN", "MS08", NULL, &player)) {
+        CHECK(!NodePlace(&player, "SARC", 0x98, 89, &first), "ms08: the plate isn't moved before the frame 90");
+        bool moved = NodePlace(&player, "SARC", 0x98, 90, &first) && NodePlace(&player, "SARC", 0x99, 90, &second);
+        CHECK(moved && fabsf(first.position[1] - 1.3159f) < 0.001f && memcmp(first.rotation, second.rotation, sizeof(first.rotation)) == 0,
+            "ms08: the plate falls whole from %.3f m", first.position[1]);
+        moved = NodePlace(&player, "SARC", 0x98, 150, &first) && NodePlace(&player, "SARC", 0x99, 150, &second);
+        CHECK(moved && first.position[1] < 0.1f && second.position[1] < 0.1f &&
+            memcmp(first.rotation, second.rotation, sizeof(first.rotation)) != 0,
+            "ms08: its pieces are apart on the floor, at %.3f and %.3f m", first.position[1], second.position[1]);
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenSequence(context, "03/mfsy", "seqdata5.bin", "M0W1", NULL, &player)) {
+        // From the frame 570, the pieces keep the place that they have in the model until the kick
+        bool moved = NodePlace(&player, "BTL2", 0x98, 575, &first) && NodePlace(&player, "BTL2", 0xA5, 650, &second);
+        CHECK(moved && second.rotation[0] != 0 && second.position[0] != 0.0f, "mfsy: the pieces of the bottle fly at 650 (%.2f %.2f %.2f)",
+            second.position[0], second.position[1], second.position[2]);
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenSequence(context, "03/jd00", "seqdata1.bin", "BIKE", NULL, &player)) {
+        bool moved = NodePlace(&player, "KEY_", 0x98, 857, &first);
+        CHECK(moved && fabsf(first.position[0] + 0.023686f) < 0.0001f && first.rotation[0] == -4762,
+            "jd00: the keys at 857 are at %.4f, turned %d", first.position[0], first.rotation[0]);
+        // The path ends at its key 289
+        CHECK(NodePlace(&player, "KEY_", 0x99, 1055, &first) && NodePlace(&player, "KEY_", 0x99, 1555, &second) &&
+            memcmp(&first, &second, sizeof(first)) == 0 && first.rotation[0] == -58306, "jd00: the keys stay at the end of their path");
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The border of the memories: over the flashback of yd01 from its start, taken away with the fade to white, and over the
 // dream of the cutscene 2 of jomo, whose program puts it, and fades from white, just before it
 static void CheckBorder(const TestContext* context) {
@@ -387,6 +430,7 @@ void Test_CutscenePlayer(const TestContext* context) {
     CheckPackageNumbers(context);
     CheckFadeToWhite(context);
     CheckBorder(context);
+    CheckPaths(context);
     CheckLoadedMaps(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)
