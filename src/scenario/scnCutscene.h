@@ -148,6 +148,13 @@
 //                 of the package BIKE of scene/03/tery. While it is on, the game leaves every frame a copy of
 //                 model/object/tals500g.mt5 that fades out in 14 frames (0x0C0F54E8, cutsceneLamp.c). (1, character,
 //                 brightness), 0x80 by default, is never called in the cutscenes
+//   LookAtStart   (0x02C): (character, mode, &point, part) turns the head of a character to a point of the map, little by
+//                 little, from where it is; a negative mode turns it back to where its motion looks. LookAt (0x16C) is the
+//                 same, but only changes the point when the character already looks. The mode chooses the speed (three of
+//                 them). The point is often the head of another character (GetPosition of its node 5), given then as
+//                 that of Reach. The part, always 0 in the cutscenes, would turn the torso too. E.g. Ryo to KISY in KSBT
+//                 of scene/02/jd00, he and TMRA to MARK in MARU of scene/03/mfsy, or YKHI to the letter in the hand of
+//                 Ryo in DJHN_03 of scene/01/d000. How the head moves: cutsceneLookAt.c
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -485,6 +492,19 @@ typedef struct {
     bool        on;
 } SCNCutscene_Lamp;
 
+// A call that turns the head of a character to a point (LookAtStart, LookAt), or back to its motion
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    bool        restart;    // LookAtStart: the turn starts again, also if the character already looks
+    int32_t     mode;       // Negative: back to the motion
+    float       point[3];   // Of the map, or from the node of source
+    uint32_t    source;     // 0 if none
+    uint32_t    sourceNode; // Bone of the skeleton of the game, 0xFFFFFFFF the character itself
+} SCNCutscene_LookAt;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -659,6 +679,8 @@ typedef struct {
     SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
     uint32_t            lampCount;
     SCNCutscene_Lamp*   lamps;      // In the order of the calls
+    uint32_t            lookCount;
+    SCNCutscene_LookAt* looks;      // In the order of the calls, those with their point known
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;

@@ -64,6 +64,8 @@ typedef struct {
     float       partFrame;
     uint32_t    partBone;   // MT5POSE_PART_*
     float       partWeight; // How much of the second motion is in the part, from 0 to 1, the rest being that of the body
+    bool        looks;      // The face looks to a direction instead of where the motion says
+    Vector3     look;       // In the space of the torso
 } MT5Pose_Reach;
 // As MT5Pose_Compute, with the hands to the points of reach and the part of the body posed by the second motion (NULL
 // for none)

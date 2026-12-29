@@ -27,6 +27,8 @@
 #define SCNGAME_PLAY_MOTION         0x028   // (character, motion, float, float, float, speed, flags): a motion of the
                                             // MOTN banks (e.g. 0xEA05, the walk of the dog DOG_ of scene/03/dxms)
 #define SCNGAME_MOTION_FRAME        0x02B   // (character): the frame (float) of the motion that the character plays
+#define SCNGAME_LOOK_AT_START       0x02C   // (character, mode, &point, part): turns the head of a character to a point, or
+                                            // back with a negative mode (scnCutscene.h)
 #define SCNGAME_SCREEN_FADE         0x02E   // (frames, A, R, G, B, A, R, G, B), (-1) answers whether it is going
 #define SCNGAME_MAP_CHANGE          0x030   // (kind, map, point): Ryo goes to the map (e.g. 'MFSY'), at the point of arrival
 #define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
@@ -115,6 +117,7 @@
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists
 #define SCNGAME_TAIL_LAMP           0x16A   // (0, character, 1 / 0): the tail lamp of a motorbike on or off (scnCutscene.h)
+#define SCNGAME_LOOK_AT             0x16C   // As LookAtStart, only changing the point if the character already looks
 #define SCNGAME_OWN_LIGHT           0x16B   // (character, 1 / 0)
 #define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot
 #define SCNGAME_AMBIENT_CONTROL     0x18A   // (0, command): plays the ambient sound, its channels following the sources

@@ -141,6 +141,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->images);
     SET_NONE(carry->scales);
     SET_NONE(carry->cloths);
+    SET_NONE(carry->looks);
     SET_NONE(carry->clothFlags);
     SET_NONE(carry->clothResets);
     SET_NONE(carry->sources);
@@ -180,6 +181,7 @@ HAS_CALL_HEAD(SCNCutscene_Image);
 HAS_CALL_HEAD(SCNCutscene_Scale);
 HAS_CALL_HEAD(SCNCutscene_ClothType);
 HAS_CALL_HEAD(SCNCutscene_ClothReset);
+HAS_CALL_HEAD(SCNCutscene_LookAt);
 
 // The entry of a character in a list of the carried state, whose entries are the indexes of its calls in a pool (elements
 // of size bytes): the one that it has, else the first free one. -1 if there is none. found: it has one
@@ -422,6 +424,31 @@ static void CarryBorderCall(Context* c, Carry* carry, const SCNCutscene_Border* 
         carry->border = POOL(c, poolBorders, poolBorderCount, border);
 }
 
+// A LookAt: the character keeps looking there until it is told to stop. known: the point is
+static void CarryLookCall(Context* c, Carry* carry, const SCNCutscene_LookAt* call, bool known) {
+    bool found;
+    int entry = FIND_ENTRY(carry->looks, c->poolLooks, call->character, &found);
+    if (entry < 0)
+        return;
+    if (call->mode < 0 || !known) {
+        carry->looks[entry] = -1;
+        return;
+    }
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    SCNCutscene_LookAt look = *call;
+    look.frame = 0;
+    for (uint32_t i = 0; i < c->poolLookCount; i++) {
+        const SCNCutscene_LookAt* old = &c->poolLooks[i];
+        if (old->character == look.character && old->address == look.address && old->mode == look.mode &&
+            old->source == look.source && old->sourceNode == look.sourceNode &&
+            memcmp(old->point, look.point, sizeof(look.point)) == 0) {
+            carry->looks[entry] = (int32_t)i;
+            return;
+        }
+    }
+    carry->looks[entry] = POOL(c, poolLooks, poolLookCount, look);
+}
+
 static void CarryLampCall(Context* c, Carry* carry, const SCNCutscene_Lamp* call) {
     carry->lamp = POOL(c, poolLamps, poolLampCount, *call);
 }
@@ -527,6 +554,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryBorderCall(c, carry, &played->borders[i], carry->clock + played->borders[i].frame);
     OWN_CALLS(lamps, lampCount)
         CarryLampCall(c, carry, &played->lamps[i]);
+    OWN_CALLS(looks, lookCount)
+        CarryLookCall(c, carry, &played->looks[i], true);
     OWN_CALLS(texts, textCount)
         CarryTextCall(c, carry, &played->texts[i]);
     OWN_CALLS(clothTypes, clothTypeCount)
@@ -810,6 +839,15 @@ static bool CarryBorder(Context* c, Carry* carry, const VM_Call* call, VM_Memory
     return true;
 }
 
+static bool CarryLook(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_LookAt look;
+    bool known;
+    if (!CutsceneCalls_ReadLookAt(c, 0, call, memory, &look, &known))
+        return false;
+    CarryLookCall(c, carry, &look, known);
+    return true;
+}
+
 static bool CarryLamp(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_Lamp lamp;
@@ -885,6 +923,9 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryBorder;
     case SCNGAME_TAIL_LAMP:
         return CarryLamp;
+    case SCNGAME_LOOK_AT:
+    case SCNGAME_LOOK_AT_START:
+        return CarryLook;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:
         return CarryText;
@@ -963,6 +1004,8 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Border, poolBorders, carry->border, CutsceneCalls_AddBorder, SET_CARRIED_BEFORE);
     ADD_CARRIED(SCNCutscene_Lamp, poolLamps, carry->lamp, CutsceneCalls_AddLamp, SET_CARRIED);
+    for (int i = 0; i < CARRY_LOOKS; i++)
+        ADD_CARRIED(SCNCutscene_LookAt, poolLooks, carry->looks[i], CutsceneCalls_AddLookAt, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Text, poolTexts, carry->text, CutsceneCalls_AddText, SET_CARRIED);
     // The state of the sources doesn't tell that it is carried
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)

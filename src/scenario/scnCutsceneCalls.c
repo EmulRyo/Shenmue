@@ -152,6 +152,30 @@ static int SetsDisplay(VM_Memory* memory, const VM_Call* call) {
     return on;
 }
 
+// A GetPosition during the cutscene whose vector isn't known, for the calls that take it (ReachCall, ReadLookAt)
+static void NoteRead(Context* c, uint32_t address, uint32_t character, uint32_t node) {
+    c->nodeReads[c->nodeReadNext] = (NodeRead) { address, character, node, c->callFrame };
+    c->nodeReadNext = (c->nodeReadNext + 1) % NODE_READS;
+}
+
+// The last one that wrote an address, NULL if none
+static const NodeRead* LastRead(const Context* c, uint32_t address) {
+    for (int i = 0; i < NODE_READS; i++) {
+        const NodeRead* read = &c->nodeReads[(c->nodeReadNext + NODE_READS - 1 - i) % NODE_READS];
+        if (read->character != 0 && read->address == address)
+            return read;
+    }
+    return NULL;
+}
+
+// A known vector is written at an address
+static void ForgetReads(Context* c, uint32_t address) {
+    for (int i = 0; i < NODE_READS; i++) {
+        if (c->nodeReads[i].address == address)
+            c->nodeReads[i].character = 0;
+    }
+}
+
 // GetPosition and GetAngle write the vector that the program has set for the character: of Ryo at the start of the
 // cutscene before it (timed false), or the one of the functions that place the character, unknown for the characters of
 // the AUTH file during it and for the nodes
@@ -164,8 +188,7 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
     answer->size = 12;
     answer->knownBytes = 0;
     if (timed && !angle && VM_Known(call, 0) && VM_Known(call, 1) && call->values[1] != 0xFFFFFFFF) {
-        c->nodeReads[c->nodeReadNext] = (NodeRead) { call->values[argument], call->values[0], call->values[1] };
-        c->nodeReadNext = (c->nodeReadNext + 1) % NODE_READS;
+        NoteRead(c, call->values[argument], call->values[0], call->values[1]);
         memset(answer->bytes, 0, 12);
         answer->knownBytes = 0xFFF;
         return;
@@ -179,7 +202,8 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
         if (angle)
             c->angleRead = character;
         else {
-            c->positionRead = (NodeRead) { call->values[argument], character, call->values[1] };
+            c->positionRead = (NodeRead) { call->values[argument], character, call->values[1], c->callFrame };
+            NoteRead(c, call->values[argument], character, call->values[1]);
             memset(answer->bytes, 0, 12);
             answer->knownBytes = 0xFFF;
         }
@@ -219,6 +243,11 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
         memcpy(answer->bytes + v * 4, &value, 4);
         answer->knownBytes |= (uint16_t)(0xF << (v * 4));
     }
+    // E.g. a thing in the hand of Ryo
+    if (timed && !angle && answer->knownBytes != 0xFFF)
+        NoteRead(c, call->values[argument], character, call->values[1]);
+    else if (!angle)
+        ForgetReads(c, call->values[argument]);
 }
 
 // What the calls to the game tell of the characters, before and during the cutscene
@@ -633,6 +662,40 @@ static void LampCall(Context* c, uint32_t frame, const VM_Call* call) {
     SCNCutscene_Lamp lamp;
     if (CutsceneCalls_ReadLamp(frame, call, &lamp))
         CutsceneCalls_AddLamp(c, &lamp);
+}
+
+// A call that turns the head of a character: the point, and the character whose position read at that same frame it is
+// from. False if the call doesn't tell the character nor the mode
+bool CutsceneCalls_ReadLookAt(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_LookAt* look,
+    bool* known) {
+    if (call->count < 3 || !VM_Known(call, 0) || !VM_Known(call, 1))
+        return false;
+    *look = (SCNCutscene_LookAt) { .frame = frame, .address = call->address, .character = call->values[0],
+        .restart = call->id == SCNGAME_LOOK_AT_START, .mode = (int32_t)call->values[1] };
+    uint32_t bytes = 0;
+    *known = look->mode < 0 || (VM_Known(call, 2) && VM_ReadMemory(memory, call->values[2], sizeof(look->point),
+        (uint8_t*)look->point, &bytes) && bytes == 0xFFF);
+    const NodeRead* read = look->mode < 0 || !VM_Known(call, 2) ? NULL : LastRead(c, call->values[2]);
+    if (read != NULL && read->frame == c->callFrame) {
+        look->source = read->character;
+        look->sourceNode = read->node;
+        // The position itself, when the read didn't answer it
+        if (!*known)
+            memset(look->point, 0, sizeof(look->point));
+        *known = true;
+    }
+    return true;
+}
+
+void CutsceneCalls_AddLookAt(Context* c, const SCNCutscene_LookAt* look) {
+    ADD_CALL(c, looks, lookCount, 16, *look);
+}
+
+static void LookAtCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_LookAt look;
+    bool known;
+    if (CutsceneCalls_ReadLookAt(c, frame, call, memory, &look, &known) && known)
+        CutsceneCalls_AddLookAt(c, &look);
 }
 
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
@@ -1426,13 +1489,10 @@ static void ReachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
     if (!VM_ReadMemory(memory, call->values[2], sizeof(reach.position), (uint8_t*)reach.position, &known) ||
         known != 0xFFF)
         return;
-    for (int i = 0; i < NODE_READS; i++) {
-        const NodeRead* read = &c->nodeReads[(c->nodeReadNext + NODE_READS - 1 - i) % NODE_READS];
-        if (read->character != 0 && read->address == call->values[2]) {
-            reach.source = read->character;
-            reach.sourceNode = read->node;
-            break;
-        }
+    const NodeRead* read = LastRead(c, call->values[2]);
+    if (read != NULL) {
+        reach.source = read->character;
+        reach.sourceNode = read->node;
     }
     ADD_CALL(c, reaches, reachCount, 16, reach);
 }
@@ -1876,6 +1936,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     VM_Answer* answer) {
     (void)thread;
     Context* c = context;
+    c->callFrame = frame;
     if (g_observer.function != NULL && frame < c->frames)
         g_observer.function(g_observer.context, c->cutscene, frame, call);
     if (!c->packagesRead) {
@@ -2045,6 +2106,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_TAIL_LAMP:
         LampCall(c, frame, call);
+        break;
+    case SCNGAME_LOOK_AT:
+    case SCNGAME_LOOK_AT_START:
+        LookAtCall(c, frame, call, memory);
         break;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:

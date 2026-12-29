@@ -47,7 +47,8 @@ typedef struct {
 typedef struct {
     uint32_t    address;
     uint32_t    character;
-    uint32_t    node;
+    uint32_t    node;       // 0xFFFFFFFF: the character itself
+    uint32_t    frame;
 } NodeRead;
 
 #define CARRY_SLOTS     256     // Of the table of cutscenes
@@ -70,6 +71,7 @@ typedef struct {
     bool                ok;
     NodeRead            nodeReads[NODE_READS]; // The last GetPosition of nodes during the cutscene
     uint32_t            nodeReadNext;
+    uint32_t            callFrame;      // Of the call of the run with time
     NodeRead            positionRead;   // The last GetPosition of a character of the cutscene during it (not known)
     uint32_t            angleRead;      // The character of the last GetAngle of the same kind, 0 once used
     uint32_t            loaderCount;
@@ -109,6 +111,8 @@ typedef struct {
     SCNCutscene_Border* poolBorders;
     uint32_t            poolLampCount;
     SCNCutscene_Lamp*   poolLamps;
+    uint32_t            poolLookCount;
+    SCNCutscene_LookAt* poolLooks;
     uint32_t            poolTextCount;
     SCNCutscene_Text*   poolTexts;
     int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
@@ -133,6 +137,7 @@ typedef struct {
 #define CARRY_IMAGES    32      // The 16 lamps of jomo, 10 doors and Ryo
 #define CARRY_SCALES    8
 #define CARRY_CLOTHS    8
+#define CARRY_LOOKS     8
 #define CARRY_CLOTH_FLAGS 32
 #define CARRY_CLOTH_RESETS 16
 
@@ -171,6 +176,7 @@ typedef struct {
                                         // 0 if none
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
     int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
+    int32_t     looks[CARRY_LOOKS];     // Of the LookAt of each character that looks somewhere, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
     int32_t     clothResets[CARRY_CLOTH_RESETS]; // And of the OsageReset of each character since the last cutscene played
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
@@ -225,6 +231,10 @@ bool CutsceneCalls_ReadBorder(uint32_t frame, const VM_Call* call, SCNCutscene_B
 void CutsceneCalls_AddBorder(Context* c, const SCNCutscene_Border* border);
 bool CutsceneCalls_ReadLamp(uint32_t frame, const VM_Call* call, SCNCutscene_Lamp* lamp);
 void CutsceneCalls_AddLamp(Context* c, const SCNCutscene_Lamp* lamp);
+// known: whether the point is, that of the calls that stop is
+bool CutsceneCalls_ReadLookAt(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_LookAt* look,
+    bool* known);
+void CutsceneCalls_AddLookAt(Context* c, const SCNCutscene_LookAt* look);
 bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* text);
 void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text);
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen);

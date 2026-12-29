@@ -559,6 +559,37 @@ static void LampProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Lamp", lamp->on ? "On" : "Off");
 }
 
+// The calls made every frame, to follow a point that moves
+static bool LookContinues(const void* lastCall, const void* call) {
+    const SCNCutscene_LookAt* last = lastCall, * look = call;
+    return last->character == look->character && last->mode == look->mode && look->mode >= 0 && last->source == look->source &&
+        look->frame <= last->frame + 1;
+}
+
+static void LookText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_LookAt* look = first;
+    char character[8];
+    snprintf(character, sizeof(character), "%s", IDText(look->character));
+    if (look->mode < 0)
+        snprintf(text, size, "%s stops looking", character);
+    else
+        snprintf(text, size, "%s looks at %s", character, look->source != 0 ? IDText(look->source) : "a point");
+}
+
+static void LookProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_LookAt* look = first;
+    FunctionRow(properties, look->restart ? SCNGAME_LOOK_AT_START : SCNGAME_LOOK_AT);
+    CharacterRow(properties, "Character", look->character);
+    if (look->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Text(properties, "Mode", look->mode < 0 ? TextFormat("-0x%X", (unsigned)-look->mode) : TextFormat("0x%X", (unsigned)look->mode));
+    if (look->mode < 0)
+        return;
+    if (look->source != 0)
+        CharacterRow(properties, "From", look->source);
+    Properties_Text(properties, "Point", TextFormat("%.3f, %.3f, %.3f", look->point[0], look->point[1], look->point[2]));
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -600,6 +631,7 @@ static const KindInfo g_kinds[] = {
         ClothResetProperties },
     [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
     [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
+    [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

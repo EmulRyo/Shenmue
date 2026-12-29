@@ -784,6 +784,86 @@ static void CheckHandAngles(const TestContext* context) {
     }
 }
 
+// Degrees between where the face of a character looks and a point of the world, at a frame
+static float LookError(CutscenePlayer* player, int32_t character, Vector3 point, uint32_t frame) {
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
+    player->time = frame / AUTH_FRAME_RATE;
+    CutscenePose_PoseCharacter(player, (uint32_t)character);
+    Matrix head = MatrixMultiply(CutscenePose_BodyWorld(player, (uint32_t)character)[model->bodyNodes.head],
+        CutscenePose_CharacterTransform(player, (uint32_t)character));
+    Vector3 to = Vector3Subtract(point, (Vector3) { head.m12, head.m13, head.m14 });
+    return Vector3Angle((Vector3) { head.m0, head.m1, head.m2 }, to) * RAD2DEG;
+}
+
+// The same to the head of another character
+static float LookErrorTo(CutscenePlayer* player, int32_t character, int32_t other, uint32_t frame) {
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, other);
+    player->time = frame / AUTH_FRAME_RATE;
+    CutscenePose_PoseCharacter(player, (uint32_t)other);
+    return LookError(player, character, Vector3Transform(NodePosition(CutscenePose_BodyWorld(player, (uint32_t)other), model->bodyNodes.head),
+        CutscenePose_CharacterTransform(player, (uint32_t)other)), frame);
+}
+
+// The heads that the program turns to a point (LookAt, LookAtStart)
+static void CheckLooks(const TestContext* context) {
+    CutscenePlayer player;
+    // Ryo looks at the head of KISY from the frame 760 to the 1141, drawn one later
+    if (TestPlayer_OpenSequence(context, "02/jd00", "seqdata1.bin", "KSBT", NULL, &player)) {
+        int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR"), kisy = TestPlayer_FindCharacter(&player, "KISY");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ryo), * other = TestPlayer_ModelOf(&player, kisy);
+        CHECK(model != NULL && model->body && other != NULL && other->body, "jd00 KSBT: Ryo and KISY");
+        if (model != NULL && model->body && other != NULL && other->body) {
+            float there = LookErrorTo(&player, ryo, kisy, 1000);
+            Matrix pose = model->pose[model->bodyNodes.head];
+            // The turn doesn't depend on the frames drawn before
+            float last = LookErrorTo(&player, ryo, kisy, 1130);
+            float again = LookErrorTo(&player, ryo, kisy, 1000);
+            CHECK(there < 1.0f && last < 1.0f && again == there && memcmp(&pose, &model->pose[model->bodyNodes.head], sizeof(pose)) == 0,
+                "jd00 KSBT: Ryo looks at KISY, off by %.2f and %.2f degrees", there, last);
+            float before = LookErrorTo(&player, ryo, kisy, 760), first = LookErrorTo(&player, ryo, kisy, 761);
+            CHECK(before > 10.0f && fabsf(first - before) < 2.0f, "jd00 KSBT: his head starts from %.1f degrees off, then %.1f", before, first);
+            uint32_t looks = player.program.lookCount, end = player.sequence.duration - 1;
+            player.program.lookCount = 0;
+            float motion = LookErrorTo(&player, ryo, kisy, 1000), after = LookErrorTo(&player, ryo, kisy, end);
+            player.program.lookCount = looks;
+            CHECK(motion > 30.0f, "jd00 KSBT: the motion alone looks %.1f degrees off", motion);
+            float back = LookErrorTo(&player, ryo, kisy, end);
+            CHECK(fabsf(back - after) < 0.01f, "jd00 KSBT: then it is back to the motion (%.2f degrees)", back - after);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // LookAtStart called every frame starts again every time: the turn of YKHI to the letter is slow
+    if (TestPlayer_OpenSequence(context, "01/d000", "seqdata3.bin", "DJHN_03", NULL, &player)) {
+        int32_t ykhi = TestPlayer_FindCharacter(&player, "YKHI");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, ykhi);
+        CHECK(model != NULL && model->body && player.program.lookCount == 307, "d000 DJHN_03: %u calls turn the head of YKHI",
+            player.program.lookCount);
+        if (model != NULL && model->body) {
+            Vector3 first = { 0 }, last = { 0 }, now;
+            float fastest = 0.0f;
+            bool looks = true;
+            for (uint32_t frame = 680; frame <= 780; frame++) {
+                player.time = frame / AUTH_FRAME_RATE;
+                looks &= CutsceneLookAt_Direction(&player, (uint32_t)ykhi, &now);
+                if (frame == 680)
+                    first = now;
+                else
+                    fastest = fmaxf(fastest, Vector3Angle(last, now) * RAD2DEG);
+                last = now;
+            }
+            float turned = Vector3Angle(first, last) * RAD2DEG;
+            CHECK(looks && fastest > 0.03f && fastest < 0.3f && turned > 3.0f, "d000 DJHN_03: YKHI turns %.1f degrees in 100 frames, %.2f in a frame",
+                turned, fastest);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // The thread that turns the head of Ryo has ended before the cutscene: the program sets its variable to 0
+    if (TestPlayer_OpenSequence(context, "01/ju00", "seqdata2.bin", "CATA1", NULL, &player)) {
+        CHECK(player.program.lookCount == 0, "ju00 CATA1: %u calls turn a head", player.program.lookCount);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
 // motion 657 of the left arm mirrored on the right one (PartMotion, last argument)
 static void CheckMirroredPart(const TestContext* context) {
@@ -1496,6 +1576,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLightModes();
     CheckPhones(context);
     CheckHandAngles(context);
+    CheckLooks(context);
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

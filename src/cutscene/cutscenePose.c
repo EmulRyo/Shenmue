@@ -3,7 +3,6 @@
 #include "cutscene/cutscenePlayer.h"
 
 static Matrix PlacedTransform(CutscenePlayer* player, const CutscenePlayer_Placed* placed, const float position[3], const float angle[3]);
-static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone);
 static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame, Matrix* transform);
 static Matrix CurveTransform(CutscenePlayer* player, uint32_t index, float time);
 
@@ -284,7 +283,7 @@ static bool ProgramReach(CutscenePlayer* player, uint32_t index, MT5Pose_Reach* 
             CutscenePose_PoseCharacter(player, (uint32_t)source);
             depth--;
             const CutscenePlayer_Model* model = &player->models[player->characterModels[source].model];
-            int node = AttachNode(model, (uint16_t)call->sourceNode);
+            int node = CutscenePose_BoneNode(model, (uint16_t)call->sourceNode);
             Matrix world = CutscenePose_CharacterTransform(player, (uint32_t)source);
             if (node >= 0)
                 world = MatrixMultiply(CutscenePose_BodyWorld(player, (uint32_t)source)[node], world);
@@ -352,6 +351,9 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
     model->clothPosed = false;
+    // First, as it poses the character at other frames
+    Vector3 look = Vector3Zero();
+    bool looking = model->body && CutsceneLookAt_Direction(player, index, &look);
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
     const MOTN_Motion* motion = command != NULL ? CutsceneMotions_FindOfCommand(player, command) : NULL;
     float frame = 0.0f;
@@ -402,9 +404,15 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
             shift = Vector3Scale(travel, -frame / frames);
         }
     }
+    model->motionType = motion != NULL ? motion->type : 0;
     MT5Pose_Reach reach;
     bool reaching = motion != NULL && ProgramReach(player, index, &reach);
     reaching = (motion != NULL && model->body && ProgramPartMotion(player, index, &reach)) || reaching;
+    if (motion != NULL && looking) {
+        reach.looks = true;
+        reach.look = look;
+        reaching = true;
+    }
     float saved[2][SHAPE_FINGERS];
     memset(model->handAngles, 0, sizeof(model->handAngles));
     if (motion != NULL && model->body)
@@ -574,7 +582,7 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // (7 to 12, the hand) and +Z side (13 to 18), and the legs, so the bones 11 and 12 are the left hand (0xFFBE) and 17 and
 // 18 the right hand (0xFFBF), and the torso (0x01) for 1 to 3 (e.g. the bag ABAG on the back of Ryo, bone 2, in
 // scene/03/dxms). -1 for the others, and for the models that aren't bodies: the character itself
-static int AttachNode(const CutscenePlayer_Model* model, uint16_t bone) {
+int CutscenePose_BoneNode(const CutscenePlayer_Model* model, uint16_t bone) {
     if (!model->body)
         return -1;
     if (bone >= 1 && bone <= 3)
@@ -624,7 +632,7 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
         player->time = frame / AUTH_FRAME_RATE;
     if (other || !(player->characterDrawn != NULL && player->characterDrawn(player->drawnContext, (uint32_t)parent)))
         CutscenePose_PoseCharacter(player, (uint32_t)parent);
-    int node = AttachNode(model, attach->node);
+    int node = CutscenePose_BoneNode(model, attach->node);
     Matrix world = CutscenePose_CharacterTransform(player, (uint32_t)parent);
     if (node >= 0)
         world = MatrixMultiply(model->posed || model->programPosed ? model->pose[node] : model->model.mesh.pose[node], world);

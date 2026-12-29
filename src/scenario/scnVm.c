@@ -1714,9 +1714,47 @@ static void RunTimedThread(Machine* machine, uint32_t index, VM_TimedResult* res
     }
 }
 
+// The variables that a function set to a constant after it started a thread, and before the call of its code at end: they
+// are set after what the thread does at its start. E.g. the thread of scene/01/ju00 that turns the head of Ryo to what he
+// holds sets var_2C0 to 2 and goes on until it is 0, and the program sets it to 0 before it plays seqdata1.bin and
+// seqdata2.bin of CATA1: the thread has ended when they start
+#define SET_AFTER   16
+typedef struct {
+    uint32_t    address;
+    uint32_t    size;
+    Value       value;
+} SetAfter;
+
+static uint32_t FindSetAfter(Machine* machine, State* state, uint32_t start, uint32_t end, SetAfter sets[SET_AFTER]) {
+    const BC_Program* program = machine->program;
+    int function = BC_FunctionAt(program, start);
+    if (function < 0 || function != BC_FunctionAt(program, end))
+        return 0;
+    uint32_t count = 0;
+    BC_Instruction last[2] = { { 0 }, { 0 } }, ins;
+    // push &variable, push constant, store
+    for (uint32_t pc = start; pc < end && count < SET_AFTER && BC_Decode(program->scn->data, program->codeEnd, pc, &ins); pc += ins.size) {
+        const char* name = ins.kind == BC_OPERATOR ? BC_OperatorName(ins.byte) : NULL;
+        if (name != NULL && strncmp(name, "store", 5) == 0 && last[0].kind == BC_PUSH && last[0].area == BC_AREA_VARIABLE &&
+            last[0].width == 0 && last[1].kind == BC_PUSH && last[1].area == BC_AREA_CONSTANT) {
+            SetAfter* set = &sets[count];
+            set->address = VM_VARIABLES_BASE + (uint32_t)last[0].operand;
+            set->size = strcmp(name, "store.b") == 0 ? 1 : strcmp(name, "store.w") == 0 ? 2 : 4;
+            set->value = Load(machine, state, Known(set->address), set->size);
+            // Not one of a branch that the path didn't take
+            uint32_t bits = set->size == 4 ? 0xFFFFFFFFu : (1u << set->size * 8) - 1;
+            count += set->value.known && ((set->value.value ^ (uint32_t)last[1].operand) & bits) == 0;
+        }
+        last[0] = last[1];
+        last[1] = ins;
+    }
+    return count;
+}
+
 // Runs a thread for the frames before the frame 0, its calls told as made before it; the threads that it starts go on from
-// the frame 0
-static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, VM_TimedResult* result) {
+// the frame 0. sets: the variables that the path has set after it started the thread
+static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, const SetAfter* sets, uint32_t setCount,
+    VM_TimedResult* result) {
     Timeline* timeline = machine->timeline;
     State* thread = timeline->threads[index];
     uint32_t count = timeline->count;
@@ -1725,6 +1763,8 @@ static void RunAhead(Machine* machine, uint32_t index, uint32_t frames, VM_Timed
         timeline->frame = frame;
         if (thread->wake <= frame)
             RunTimedThread(machine, index, result);
+        for (uint32_t s = 0; frame == 0 && s < setCount; s++)
+            Store(machine, thread, Known(sets[s].address), sets[s].size, sets[s].value);
     }
     timeline->ahead = 0;
     timeline->frame = 0;
@@ -1780,6 +1820,7 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
     // moves the poem of the ending over the screen, started before the cutscene of the slot 8 and still moving it in
     // the next three). Those of the functions further up (the loops of the map, its characters) aren't
     Value caller = Load(&machine, first, Known(snapshot->state->fp), 4);
+    Value returns = Load(&machine, first, Known(snapshot->state->fp + 4), 4);
     for (uint32_t i = 0; caller.known && i < snapshot->state->livingCount && timeline.count < VM_TIMED_THREADS; i++) {
         const Started* started = &snapshot->state->living[i];
         // And those that the function of the call started for the cutscene before it, unless the run starts them again (e.g.
@@ -1797,7 +1838,9 @@ bool VM_RunTimed(const BC_Program* program, const VM_Snapshot* snapshot, bool re
         thread->wake = 0;
         uint32_t index = AddThread(&timeline, thread, last);
         timeline.handles[index] = started->handle;
-        RunAhead(&machine, index, started->frames, result);
+        SetAfter sets[SET_AFTER];
+        uint32_t setCount = returns.known ? FindSetAfter(&machine, first, started->handle & ~VM_THREAD_HANDLE, returns.value, sets) : 0;
+        RunAhead(&machine, index, started->frames, sets, setCount, result);
     }
     for (uint32_t frame = 0; frame < frames && machine.ok; frame++) {
         timeline.frame = frame;

@@ -167,6 +167,7 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
     for (uint32_t i = 0; player->cloth != NULL && i < player->sequence.characterCount; i++)
         CutsceneCloth_Free(player, i);
     free(player->cloth);
+    CutsceneLookAt_Free(player);
     CutsceneHands_FreeMotions(player);
     for (int i = 0; i < 2; i++) {
         if (player->talks[i] != NULL)

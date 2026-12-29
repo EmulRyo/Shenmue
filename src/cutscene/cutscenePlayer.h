@@ -58,6 +58,7 @@ typedef struct {
     bool            posed;      // In the pose of the motion of its character at the current frame
     bool            programPosed; // Nodes moved by the program of the map at the current frame
     bool            clothPosed; // Nodes moved by the hair and the clothes (pose: the pose of the file with them)
+    uint32_t        motionType; // Of the character of the motion (MOTN_Motion.type), 0 if none
     float           handAngles[2][3]; // Around X, Y and Z (0x10000 = 360 degrees), of the nodes 0xFFBE and 0xFFBF: the game
                                 // turns the hands by them after the motion, only to draw them (pose doesn't have it)
 } CutscenePlayer_Model;
@@ -73,6 +74,8 @@ typedef struct {
     uint8_t**       checkpoints; // State after the frames 0, CUTSCENEPLAYER_CLOTH_INTERVAL... (NULL if not reached yet)
     uint8_t*        start;      // State before the frame 0, carried from the cutscene played before; NULL for a new one
 } CutscenePlayer_Cloth;
+
+typedef struct CutscenePlayer_Gaze CutscenePlayer_Gaze;
 
 // The state of the hair and the clothes of a character at the end of a cutscene, carried into the next one
 typedef struct {
@@ -237,6 +240,8 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Hands* hands;      // Of each character
     CutscenePlayer_Cloth* cloth;      // Of each character
     bool            clothBusy;  // Simulating the frames of a character (its poses at other times)
+    CutscenePlayer_Gaze* gazes; // Of each character, NULL until one looks somewhere (cutsceneLookAt.c)
+    bool            gazeBusy;   // Posing a character without the turn of its head
     uint32_t        handMotionCount;
     HMOT_File*      handMotions; // The HMOT files of the folder of the map
     bool            handMotionsLoaded;
@@ -412,7 +417,13 @@ CutscenePlayer_CarriedCloth* CutsceneCloth_Save(CutscenePlayer* player, uint32_t
 void CutsceneCloth_Carry(CutscenePlayer* player, const CutscenePlayer_CarriedCloth* carried, uint32_t count);
 void CutsceneCloth_FreeCarried(CutscenePlayer_CarriedCloth* carried, uint32_t count);
 
+// cutsceneLookAt.c: the head of a character turned by the program (LookAt). Direction gives where the face looks at the
+// current time, in the space of the torso; false if the motion decides it
+bool CutsceneLookAt_Direction(CutscenePlayer* player, uint32_t character, Vector3* direction);
+void CutsceneLookAt_Free(CutscenePlayer* player);
+
 // cutscenePose.c: the poses and the transforms of the characters at the current frame
+int CutscenePose_BoneNode(const CutscenePlayer_Model* model, uint16_t bone); // The node of a bone of the skeleton of the game
 void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index); // The pose of the body only, not drawn
 void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index);
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index); // World matrices of the nodes of the model of a character in its pose

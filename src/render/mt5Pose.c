@@ -520,12 +520,15 @@ static Matrix TorsoPlace(const Source* torsoFrom, const Source* headFrom, Vector
 
 // The head under the torso, looking where the motion says: the face looks to the X axis of the head, turned to the look
 // position from where the head is (code at 0x0C103388 of 1ST_READ.BIN), without any limit: when the rigid torso can't
-// bring the head to its position (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends
-static Matrix HeadPlace(const Source* from, const MT5Mesh_Node* node, Matrix parentWorld) {
+// bring the head to its position (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends.
+// look: the direction where it looks instead, NULL if the motion decides it
+static Matrix HeadPlace(const Source* from, const MT5Mesh_Node* node, Matrix parentWorld, const Vector3* look) {
     Matrix world = Mul(parentWorld, LocalWith(node, BoneRotation(from->motion, from->bones->head, from->frame, node)));
     bool found;
     Vector3 lookTarget = Vector3Add(BoneValue(from->motion, from->bones->lookTarget, true, from->frame, &found), from->offset);
     Vector3 head = Origin(world);
+    if (look != NULL)
+        return Place(head, Mul(LookAt(world, *look), RotationOf(world)));
     return found ? Place(head, Mul(LookAt(world, Vector3Subtract(lookTarget, head)), RotationOf(world))) : world;
 }
 
@@ -670,9 +673,11 @@ static bool ComputeFrame(const MT5Mesh* mesh, const MT5Pose_Body* body, const MO
             world[i] = Place(Origin(world[i]), rotation);
         }
         else if (index == body->head) {
-            world[i] = HeadPlace(headFrom, node, parentWorld);
+            Vector3 look = reach != NULL && reach->looks ? Rotate(world[body->torso], reach->look) : Vector3Zero();
+            const Vector3* looks = reach != NULL && reach->looks ? &look : NULL;
+            world[i] = HeadPlace(headFrom, node, parentWorld, looks);
             if (mixed && headFrom == &part)
-                world[i] = Blend(HeadPlace(&body0, node, parentWorld), world[i], weight);
+                world[i] = Blend(HeadPlace(&body0, node, parentWorld, looks), world[i], weight);
         }
         else if (index == neck) {
             // The rotation of the motion, then the one of the joint of the neck (code at 0x0C1097D2: a bone aimed at a
