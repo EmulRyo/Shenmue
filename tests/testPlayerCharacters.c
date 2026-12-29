@@ -217,8 +217,9 @@ static void CheckNight(const TestContext* context) {
             if (strcmp(map, "03/mksg") == 0) {
                 SCNMap_State end;
                 uint32_t last = (uint32_t)player.sequence.duration - 1;
-                CHECK(state.intensities[5] == 0.0f && SCNCutscene_MapAt(&player.program, &player.mapSetup, last, &end) &&
-                    end.intensities[5] > 0.9f, "mksg: intensity of the lamp 5 from %.2f to %.2f", state.intensities[5], end.intensities[5]);
+                CHECK(state.lights[5].intensity == 0.0f && SCNCutscene_MapAt(&player.program, &player.mapSetup, last, &end) &&
+                    end.lights[5].intensity > 0.9f, "mksg: intensity of the lamp 5 from %.2f to %.2f", state.lights[5].intensity,
+                    end.lights[5].intensity);
             }
             NightLight_Free(&night);
             CutscenePlayer_Close(&player);
@@ -294,7 +295,7 @@ static void CheckSunCalls(const TestContext* context) {
                 map, state.slotSun, state.baked, state.characterSun[0], state.characterSun[1]);
             MT5Render_Lighting sun;
             CHECK(MapScene_SunLighting(&scene, &sun) || state.slotSun == 0, "%s: the weather module gives the light of the sun", map);
-            // LightGroup gives the intensity 1 to the light 0, and only m3fb takes its color from the weather module
+            // LightGroup gives the intensity 1 to the light 0, and the weather module its color, but in m3fb
             float color[3], intensity;
             MapScene_SunColor(&scene, &state, color, &intensity);
             if (state.airLight == SCNMAP_SET && !state.airLightOn)
@@ -310,6 +311,138 @@ static void CheckSunCalls(const TestContext* context) {
 // The cutscene of seqdata1.bin of TERY in scene/03/mfbt: the detailed hands of Terry (acs_m.mt5) replace the nodes 0xFFBE
 // and 0xFFBF, not the ends of his sleeves (0xC and 7) over them, and the program lights it with the group 6, chosen
 // before the cutscene
+// A call of the state of the map, with its values and those that it points to
+static SCNMap_Call LightCall(int32_t id, uint32_t light, uint32_t value, uint32_t third, const float* pointed, uint32_t count) {
+    SCNMap_Call call = { .id = id, .count = 3, .values = { light, value, third }, .known = 7 };
+    memcpy(id == SCNGAME_LIGHT_SETUP ? call.mirror : call.pointed, pointed, count * sizeof(float));
+    call.mirrorKnown = id == SCNGAME_LIGHT_SETUP ? (uint16_t)((1u << count) - 1) : 0;
+    call.pointedKnown = id == SCNGAME_LIGHT_SETUP ? 0 : (uint8_t)((1u << count) - 1);
+    return call;
+}
+
+// The lights that the program switches and sets by themselves (0x063 to 0x06A, 0x112), over those of a group
+static void CheckLightCalls(const TestContext* context) {
+    char path[1024];
+    TestPlayer_MapPath(context, "02/toki", path);
+    MAPINFO_File file;
+    MapScene_Options options = { .lights = true };
+    MapScene scene;
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+        Test_Info("No %s", path);
+        return;
+    }
+    SCNMap_Setup setup;
+    SCNMap_SetupFromMapinfo(&scene.file, &setup);
+    SCNMap_State state;
+    SCNMap_Init(&setup, &state);
+    MT5Render_Light lights[256];
+    MT5Render_Lighting lighting;
+    const float none[4] = { 0.0f };
+    SCNMap_Call call = LightCall(SCNGAME_LIGHT_GROUP, 0, 0, 0, none, 0);
+    SCNMap_Apply(&setup, &state, &call);
+    MapScene_GroupLighting(&scene, 0, 0, &state, &lighting, lights, 256);
+    uint32_t lamps = lighting.lightCount;
+    CHECK(lamps > 1 && lighting.sunColor[0] == 0.0f, "%u lamps in the group 0", lamps);
+    call = LightCall(SCNGAME_LIGHT_ENABLE, 1, 0, 0, none, 0);
+    SCNMap_Apply(&setup, &state, &call);
+    MapScene_GroupLighting(&scene, 0, 0, &state, &lighting, lights, 256);
+    CHECK(lighting.lightCount == lamps - 1, "%u without the lamp 1", lighting.lightCount);
+    const float position[3] = { 1.0f, 2.0f, 3.0f }, direction[3] = { 0.0f, -2.0f, 0.0f }, color[4] = { 1.0f, 0.5f, 0.25f, 0.0f };
+    call = LightCall(SCNGAME_LIGHT, 1, SCNMAP_LIGHT_POSITION_OP, 0, position, 3);
+    SCNMap_Apply(&setup, &state, &call);
+    float at[3] = { 0.0f };
+    CHECK(SCNMap_LightPosition(&setup, &state, 1, at) && at[2] == 3.0f, "the lamp 1 moved to %.1f %.1f %.1f", at[0], at[1], at[2]);
+    CHECK(SCNMap_LightPosition(&setup, &state, 2, at) && Vector3Length((Vector3) { at[0], at[1], at[2] }) > 0.0f,
+        "the lamp 2 at its place in the file, %.1f %.1f %.1f", at[0], at[1], at[2]);
+    // Only the lights of the program after LightsReset
+    call = LightCall(SCNGAME_LIGHTS_RESET, 2, 0, 0, none, 0);
+    SCNMap_Apply(&setup, &state, &call);
+    MapScene_GroupLighting(&scene, 0, 0, &state, &lighting, lights, 256);
+    CHECK(lighting.lightCount == 0 && lighting.ambient[0] == 0.3f, "%u lamps after LightsReset, ambient light %.2f", lighting.lightCount,
+        lighting.ambient[0]);
+    call = LightCall(SCNGAME_POINT_LIGHT, 3, 0, 0, position, 3);
+    SCNMap_Apply(&setup, &state, &call);
+    call = LightCall(SCNGAME_DIRECTIONAL_LIGHT, 0, 0, 0, direction, 3);
+    SCNMap_Apply(&setup, &state, &call);
+    call = LightCall(SCNGAME_LIGHT, 0, SCNMAP_LIGHT_COLOR_OP, 0, color, 4);
+    SCNMap_Apply(&setup, &state, &call);
+    MapScene_GroupLighting(&scene, 0, 0, &state, &lighting, lights, 256);
+    CHECK(lighting.lightCount == 1 && lights[0].position[1] == 2.0f && lights[0].range == 2.0f && lights[0].fullRange == 0.5f,
+        "a point light of range %.2f, %.2f fully", lights[0].range, lights[0].fullRange);
+    CHECK(lighting.sunColor[0] == 0.5f && lighting.sunDirection[1] == -1.0f, "a directional light of color %.2f %.2f %.2f",
+        lighting.sunColor[0], lighting.sunColor[1], lighting.sunColor[2]);
+    float values[13] = { 1.0f, 1.0f, 0.5f, 3.0f, 0.0f, 2.0f, 0.0f, 4.0f, 5.0f, 6.0f, 0.0f, 0.5f };
+    const uint32_t angle = 0x2000;
+    memcpy(&values[12], &angle, sizeof(angle));
+    call = LightCall(SCNGAME_LIGHT_SETUP, 3, SCNMAP_LIGHT_SPOT, 0, values, 13);
+    SCNMap_Apply(&setup, &state, &call);
+    MapScene_GroupLighting(&scene, 0, 0, &state, &lighting, lights, 256);
+    CHECK(lighting.lightCount == 1 && lights[0].position[0] == 4.0f && lights[0].intensity == 3.0f && lights[0].fullRange == 1.0f,
+        "a spot light of intensity %.1f at %.1f", lights[0].intensity, lights[0].position[0]);
+    CHECK(lights[0].spot && lights[0].direction[1] == -1.0f && fabsf(lights[0].cone - sqrtf(0.5f)) < 0.001f,
+        "it lights downwards, 45 degrees around: %.2f, cosine %.3f", lights[0].direction[1], lights[0].cone);
+    SCNMap_FreeSetup(&setup);
+    MapScene_Free(&scene);
+}
+
+// The lights of the cutscenes at a frame: the lamps on, the spot lights of them, the red of the directional light and of the
+// ambient light. None of them depends on the hour
+static void CheckLightsSet(const TestContext* context) {
+    static const struct { const char* map, * name, * folder; int number; uint32_t frame, lamps, spots; float sun, ambient; } cutscenes[] = {
+        // A flash of lightning takes the lamps and lights with the light 0 at a single frame
+        { "01/op00", NULL, NULL, 21, 1500, 4, 0, 0.59f, 0.27f },
+        { "01/op00", NULL, NULL, 21, 1507, 0, 0, 9.90f, 0.27f },
+        { "01/op00", NULL, NULL, 21, 1508, 4, 0, 0.59f, 0.27f },
+        // LightsReset(1), then its own color of the light 0
+        { "01/op00", NULL, NULL, 0, 100, 0, 0, 0.82f, 0.30f },
+        // The same with the weather module stopped, which doesn't write over it
+        { "03/mend", "seqdata9.bin", "ENDAUTH", 0, 100, 0, 0, 0.90f, 0.40f },
+        { "03/mend", "seqdataE.bin", "ENDAUTH", 0, 500, 0, 0, 0.60f, 0.30f },
+        // The light 0 of a group of mode 1, directional
+        { "01/op02", NULL, NULL, 1, 175, 0, 0, 2.10f, 0.18f },
+        // The room of Ryo, with spot lights, one of them taking light away
+        { "01/jomo", NULL, NULL, 27, 19, 3, 3, 0.0f, -1.0f },
+        // A spot light set by LightSetup, and a lamp by PointLight where LightPosition says
+        { "02/ms08", "SEQDATA0.BIN", "MS08", 0, 10, 2, 1, 0.0f, 0.10f },
+        { "02/ms08", "SEQDATA0.BIN", "MS08", 0, 100, 3, 1, 0.0f, 0.30f },
+        { "03/mfbt", "seqdata1.bin", "TLYA", 0, 700, 7, 0, 0.0f, 0.23f },
+        { "03/mfbt", "seqdata1.bin", "TLYA", 0, 1200, 8, 0, 0.0f, 0.23f },
+    };
+    for (uint32_t n = 0; n < sizeof(cutscenes) / sizeof(cutscenes[0]); n++) {
+        const char* map = cutscenes[n].map;
+        char path[1024];
+        TestPlayer_MapPath(context, map, path);
+        MAPINFO_File file;
+        MapScene_Options options = { .lights = true, .date = true };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            Test_Info("No %s", path);
+            continue;
+        }
+        TestPlayer_WaitDate();
+        CutscenePlayer player;
+        if (cutscenes[n].name != NULL ? TestPlayer_OpenSequence(context, map, cutscenes[n].name, cutscenes[n].folder, &scene, &player) :
+            TestPlayer_OpenCutscene(context, map, cutscenes[n].number, &scene, &player)) {
+            SCNMap_State state = { 0 };
+            CHECK(SCNCutscene_MapAt(&player.program, &player.mapSetup, cutscenes[n].frame, &state), "%s: state of the map", map);
+            MT5Render_Light lights[256];
+            MT5Render_Lighting lighting;
+            MapScene_GroupLighting(&scene, state.lightGroup, 0, &state, &lighting, lights, 256);
+            uint32_t spots = 0;
+            for (uint32_t l = 0; l < lighting.lightCount; l++)
+                spots += lights[l].spot;
+            CHECK(lighting.lightCount == cutscenes[n].lamps && spots == cutscenes[n].spots, "%s at %u: %u lamps, %u spot lights", map,
+                cutscenes[n].frame, lighting.lightCount, spots);
+            CHECK(fabsf(lighting.sunColor[0] - cutscenes[n].sun) < 0.01f, "%s at %u: directional light %.2f %.2f %.2f", map,
+                cutscenes[n].frame, lighting.sunColor[0], lighting.sunColor[1], lighting.sunColor[2]);
+            CHECK(cutscenes[n].ambient < 0.0f || fabsf(lighting.ambient[0] - cutscenes[n].ambient) < 0.01f,
+                "%s at %u: ambient light %.2f %.2f %.2f", map, cutscenes[n].frame, lighting.ambient[0], lighting.ambient[1], lighting.ambient[2]);
+            CutscenePlayer_Close(&player);
+        }
+        MapScene_Free(&scene);
+    }
+}
+
 static void CheckTerry(const TestContext* context) {
     CutscenePlayer player;
     if (!TestPlayer_OpenSequence(context, "03/mfbt", "seqdata1.bin", "TERY", NULL, &player))
@@ -1181,6 +1314,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckNight(context);
     CheckSunMix();
     CheckSunCalls(context);
+    CheckLightCalls(context);
+    CheckLightsSet(context);
     CheckLightModes();
     CheckMotorbike(context);
     CheckHawk(context);

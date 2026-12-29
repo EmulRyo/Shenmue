@@ -43,12 +43,13 @@ typedef struct {
     float       range;      // Distance where the light ends
     float       full;       // Part of the range that it lights fully (0.65: up to 65% of it), then less and less
     float       position[3];
-    float       direction[3];
-    float       angle;      // Degrees
+    float       direction[3];   // Where a directional light goes, but where a spot light comes from
+    float       angle;      // Of a spot light, from its axis to its border, degrees
 } MAPINFO_Light;
 
 #define MAPINFO_LIGHT_GROUPS    24  // Groups that the game keeps
 
+#define MAPINFO_LIGHTS_ONE       1   // MAPINFO_LightGroup.mode of those with only the light 0, directional
 #define MAPINFO_LIGHTS_OUTDOOR   3   // MAPINFO_LightGroup.mode of the exteriors (d000, jd00, jomo, ju00, mfsy...)
 
 // A group of lights: an inner LGHT chunk, chosen by the program with LightGroup (0x10F)

@@ -345,19 +345,15 @@ static void FadeProperties(Properties* properties, const AUTHView_ProgramItem* i
 static bool LightContinues(const void* lastCall, const void* call) {
     const SCNCutscene_Light* last = lastCall, * light = call;
     return light->function != SCNGAME_LIGHT_GROUP && light->function != SCNGAME_LIGHTS_RESET &&
-        light->function != SCNGAME_BAKE_LIGHTS && light->function != SCNGAME_OWN_LIGHT && light->function != SCNGAME_OWN_LIGHT_MODE &&
+        light->function != SCNGAME_BAKE_LIGHTS && light->function != SCNGAME_LIGHT_ENABLE && light->function != SCNGAME_OWN_LIGHT && light->function != SCNGAME_OWN_LIGHT_MODE &&
         last->function == light->function && last->light == light->light &&
         last->operation == light->operation;
 }
 
-static bool IsLightColor(uint32_t function) {
-    return function == SCNGAME_AMBIENT || function == SCNGAME_CHARACTER_LIGHT_COLOR || function == SCNGAME_OWN_LIGHT_COLOR;
-}
-
-// The values of a call, into text: the value of LightControl, the 4 values of the colors
+// The values of a call, into text
 static void LightValues(const SCNCutscene_Light* light, char* text, size_t size) {
     int length = 0;
-    for (int v = 0; v < (IsLightColor(light->function) ? 4 : 1) && length < (int)size; v++) {
+    for (int v = 0; v < SCNCutscene_LightValues(light) && length < (int)size; v++) {
         length += (light->known & (1 << v)) ? snprintf(text + length, size - length, "%s%.2f", v > 0 ? ", " : "", light->values[v]) :
             snprintf(text + length, size - length, "%s?", v > 0 ? ", " : "");
     }
@@ -380,6 +376,15 @@ static void LightText(const AUTHView_ProgramItem* item, const void* firstCall, c
         snprintf(text, size, first->operation == 1 ? "Lamps baked in %s" : "Lamps not baked in %s", slot);
         return;
     }
+    if (first->function == SCNGAME_LIGHT_ENABLE || first->function == SCNGAME_LIGHT_RESET) {
+        snprintf(text, size, "Light %u %s", first->light, first->function == SCNGAME_LIGHT_RESET ? "reset" : first->operation != 0 ?
+            "on" : "off");
+        return;
+    }
+    if (first->function == SCNGAME_LIGHT_SETUP) {
+        snprintf(text, size, "Light %u of type %u", first->light, first->operation);
+        return;
+    }
     if (first->function == SCNGAME_CHARACTER_LIGHTS) {
         snprintf(text, size, "Lights of the characters %s", first->operation != 0 ? "on" : "off");
         return;
@@ -399,8 +404,16 @@ static void LightText(const AUTHView_ProgramItem* item, const void* firstCall, c
         snprintf(what, sizeof(what), "Light of the characters");
     else if (first->function == SCNGAME_OWN_LIGHT_COLOR)
         snprintf(what, sizeof(what), "Light of %s", IDText(first->light));
-    else
-        snprintf(what, sizeof(what), "Light %u operation %u", first->light, first->operation);
+    else if (first->function != SCNGAME_LIGHT)
+        snprintf(what, sizeof(what), first->function == SCNGAME_DIRECTIONAL_LIGHT ? "Directional light %u" :
+            first->function == SCNGAME_POINT_LIGHT ? "Point light %u" : "Spot light %u", first->light);
+    else {
+        static const char* names[] = { "type", NULL, "color", NULL, "intensity", "range", "full range", "position", "direction" };
+        if (first->operation < sizeof(names) / sizeof(names[0]) && names[first->operation] != NULL)
+            snprintf(what, sizeof(what), "Light %u %s", first->light, names[first->operation]);
+        else
+            snprintf(what, sizeof(what), "Light %u operation %u", first->light, first->operation);
+    }
     LightValues(first, values[0], sizeof(values[0]));
     LightValues(last, values[1], sizeof(values[1]));
     if (item->count > 1)
@@ -425,6 +438,14 @@ static void LightProperties(Properties* properties, const AUTHView_ProgramItem* 
         Properties_Int(properties, "Baked", (int)first->operation);
         return;
     }
+    if (first->function == SCNGAME_LIGHT_ENABLE || first->function == SCNGAME_LIGHT_RESET || first->function == SCNGAME_LIGHT_SETUP) {
+        Properties_Int(properties, "Light", (int)first->light);
+        if (first->function != SCNGAME_LIGHT_RESET)
+            Properties_Int(properties, first->function == SCNGAME_LIGHT_ENABLE ? "On" : "Type", (int)first->operation);
+        return;
+    }
+    if (first->function == SCNGAME_DIRECTIONAL_LIGHT || first->function == SCNGAME_POINT_LIGHT || first->function == SCNGAME_SPOT_LIGHT)
+        Properties_Int(properties, "Light", (int)first->light);
     bool own = first->function == SCNGAME_OWN_LIGHT || first->function == SCNGAME_OWN_LIGHT_MODE;
     if (own || first->function == SCNGAME_CHARACTER_LIGHTS) {
         if (first->light != 0)

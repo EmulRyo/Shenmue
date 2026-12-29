@@ -40,6 +40,11 @@ void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup) {
     setup->hiddenSlots = SCNMap_HiddenSlots(file);
     for (uint32_t g = 0; g < file->lightGroupCount && g < MAPINFO_LIGHT_GROUPS; g++)
         setup->outdoorGroups |= file->lightGroups[g].mode == MAPINFO_LIGHTS_OUTDOOR ? 1u << g : 0;
+    for (uint32_t l = 0; l < file->lightCount; l++) {
+        const MAPINFO_Light* light = &file->lights[l];
+        if (light->group < MAPINFO_LIGHT_GROUPS && light->id < SCNMAP_LIGHTS)
+            memcpy(setup->lightPositions[light->group][light->id], light->position, sizeof(light->position));
+    }
     // MAPE: the model of each slot until -1 (0x0C1309D0)
     const MAPINFO_Chunk* table = MAPINFO_FindChunk(file, "MAPE");
     int32_t model;

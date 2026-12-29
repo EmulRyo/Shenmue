@@ -19,7 +19,6 @@
 typedef struct {
     uint32_t            capacity;
     MT5Render_Light*    lamps;      // Those of the group baked in the map
-    uint16_t*           ids;
     MT5Render_Light     nearest[NIGHTLIGHT_LAMPS];
     MT5Render_Lighting  lighting;   // Of the characters and of what isn't baked
     MT5Render_Lighting  baked;

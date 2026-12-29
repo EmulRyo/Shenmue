@@ -270,18 +270,25 @@ typedef struct {
     float       value;      // Opacity, from 0 to 1
 } SCNCutscene_Fade;
 
-// A call that changes the lights: LightGroup, LightsReset, LightControl or AmbientColor, or the light of the characters
+// A call that changes the lights: LightGroup, LightsReset, LightControl, AmbientColor or those that switch or set a light, or
+// the light of the characters
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
     uint32_t    function;   // SCNGAME_LIGHT_GROUP, SCNGAME_LIGHTS_RESET, SCNGAME_LIGHT, SCNGAME_AMBIENT,
                             // SCNGAME_CHARACTER_LIGHTS, SCNGAME_CHARACTER_LIGHT_COLOR, SCNGAME_OWN_LIGHT,
-                            // SCNGAME_OWN_LIGHT_COLOR, SCNGAME_OWN_LIGHT_MODE, SCNGAME_BAKE_LIGHTS
+                            // SCNGAME_OWN_LIGHT_COLOR, SCNGAME_OWN_LIGHT_MODE, SCNGAME_BAKE_LIGHTS,
+                            // SCNGAME_LIGHT_RESET, SCNGAME_LIGHT_ENABLE, SCNGAME_DIRECTIONAL_LIGHT, SCNGAME_POINT_LIGHT,
+                            // SCNGAME_SPOT_LIGHT, SCNGAME_LIGHT_SETUP
     uint32_t    light;      // Group, mode of LightsReset, light of the group, character, or slot of the lamps baked
-    uint32_t    operation;  // Of LightControl, whether the lamps are baked (1) or not, whether the light of the characters is on, or its mode
-    float       values[4];  // Value of LightControl, the ambient color, the color of the light of the characters
+    uint32_t    operation;  // Of LightControl, whether a light is switched on, the type of LightSetup, whether the lamps are baked (1) or not, whether the light of the characters is on, or its mode
+    float       values[4];  // Values of LightControl, the ambient color, the color of the light of the characters, the
+                            // direction or the position of a light
     uint8_t     known;      // Bit i: values[i] is known
 } SCNCutscene_Light;
+
+// How many values a call has
+int SCNCutscene_LightValues(const SCNCutscene_Light* light);
 
 // A call that changes the face of a character: FaceAnimation, Eyelids, EyesLook or FaceExpression
 typedef struct {

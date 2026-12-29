@@ -33,7 +33,8 @@
 //   levels, the colors, the sizes and the velocities of the particles, and the volumes without particles; SkyWeather
 //   (0x175) operation 15 stops or lets the module give the colors of its tables of the hours to the particles
 // - The group of lights that LightGroup (0x10F) chooses (e.g. the group 6 of scene/03/mfbt, before the cutscenes of
-//   TERY), and the ambient color (0x064) and the intensities (0x066) changed after it
+//   TERY), and what the program changes of them after it: the ambient color (0x064) and the lights, switched on and off
+//   (0x065), moved, colored... (SCNMap_LightState)
 // - The surfaces of water of Water (0x163, SCNMap_Water), e.g. the sea of the harbor of scene/03/mend, created on the
 //   way to the fight with Chai
 // - The emitters of particles of ParticleSpray (0x114, SCNMap_Emitter), e.g. the splash of Chai falling into that sea
@@ -42,7 +43,6 @@
 #define SCNMAP_SCROLL_SLOTS     3
 #define SCNMAP_OWN_LIGHTS       32      // Characters whose light the program sets
 #define SCNMAP_LIGHTS           32      // IDs of the lights of a group
-#define SCNMAP_LIGHT_INTENSITY  4       // Operation of LightControl (0x066)
 #define SCNMAP_LIGHTS_SUN       1       // Mode of LightsReset (0x062)
 #define SCNMAP_NAME_SIZE        32
 #define SCNMAP_PACKAGES         64      // Packages of a map with MAP models, at most
@@ -344,6 +344,7 @@ typedef struct {
     uint32_t        fogSetCount;
     MAPINFO_Fog     fogSets[MAPINFO_FOG_SETS];  // Of the FOG chunk
     uint32_t        outdoorGroups;  // Bit g: the group of lights g is of an exterior
+    float           lightPositions[MAPINFO_LIGHT_GROUPS][SCNMAP_LIGHTS][3]; // Of the lights of each group, by ID
     uint32_t        packageCount;
     SCNMap_Package* packages;
 } SCNMap_Setup;
@@ -380,6 +381,39 @@ typedef struct {
     float       color[3];
     int32_t     angle;
 } SCNMap_OwnLight;
+
+// What the program changes of a light of the table of the game (0x44 bytes each at 0x0C299110), which LightGroup fills with
+// the group and LightsReset with the default values
+#define SCNMAP_LIGHT_TYPE_OP        0       // The operations of LightControl (0x066)
+#define SCNMAP_LIGHT_COLOR_OP       2       // &(1, red, green, blue)
+#define SCNMAP_LIGHT_INTENSITY_OP   4
+#define SCNMAP_LIGHT_RANGE_OP       5
+#define SCNMAP_LIGHT_FULL_OP        6       // &part of the range
+#define SCNMAP_LIGHT_POSITION_OP    7       // &position
+#define SCNMAP_LIGHT_DIRECTION_OP   8       // &direction
+#define SCNMAP_LIGHT_ANGLE_OP       10
+#define SCNMAP_LIGHT_ON             0x200   // Of SCNMap_LightState.set, with a bit per operation above
+#define SCNMAP_LIGHT_ALL            0x7F5
+#define SCNMAP_LIGHT_ANGLE_DEFAULT  0x71C   // 10 degrees
+#define SCNMAP_LIGHT_DIRECTIONAL    2       // Types
+#define SCNMAP_LIGHT_POINT          3
+#define SCNMAP_LIGHT_SPOT           4
+
+typedef struct {
+    uint16_t    set;            // The values changed: bit SCNMAP_LIGHT_*_OP and SCNMAP_LIGHT_ON
+    uint8_t     on;
+    uint8_t     type;
+    float       color[3];
+    float       intensity;
+    float       range;
+    float       full;           // Part of the range that it lights fully
+    float       position[3];
+    float       direction[3];   // Where a directional light goes, but where a spot light comes from
+    uint32_t    angle;          // Of a spot light, from its axis to its border (0x10000: 360 degrees)
+} SCNMap_LightState;
+
+// A light with the default values, switched off
+void SCNMap_ResetLight(SCNMap_LightState* light);
 
 // The state, as the program has changed it. It fits in the memory of the game of the emulation, whose bytes it uses
 // all known (its fields say what isn't known)
@@ -476,8 +510,7 @@ typedef struct {
     uint8_t     sun;                            // SCNMAP_UNSET (neither has been called) or SCNMAP_SET
     uint8_t     sunOn;                          // The last one was LightsReset(1): the day of the exteriors
     float       ambient[3];
-    uint32_t    intensitySet;                   // Bit l: the intensity of the light of ID l is set
-    float       intensities[SCNMAP_LIGHTS];
+    SCNMap_LightState lights[SCNMAP_LIGHTS];    // By ID. LightsReset sets all their values
     uint32_t    baked;                          // Bit s: the lamps of bakedGroup baked in the slot s
     uint32_t    slotSun;                        // Bit s: the slot s lit by the sun (0x1AD)
     uint8_t     bakedGroup;
@@ -507,7 +540,8 @@ typedef struct {
     uint8_t     pointedKnown;                   // Bit i: pointed[i] is known
     uint32_t    pointed[4];                     // The 4 colors of BackColors (0), the 4 values of Fog and AmbientColor
     uint16_t    mirrorKnown;                    // Bit i: mirror[i] is known
-    uint32_t    mirror[9];                      // Of Mirror: the 6 floats of the plane, then the 3 angles. Of
+    uint32_t    mirror[13];                     // Of LightSetup: its values. Of Mirror: the 6 floats of the plane, then
+                                                // the 3 angles. Of
                                                 // ParticleSpray 10 and 6: the two vectors pointed (position and spread,
                                                 // velocity and its random part)
     char        name[SCNMAP_NAME_SIZE];         // The package (lower case, e.g. "op99#026", "map0") or the file (e.g.
@@ -523,6 +557,8 @@ typedef struct {
 // called by 0x0C0F258A after 0x0C130B40): a list of slots ended by -1 (e.g. the slot 1 of scene/02/mkyu). Bit s for
 // the slot s
 uint32_t SCNMap_HiddenSlots(const MAPINFO_File* file);
+// The position of a light in a state, as LightPosition (0x119) writes it. Returns false if there is no such light
+bool SCNMap_LightPosition(const SCNMap_Setup* setup, const SCNMap_State* state, uint32_t light, float position[3]);
 // The setup of a map, from its mapinfo.bin (MAPR, MAPT, MAPD, SCRL, SCLM, FOG), without packages
 void SCNMap_SetupFromMapinfo(const MAPINFO_File* file, SCNMap_Setup* setup);
 // Adds a package, its MAP models (names in upper case, without extension; bit m of hidden: the model m is loaded hidden)

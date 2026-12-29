@@ -1,3 +1,4 @@
+#include <math.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -134,6 +135,8 @@ bool SCNMap_Changes(int32_t id) {
     case SCNGAME_WEATHER_ENABLE: case SCNGAME_WEATHER: case SCNGAME_RAIN_SNOW: case SCNGAME_WEATHER_AREA: case SCNGAME_MIRROR:
     case SCNGAME_WATER: case SCNGAME_PARTICLE_SPRAY: case SCNGAME_SMOKE:
     case SCNGAME_LIGHT_GROUP: case SCNGAME_LIGHTS_RESET: case SCNGAME_LIGHT: case SCNGAME_AMBIENT:
+    case SCNGAME_LIGHT_RESET: case SCNGAME_LIGHT_ENABLE: case SCNGAME_DIRECTIONAL_LIGHT: case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT: case SCNGAME_LIGHT_SETUP:
     case SCNGAME_CHARACTER_LIGHTS: case SCNGAME_CHARACTER_LIGHT_COLOR: case SCNGAME_OWN_LIGHT: case SCNGAME_OWN_LIGHT_COLOR:
     case SCNGAME_OWN_LIGHT_MODE: case SCNGAME_ITEM_MODEL: case SCNGAME_BAKE_LIGHTS: case SCNGAME_SLOT_SUN:
     case SCNGAME_CHARACTER_SUN:
@@ -471,6 +474,145 @@ static bool IsOutdoorGroup(const SCNMap_Setup* setup, uint32_t group) {
     return (setup->outdoorGroups & (1u << group)) != 0;
 }
 
+// The lights
+
+// The default values of a light (0x0C0EB8B4), switched off
+void SCNMap_ResetLight(SCNMap_LightState* light) {
+    *light = (SCNMap_LightState) { SCNMAP_LIGHT_ALL, 0, 0, { 1.0f, 1.0f, 1.0f }, 1.0f, 2.0f, 0.25f, { 0.0f }, { 0.0f, -1.0f, 0.0f },
+        SCNMAP_LIGHT_ANGLE_DEFAULT };
+}
+
+// The components of a color below 0.00001 are 0 (0x0C0EB0FC)
+static void SetLightColor(SCNMap_LightState* light, const uint32_t bits[3]) {
+    FloatsFromBits(light->color, bits, 3);
+    for (int c = 0; c < 3; c++)
+        light->color[c] = light->color[c] < 1e-5f ? 0.0f : light->color[c];
+    light->set |= 1u << SCNMAP_LIGHT_COLOR_OP;
+}
+
+// LightControl (0x066). The game doesn't let the range nor its part be below 0.01
+static void LightControlCall(SCNMap_LightState* light, const SCNMap_Call* call) {
+    uint32_t operation = call->values[1];
+    bool vector = (call->pointedKnown & 7) == 7;
+    float value = Bytes_FloatFromBits(call->values[2]);
+    switch (operation) {
+    case SCNMAP_LIGHT_TYPE_OP:
+        if (!Known(call, 2) || call->values[2] > SCNMAP_LIGHT_SPOT)
+            return;
+        light->type = (uint8_t)call->values[2];
+        break;
+    case SCNMAP_LIGHT_COLOR_OP:
+        if ((call->pointedKnown & 0xE) == 0xE)
+            SetLightColor(light, call->pointed + 1);
+        return;
+    case SCNMAP_LIGHT_INTENSITY_OP:
+        if (!Known(call, 2))
+            return;
+        light->intensity = value;
+        break;
+    case SCNMAP_LIGHT_RANGE_OP:
+        if (!Known(call, 2))
+            return;
+        light->range = fmaxf(value, 0.01f);
+        break;
+    case SCNMAP_LIGHT_ANGLE_OP:
+        if (!Known(call, 2))
+            return;
+        light->angle = call->values[2];
+        break;
+    case SCNMAP_LIGHT_FULL_OP:
+        if ((call->pointedKnown & 1) == 0)
+            return;
+        light->full = fmaxf(Bytes_FloatFromBits(call->pointed[0]), 0.01f);
+        break;
+    case SCNMAP_LIGHT_POSITION_OP:
+        if (!vector)
+            return;
+        FloatsFromBits(light->position, call->pointed, 3);
+        break;
+    case SCNMAP_LIGHT_DIRECTION_OP:
+        if (!vector)
+            return;
+        FloatsFromBits(light->direction, call->pointed, 3);
+        break;
+    default:
+        return;
+    }
+    light->set |= (uint16_t)(1u << operation);
+}
+
+// LightSetup (0x112): the color, the intensity, then the direction, the position, the range and its part, or the direction,
+// the position and, after 4 bytes unused, the part of the range and the angle
+static void LightSetupCall(SCNMap_LightState* light, const SCNMap_Call* call) {
+    static const uint16_t words[3] = { 0x7F, 0x1FF, 0x1BFF };
+    uint32_t type = call->values[1];
+    SCNMap_ResetLight(light);
+    light->on = 1;
+    light->type = type <= SCNMAP_LIGHT_SPOT ? (uint8_t)type : 0;
+    if (type < SCNMAP_LIGHT_DIRECTIONAL || type > SCNMAP_LIGHT_SPOT ||
+        (call->mirrorKnown & words[type - SCNMAP_LIGHT_DIRECTIONAL]) != words[type - SCNMAP_LIGHT_DIRECTIONAL])
+        return;
+    SetLightColor(light, call->mirror);
+    light->intensity = Bytes_FloatFromBits(call->mirror[3]);
+    FloatsFromBits(type == SCNMAP_LIGHT_POINT ? light->position : light->direction, call->mirror + 4, 3);
+    if (type == SCNMAP_LIGHT_POINT) {
+        light->range = fmaxf(Bytes_FloatFromBits(call->mirror[7]), 0.01f);
+        light->full = fmaxf(Bytes_FloatFromBits(call->mirror[8]), 0.01f);
+    } else if (type == SCNMAP_LIGHT_SPOT) {
+        FloatsFromBits(light->position, call->mirror + 7, 3);
+        light->full = fmaxf(Bytes_FloatFromBits(call->mirror[11]), 0.01f);
+        light->angle = call->mirror[12];
+    }
+}
+
+static void LightCall(SCNMap_State* state, const SCNMap_Call* call) {
+    if (!Known(call, 0) || call->values[0] >= SCNMAP_LIGHTS)
+        return;
+    SCNMap_LightState* light = &state->lights[call->values[0]];
+    switch (call->id) {
+    case SCNGAME_LIGHT_RESET:
+        SCNMap_ResetLight(light);
+        break;
+    case SCNGAME_LIGHT_ENABLE:
+        // -1 asks for its state
+        if (Known(call, 1) && call->values[1] <= 1) {
+            light->on = (uint8_t)call->values[1];
+            light->set |= SCNMAP_LIGHT_ON;
+        }
+        break;
+    case SCNGAME_LIGHT:
+        if (Known(call, 1))
+            LightControlCall(light, call);
+        break;
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT:
+        SCNMap_ResetLight(light);
+        light->on = 1;
+        light->type = call->id == SCNGAME_DIRECTIONAL_LIGHT ? SCNMAP_LIGHT_DIRECTIONAL : call->id == SCNGAME_POINT_LIGHT ?
+            SCNMAP_LIGHT_POINT : SCNMAP_LIGHT_SPOT;
+        if ((call->pointedKnown & 7) == 7)
+            FloatsFromBits(call->id == SCNGAME_DIRECTIONAL_LIGHT ? light->direction : light->position, call->pointed, 3);
+        if (call->id == SCNGAME_SPOT_LIGHT && (call->mirrorKnown & 7) == 7)
+            FloatsFromBits(light->direction, call->mirror, 3);
+        break;
+    case SCNGAME_LIGHT_SETUP:
+        if (Known(call, 1))
+            LightSetupCall(light, call);
+        break;
+    default:
+        break;
+    }
+}
+
+bool SCNMap_LightPosition(const SCNMap_Setup* setup, const SCNMap_State* state, uint32_t light, float position[3]) {
+    if (light >= SCNMAP_LIGHTS || state->lightGroup >= MAPINFO_LIGHT_GROUPS)
+        return false;
+    bool set = (state->lights[light].set & (1u << SCNMAP_LIGHT_POSITION_OP)) != 0;
+    memcpy(position, set ? state->lights[light].position : setup->lightPositions[state->lightGroup][light], 3 * sizeof(float));
+    return true;
+}
+
 void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_Call* call) {
     SCNMap_Advance(state, call->frame);
     switch (call->id) {
@@ -511,7 +653,7 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
             }
             state->lightGroup = (uint8_t)call->values[0];
             state->ambientSet = SCNMAP_UNSET;
-            state->intensitySet = 0;
+            memset(state->lights, 0, sizeof(state->lights));
             state->sun = SCNMAP_SET;
             state->sunOn = 0;
             state->lamps = 1;
@@ -522,6 +664,13 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         state->sun = SCNMAP_SET;
         state->sunOn = Known(call, 0) && call->values[0] == SCNMAP_LIGHTS_SUN;
         state->lamps = 0;
+        for (int l = 0; l < SCNMAP_LIGHTS; l++)
+            SCNMap_ResetLight(&state->lights[l]);
+        state->lights[0].on = state->sunOn;
+        state->lights[0].type = state->sunOn ? SCNMAP_LIGHT_DIRECTIONAL : 0;
+        state->ambientSet = SCNMAP_SET;
+        for (int c = 0; c < 3; c++)
+            state->ambient[c] = 0.3f;
         break;
     case SCNGAME_BAKE_LIGHTS:
         if (KnownAll(call, 0, 2) && call->values[1] <= 1) {
@@ -548,10 +697,13 @@ void SCNMap_Apply(const SCNMap_Setup* setup, SCNMap_State* state, const SCNMap_C
         }
         break;
     case SCNGAME_LIGHT:
-        if (KnownAll(call, 0, 3) && call->values[0] < SCNMAP_LIGHTS && call->values[1] == SCNMAP_LIGHT_INTENSITY) {
-            state->intensitySet |= 1u << call->values[0];
-            state->intensities[call->values[0]] = Bytes_FloatFromBits(call->values[2]);
-        }
+    case SCNGAME_LIGHT_RESET:
+    case SCNGAME_LIGHT_ENABLE:
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT:
+    case SCNGAME_LIGHT_SETUP:
+        LightCall(state, call);
         break;
     case SCNGAME_CHARACTER_LIGHTS:
     case SCNGAME_CHARACTER_LIGHT_COLOR:
@@ -649,6 +801,18 @@ static void ReadMirrorWords(const VM_Call* call, uint32_t argument, VM_Memory* m
     SCNMap_Call* out) {
     if (VM_Known(call, argument) && call->values[argument] != 0)
         out->mirrorKnown |= (uint16_t)(ReadWords(call, argument, memory, out->mirror + first, count) << first);
+}
+
+// The values of LightSetup: the last words are only read by some types
+static void ReadLightSetup(const VM_Call* call, VM_Memory* memory, SCNMap_Call* out) {
+    if (!VM_Known(call, 2))
+        return;
+    VM_Call last = *call;
+    last.values[2] += 6 * sizeof(uint32_t);
+    ReadMirrorWords(call, 2, memory, 0, 6, out);
+    ReadMirrorWords(&last, 2, memory, 6, 6, out);
+    last.values[2] += 6 * sizeof(uint32_t);
+    ReadMirrorWords(&last, 2, memory, 12, 1, out);
 }
 
 // The folder and the name of a file given by two arguments
@@ -764,7 +928,20 @@ bool SCNMap_ReadCall(const BC_Program* program, const VM_Call* call, VM_Memory* 
         break;
     case SCNGAME_MAP_POSITION:
     case SCNGAME_OWN_LIGHT_COLOR:
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
         ReadPointed(call, 1, memory, out);
+        break;
+    case SCNGAME_SPOT_LIGHT:
+        ReadPointed(call, 1, memory, out);
+        if (VM_Known(call, 2))
+            ReadMirrorWords(call, 2, memory, 0, 3, out);
+        break;
+    case SCNGAME_LIGHT:
+        ReadPointed(call, 2, memory, out);
+        break;
+    case SCNGAME_LIGHT_SETUP:
+        ReadLightSetup(call, memory, out);
         break;
     case SCNGAME_MIRROR:
         // The plane and its angles

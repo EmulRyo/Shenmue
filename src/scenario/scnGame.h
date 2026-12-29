@@ -42,8 +42,13 @@
                                             // second
 #define SCNGAME_HAND_POSE           0x05E   // (character, side, &angles, frames): a pose of the fingers
 #define SCNGAME_LIGHTS_RESET        0x062   // (mode): the lights of the map off; with 1, only the light of the sun on
+#define SCNGAME_LIGHT_RESET         0x063   // (light): off, with its default values
 #define SCNGAME_AMBIENT             0x064   // (&values)
+#define SCNGAME_LIGHT_ENABLE        0x065   // (light, 1 / 0)
 #define SCNGAME_LIGHT               0x066   // (light, operation, value)
+#define SCNGAME_DIRECTIONAL_LIGHT   0x068   // (light, &direction): the light reset, then of that type and on
+#define SCNGAME_POINT_LIGHT         0x069   // (light, &position)
+#define SCNGAME_SPOT_LIGHT          0x06A   // (light, &position, &direction)
 #define SCNGAME_SOUND               0x06C   // (command, slot, value)
 #define SCNGAME_BACK_COLORS         0x06F   // (0, &colors), (2, clear color), (4, flag)
 #define SCNGAME_REACH               0x070   // (character, bone, &position, flags): where a bone of the skeleton goes
@@ -85,9 +90,11 @@
                                             // (point and normal, 6 floats), turned around the point (3 angles of
                                             // 0x10000 per turn, NULL for none); NULL plane: none (code at 0x0C0F4AC6)
 #define SCNGAME_LIGHT_GROUP         0x10F   // (group)
+#define SCNGAME_LIGHT_SETUP         0x112   // (light, type, &values): the light reset, then with those values and on
 #define SCNGAME_EXPRESSION          0x113   // (character, expression, mouth (pose within the expression, -1 rest),
                                             // frames)
 #define SCNGAME_PARTICLE_SPRAY      0x114   // (operation, ...): the emitters of particles (scnMap.h)
+#define SCNGAME_LIGHT_POSITION      0x119   // (light, &position): writes there the position of the light
 #define SCNGAME_FOG_SET             0x128   // (set): applies a set of the FOG chunk (scnSky.h)
 #define SCNGAME_CHARACTER_OPACITY   0x13A   // (character, opacity)
 #define SCNGAME_PACKAGE             0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of

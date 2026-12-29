@@ -346,6 +346,18 @@ static void MapCall(Context* c, int32_t frame, const VM_Call* call, VM_Memory* m
         return;
     SCNMap_Answer(call, answer);
     CutsceneCalls_StartMap(c, memory);
+    if (call->id == SCNGAME_LIGHT_POSITION) {
+        SCNMap_State state;
+        float position[3];
+        SCNMap_Load(c->map, memory, &state);
+        if (call->count >= 2 && VM_KnownAll(call, 0, 2) && SCNMap_LightPosition(c->map, &state, call->values[0], position)) {
+            answer->address = call->values[1];
+            answer->size = sizeof(position);
+            memcpy(answer->bytes, position, sizeof(position));
+            answer->knownBytes = 0xFFF;
+        }
+        return;
+    }
     SCNMap_Call mapCall;
     if (!SCNMap_Run(c->map, c->program, call, memory, frame, &mapCall) || frame == INT32_MIN)
         return;
@@ -1164,6 +1176,26 @@ static void AddLight(Context* c, const SCNCutscene_Light* light) {
     ADD_CALL(c, lights, lightCount, 16, *light);
 }
 
+int SCNCutscene_LightValues(const SCNCutscene_Light* light) {
+    switch (light->function) {
+    case SCNGAME_AMBIENT:
+    case SCNGAME_CHARACTER_LIGHT_COLOR:
+    case SCNGAME_OWN_LIGHT_COLOR:
+        return 4;
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT:
+        return 3;
+    case SCNGAME_LIGHT:
+        return light->operation == SCNMAP_LIGHT_COLOR_OP ? 4 : light->operation == SCNMAP_LIGHT_POSITION_OP ||
+            light->operation == SCNMAP_LIGHT_DIRECTION_OP ? 3 : light->operation == SCNMAP_LIGHT_TYPE_OP ||
+            light->operation == SCNMAP_LIGHT_INTENSITY_OP || light->operation == SCNMAP_LIGHT_RANGE_OP ||
+            light->operation == SCNMAP_LIGHT_FULL_OP ? 1 : 0;
+    default:
+        return 0;
+    }
+}
+
 // LightGroup, LightsReset, the baking of the lamps and LightControl with known arguments, AmbientColor with the values it
 // points to, and those of the light of the characters
 static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
@@ -1173,9 +1205,38 @@ static void LightCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
     else if (call->id == SCNGAME_LIGHT && call->count >= 3 && VM_Known(call, 0) && VM_Known(call, 1)) {
         light.light = call->values[0];
         light.operation = call->values[1];
-        if (VM_Known(call, 2)) {
-            memcpy(&light.values[0], &call->values[2], sizeof(float));
+        int values = SCNCutscene_LightValues(&light);
+        for (int v = 0; v < values && light.operation != SCNMAP_LIGHT_TYPE_OP && VM_Known(call, 2); v++) {
+            bool known = true;
+            bool pointed = light.operation != SCNMAP_LIGHT_INTENSITY_OP && light.operation != SCNMAP_LIGHT_RANGE_OP;
+            uint32_t value = pointed ? CutsceneCalls_ReadWord(memory, call->values[2] + 4 * (uint32_t)v, &known) : call->values[2];
+            if (known) {
+                memcpy(&light.values[v], &value, sizeof(float));
+                light.known |= (uint8_t)(1 << v);
+            }
+        }
+        if (light.operation == SCNMAP_LIGHT_TYPE_OP && VM_Known(call, 2)) {
+            light.values[0] = (float)call->values[2];
             light.known = 1;
+        }
+    } else if (call->id == SCNGAME_LIGHT_RESET && call->count >= 1 && VM_Known(call, 0))
+        light.light = call->values[0];
+    else if ((call->id == SCNGAME_LIGHT_ENABLE || call->id == SCNGAME_LIGHT_SETUP) && call->count >= 2 && VM_KnownAll(call, 0, 2)) {
+        light.light = call->values[0];
+        light.operation = call->values[1];
+        // -1 asks for its state
+        if (call->id == SCNGAME_LIGHT_ENABLE && light.operation > 1)
+            return;
+    } else if ((call->id == SCNGAME_DIRECTIONAL_LIGHT || call->id == SCNGAME_POINT_LIGHT || call->id == SCNGAME_SPOT_LIGHT) &&
+        call->count >= 2 && VM_KnownAll(call, 0, 2)) {
+        light.light = call->values[0];
+        for (int v = 0; v < 3; v++) {
+            bool known;
+            uint32_t value = CutsceneCalls_ReadWord(memory, call->values[1] + 4 * (uint32_t)v, &known);
+            if (known) {
+                memcpy(&light.values[v], &value, sizeof(float));
+                light.known |= (uint8_t)(1 << v);
+            }
         }
     } else if (call->id == SCNGAME_BAKE_LIGHTS && call->count >= 2 && VM_KnownAll(call, 0, 2)) {
         light.light = call->values[0];
@@ -1616,6 +1677,12 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_LIGHTS_RESET:
     case SCNGAME_BAKE_LIGHTS:
     case SCNGAME_LIGHT:
+    case SCNGAME_LIGHT_RESET:
+    case SCNGAME_LIGHT_ENABLE:
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT:
+    case SCNGAME_LIGHT_SETUP:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:
     case SCNGAME_CHARACTER_LIGHT_COLOR:
@@ -1739,6 +1806,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_LIGHTS_RESET:
     case SCNGAME_BAKE_LIGHTS:
     case SCNGAME_LIGHT:
+    case SCNGAME_LIGHT_RESET:
+    case SCNGAME_LIGHT_ENABLE:
+    case SCNGAME_DIRECTIONAL_LIGHT:
+    case SCNGAME_POINT_LIGHT:
+    case SCNGAME_SPOT_LIGHT:
+    case SCNGAME_LIGHT_SETUP:
     case SCNGAME_AMBIENT:
     case SCNGAME_CHARACTER_LIGHTS:
     case SCNGAME_CHARACTER_LIGHT_COLOR:

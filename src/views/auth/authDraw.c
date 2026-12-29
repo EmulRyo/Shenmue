@@ -171,7 +171,6 @@ static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .map
 static struct {
     uint32_t            capacity;
     MT5Render_Light*    lights;
-    uint16_t*           ids;
     MT5Render_Lighting  lighting;
     NightLight          night;
     MT5Render_Lighting  sun;        // Of the slots of the map lit by the sun (0x1AD)
@@ -222,30 +221,31 @@ static const MT5Render_Lighting* CharacterLighting(uint32_t idValue, bool refBoa
 // map has no lights, or it is an exterior where the program puts neither the light of the sun nor the lamps): the light of
 // the weather module (MapScene_StateAirLighting), the lamps of the night (nightLight.h, which also gives the lights of the
 // slots of the map where they are baked), or else the group of lights of the map chosen by the last call to LightGroup,
-// before the cutscene (e.g. the group 6 of scene/03/mfbt for those of TERY) or in it, with the ambient color and the
-// intensities that the calls to AmbientColor and LightControl after it give (e.g. the blue light 4 of the group 1 of
-// scene/02/toki, which fades out from the frame 2501 to 2530 of the cutscene of seqdata0.bin)
+// before the cutscene (e.g. the group 6 of scene/03/mfbt for those of TERY) or in it, with the ambient color and the lights
+// that the program changes after it (e.g. the blue light 4 of the group 1 of scene/02/toki, which fades out from the frame
+// 2501 to 2530 of the cutscene of seqdata0.bin)
 static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
     g_mapChanges.bakedLighting = NULL;
     g_mapChanges.bakedSlots = 0;
     g_mapChanges.sunSlots = 0;
     uint32_t total = MapScene_LightCount(MAPINFOView_Scene());
-    if (!g_authOptions.lights || !AUTHView_UsesMap() || total == 0)
+    if (!g_authOptions.lights || !AUTHView_UsesMap())
         return NULL;
+    // As the path of the program to the cutscene and the cutscene leave them. A map without lights can have those that the
+    // program sets after LightsReset (the ones of the lightning in scene/01/op00)
+    SCNMap_State mapState;
+    bool hasState = AUTHView_MapState(&mapState);
+    if (total == 0 && !(hasState && mapState.sun == SCNMAP_SET && !mapState.lamps))
+        return NULL;
+    total += SCNMAP_LIGHTS;
     if (total > g_lights.capacity) {
         MT5Render_Light* lights = realloc(g_lights.lights, total * sizeof(MT5Render_Light));
         if (lights != NULL)
             g_lights.lights = lights;
-        uint16_t* ids = realloc(g_lights.ids, total * sizeof(uint16_t));
-        if (ids != NULL)
-            g_lights.ids = ids;
-        if (lights == NULL || ids == NULL)
+        else
             return NULL;
         g_lights.capacity = total;
     }
-    // As the path of the program to the cutscene and the cutscene leave them
-    SCNMap_State mapState;
-    bool hasState = AUTHView_MapState(&mapState);
     uint32_t group = hasState ? mapState.lightGroup : 0;
     // The slots lit by the sun whatever the group (0x1AD). The game adds no light to those with the lamps baked
     if (hasState && (mapState.slotSun & ~mapState.baked) != 0 && MapScene_SunLighting(MAPINFOView_Scene(), &g_lights.sun)) {
@@ -258,19 +258,13 @@ static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
         g_mapChanges.bakedSlots = mapState.baked;
         return &g_lights.night.lighting;
     }
-    if (air != NULL || MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group))
+    if (air != NULL)
         return air;
-    MT5Render_Lighting* lighting = &g_lights.lighting;
-    lighting->lightCount = MapScene_GroupLights(MAPINFOView_Scene(), group, 0, lighting->ambient, g_lights.lights, g_lights.ids, total);
-    lighting->lights = g_lights.lights;
-    lighting->characterLights = MapScene_HasCharacterLights(MAPINFOView_Scene(), group);
-    if (hasState && mapState.ambientSet == SCNMAP_SET)
-        memcpy(lighting->ambient, mapState.ambient, sizeof(lighting->ambient));
-    for (uint32_t l = 0; hasState && l < lighting->lightCount; l++) {
-        if (g_lights.ids[l] < SCNMAP_LIGHTS && (mapState.intensitySet & (1u << g_lights.ids[l])))
-            g_lights.lights[l].intensity = mapState.intensities[g_lights.ids[l]];
-    }
-    return lighting;
+    // In an exterior, only if the program has put its own lights after LightsReset (e.g. before DNOZ in scene/01/jd00)
+    if (MapScene_IsOutdoorGroup(MAPINFOView_Scene(), group) && !(hasState && mapState.sun == SCNMAP_SET && !mapState.lamps))
+        return NULL;
+    MapScene_GroupLighting(MAPINFOView_Scene(), group, 0, hasState ? &mapState : NULL, &g_lights.lighting, g_lights.lights, total);
+    return &g_lights.lighting;
 }
 
 static bool ShowsMap(void) {

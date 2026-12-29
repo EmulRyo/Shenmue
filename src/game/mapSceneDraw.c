@@ -230,9 +230,7 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
     else if (scene->options->lights && hasAir && (scene->sky.air & SCNSKY_AIR_LIGHT))
         lighting = MapScene_AirLighting(scene, 0);
     else if (scene->options->lights && scene->renderLights != NULL && !MapScene_IsOutdoorGroup(scene, 0)) {
-        scene->lighting.lightCount = MapScene_GroupLights(scene, 0, 0, scene->lighting.ambient, scene->renderLights, NULL, scene->file.lightCount);
-        scene->lighting.lights = scene->renderLights;
-        scene->lighting.characterLights = MapScene_HasCharacterLights(scene, 0);
+        MapScene_GroupLighting(scene, 0, 0, NULL, &scene->lighting, scene->renderLights, scene->file.lightCount);
         lighting = &scene->lighting;
         mapLighting = lighting;
     }
@@ -329,6 +327,18 @@ uint32_t MapScene_LightCount(MapScene* scene) {
     return scene != NULL ? scene->file.lightCount : 0;
 }
 
+// Whether the weather module sets the ambient light and the intensity of the light 0 in a state of the map (NULL: as at its
+// start)
+static bool AirSetsLight(MapScene* scene, const SCNMap_State* state) {
+    return (scene->sky.air & SCNSKY_AIR_LIGHT) != 0 && !(state != NULL && (state->airStopped ||
+        (state->airLight == SCNMAP_SET && !state->airLightOn)));
+}
+
+// Whether the lights are those that the program sets after LightsReset with the module stopped, which would write over them
+static bool ProgramSetsSun(const SCNMap_State* state) {
+    return state != NULL && state->airStopped && state->sun == SCNMAP_SET && !state->lamps;
+}
+
 // The tables of the weather module at the date. The module keeps the ambient light and the intensity even if the program
 // doesn't let it set them in the scene (0x0C1BBD64, 0x0C1BBD70). Without its direction and its color, the light 0 has those
 // that LightGroup and LightsReset give it (0x0C0EB8B4): white and downwards
@@ -372,8 +382,11 @@ bool MapScene_SunLighting(MapScene* scene, MT5Render_Lighting* lighting) {
 void MapScene_SunColor(MapScene* scene, const SCNMap_State* state, float color[3], float* intensity) {
     SCNSky_Air air = SunAt(scene);
     memcpy(color, air.light, sizeof(air.light));
-    bool sets = (scene->sky.air & SCNSKY_AIR_LIGHT) != 0 && !(state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn);
-    *intensity = sets ? air.intensity : 1.0f;
+    *intensity = AirSetsLight(scene, state) ? air.intensity : 1.0f;
+    if (ProgramSetsSun(state)) {
+        memcpy(color, state->lights[0].color, sizeof(state->lights[0].color));
+        *intensity = state->lights[0].intensity;
+    }
 }
 
 const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) {
@@ -382,17 +395,20 @@ const MT5Render_Lighting* MapScene_AirLighting(MapScene* scene, uint32_t group) 
 
 const MT5Render_Lighting* MapScene_StateAirLighting(MapScene* scene, const SCNMap_State* state) {
     uint32_t group = state != NULL ? state->lightGroup : 0;
-    if (state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn)
+    if (ProgramSetsSun(state) || (state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn))
         return NULL;
     // The module starts on in every map: the flags of the whole program (scene->sky.air) have it off in scene/01/jd00,
     // which only switches it off for the cutscenes of DNOZ
     if (MapScene_IsOutdoorGroup(scene, group))
         return MapSceneDate_SunLight(scene, state) ? FillAirLighting(scene, group) : NULL;
+    // Only while the light 0 is the sun: LightGroup switches it off, but in its groups of mode 1, and puts its lamps
+    if (state != NULL && state->sun == SCNMAP_SET && !state->sunOn)
+        return NULL;
     return MapScene_AirLighting(scene, group);
 }
 
 bool MapScene_AirAmbient(MapScene* scene, const SCNMap_State* state, float ambient[3]) {
-    if (scene == NULL || (scene->sky.air & SCNSKY_AIR_LIGHT) == 0 || (state != NULL && state->airLight == SCNMAP_SET && !state->airLightOn))
+    if (scene == NULL || !AirSetsLight(scene, state))
         return false;
     SCNSky_Air air = { 0 };
     SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
@@ -405,32 +421,116 @@ bool MapScene_IsOutdoorGroup(MapScene* scene, uint32_t group) {
     return scene != NULL && group < scene->file.lightGroupCount && scene->file.lightGroups[group].mode == MAPINFO_LIGHTS_OUTDOOR;
 }
 
-// The ambient color is the last 3 values of the group
-uint32_t MapScene_GroupLights(MapScene* scene, uint32_t group, uint16_t flags, float ambient[3], MT5Render_Light* lights, uint16_t* ids,
-    uint32_t max) {
-    for (int c = 0; c < 3; c++)
-        ambient[c] = scene != NULL && group < scene->file.lightGroupCount ? scene->file.lightGroups[group].ambient[c + 1] : 1.0f;
-    if (scene == NULL)
-        return 0;
-    const MAPINFO_File* file = &scene->file;
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < file->lightCount && count < max; i++) {
-        const MAPINFO_Light* light = &file->lights[i];
-        if (light->group != group || !light->on || (light->flags & flags) != flags)
-            continue;
-        MT5Render_Light* l = &lights[count];
-        for (int c = 0; c < 3; c++) {
-            l->position[c] = light->position[c];
-            l->color[c] = light->color[c];
-        }
+// A light that is on, among those of the lighting
+static void AddLight(MT5Render_Lighting* lighting, const SCNMap_LightState* light, MT5Render_Light* lights, uint32_t max) {
+    if (!light->on)
+        return;
+    if (light->type == SCNMAP_LIGHT_DIRECTIONAL) {
+        Vector3 color = { light->color[0] * light->intensity, light->color[1] * light->intensity, light->color[2] * light->intensity };
+        Vector3 other = { lighting->sunColor[0], lighting->sunColor[1], lighting->sunColor[2] };
+        if (Vector3LengthSqr(color) <= Vector3LengthSqr(other))
+            return;
+        Vector3 direction = Vector3Normalize((Vector3) { light->direction[0], light->direction[1], light->direction[2] });
+        memcpy(lighting->sunColor, &color, sizeof(lighting->sunColor));
+        memcpy(lighting->sunDirection, &direction, sizeof(lighting->sunDirection));
+    } else if ((light->type == SCNMAP_LIGHT_POINT || light->type == SCNMAP_LIGHT_SPOT) && lighting->lightCount < max) {
+        MT5Render_Light* l = &lights[lighting->lightCount++];
+        memcpy(l->position, light->position, sizeof(l->position));
+        memcpy(l->color, light->color, sizeof(l->color));
         l->intensity = light->intensity;
         l->fullRange = light->range * light->full;
         l->range = light->range;
-        if (ids != NULL)
-            ids[count] = light->id;
-        count++;
+        l->spot = light->type == SCNMAP_LIGHT_SPOT;
+        Vector3 to = Vector3Normalize((Vector3) { -light->direction[0], -light->direction[1], -light->direction[2] });
+        memcpy(l->direction, &to, sizeof(l->direction));
+        l->cone = cosf((float)(light->angle & 0xFFFF) * 2.0f * PI / 65536.0f);
     }
-    return count;
+}
+
+// The light, with what the program changes of it
+static void ChangeLight(SCNMap_LightState* light, const SCNMap_LightState* changes) {
+    if (changes->set & SCNMAP_LIGHT_ON)
+        light->on = changes->on;
+    if (changes->set & (1u << SCNMAP_LIGHT_TYPE_OP))
+        light->type = changes->type;
+    if (changes->set & (1u << SCNMAP_LIGHT_COLOR_OP))
+        memcpy(light->color, changes->color, sizeof(light->color));
+    if (changes->set & (1u << SCNMAP_LIGHT_INTENSITY_OP))
+        light->intensity = changes->intensity;
+    if (changes->set & (1u << SCNMAP_LIGHT_RANGE_OP))
+        light->range = changes->range;
+    if (changes->set & (1u << SCNMAP_LIGHT_FULL_OP))
+        light->full = changes->full;
+    if (changes->set & (1u << SCNMAP_LIGHT_POSITION_OP))
+        memcpy(light->position, changes->position, sizeof(light->position));
+    if (changes->set & (1u << SCNMAP_LIGHT_DIRECTION_OP))
+        memcpy(light->direction, changes->direction, sizeof(light->direction));
+    if (changes->set & (1u << SCNMAP_LIGHT_ANGLE_OP))
+        light->angle = changes->angle;
+}
+
+// What the weather module writes every frame in the light 0, whatever it is, unless the program has stopped it (e.g. for
+// the ending of scene/03/mend, which sets its own)
+static void ChangeBySun(MapScene* scene, const SCNMap_State* state, SCNMap_LightState* light) {
+    if (scene->sky.source != SCNSKY_WEATHER || state->airStopped)
+        return;
+    SCNSky_Air air = { 0 };
+    SCNSky_AirAt(MapDate_Weather(), &scene->options->gameDate, &air);
+    if ((scene->sky.air & SCNSKY_AIR_SUN) == SCNSKY_AIR_SUN) {
+        memcpy(light->color, air.light, sizeof(light->color));
+        for (int c = 0; c < 3; c++)
+            light->direction[c] = c == 2 ? -air.direction[c] : air.direction[c];
+    }
+    if (AirSetsLight(scene, state))
+        light->intensity = air.intensity;
+}
+
+void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, const SCNMap_State* state, MT5Render_Lighting* lighting,
+    MT5Render_Light* lights, uint32_t max) {
+    // The ambient color is the last 3 values of the group
+    *lighting = (MT5Render_Lighting) { { 1.0f, 1.0f, 1.0f }, 0, lights };
+    if (scene == NULL)
+        return;
+    const MAPINFO_File* file = &scene->file;
+    bool reset = state != NULL && state->sun == SCNMAP_SET && !state->lamps;
+    bool one = reset ? state->sunOn != 0 : group < file->lightGroupCount && file->lightGroups[group].mode == MAPINFO_LIGHTS_ONE;
+    for (int c = 0; c < 3 && group < file->lightGroupCount; c++)
+        lighting->ambient[c] = file->lightGroups[group].ambient[c + 1];
+    if (state != NULL && state->ambientSet == SCNMAP_SET)
+        memcpy(lighting->ambient, state->ambient, sizeof(lighting->ambient));
+    if (state != NULL)
+        MapScene_AirAmbient(scene, state, lighting->ambient);
+    uint32_t found = 0;
+    for (uint32_t i = 0; i < file->lightCount && !reset; i++) {
+        const MAPINFO_Light* light = &file->lights[i];
+        if (light->group != group || (light->flags & flags) != flags || (one && light->id != 0))
+            continue;
+        SCNMap_LightState l = { SCNMAP_LIGHT_ALL, light->on != 0, light->flags & 7, { light->color[0], light->color[1], light->color[2] },
+            light->intensity != 0.0f ? light->intensity : 1.0f, light->range, light->full,
+            { light->position[0], light->position[1], light->position[2] },
+            { light->direction[0], light->direction[1], light->direction[2] }, (uint32_t)roundf(light->angle * 65536.0f / 360.0f) };
+        if (state != NULL && light->id < SCNMAP_LIGHTS) {
+            ChangeLight(&l, &state->lights[light->id]);
+            found |= 1u << light->id;
+        }
+        if (state != NULL && light->id == 0)
+            ChangeBySun(scene, state, &l);
+        AddLight(lighting, &l, lights, max);
+    }
+    // Those that the group doesn't have: with the default values, but what the program has set
+    for (uint32_t l = 0; l < (one ? 1u : SCNMAP_LIGHTS) && state != NULL && flags == 0; l++) {
+        if ((found & (1u << l)) != 0 || state->lights[l].set == 0)
+            continue;
+        SCNMap_LightState light;
+        SCNMap_ResetLight(&light);
+        ChangeLight(&light, &state->lights[l]);
+        if (l == 0)
+            ChangeBySun(scene, state, &light);
+        AddLight(lighting, &light, lights, max);
+    }
+    lighting->characterLights = reset || MapScene_HasCharacterLights(scene, group);
+    if (one)
+        lighting->lights = NULL;
 }
 
 bool MapScene_HasCharacterLights(MapScene* scene, uint32_t group) {

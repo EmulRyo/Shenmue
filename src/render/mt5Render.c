@@ -45,6 +45,7 @@ static const char* g_vertexShader =
     "uniform vec3 lightPosition[LIGHTS];\n"
     "uniform vec3 lightColor[LIGHTS];\n"
     "uniform vec2 lightRange[LIGHTS];\n"
+    "uniform vec4 lightCone[LIGHTS];\n"   // The direction and the cosine of the border, -2 for the point lights
     "uniform vec3 sunDirection;\n"
     "uniform vec3 sunColor;\n"
     "uniform vec3 characterDirection;\n"
@@ -63,15 +64,18 @@ static const char* g_vertexShader =
     "    if (lit == 1 && prelit == 0) {\n"
     "        vec3 position = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
     "        vec3 normal = length(fragNormal) > 0.0 ? normalize(fragNormal) : vec3(0.0);\n"
-    "        vec3 light = ambient + sunColor * max(dot(normal, -sunDirection), 0.0) +\n"
+    "        vec3 light = sunColor * max(dot(normal, -sunDirection), 0.0) +\n"
     "            characterColor * max(dot(normal, -characterDirection), 0.0);\n"
     "        for (int i = 0; i < lightCount; i++) {\n"
     "            vec3 toLight = lightPosition[i] - position;\n"
     "            float distance = max(length(toLight), 0.001);\n"
     "            float reach = distance < lightRange[i].y ? min(pow(lightRange[i].x / distance, 8.0), 1.0) : 0.0;\n"
+    "            if (lightCone[i].w > -1.5)\n"
+    "                reach *= max(dot(lightCone[i].xyz, -toLight / distance) - lightCone[i].w, 0.0) / max(1.0 - lightCone[i].w, 0.0001);\n"
     "            light += lightColor[i] * reach * max(dot(normal, toLight / distance), 0.0);\n"
     "        }\n"
-    "        fragLight = min(light, vec3(1.0));\n"
+    // Some lights take light away, but not from the ambient light (0x0C1F3AA0)
+    "        fragLight = min(ambient + clamp(light, 0.0, 1.0), vec3(1.0));\n"
     "    }\n"
     "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
     "    fragFog = fogPart(gl_Position.w);\n"
@@ -124,6 +128,7 @@ void MT5Render_Init(MT5Render* render) {
     render->lightPositionLoc = GetShaderLocation(render->shader, "lightPosition");
     render->lightColorLoc = GetShaderLocation(render->shader, "lightColor");
     render->lightRangeLoc = GetShaderLocation(render->shader, "lightRange");
+    render->lightConeLoc = GetShaderLocation(render->shader, "lightCone");
     render->sunDirectionLoc = GetShaderLocation(render->shader, "sunDirection");
     render->sunColorLoc = GetShaderLocation(render->shader, "sunColor");
     render->characterDirectionLoc = GetShaderLocation(render->shader, "characterDirection");
@@ -613,10 +618,13 @@ static void SetLighting(MT5Render* render, const MT5Render_Instance* instance) {
     }
     Vector3 positions[MT5RENDER_LIGHTS], colors[MT5RENDER_LIGHTS];
     Vector2 ranges[MT5RENDER_LIGHTS];
+    Vector4 cones[MT5RENDER_LIGHTS];
     for (int i = 0; i < count; i++) {
         positions[i] = (Vector3) { nearest[i]->position[0], nearest[i]->position[1], nearest[i]->position[2] };
         colors[i] = Vector3Scale((Vector3) { nearest[i]->color[0], nearest[i]->color[1], nearest[i]->color[2] }, nearest[i]->intensity);
         ranges[i] = (Vector2) { nearest[i]->fullRange, nearest[i]->range };
+        cones[i] = nearest[i]->spot ? (Vector4) { nearest[i]->direction[0], nearest[i]->direction[1], nearest[i]->direction[2],
+            nearest[i]->cone } : (Vector4) { 0.0f, 0.0f, 0.0f, -2.0f };
     }
     SetShaderValue(render->shader, render->ambientLoc, lighting->ambient, SHADER_UNIFORM_VEC3);
     SetShaderValue(render->shader, render->sunDirectionLoc, lighting->sunDirection, SHADER_UNIFORM_VEC3);
@@ -628,6 +636,7 @@ static void SetLighting(MT5Render* render, const MT5Render_Instance* instance) {
         SetShaderValueV(render->shader, render->lightPositionLoc, positions, SHADER_UNIFORM_VEC3, count);
         SetShaderValueV(render->shader, render->lightColorLoc, colors, SHADER_UNIFORM_VEC3, count);
         SetShaderValueV(render->shader, render->lightRangeLoc, ranges, SHADER_UNIFORM_VEC2, count);
+        SetShaderValueV(render->shader, render->lightConeLoc, cones, SHADER_UNIFORM_VEC4, count);
     }
 }
 

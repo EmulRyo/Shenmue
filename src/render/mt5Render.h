@@ -29,6 +29,7 @@ typedef struct {
     int         lightPositionLoc;
     int         lightColorLoc;
     int         lightRangeLoc;
+    int         lightConeLoc;
     int         sunDirectionLoc;
     int         sunColorLoc;
     int         characterDirectionLoc;
@@ -39,13 +40,17 @@ typedef struct {
 } MT5Render;
 
 // A point light of the scene (the lights of the LGHT chunks of the maps): it lights fully up to fullRange from its
-// position, then as (fullRange / distance)^8 up to range, where it ends
+// position, then as (fullRange / distance)^8 up to range, where it ends. A spot light also has a cone: all the light in its
+// axis, less and less with the cosine of the angle to it, none from its border
 typedef struct {
     float       position[3];
     float       color[3];
     float       intensity;  // Multiplies the color
     float       fullRange;
     float       range;
+    bool        spot;
+    float       direction[3];   // Of a spot light: where it lights (normalized)
+    float       cone;           // The cosine of the angle from its axis to its border
 } MT5Render_Light;
 
 // The lights that light some instances: an ambient color and point lights
