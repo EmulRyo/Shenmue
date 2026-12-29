@@ -242,6 +242,26 @@ static void CheckD000(const TestContext* context, const char* name, const char* 
     CutscenePlayer_Close(&player);
 }
 
+// The flashback of SAKR of scene/01/yd01: from white to the color of an old picture in 60 frames, which stays over the
+// screen, and to white again in 50 from its frame 1440
+static void CheckFadeToWhite(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "01/yd01", "seqdata0.bin", "SAKR", NULL, &player))
+        return;
+    uint8_t color[4][4] = { 0 };
+    static const uint32_t frames[4] = { 0, 1430, 1465, 1495 };
+    for (int i = 0; i < 4; i++)
+        SCNCutscene_ScreenAt(&player.program, frames[i], color[i]);
+    CHECK(color[0][0] > 250 && color[0][3] > 245, "yd01 SAKR: starts in white (alpha %u, blue %u)", color[0][0], color[0][3]);
+    CHECK(color[1][0] == 150 && color[1][1] == 68 && color[1][2] == 50 && color[1][3] == 0,
+        "yd01 SAKR: %u %u %u %u over the screen at %u", color[1][0], color[1][1], color[1][2], color[1][3], frames[1]);
+    CHECK(color[2][0] > 195 && color[2][0] < 210 && color[2][3] > 115 && color[2][3] < 140,
+        "yd01 SAKR: half way to white at %u (alpha %u, blue %u)", frames[2], color[2][0], color[2][3]);
+    CHECK(color[3][0] == 255 && color[3][1] == 255 && color[3][2] == 255 && color[3][3] == 255,
+        "yd01 SAKR: white at %u (alpha %u, blue %u)", frames[3], color[3][0], color[3][3]);
+    CutscenePlayer_Close(&player);
+}
+
 // The two cutscenes of the sailors of scene/01/d000, loaded by their number in the package (DRAUTH without file): they are
 // played by their own functions, one after the other, and not by that of seqdata1.bin of YQ14, which plays the same slot
 static void CheckPackageNumbers(const TestContext* context) {
@@ -336,6 +356,7 @@ void Test_CutscenePlayer(const TestContext* context) {
         return;
     CheckOp00(context);
     CheckPackageNumbers(context);
+    CheckFadeToWhite(context);
     CheckLoadedMaps(context);
     // The phone books of the cutscene of auth.pks, the vending machine and the can of the slot 22, the letter of the slot
     // 24 (see cutscenePlayer.h)

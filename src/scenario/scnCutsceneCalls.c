@@ -644,11 +644,14 @@ static void TextCall(Context* c, uint32_t frame, const VM_Call* call) {
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen) {
     if (!VM_Known(call, 0) || call->values[0] == 0xFFFFFFFF)
         return false;
-    *screen = (SCNCutscene_Screen) { .frame = frame, .address = call->address, .frames = call->values[0] };
-    for (int i = 0; i < 8; i++) {
-        if (!VM_Known(call, 1 + i))
+    *screen = (SCNCutscene_Screen) { .frame = frame, .address = call->address, .function = call->id,
+        .frames = call->values[0] };
+    // FadeKept has its mode before the colors
+    uint32_t colors = call->id == SCNGAME_SCREEN_FADE_KEPT ? 2 : 1;
+    for (uint32_t i = 0; i < 8; i++) {
+        if (!VM_Known(call, colors + i))
             return false;
-        (i < 4 ? screen->from : screen->to)[i & 3] = (uint8_t)call->values[1 + i];
+        (i < 4 ? screen->from : screen->to)[i & 3] = (uint8_t)call->values[colors + i];
     }
     return true;
 }
@@ -1726,6 +1729,7 @@ void SCNCutscene_SetObserver(SCNCutscene_Observer observer, void* context) {
 void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* call, VM_Memory* memory, VM_Answer* answer) {
     switch (call->id) {
     case SCNGAME_SCREEN_FADE:
+    case SCNGAME_SCREEN_FADE_KEPT:
         ScreenCallBefore(context, before, call, answer);
         break;
     case SCNGAME_NODE:
@@ -1821,7 +1825,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         // scene/01/op00), and only until the screen is covered: the fades after it show the map again, out of the
         // cutscene (e.g. the cutscene 25 of scene/01/d000 fades to black before its end and the program shows the map
         // after it)
-        else if (call->id == SCNGAME_SCREEN_FADE && c->cutscene->next < 0 &&
+        else if ((call->id == SCNGAME_SCREEN_FADE || call->id == SCNGAME_SCREEN_FADE_KEPT) && c->cutscene->next < 0 &&
             (!VM_Known(call, 0) || call->values[0] == 0xFFFFFFFF || !ScreenCovered(c->cutscene)))
             ScreenCall(c, frame, call, answer);
         return;
@@ -1944,6 +1948,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         ModelCall(c, frame, call, memory);
         break;
     case SCNGAME_SCREEN_FADE:
+    case SCNGAME_SCREEN_FADE_KEPT:
         ScreenCall(c, frame, call, answer);
         break;
     case SCNGAME_TEXT:

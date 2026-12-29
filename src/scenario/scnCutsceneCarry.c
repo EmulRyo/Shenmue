@@ -410,14 +410,14 @@ static void CarrySourceCall(Context* c, Carry* carry, const SCNCutscene_Source* 
     carry->sources[call->source - 1] = POOL(c, poolSources, poolSourceCount, *call);
 }
 
-// A Fade: its last color stays over the screen (the first one with 0 frames)
 static void CarryTextCall(Context* c, Carry* carry, const SCNCutscene_Text* call) {
     carry->text = call->shown ? POOL(c, poolTexts, poolTextCount, *call) : -1;
 }
 
+// A Fade: its last color stays over the screen (the first one with 0 frames)
 static void CarryScreenCall(Carry* carry, const SCNCutscene_Screen* call) {
     const uint8_t* color = call->frames == 0 ? call->from : call->to;
-    carry->screen = (SCNCutscene_Screen) { .address = call->address };
+    carry->screen = (SCNCutscene_Screen) { .address = call->address, .function = call->function };
     memcpy(carry->screen.from, color, sizeof(carry->screen.from));
     memcpy(carry->screen.to, color, sizeof(carry->screen.to));
 }
@@ -837,6 +837,7 @@ static CarryFunction CarryFunctionOf(int32_t id) {
     case SCNGAME_TEXT_HIDE:
         return CarryText;
     case SCNGAME_SCREEN_FADE:
+    case SCNGAME_SCREEN_FADE_KEPT:
         return CarryScreen;
     default:
         return NULL;

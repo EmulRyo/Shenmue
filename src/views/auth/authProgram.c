@@ -545,7 +545,7 @@ static void ColorRow(Properties* properties, const char* name, const uint8_t col
 
 static void ScreenProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
     const SCNCutscene_Screen* screen = first;
-    FunctionRow(properties, SCNGAME_SCREEN_FADE);
+    FunctionRow(properties, screen->function);
     Properties_Int(properties, "Frames", (int)screen->frames);
     ColorRow(properties, "From", screen->from);
     ColorRow(properties, "To", screen->to);

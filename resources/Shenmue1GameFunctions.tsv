@@ -416,7 +416,7 @@ id	handler	arguments	name	description	character
 19E	0x0C16B586	2, 7			
 19F	0x0C167630	2			yes
 1A0	0x0C1608E0	3	CharacterLightMode	How the light 31 of the character of ID argument 0 is placed (words 0x1C and 0x20 of its REFB component), or of those without their own with 0 (0x0C221F14, 0x0C221F10). Argument 1 is the mode: 0 directional, from the camera to the head (at the start); 1 the same with the camera turned around the point it looks at by the angle that argument 2 points to (0x10000 per turn, NULL: 0); 2 turned by up to 45 degrees away from where the character looks; 3, 4 and 5 as 0, 1 and 2 with a point light at 0.4 of the head (range 1.5, full up to 0.375). The character gets its own color, the one of the others if it had none	yes
-1A1	0x0C16B728	1, 10			
+1A1	0x0C16B728	1, 10	FadeKept	Fade (0x02E) with a mode in argument 1, before the two colors: with 1 the game keeps the second color, also in the next map, and with 2 the fade starts from the color kept, if any, instead of the first one. With -1, returns whether it is still going	
 1A2	0x0C15B022	1, 3			
 1A3	0x0C165352	2	MapModelOpacity	The opacity of the MAP model of the slot of argument 0 (see 0x098): the float of argument 1, limited to 1.0, stored at 0x58 of the slot (table 0x0C21E328, 0x60 bytes each)		
 1A4	0x0C158D4E				

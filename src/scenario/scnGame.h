@@ -129,6 +129,8 @@
                                             // character with a model of the list, (2, character): removes it
 #define SCNGAME_OWN_LIGHT_MODE      0x1A0   // (character, mode, &angle): 0 for the one of those without their own
 #define SCNGAME_MAP_OPACITY         0x1A3   // (slot, opacity)
+#define SCNGAME_SCREEN_FADE_KEPT    0x1A1   // (frames, mode, A, R, G, B, A, R, G, B): ScreenFade whose second color is kept
+                                            // (mode 1) for the first one of a later one (2)
 #define SCNGAME_SLOT_SUN            0x1AD   // (slot, 1 / 0): the light of the sun for a MAP slot, whatever the group
 #define SCNGAME_CHARACTER_SUN       0x1C9   // (0 the player / 1 the others, 1 / 0): the light of the sun for the
                                             // characters, whatever the group, turned to their nearest lamp

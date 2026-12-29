@@ -116,6 +116,9 @@
 //                 panels at rest, 4 as they are, 8 lets them go through the ground
 //   OsageReset    (0x132): (character) its hair and sleeves follow the body for 8 frames, and its cloth panels hang again
 //                 from their first row (0x0C131FEA of 1ST_READ.BIN): the programs call it when they move the character
+//   FadeKept      (0x1A1): (frames, mode, A, R, G, B, A, R, G, B) is Fade with a mode (0x0C16B728): with 1, the game keeps
+//                 the second color, also in the next map, and with 2 it starts from the color kept instead of the first
+//                 one. The cutscenes only use the mode 1: SAKR of scene/01/yd01 fades to white from its frame 1440
 //   Fade          (0x02E): (frames, A, R, G, B, A, R, G, B) covers the screen with a color that goes from the first
 //                 one to the second in the frames (0x0C1745B8 of 1ST_READ.BIN): every frame the game adds the step to
 //                 the color and sets the second one at the last frame (0x0C17451C), and draws it over the screen while
@@ -462,6 +465,7 @@ typedef struct {
 typedef struct {
     uint32_t    frame;      // Can be after the end of the cutscene, before the next one is played
     uint32_t    address;
+    uint32_t    function;   // SCNGAME_SCREEN_FADE or SCNGAME_SCREEN_FADE_KEPT
     uint32_t    frames;     // 0: the first color stays
     uint8_t     from[4];    // Alpha, red, green, blue
     uint8_t     to[4];

@@ -391,13 +391,15 @@ static void OnCall(void* context, const VM_Call* call, bool yielded, uint8_t* pa
         }
         break;
     case SCNGAME_SCREEN_FADE:
+    case SCNGAME_SCREEN_FADE_KEPT:
         // The map isn't seen while the screen is covered: a fade of 0 frames keeps its first color (0x0C1745B8), and
         // a program that covers the screen with it often goes on setting up its map after a frame, before it fades the
         // screen in (e.g. scene/02/ms08 hides MAP.MT5 and MAP01.MT5 then)
         if (VM_Known(call, 0) && (int32_t)call->values[0] >= 0) {
             PathSlots slots;
             memcpy(&slots, path, sizeof(slots));
-            slots.isCovered = call->values[0] == 0 && VM_Known(call, 1) && call->values[1] == 255;
+            uint32_t alpha = call->id == SCNGAME_SCREEN_FADE_KEPT ? 2 : 1;
+            slots.isCovered = call->values[0] == 0 && VM_Known(call, alpha) && call->values[alpha] == 255;
             memcpy(path, &slots, sizeof(slots));
         }
         break;
