@@ -140,7 +140,7 @@ typedef struct {
     int32_t     on;             // Index of the last HandMotion in the pool, -1 if none
     int32_t     last;           // Of the last call for the hand, but HandTurn
     int32_t     turn;           // Of a HandTurn that sets the angles of the wrist left by those before, -1 if none
-    int32_t     shape;          // Of the last BodyHand, -1 if none
+    int32_t     shape;          // Of the last BodyHand or BodyHandPose, -1 if none
 } CarryHand;
 
 // The file that the path loaded in a slot, other than the one of the chain

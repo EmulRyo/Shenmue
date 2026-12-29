@@ -188,6 +188,7 @@
 #define SCNCUTSCENE_EYELIDS_CLOSED  3   // Closes them (unused by the programs)
 #define SCNCUTSCENE_POSE_JOINTS 19      // Joints of the skeleton of the hands posed by HandPose
 #define SCNCUTSCENE_BODY_SHAPES 15      // Shapes of BodyHand
+#define SCNCUTSCENE_SHAPE_VALUES 10     // Of a shape: the angles of the hand around X, Y and Z, then those of its fingers
 #define SCNCUTSCENE_TURN_SET    0x15    // Flags of HandTurn: bit 2 * axis sets the angle around the axis, the next one
                                         // adds to it
 #define SCNCUTSCENE_HAND_LOOP   1       // Flags of the hand motions: loop
@@ -351,7 +352,7 @@ typedef struct {
 // A call that changes a hand of a character: HandMotion (0x0DF) shows its detailed hand or the hand of its body and
 // loops a motion of the HMOT files on it, PlayHandMotion (0x0E7) plays a motion between two frames, HandPose (0x05E)
 // bends its fingers and HandTurn (0x0EB) turns it at the wrist; BodyHand (0x081) shapes the fingers of a hand of the
-// body (motion: the shape, frames: the frames to reach it)
+// body (motion: the shape, frames: the frames to reach it), and BodyHandPose (0x0C4) with the angles of the program
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
@@ -369,7 +370,8 @@ typedef struct {
     uint32_t    before;     // Carried from before the cutscene: the frames since the call (0 for the calls of the cutscene)
     bool        carried;
     int32_t     pose[SCNCUTSCENE_POSE_JOINTS][3]; // Its angles around X, Y and Z (0x10000 = 360 degrees), read from the
-                                                  // memory; HandTurn: those of the wrist in pose[0]
+                                                  // memory; HandTurn: those of the wrist in pose[0]; BodyHandPose:
+                                                  // its SCNCUTSCENE_SHAPE_VALUES values, one after the other
 } SCNCutscene_Hand;
 
 // A package that the program loads for a character, with the values of its variables at the start of the cutscene

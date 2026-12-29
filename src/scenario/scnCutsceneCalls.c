@@ -1134,7 +1134,8 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
 // those that HandTurn uses)
 bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out) {
     uint32_t count = call->id == SCNGAME_HAND_MOTION ? 9 : 4;
-    if (call->id == SCNGAME_BODY_HAND && call->count >= 3 && VM_Known(call, 1) && call->values[1] > 2)
+    bool body = call->id == SCNGAME_BODY_HAND || call->id == SCNGAME_BODY_HAND_POSE;
+    if (body && call->count >= 3 && VM_Known(call, 1) && call->values[1] > 2)
         return false;   // -1 to -3: other operations
     if (call->count < count)
         return false;
@@ -1152,13 +1153,20 @@ bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memo
                 return false;
         }
     }
-    else if (call->id == SCNGAME_BODY_HAND) {
+    else if (body) {
         // The hands of argument 1 (0 the hand 0xFFBF, 1 0xFFBE, 2 both) as for the detailed hands (side 1 for
         // 0xFFBF, 2 for both until the call is split)
-        if (call->values[2] >= SCNCUTSCENE_BODY_SHAPES)
+        if (call->id == SCNGAME_BODY_HAND_POSE) {
+            for (uint32_t v = 0; v < SCNCUTSCENE_SHAPE_VALUES; v++) {
+                uint32_t known;
+                if (!VM_ReadMemory(memory, call->values[2] + v * 4, 4, (uint8_t*)&hand.pose[v / 3][v % 3], &known) || known != 0xF)
+                    return false;
+            }
+        }
+        else if (call->values[2] >= SCNCUTSCENE_BODY_SHAPES)
             return false;
         hand.side = call->values[1] == 0 ? 1 : call->values[1] == 1 ? 0 : 2;
-        hand.motion = call->values[2];
+        hand.motion = call->id == SCNGAME_BODY_HAND ? call->values[2] : 0;
         hand.frames = (int32_t)call->values[3];
     }
     else if (call->id == SCNGAME_HAND_TURN) {
@@ -1201,10 +1209,10 @@ void CutsceneCalls_AddHand(Context* c, const SCNCutscene_Hand* hand) {
     ADD_CALL(c, hands, handCount, 16, *hand);
 }
 
-// A BodyHand of both hands as two calls, one per hand. Returns the number of calls
+// A BodyHand or a BodyHandPose of both hands as two calls, one per hand. Returns the number of calls
 uint32_t CutsceneCalls_SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand calls[2]) {
     calls[0] = calls[1] = *call;
-    if (call->function != SCNGAME_BODY_HAND || call->side != 2)
+    if ((call->function != SCNGAME_BODY_HAND && call->function != SCNGAME_BODY_HAND_POSE) || call->side != 2)
         return 1;
     calls[0].side = 0;
     calls[1].side = 1;
@@ -1834,6 +1842,7 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_HAND_POSE:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
+    case SCNGAME_BODY_HAND_POSE:
     case SCNGAME_PATH:
     case SCNGAME_ARRAY_ACCESS:
     case SCNGAME_FLOAT_MATH:
@@ -1972,6 +1981,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_HAND_POSE:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
+    case SCNGAME_BODY_HAND_POSE:
         HandCall(c, frame, call, memory);
         break;
     case SCNGAME_SHAKE:

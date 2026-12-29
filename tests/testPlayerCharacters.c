@@ -703,6 +703,87 @@ static Vector3 NodePosition(const Matrix* pose, int32_t node) {
     return (Vector3) { pose[node].m12, pose[node].m13, pose[node].m14 };
 }
 
+// The angle in degrees that a node turns from its parent in a pose
+static float NodeTurn(const CutscenePlayer_Model* model, int32_t node) {
+    Matrix local = MatrixMultiply(model->pose[node], MatrixInvert(model->pose[model->model.mesh.nodes[node].parent]));
+    return acosf(Clamp((local.m0 + local.m5 + local.m10 - 1.0f) / 2.0f, -1.0f, 1.0f)) * RAD2DEG;
+}
+
+// The middle of the vertices drawn around the hand of a side, in the space of its bone
+static Vector3 DrawnHand(const CutscenePlayer_Model* model, int side) {
+    int32_t hand = model->bodyNodes.arms[side][3];
+    Matrix toHand = MatrixInvert(model->pose[hand]);
+    Vector3 sum = Vector3Zero();
+    float count = 0.0f;
+    for (uint32_t m = 0; m < model->model.mesh.groupCount; m++) {
+        const Mesh* mesh = &model->model.mesh.groups[m].mesh;
+        for (int v = 0; v < mesh->vertexCount; v++) {
+            Vector3 point = Vector3Transform((Vector3) { mesh->vertices[v * 3], mesh->vertices[v * 3 + 1], mesh->vertices[v * 3 + 2] }, toHand);
+            if (Vector3Length(point) < 0.12f) {
+                sum = Vector3Add(sum, point);
+                count++;
+            }
+        }
+    }
+    return Vector3Scale(sum, count > 0.0f ? 1.0f / count : 0.0f);
+}
+
+// The hands of the body posed with the angles of the program (BodyHandPose): the hands of Megumi in CATA1 of scene/01/ju00,
+// turned after their motion only to draw them, and those of Iwao at the table of the cutscene 2 of scene/01/jomo
+static void CheckHandAngles(const TestContext* context) {
+    CutscenePlayer player;
+    if (TestPlayer_OpenSequence(context, "01/ju00", "seqdata0.bin", "CATA1", NULL, &player)) {
+        int32_t megumi = TestPlayer_FindCharacter(&player, "MEGM");
+        CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, megumi);
+        CHECK(model != NULL && model->body, "ju00: Megumi");
+        if (model != NULL && model->body) {
+            // The call of the frame 560 turns the hand 0xFFBF by (4369, 2548, 0) in 10 frames, by 436 and 254 each one, and
+            // is drawn a frame later
+            static const struct { float frame; float x, y; } steps[] = { { 559.0f, 0.0f, 0.0f }, { 565.0f, 1744.0f, 1016.0f },
+                { 700.0f, 4369.0f, 2548.0f } };
+            for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+                player.time = steps[i].frame / AUTH_FRAME_RATE;
+                CutscenePose_PoseCharacter(&player, (uint32_t)megumi);
+                const float* angles = model->handAngles[1];
+                float x = steps[i].x, y = steps[i].y;
+                CHECK(fabsf(angles[0] - x) < 1.0f && fabsf(angles[1] - y) < 1.0f && fabsf(angles[2]) < 1.0f,
+                    "ju00: the hand of Megumi at %.0f is turned (%.0f %.0f %.0f)", steps[i].frame, angles[0], angles[1], angles[2]);
+            }
+            int32_t hand = model->bodyNodes.arms[1][3];
+            int32_t finger = MT5Mesh_FindNode(&model->model.mesh, 0x1C, MT5MESH_ANY_PARENT);
+            CHECK(finger >= 0 && fabsf(NodeTurn(model, finger) - 14.0f) < 0.5f, "ju00: her fingers bend %.1f degrees",
+                finger >= 0 ? NodeTurn(model, finger) : -1.0f);
+            // Without the angles of the hand: the same bone, drawn elsewhere
+            Matrix bone = model->pose[hand];
+            Vector3 turned = DrawnHand(model, 1);
+            for (uint32_t h = 0; h < player.program.handCount; h++) {
+                SCNCutscene_Hand* call = &player.program.hands[h];
+                if (call->function == SCNGAME_BODY_HAND_POSE)
+                    memset(call->pose[0], 0, sizeof(call->pose[0]));
+            }
+            CutscenePose_PoseCharacter(&player, (uint32_t)megumi);
+            float moved = Vector3Distance(DrawnHand(model, 1), turned);
+            CHECK(memcmp(&bone, &model->pose[hand], sizeof(bone)) == 0 && moved > 0.005f && moved < 0.1f,
+                "ju00: the angles move her drawn hand %.3f m, not its bone", moved);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenCutscene(context, "01/jomo", 2, NULL, &player)) {
+        int32_t iwao = TestPlayer_FindCharacter(&player, "IWAO");
+        CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, iwao);
+        CHECK(model != NULL && model->body, "jomo 2: Iwao");
+        if (model != NULL && model->body) {
+            // At once, both hands
+            player.time = 502.0f / AUTH_FRAME_RATE;
+            CutscenePose_PoseCharacter(&player, (uint32_t)iwao);
+            CHECK(model->handAngles[1][0] == -8192.0f && model->handAngles[0][0] == -4552.0f && model->handAngles[0][1] == 2184.0f,
+                "jomo 2: the hands of Iwao are turned %.0f and (%.0f %.0f)", model->handAngles[1][0], model->handAngles[0][0],
+                model->handAngles[0][1]);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
 // motion 657 of the left arm mirrored on the right one (PartMotion, last argument)
 static void CheckMirroredPart(const TestContext* context) {
@@ -1414,6 +1495,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLightsSet(context);
     CheckLightModes();
     CheckPhones(context);
+    CheckHandAngles(context);
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

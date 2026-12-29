@@ -195,7 +195,7 @@ id	handler	arguments	name	description	character
 0C1	0x0C1741FA				
 0C2	0x0C173DBE				
 0C3	0x0C156546	2			
-0C4	0x0C1657C4	4			yes
+0C4	0x0C1657C4	4	BodyHandPose	Bends the fingers of a hand of the body of the character of ID argument 0, and turns the hand, as BodyHand (argument 1: 0 the hand 0xFFBF, 1 0xFFBE, 2 both; argument 3 the frames to reach it) but with the 10 integers of argument 2 (0x10000 = 360 degrees) instead of a shape of the table	yes
 0C5	0x0C164DFA				
 0C6	0x0C1575B4	1			
 0C7	0x0C15917A				

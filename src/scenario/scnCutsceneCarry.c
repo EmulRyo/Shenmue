@@ -234,7 +234,7 @@ static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call
         return;
     entry->character = hand.character;
     entry->side = hand.side;
-    if (hand.function == SCNGAME_HAND_TURN || hand.function == SCNGAME_BODY_HAND) {
+    if (hand.function == SCNGAME_HAND_TURN || hand.function == SCNGAME_BODY_HAND || hand.function == SCNGAME_BODY_HAND_POSE) {
         *(hand.function == SCNGAME_HAND_TURN ? &entry->turn : &entry->shape) = index;
         return;
     }
@@ -836,6 +836,7 @@ static CarryFunction CarryFunctionOf(int32_t id) {
     case SCNGAME_HAND_POSE:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
+    case SCNGAME_BODY_HAND_POSE:
         return CarryHands;
     case SCNGAME_SOUND:
         return CarrySound;

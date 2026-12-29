@@ -106,7 +106,7 @@ static bool ProgramPose(CutscenePlayer* player, uint32_t character, CutscenePlay
 // body with a detailed face is hidden, and its hands while its detailed hands are shown
 // The shapes of BodyHand (table at 0x0C295FC0 of 1ST_READ.BIN), angles (0x10000 = 360 degrees) of the nodes of the hand
 // 0xFFBF then of 0xFFBE: the hand around X, Y and Z, then those of g_shapeNodes
-static const int32_t g_bodyShapes[SCNCUTSCENE_BODY_SHAPES][2][10] = {
+static const int32_t g_bodyShapes[SCNCUTSCENE_BODY_SHAPES][2][SCNCUTSCENE_SHAPE_VALUES] = {
     { { 0, 0, 0, 0, 12743, 0, 12743, 12743, 0, 12743 }, { 0, 0, 0, 0, 52793, 0, 52793, 52793, 0, 52793 } },
     { { 0, 0, 0, 3640, 0, 910, 0, 0, 64626, 0 }, { 0, 0, 0, 3640, 0, 910, 0, 0, 64626, 0 } },
     { { 0, 0, 0, 2421, 4241, 600, 4241, 4241, 64936, 4241 }, { 0, 0, 0, 2421, 61295, 600, 61295, 61295, 64936, 61295 } },
@@ -133,12 +133,15 @@ typedef struct {
     int8_t      from;
 } ShapeNode;
 
-static const ShapeNode g_shapeNodes[8] = {
+#define SHAPE_FINGERS   8
+#define SHAPE_ANGLES    (SHAPE_FINGERS + 3) // And those of the hand itself, around X, Y and Z
+
+static const ShapeNode g_shapeNodes[SHAPE_FINGERS] = {
     { { 0x28, 0x19 }, 2, -1 }, { { 0x1A, 0x1A }, 2, 0 }, { { 0x2B, 0x1C }, 1, -1 }, { { 0x2B, 0x1C }, 2, -1 },
     { { 0x2C, 0x1D }, 1, 2 }, { { 0x2E, 0x1F }, 1, -1 }, { { 0x2E, 0x1F }, 2, -1 }, { { 0x2F, 0x20 }, 1, 5 },
 };
-// The value of the shape of each node of g_shapeNodes
-static const int g_shapeValues[8] = { 3, 3, 4, 5, 6, 7, 8, 9 };
+// The value of the shape of each node of g_shapeNodes, then of the angles of the hand
+static const int g_shapeValues[SHAPE_ANGLES] = { 3, 3, 4, 5, 6, 7, 8, 9, 0, 1, 2 };
 
 static bool UnderNode(const MT5Mesh* mesh, int32_t node, int32_t ancestor) {
     for (int32_t n = node; n >= 0 && (uint32_t)n < mesh->nodeCount; n = mesh->nodes[n].parent) {
@@ -163,11 +166,13 @@ static int32_t FindFrom(const MT5Mesh* mesh, int32_t start, uint16_t id) {
     return -1;
 }
 
-// The values of the fingers of a hand at a frame by a call of BodyHand, from those at its call
-static void CallShape(const SCNCutscene_Hand* call, uint32_t side, const float from[8], float frame, float values[8]) {
+// The angles of a hand and of its fingers at a frame by a call of BodyHand or BodyHandPose, from those at its call
+static void CallShape(const SCNCutscene_Hand* call, uint32_t side, const float from[SHAPE_ANGLES], float frame,
+    float values[SHAPE_ANGLES]) {
     float elapsed = frame - (float)call->frame + (float)call->before;
-    for (int k = 0; k < 8; k++) {
-        int32_t target = (int16_t)g_bodyShapes[call->motion][side == 0 ? 1 : 0][g_shapeValues[k]];
+    const int32_t* shape = call->function == SCNGAME_BODY_HAND_POSE ? call->pose[0] : g_bodyShapes[call->motion][side == 0 ? 1 : 0];
+    for (int k = 0; k < SHAPE_ANGLES; k++) {
+        int32_t target = (int16_t)shape[g_shapeValues[k]];
         int32_t start = (int16_t)lroundf(from[k]);
         if (call->frames < 2 || elapsed >= (float)call->frames) {
             values[k] = (float)target;
@@ -179,23 +184,27 @@ static void CallShape(const SCNCutscene_Hand* call, uint32_t side, const float f
     }
 }
 
-// The values (0x10000 = 360 degrees) of the fingers of a hand of the body at a frame: those of the model, or the shape of
-// the last BodyHand for the hand, reached in its frames from the values at its call by a step of (shape - values) /
+// The angles (0x10000 = 360 degrees) of a hand of the body and of its fingers at a frame: those of the model, or the shape
+// of the last BodyHand or BodyHandPose for the hand, reached in its frames from the values at its call by a step of (shape - values) /
 // frames each frame, then the shape at the last one (code at 0x0C0D9088 and 0x0C0D92E8). The calls are followed in
 // their order, each one from where the previous one left the fingers at its frame
-static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t nodes[8], uint32_t idValue, uint32_t side, float frame,
-    float values[8]) {
+static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t nodes[SHAPE_FINGERS], int32_t hand, uint32_t idValue,
+    uint32_t side, float frame, float values[SHAPE_ANGLES]) {
     const SCNCutscene* program = &player->program;
-    float from[8];
-    for (int k = 0; k < 8; k++)
-        from[k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] * 65536.0f / 360.0f : 0.0f;
+    float from[SHAPE_ANGLES];
+    for (int k = 0; k < SHAPE_ANGLES; k++) {
+        int32_t node = k < SHAPE_FINGERS ? nodes[k] : hand;
+        int axis = k < SHAPE_FINGERS ? g_shapeNodes[k].axis : k - SHAPE_FINGERS;
+        from[k] = node >= 0 ? (&mesh->nodes[node].rotation.x)[axis] * 65536.0f / 360.0f : 0.0f;
+    }
     const SCNCutscene_Hand* last = NULL;
     for (uint32_t i = 0; i < program->handCount && (float)program->hands[i].frame <= frame; i++) {
         const SCNCutscene_Hand* call = &program->hands[i];
-        if (call->function != SCNGAME_BODY_HAND || call->character != idValue || call->side != side)
+        if ((call->function != SCNGAME_BODY_HAND && call->function != SCNGAME_BODY_HAND_POSE) || call->character != idValue ||
+            call->side != side)
             continue;
         if (last != NULL) {
-            float at[8];
+            float at[SHAPE_ANGLES];
             CallShape(last, side, from, (float)call->frame, at);
             memcpy(from, at, sizeof(at));
         }
@@ -207,37 +216,39 @@ static void ShapeAt(CutscenePlayer* player, const MT5Mesh* mesh, const int32_t n
         memcpy(values, from, sizeof(from));
 }
 
-// Turns the fingers of the hands of the body as BodyHand shapes them, and keeps their angles at rest in saved
-static void ShapeHands(CutscenePlayer* player, uint32_t index, CutscenePlayer_Model* model, float saved[2][8]) {
+// Turns the fingers of the hands of the body as BodyHand and BodyHandPose shape them, and keeps their angles at rest in
+// saved, and the angles of the hands in the model
+static void ShapeHands(CutscenePlayer* player, uint32_t index, CutscenePlayer_Model* model, float saved[2][SHAPE_FINGERS]) {
     MT5Mesh* mesh = &model->model.mesh;
     uint32_t idValue = player->sequence.characters[index].idValue;
     float frame = CutscenePlayer_ProgramTime(player);
     for (int side = 0; side < 2; side++) {
-        int32_t nodes[8];
-        for (int k = 0; k < 8; k++) {
+        int32_t nodes[SHAPE_FINGERS];
+        for (int k = 0; k < SHAPE_FINGERS; k++) {
             int8_t from = g_shapeNodes[k].from;
             nodes[k] = FindFrom(mesh, from < 0 ? model->bodyNodes.arms[side][3] : nodes[from], g_shapeNodes[k].id[side]);
             saved[side][k] = nodes[k] >= 0 ? (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] : 0.0f;
         }
-        float values[8];
-        ShapeAt(player, mesh, nodes, idValue, (uint32_t)side, frame, values);
-        for (int k = 0; k < 8; k++) {
+        float values[SHAPE_ANGLES];
+        ShapeAt(player, mesh, nodes, model->bodyNodes.arms[side][3], idValue, (uint32_t)side, frame, values);
+        for (int k = 0; k < SHAPE_FINGERS; k++) {
             if (nodes[k] >= 0)
                 (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = values[k] * 360.0f / 65536.0f;
         }
+        memcpy(model->handAngles[side], &values[SHAPE_FINGERS], sizeof(model->handAngles[side]));
     }
 }
 
 // Puts the fingers back to rest
-static void UnshapeHands(CutscenePlayer_Model* model, const float saved[2][8]) {
+static void UnshapeHands(CutscenePlayer_Model* model, const float saved[2][SHAPE_FINGERS]) {
     MT5Mesh* mesh = &model->model.mesh;
     for (int side = 0; side < 2; side++) {
-        int32_t nodes[8];
-        for (int k = 0; k < 8; k++) {
+        int32_t nodes[SHAPE_FINGERS];
+        for (int k = 0; k < SHAPE_FINGERS; k++) {
             int8_t from = g_shapeNodes[k].from;
             nodes[k] = FindFrom(mesh, from < 0 ? model->bodyNodes.arms[side][3] : nodes[from], g_shapeNodes[k].id[side]);
         }
-        for (int k = 8; k-- > 0;) {
+        for (int k = SHAPE_FINGERS; k-- > 0;) {
             if (nodes[k] >= 0)
                 (&mesh->nodes[nodes[k]].rotation.x)[g_shapeNodes[k].axis] = saved[side][k];
         }
@@ -394,7 +405,8 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     MT5Pose_Reach reach;
     bool reaching = motion != NULL && ProgramReach(player, index, &reach);
     reaching = (motion != NULL && model->body && ProgramPartMotion(player, index, &reach)) || reaching;
-    float saved[2][8];
+    float saved[2][SHAPE_FINGERS];
+    memset(model->handAngles, 0, sizeof(model->handAngles));
     if (motion != NULL && model->body)
         ShapeHands(player, index, model, saved);
     model->posed = motion != NULL && model->pose != NULL && MT5Pose_ComputeReaching(&model->model.mesh, &model->bodyNodes,
@@ -419,6 +431,35 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         CutscenePhone_Pose(player, character->idValue, CutscenePose_CharacterTransform(player, index), model));
 }
 
+// Turns the hands of a posed body and their fingers by the angles of their nodes, as the game does when it draws them,
+// after the matrix that the motion gives to the node (code at 0x0C0DF2B4 of 1ST_READ.BIN; the detailed hands don't turn).
+// Returns the pose before, to put back (what is attached to the hand doesn't turn), or NULL if they don't turn
+static Matrix* TurnHands(CutscenePlayer_Model* model) {
+    const MT5Mesh* mesh = &model->model.mesh;
+    Matrix* before = NULL;
+    for (int side = 0; side < 2 && model->posed; side++) {
+        const float* angles = model->handAngles[side];
+        int32_t hand = model->bodyNodes.arms[side][3];
+        if (hand < 0 || (angles[0] == 0.0f && angles[1] == 0.0f && angles[2] == 0.0f))
+            continue;
+        if (before == NULL) {
+            before = malloc(mesh->nodeCount * sizeof(Matrix));
+            if (before == NULL)
+                return NULL;
+            memcpy(before, model->pose, mesh->nodeCount * sizeof(Matrix));
+        }
+        const float units = 2.0f * PI / 65536.0f;
+        Matrix turn = MatrixMultiply(MatrixMultiply(MatrixRotateX(angles[0] * units), MatrixRotateY(angles[1] * units)),
+            MatrixRotateZ(angles[2] * units));
+        Matrix change = MatrixMultiply(MatrixMultiply(MatrixInvert(before[hand]), turn), before[hand]);
+        for (uint32_t n = (uint32_t)hand; n < mesh->nodeCount; n++) {
+            if (UnderNode(mesh, (int32_t)n, hand))
+                model->pose[n] = MatrixMultiply(before[n], change);
+        }
+    }
+    return before;
+}
+
 void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
     CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
     CutscenePose_ComputeBody(player, index);
@@ -427,11 +468,15 @@ void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index) {
     uint32_t replacedCount = CutsceneCloth_Pose(player, index, &replaced);
     replacedCount = CutsceneFaces_Jaw(player, index, &replaced, replacedCount);
     const bool* hidden = CutsceneHands_HiddenNodes(player, index, CutsceneFaces_HiddenNodes(player, index));
+    Matrix* before = TurnHands(model);
     if (hidden != NULL || replacedCount > 0 || model->clothPosed)
         MT5Render_PoseWith(&model->model, CutscenePose_BodyWorld(player, index),
             &(MT5Mesh_PoseOptions) { hidden, 0, 0, NULL, replacedCount, replaced });
     else if (!model->programPosed)
         MT5Render_Pose(&model->model, model->posed ? model->pose : NULL);
+    if (before != NULL)
+        memcpy(model->pose, before, model->model.mesh.nodeCount * sizeof(Matrix));
+    free(before);
 }
 
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index) {

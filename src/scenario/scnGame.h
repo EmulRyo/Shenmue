@@ -77,6 +77,8 @@
 #define SCNGAME_MAP_POSITION        0x0AE   // (slot, &position, angle): moves and turns a MAP model
 #define SCNGAME_SCROLL              0x0B4   // (0, folder, file), (1, folder, file, slot), (2, free, slot), (3, free,
                                             // slot, frames)
+#define SCNGAME_BODY_HAND_POSE      0x0C4   // (character, hands: as BodyHand, &angles, frames): BodyHand with a shape of the
+                                            // program, 10 integers (0x10000 = 360 degrees)
 #define SCNGAME_NODE                0x0C9   // (character, node, &position, &rotation, mode)
 #define SCNGAME_SHAKE               0x0D8   // (x, y, damping)
 #define SCNGAME_HAND                0x0DF   // (character, on, side, motion): the detailed hand (on 1) or the hand of

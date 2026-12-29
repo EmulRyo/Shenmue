@@ -58,6 +58,8 @@ typedef struct {
     bool            posed;      // In the pose of the motion of its character at the current frame
     bool            programPosed; // Nodes moved by the program of the map at the current frame
     bool            clothPosed; // Nodes moved by the hair and the clothes (pose: the pose of the file with them)
+    float           handAngles[2][3]; // Around X, Y and Z (0x10000 = 360 degrees), of the nodes 0xFFBE and 0xFFBF: the game
+                                // turns the hands by them after the motion, only to draw them (pose doesn't have it)
 } CutscenePlayer_Model;
 
 #define CUTSCENEPLAYER_CLOTH_INTERVAL 32  // Frames between the states of the hair and the clothes kept to go back
