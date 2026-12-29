@@ -143,6 +143,11 @@
 //                 whole opacity (0x0C17F932). It stays through the next cutscenes, and showing it again while it is there
 //                 does nothing. The kind 5, the black corners, is that of the memories: SAKR of scene/01/yd01, HIHY of
 //                 scene/01/jhd0 and the cutscene 2 of scene/01/jomo
+//   TailLamp      (0x16A): (0, character, on) switches the tail lamp of a motorbike (the command TailLamp of its script)
+//                 on or off, from the next frame and through the next cutscenes (0x0C166082): BIKE of scene/03/nbik and
+//                 of the package BIKE of scene/03/tery. While it is on, the game leaves every frame a copy of
+//                 model/object/tals500g.mt5 that fades out in 14 frames (0x0C0F54E8, cutsceneLamp.c). (1, character,
+//                 brightness), 0x80 by default, is never called in the cutscenes
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -471,6 +476,15 @@ typedef struct {
     uint32_t    frames;
 } SCNCutscene_Border;
 
+// A call that switches the tail lamp of a motorbike on or off (TailLamp)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    bool        carried;    // Made before the cutscene
+    uint32_t    character;
+    bool        on;
+} SCNCutscene_Lamp;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -643,6 +657,8 @@ typedef struct {
     SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
     uint32_t            borderCount;
     SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
+    uint32_t            lampCount;
+    SCNCutscene_Lamp*   lamps;      // In the order of the calls
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
@@ -858,6 +874,8 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
 bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);
 // The kind and the opacity (1 to 255) of the border of the memories at a frame (included). Returns false if none
 bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t* kind, uint8_t* opacity);
+// The tail lamp of a character is on at a frame (included)
+bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The text that the program keeps on the screen at a frame (included), NULL if none
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame);
 // The frames since the program started the streamed music clip that plays at a frame (included), from before the

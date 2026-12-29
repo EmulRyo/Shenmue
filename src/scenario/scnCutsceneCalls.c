@@ -617,6 +617,24 @@ static void BorderCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddBorder(c, &border);
 }
 
+// A call that switches the tail lamp of a motorbike on or off: false if its arguments aren't known
+bool CutsceneCalls_ReadLamp(uint32_t frame, const VM_Call* call, SCNCutscene_Lamp* lamp) {
+    if (!VM_Known(call, 0) || call->values[0] != 0 || !VM_Known(call, 1) || !VM_Known(call, 2))
+        return false;
+    *lamp = (SCNCutscene_Lamp) { .frame = frame, .address = call->address, .character = call->values[1], .on = call->values[2] != 0 };
+    return true;
+}
+
+void CutsceneCalls_AddLamp(Context* c, const SCNCutscene_Lamp* lamp) {
+    ADD_CALL(c, lamps, lampCount, 4, *lamp);
+}
+
+static void LampCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Lamp lamp;
+    if (CutsceneCalls_ReadLamp(frame, call, &lamp))
+        CutsceneCalls_AddLamp(c, &lamp);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -2024,6 +2042,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_BORDER:
         BorderCall(c, frame, call);
+        break;
+    case SCNGAME_TAIL_LAMP:
+        LampCall(c, frame, call);
         break;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:

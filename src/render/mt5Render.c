@@ -564,6 +564,33 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
     DrawSortedTranslucent(render, model, transform, frame, camera, 3);
 }
 
+// From model space to the clip space of the matrix that DrawMesh uses
+static Matrix ClipMatrix(Matrix transform) {
+    return MatrixMultiply(MatrixMultiply(transform, MatrixMultiply(rlGetMatrixTransform(), rlGetMatrixModelview())), rlGetMatrixProjection());
+}
+
+// The left, bottom, right and top of a box around the bounding sphere of a model in the clip space, from -1 to 1 in the
+// view. Returns false if part of it is behind the camera
+static bool ScreenArea(const MT5Render_Model* model, Matrix transform, float area[4]) {
+    Matrix clip = ClipMatrix(transform);
+    Vector3 center = model->mesh.center;
+    float radius = model->mesh.radius;
+    area[0] = area[1] = INFINITY;
+    area[2] = area[3] = -INFINITY;
+    for (int i = 0; i < 8; i++) {
+        float x = center.x + (i & 1 ? radius : -radius), y = center.y + (i & 2 ? radius : -radius), z = center.z + (i & 4 ? radius : -radius);
+        float w = clip.m3 * x + clip.m7 * y + clip.m11 * z + clip.m15;
+        if (w <= 0.001f)
+            return false;
+        float point[2] = { (clip.m0 * x + clip.m4 * y + clip.m8 * z + clip.m12) / w, (clip.m1 * x + clip.m5 * y + clip.m9 * z + clip.m13) / w };
+        for (int axis = 0; axis < 2; axis++) {
+            area[axis] = fminf(area[axis], point[axis]);
+            area[axis + 2] = fmaxf(area[axis + 2], point[axis]);
+        }
+    }
+    return true;
+}
+
 // A faded instance, blended as a whole over what is drawn, as the game fades the characters and the models of the map
 // (CharacterOpacity, MapModelOpacity): only its nearest surface is seen through, not the faces behind it (e.g. the
 // back of the hair of Ryo through his face, or the walls of the room behind the front ones, in the cutscene of
@@ -571,13 +598,20 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
 // pixels of its translucent ones; then its colors at that depth with the opacity, without writing the depth: the opaque
 // and punch-through groups, then the translucent ones from back to front. The depth before it is written back after it,
 // so that it doesn't hide what is drawn after it, as the translucent polygons of the game don't (e.g. the stars and
-// Shenhua of the vision of that cutscene, behind the ceiling and the walls of the room that fades in over them)
+// Shenhua of the vision of that cutscene, behind the ceiling and the walls of the room that fades in over them). Only the
+// depth of the part of the screen that the model covers is kept: the glow of the tail lamp of a motorbike is 14 instances
 static void DrawFaded(MT5Render* render, const MT5Render_Instance* instance, Camera3D camera) {
+    // The bounding sphere is that of the pose of the file
+    bool bounded = !instance->model->mesh.posed;
+    if (bounded && !MT5Render_InView(instance->model, instance->transform))
+        return;
+    float area[4];
+    bounded = bounded && ScreenArea(instance->model, instance->transform, area);
     float opacity = 1.0f - instance->fade;
     SetShaderValue(render->shader, render->opacityLoc, &opacity, SHADER_UNIFORM_FLOAT);
     const MT5Mesh* mesh = &instance->model->mesh;
     rlDrawRenderBatchActive();
-    bool saved = SceneBuffer_SaveDepth();
+    bool saved = SceneBuffer_SaveDepth(bounded ? area : NULL);
     rlColorMask(false, false, false, false);
     for (uint32_t i = 0; i < mesh->groupCount; i++) {
         uint8_t type = mesh->groups[i].listType;
@@ -685,8 +719,7 @@ void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instan
 // The planes of the clip space of the matrix that DrawMesh uses, taken to model space: the sphere is out of the view if
 // it is entirely behind one of them. With the reversed depth of the scene buffer the one of the far plane isn't reached
 bool MT5Render_InView(const MT5Render_Model* model, Matrix transform) {
-    Matrix clip = MatrixMultiply(MatrixMultiply(transform, MatrixMultiply(rlGetMatrixTransform(), rlGetMatrixModelview())),
-        rlGetMatrixProjection());
+    Matrix clip = ClipMatrix(transform);
     const float w[4] = { clip.m3, clip.m7, clip.m11, clip.m15 };
     const float rows[3][4] = { { clip.m0, clip.m4, clip.m8, clip.m12 }, { clip.m1, clip.m5, clip.m9, clip.m13 },
         { clip.m2, clip.m6, clip.m10, clip.m14 } };

@@ -17,16 +17,16 @@
 #define AUTHVIEW_FAR            2000.0
 #define AUTHVIEW_CAMERA_FOV     55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
 
-// The camera of the cutscene at the current time, with its roll, and shaken by the program of the map (CameraShake, e.g.
+// The camera of the cutscene at a time, with its roll, and shaken by the program of the map (CameraShake, e.g.
 // by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
-Camera3D AUTHDraw_Camera(void) {
+static Camera3D CameraAt(float time) {
     // At the frame that the program and the commands take, as the characters (CutscenePose_CharacterTransform): the time can
     // be just before the frame of a cut, which then would come after what the program changes at it (e.g. the letter MALS
     // shown at the frame 701 of seqdata3.bin of DJHN_03 in scene/01/d000)
-    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, g_auth.player.time + 0.001f / AUTH_FRAME_RATE,
+    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, time + 0.001f / AUTH_FRAME_RATE,
         AUTHVIEW_CAMERA_FOV);
     float shake[2];
-    if (SCNCutscene_ShakeAt(&g_auth.player.program, CutscenePlayer_ProgramFrame(&g_auth.player), shake)) {
+    if (SCNCutscene_ShakeAt(&g_auth.player.program, SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE + 0.001f)), shake)) {
         Vector3 forward, right, up;
         Scene3D_CameraAxes(camera, &forward, &right, &up);
         Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
@@ -34,6 +34,10 @@ Camera3D AUTHDraw_Camera(void) {
         camera.target = Vector3Add(camera.target, move);
     }
     return camera;
+}
+
+Camera3D AUTHDraw_Camera(void) {
+    return CameraAt(g_auth.player.time);
 }
 
 // Aspect ratio of the screen of the camera of the cutscene in a view
@@ -174,6 +178,9 @@ static struct {
     MT5Render_Lighting  lighting;
     NightLight          night;
     MT5Render_Lighting  sun;        // Of the slots of the map lit by the sun (0x1AD)
+    uint32_t            lampCapacity;
+    MT5Render_Light*    lampLights; // Those of the scene and that of the tail lamp of the motorbike
+    MT5Render_Lighting  lamp;
     // The same for each character, with its own light, and for those reflected in the mirror
     uint32_t            characterCapacity, characterCount;
     MT5Render_Lighting* characters;
@@ -267,6 +274,32 @@ static const MT5Render_Lighting* CutsceneLighting(Camera3D camera) {
     return &g_lights.lighting;
 }
 
+// The lighting of the characters with the red light of the tail lamp of the motorbike (CutsceneLamp_Light), if it is on. The
+// models of the map, with their lamps baked, don't have it
+static const MT5Render_Lighting* LampLighting(const MT5Render_Lighting* lighting) {
+    MT5Render_Light light;
+    for (uint32_t i = 0; i < g_auth.player.sequence.characterCount && lighting != NULL; i++) {
+        if (g_auth.player.characterModels[i].model < 0 || !AUTHDraw_IsCharacterShown(i) || !CutsceneLamp_Light(&g_auth.player, i, &light))
+            continue;
+        uint32_t count = lighting->lightCount + 1;
+        if (count > g_lights.lampCapacity) {
+            MT5Render_Light* lights = realloc(g_lights.lampLights, count * sizeof(MT5Render_Light));
+            if (lights == NULL)
+                return lighting;
+            g_lights.lampLights = lights;
+            g_lights.lampCapacity = count;
+        }
+        if (count > 1)
+            memcpy(g_lights.lampLights, lighting->lights, (count - 1) * sizeof(MT5Render_Light));
+        g_lights.lampLights[count - 1] = light;
+        g_lights.lamp = *lighting;
+        g_lights.lamp.lights = g_lights.lampLights;
+        g_lights.lamp.lightCount = count;
+        return &g_lights.lamp;
+    }
+    return lighting;
+}
+
 static bool ShowsMap(void) {
     return g_authOptions.map && AUTHView_UsesMap();
 }
@@ -302,6 +335,25 @@ static void Reflect(const MT5Render_Instance* instances, uint32_t count, Matrix 
         if (!GROWARRAY_PUSH(*reflected, *reflectedCount, 16, copy))
             return;
     }
+}
+
+// The glow of the tail lamp of a motorbike, added to the instances: the copies left in the last frames, which the game keeps in
+// the space of the camera of their frame. Where the motorbike was, with the free camera. Returns their number
+static uint32_t AddLamp(uint32_t character, float fade, const MT5Render_Lighting* lighting, Camera3D camera, MT5Render_Instance* instances) {
+    CutscenePlayer_LampCopy copies[CUTSCENEPLAYER_LAMP_COPIES];
+    uint32_t count = CutsceneLamp_Copies(&g_auth.player, character, copies);
+    Matrix now = MatrixInvert(MatrixLookAt(camera.position, camera.target, camera.up));
+    for (uint32_t i = 0; i < count; i++) {
+        MT5Render_Model* model = &g_auth.player.models[g_auth.player.characterModels[character].lamp].model;
+        Matrix place = copies[i].place;
+        if (g_authOptions.cutsceneCamera) {
+            Camera3D then = CameraAt(copies[i].time);
+            place = MatrixMultiply(MatrixMultiply(place, MatrixLookAt(then.position, then.target, then.up)), now);
+        }
+        instances[i] = (MT5Render_Instance) { model, place, Vector3Transform(model->mesh.center, place), 0,
+            1.0f - copies[i].opacity * (1.0f - fade), lighting };
+    }
+    return count;
 }
 
 // With their model, or as cylinders with a line to the direction they face if it wasn't found; then the characters placed
@@ -341,6 +393,7 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         if (reflects && characterModel->mirrored)
             Reflect(g_auth.player.instances + first, count - first, mirror, CharacterLighting(idValue, characterModel->refBoard,
                 characterModel->human, &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
+        count += AddLamp(i, fade, lighting, camera, g_auth.player.instances + count);
     }
     for (uint32_t i = 0; i < g_auth.player.placedCount && g_authOptions.charactersShown; i++) {
         const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];
@@ -565,6 +618,7 @@ void AUTHDraw_Scene(Rectangle area, Font font, float fontSize) {
         }
         DrawCameraGizmo(ScreenAspect(area));
     }
+    g_mapChanges.lighting = LampLighting(g_mapChanges.lighting);
     DrawCharacters(camera, hasState ? &mapState : NULL);
     // The water of the map over the characters under it, before the particles over it
     if (map) {

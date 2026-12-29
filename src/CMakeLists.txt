@@ -166,6 +166,7 @@ set(SRC_ENGINE
     src/cutscene/cutsceneCloth.c
     src/cutscene/cutsceneFaces.c
     src/cutscene/cutsceneHands.c
+    src/cutscene/cutsceneLamp.c
     src/cutscene/cutsceneModels.c
     src/cutscene/cutsceneMotions.c
     src/cutscene/cutsceneMusic.c

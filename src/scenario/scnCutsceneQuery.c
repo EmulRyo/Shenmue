@@ -80,6 +80,15 @@ bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t*
     return *opacity != 0;
 }
 
+bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    bool on = false;
+    CALLS_UNTIL(call, SCNCutscene_Lamp, lamps, lampCount, frame) {
+        if (call->character == character)
+            on = call->on;
+    }
+    return on;
+}
+
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame) {
     const SCNCutscene_Text* last = NULL;
     CALLS_UNTIL(text, SCNCutscene_Text, texts, textCount, frame)

@@ -146,6 +146,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->sources);
     carry->text = -1;
     carry->border = -1;
+    carry->lamp = -1;
 }
 
 void CutsceneCarry_Load(VM_Memory* memory, const VM_Snapshot* snapshot, Carry* carry) {
@@ -421,6 +422,10 @@ static void CarryBorderCall(Context* c, Carry* carry, const SCNCutscene_Border* 
         carry->border = POOL(c, poolBorders, poolBorderCount, border);
 }
 
+static void CarryLampCall(Context* c, Carry* carry, const SCNCutscene_Lamp* call) {
+    carry->lamp = POOL(c, poolLamps, poolLampCount, *call);
+}
+
 static void CarryTextCall(Context* c, Carry* carry, const SCNCutscene_Text* call) {
     carry->text = call->shown ? POOL(c, poolTexts, poolTextCount, *call) : -1;
 }
@@ -520,6 +525,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryScaleCall(c, carry, &played->scales[i]);
     OWN_CALLS(borders, borderCount)
         CarryBorderCall(c, carry, &played->borders[i], carry->clock + played->borders[i].frame);
+    OWN_CALLS(lamps, lampCount)
+        CarryLampCall(c, carry, &played->lamps[i]);
     OWN_CALLS(texts, textCount)
         CarryTextCall(c, carry, &played->texts[i]);
     OWN_CALLS(clothTypes, clothTypeCount)
@@ -803,6 +810,15 @@ static bool CarryBorder(Context* c, Carry* carry, const VM_Call* call, VM_Memory
     return true;
 }
 
+static bool CarryLamp(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_Lamp lamp;
+    if (!CutsceneCalls_ReadLamp(0, call, &lamp))
+        return false;
+    CarryLampCall(c, carry, &lamp);
+    return true;
+}
+
 static bool CarryText(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_Text text;
@@ -867,6 +883,8 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryClothReset;
     case SCNGAME_BORDER:
         return CarryBorder;
+    case SCNGAME_TAIL_LAMP:
+        return CarryLamp;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:
         return CarryText;
@@ -944,6 +962,7 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
     for (int i = 0; i < CARRY_CLOTH_RESETS; i++)
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Border, poolBorders, carry->border, CutsceneCalls_AddBorder, SET_CARRIED_BEFORE);
+    ADD_CARRIED(SCNCutscene_Lamp, poolLamps, carry->lamp, CutsceneCalls_AddLamp, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Text, poolTexts, carry->text, CutsceneCalls_AddText, SET_CARRIED);
     // The state of the sources doesn't tell that it is carried
     for (int s = 0; s < SCNCUTSCENE_SOURCES; s++)

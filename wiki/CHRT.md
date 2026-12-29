@@ -136,7 +136,7 @@ The most common commands, from most to least used:
 | `DummyChara` | — | 19 | Unknown, only in `Human` characters |
 | `Contact` | `unknown:int` | 18 | Unknown, always 9 |
 | `Radius` | `radius:float` | 18 | Unknown radius: 2 or 3 |
-| `TailLamp` | — | 17 | *Probably* the tail lights of a vehicle |
+| `TailLamp` | — | 17 | A motorbike with a tail lamp (its component `LAMP`), which the program switches on with the function `0x16A` (see [the tail lamp of the motorbike](MAPINFO#tail-lamp-of-the-motorbike)) |
 | `Blur` | `file:string` | 12 | A model, e.g. `CHA_B.MT5` |
 | `Fight` | `unknown:int` | 12 | Unknown, always 3 |
 | `Player` | — | 11 | The character is the player (e.g. `AKIR`) |

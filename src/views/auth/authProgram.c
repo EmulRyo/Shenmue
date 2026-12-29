@@ -547,6 +547,18 @@ static void BorderProperties(Properties* properties, const AUTHView_ProgramItem*
     Properties_Int(properties, "Frames", (int)border->frames);
 }
 
+static void LampText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Lamp* lamp = first;
+    snprintf(text, size, "Tail lamp of %s %s", IDText(lamp->character), lamp->on ? "on" : "off");
+}
+
+static void LampProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Lamp* lamp = first;
+    FunctionRow(properties, SCNGAME_TAIL_LAMP);
+    CharacterRow(properties, "Character", lamp->character);
+    Properties_Text(properties, "Lamp", lamp->on ? "On" : "Off");
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -587,6 +599,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_CLOTH_RESET] = { KIND(clothResets, clothResetCount, SCNCutscene_ClothReset), ClothResetContinues, ClothResetText,
         ClothResetProperties },
     [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
+    [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

@@ -26,7 +26,7 @@ static struct {
     int         width, height;
     Target      scene;
     Target      saved;          // The depth kept by SceneBuffer_SaveDepth, created the first time
-    GLint       savedArea[4];   // The viewport saved
+    GLint       savedArea[4];   // The part of the viewport saved: its corner and its size
     Matrix      screen;         // Of the 2D drawing: the scale of the screen
 } g_buffer;
 
@@ -174,7 +174,22 @@ static void CopyDepth(const Target* source, const Target* target) {
     glBindFramebuffer(GL_FRAMEBUFFER, g_buffer.scene.framebuffer);
 }
 
-bool SceneBuffer_SaveDepth(void) {
+// The part of the viewport of an area of the clip space, with a margin of a pixel
+static void SetSavedArea(const float area[4]) {
+    GLint view[4];
+    glGetIntegerv(GL_VIEWPORT, view);
+    for (int axis = 0; axis < 2; axis++) {
+        float size = (float)view[axis + 2];
+        float low = area != NULL ? floorf((area[axis] * 0.5f + 0.5f) * size) - 1.0f : 0.0f;
+        float high = area != NULL ? ceilf((area[axis + 2] * 0.5f + 0.5f) * size) + 1.0f : size;
+        low = Clamp(low, 0.0f, size);
+        high = Clamp(high, low, size);
+        g_buffer.savedArea[axis] = view[axis] + (GLint)low;
+        g_buffer.savedArea[axis + 2] = (GLint)high - (GLint)low;
+    }
+}
+
+bool SceneBuffer_SaveDepth(const float area[4]) {
     if (!g_buffer.active)
         return false;
     if (g_buffer.saved.framebuffer == 0 && !CreateTarget(&g_buffer.saved, false)) {
@@ -184,7 +199,7 @@ bool SceneBuffer_SaveDepth(void) {
         return false;
     }
     rlDrawRenderBatchActive();
-    glGetIntegerv(GL_VIEWPORT, g_buffer.savedArea);
+    SetSavedArea(area);
     CopyDepth(&g_buffer.scene, &g_buffer.saved);
     return true;
 }

@@ -162,6 +162,9 @@ typedef struct {
                                 // (e.g. the lightning bolts THN1 to THN5 of the cutscene 24 of scene/01/op00, without it,
                                 // shown by the program only while the thunder is heard)
     bool            mirrored;   // Reflected by the mirror of the map: without the NOTMIRRORED flag of its script
+    int             lamp;       // Index in the models of its tail lamp, if the program switches it on or off (cutsceneLamp.c),
+                                // -1 if none
+    bool            lampLight;  // Its tail lamp also lights: its script is loaded by the program, after its LightGroup
     const char*     source;     // Script where the character was found, NULL if none
     char            image[SCNCUTSCENE_NAME_SIZE]; // Set by the program (CharacterImage), empty for that of its script
 } CutscenePlayer_CharacterModel;
@@ -428,6 +431,20 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 // Returns false if the character isn't one of them
 bool CutscenePhone_LoadModel(const char* path, const IPAC_File* packed, const IPAC_FileList* textures, MT5Render_Model* model);
 bool CutscenePhone_Pose(CutscenePlayer* player, uint32_t character, Matrix transform, CutscenePlayer_Model* model);
+
+// cutsceneLamp.c: the tail lamp of a motorbike, as the program switches it on (TailLamp). Every frame leaves a copy of its
+// model, which fades out in the next ones where the screen was: kept in the space of the camera of its frame
+#define CUTSCENEPLAYER_LAMP_COPIES  14
+typedef struct {
+    float           time;       // When it was left, for the camera
+    Matrix          place;      // In the world, at that time
+    float           opacity;
+} CutscenePlayer_LampCopy;
+// The copies seen at the current frame, the newest first. Returns their number, 0 if the character has no lamp or it is off.
+// Those left before the start of the cutscene aren't there
+uint32_t CutsceneLamp_Copies(CutscenePlayer* player, uint32_t character, CutscenePlayer_LampCopy copies[CUTSCENEPLAYER_LAMP_COPIES]);
+// Its red light at the current frame. Returns false if it is off or gives none
+bool CutsceneLamp_Light(CutscenePlayer* player, uint32_t character, MT5Render_Light* light);
 
 // cutsceneProgram.c: runs the program of the map for the cutscene of its table (player->cutscene), loaded from file (NULL
 // for a cutscene of the SCEX chunk), after those that the program plays before it, with the state of the map at the date

@@ -114,6 +114,7 @@
 #define SCNGAME_STREAM              0x15C   // (name, 0): plays a streamed music clip
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists
+#define SCNGAME_TAIL_LAMP           0x16A   // (0, character, 1 / 0): the tail lamp of a motorbike on or off (scnCutscene.h)
 #define SCNGAME_OWN_LIGHT           0x16B   // (character, 1 / 0)
 #define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot
 #define SCNGAME_AMBIENT_CONTROL     0x18A   // (0, command): plays the ambient sound, its channels following the sources

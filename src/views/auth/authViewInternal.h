@@ -75,6 +75,7 @@ typedef enum {
     PROGRAM_CLOTH_RESET,
     PROGRAM_SCREEN,
     PROGRAM_BORDER,
+    PROGRAM_LAMP,
     PROGRAM_TEXT,
 } ProgramKind;
 

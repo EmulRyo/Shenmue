@@ -19,8 +19,10 @@ void SceneBuffer_End(void);
 // projection of rlgl and the depth test
 void SceneBuffer_Begin3D(double right, double top, double nearPlane, double farPlane);
 void SceneBuffer_End3D(void); // After EndMode3D
-// Keeps a copy of the depth of the viewport, and writes it back. Save returns false if there is no scene buffer
-bool SceneBuffer_SaveDepth(void);
+// Keeps a copy of the depth of a part of the viewport, and writes it back. area: its left, bottom, right and top, from -1 to
+// 1 as in the clip space (NULL: all of it, much slower: about half a millisecond each copy in a big window). Save returns
+// false if there is no scene buffer
+bool SceneBuffer_SaveDepth(const float area[4]);
 void SceneBuffer_RestoreDepth(void);
 void SceneBuffer_Unload(void);
 

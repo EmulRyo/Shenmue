@@ -442,9 +442,57 @@ static void CheckMend(const TestContext* context) {
     TestPlayer_FreeProgram(&program);
 }
 
+// The copies of the tail lamp of the motorbike at a frame, and whether it lights
+static uint32_t LampAt(CutscenePlayer* player, uint32_t frame, CutscenePlayer_LampCopy* copies, bool* lit) {
+    MT5Render_Light light;
+    int32_t bike = TestPlayer_FindCharacter(player, "BIKE");
+    player->time = (float)frame / AUTH_FRAME_RATE;
+    *lit = bike >= 0 && CutsceneLamp_Light(player, (uint32_t)bike, &light);
+    return bike >= 0 ? CutsceneLamp_Copies(player, (uint32_t)bike, copies) : 0;
+}
+
+// The tail lamp of the motorbike (TailLamp, 0x16A): the program switches it on or off, drawn from the next frame, and it stays
+// so through the next cutscenes. The trail goes on for 13 frames after it is switched off
+static void CheckLamp(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* name;   // NULL for a cutscene of the table of the map
+        uint32_t    cutscene;
+        uint32_t    frame;
+        uint32_t    copies;
+        bool        lit;
+    } expected[] = {
+        { "03/tery", "seqdata2.bin", 0, 40, 14, true }, { "03/tery", "seqdata3.bin", 0, 5, 6, true },
+        { "03/tery", "seqdata9.bin", 0, 25, 14, true }, { "03/tery", "seqdata9.bin", 0, 30, 9, false },
+        { "03/tery", "seqdataA.bin", 0, 10, 0, false }, { "03/tery", "seqdataB.bin", 0, 100, 14, true },
+        // Its light was reset by the LightGroup of the program
+        { "03/nbik", NULL, 0, 696, 0, false }, { "03/nbik", NULL, 0, 720, 14, false }, { "03/nbik", NULL, 5, 60, 14, false },
+    };
+    for (size_t n = 0; n < sizeof(expected) / sizeof(expected[0]); n++) {
+        CutscenePlayer player;
+        const char* name = expected[n].name;
+        if (!(name != NULL ? TestPlayer_OpenSequence(context, expected[n].map, name, "BIKE", NULL, &player) :
+            TestPlayer_OpenCutscene(context, expected[n].map, expected[n].cutscene, NULL, &player)))
+            continue;
+        CutscenePlayer_LampCopy copies[CUTSCENEPLAYER_LAMP_COPIES];
+        bool lit;
+        uint32_t count = LampAt(&player, expected[n].frame, copies, &lit);
+        CHECK(count == expected[n].copies && lit == expected[n].lit, "%s %s %u, frame %u: %u copies of the tail lamp, lit %d",
+            expected[n].map, name != NULL ? name : "cutscene", expected[n].cutscene, expected[n].frame, count, lit);
+        if (n == 0 && count == 14) {
+            CHECK(fabsf(copies[0].opacity - 0.5f) < 0.001f && fabsf(copies[13].opacity - 0.0125f) < 0.001f,
+                "tery seqdata2.bin: the lamp fades from %.4f to %.4f", copies[0].opacity, copies[13].opacity);
+            Vector3 moved = { copies[0].place.m12 - copies[13].place.m12, 0.0f, copies[0].place.m14 - copies[13].place.m14 };
+            CHECK(Vector3Length(moved) > 1.0f, "tery seqdata2.bin: the trail is %.2f m long", Vector3Length(moved));
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 void Test_PlayerEffects(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckPond(context);
     CheckMend(context);
+    CheckLamp(context);
 }
