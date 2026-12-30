@@ -80,6 +80,13 @@ typedef struct {
 
 typedef struct CutscenePlayer_Gaze CutscenePlayer_Gaze;
 
+// Where a call of EyesLook looks, when the program has read the point from a character
+typedef struct {
+    Vector3 point;
+    bool    done;
+    bool    known;
+} CutscenePlayer_EyesPoint;
+
 // The state of the hair and the clothes of a character at the end of a cutscene, carried into the next one
 typedef struct {
     uint32_t        idValue;
@@ -289,7 +296,8 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Hands* hands;      // Of each character
     CutscenePlayer_Cloth* cloth;      // Of each character
     bool            clothBusy;  // Simulating the frames of a character (its poses at other times)
-    CutscenePlayer_Gaze* gazes; // Of each character, NULL until one looks somewhere (cutsceneLookAt.c)
+    CutscenePlayer_EyesPoint* eyesPoints; // Of each call of program.faces, NULL until one is needed
+    CutscenePlayer_Gaze* gazes; // Of each character, NULL until one is posed (cutsceneLookAt.c)
     CutscenePlayer_Shadows shadows; // Of the current frame
     bool            gazeBusy;   // Posing a character without the turn of its head
     uint32_t        handMotionCount;
@@ -467,9 +475,13 @@ CutscenePlayer_CarriedCloth* CutsceneCloth_Save(CutscenePlayer* player, uint32_t
 void CutsceneCloth_Carry(CutscenePlayer* player, const CutscenePlayer_CarriedCloth* carried, uint32_t count);
 void CutsceneCloth_FreeCarried(CutscenePlayer_CarriedCloth* carried, uint32_t count);
 
-// cutsceneLookAt.c: the head of a character turned by the program (LookAt). Direction gives where the face looks at the
-// current time, in the space of the torso; false if the motion decides it
+// cutsceneLookAt.c: the head of a character turned by the program (LookAt), or kept in the reach of its neck (Neck).
+// Direction gives where the face looks at the current time, in the space of the torso; false if it is where the motion says
 bool CutsceneLookAt_Direction(CutscenePlayer* player, uint32_t character, Vector3* direction);
+// The point in the map of a call of EyesLook; false if it isn't known
+bool CutsceneLookAt_EyesPoint(CutscenePlayer* player, const SCNCutscene_Face* call, Vector3* point);
+// How many degrees a value of Neck lets the motions turn a head to each side, 0 for no limit
+float CutsceneLookAt_NeckSide(int32_t value);
 void CutsceneLookAt_Free(CutscenePlayer* player);
 
 // cutsceneShadow.c: the shadows of the persons on the map, by the lights that the program chooses. Cleared at every frame, then

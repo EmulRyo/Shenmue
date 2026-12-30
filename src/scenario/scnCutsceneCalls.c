@@ -154,6 +154,13 @@ static int SetsDisplay(VM_Memory* memory, const VM_Call* call) {
 
 // A GetPosition during the cutscene whose vector isn't known, for the calls that take it (ReachCall, ReadLookAt)
 static void NoteRead(Context* c, uint32_t address, uint32_t character, uint32_t node) {
+    // In the place of the one that it overwrites, so that those of other vectors stay
+    for (int i = 0; i < NODE_READS; i++) {
+        if (c->nodeReads[i].address == address) {
+            c->nodeReads[i] = (NodeRead) { address, character, node, c->callFrame };
+            return;
+        }
+    }
     c->nodeReads[c->nodeReadNext] = (NodeRead) { address, character, node, c->callFrame };
     c->nodeReadNext = (c->nodeReadNext + 1) % NODE_READS;
 }
@@ -737,6 +744,27 @@ static void LookAtCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memor
         CutsceneCalls_AddLookAt(c, &look);
 }
 
+// A call that changes how far the head of a character turns: false if its arguments aren't known
+bool CutsceneCalls_ReadNeck(uint32_t frame, const VM_Call* call, SCNCutscene_Neck* neck) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1))
+        return false;
+    int32_t value = (int32_t)call->values[1];
+    // The handler takes any other value as -1
+    *neck = (SCNCutscene_Neck) { .frame = frame, .address = call->address, .character = call->values[0],
+        .value = value >= 0 && value <= 3 ? value : SCNCUTSCENE_NECK_FREE };
+    return true;
+}
+
+void CutsceneCalls_AddNeck(Context* c, const SCNCutscene_Neck* neck) {
+    ADD_CALL(c, necks, neckCount, 16, *neck);
+}
+
+static void NeckCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Neck neck;
+    if (CutsceneCalls_ReadNeck(frame, call, &neck))
+        CutsceneCalls_AddNeck(c, &neck);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -1229,11 +1257,56 @@ static void FadeCall(Context* c, uint32_t frame, const VM_Call* call) {
     AddFade(c, &fade);
 }
 
+// The values of the vector of a call that the program sets to constants just before it, after a GetPosition of the same
+// vector: bit i, the value i. E.g. X and Z of the point where the eyes of Ryo look at the end of the cutscene 0 of
+// scene/02/gmct, whose Y is that of his hand
+static uint8_t StoredValues(const BC_Program* program, uint32_t address) {
+    int function = BC_FunctionAt(program, address);
+    if (function < 0)
+        return 0;
+    BC_Instruction last[4] = { { 0 }, { 0 }, { 0 }, { 0 } }; // From the oldest
+    struct { uint8_t area; int32_t at; } stored[8], vector = { 0 };
+    uint32_t count = 0;
+    for (uint32_t pc = (uint32_t)function; pc < address;) {
+        BC_Instruction ins;
+        if (!BC_Decode(program->scn->data, program->codeEnd, pc, &ins)) {
+            pc++;
+            continue;
+        }
+        if (program->starts[pc] == 2 || (ins.kind != BC_PUSH && ins.kind != BC_OPERATOR))
+            count = 0;      // Another path, a jump or a call
+        const char* name = ins.kind == BC_OPERATOR ? BC_OperatorName(ins.byte) : NULL;
+        if (name != NULL && strcmp(name, "store.l") == 0 && last[3].kind == BC_PUSH && last[3].area == BC_AREA_CONSTANT) {
+            // push &vector, push constant, store.l, or push &vector, push 4 or 8, +, push constant, store.l
+            bool moved = last[2].kind == BC_OPERATOR && strcmp(BC_OperatorName(last[2].byte), "+") == 0 && last[1].kind == BC_PUSH &&
+                last[1].area == BC_AREA_CONSTANT;
+            const BC_Instruction* to = moved ? &last[0] : &last[2];
+            if (to->kind == BC_PUSH && to->area != BC_AREA_CONSTANT && to->width == 0 && count < sizeof(stored) / sizeof(stored[0])) {
+                stored[count].area = to->area;
+                stored[count++].at = to->operand + (moved ? last[1].operand : 0);
+            }
+        }
+        if (ins.kind == BC_PUSH && ins.area != BC_AREA_CONSTANT && ins.width == 0) {
+            vector.area = ins.area;
+            vector.at = ins.operand;
+        }
+        memmove(last, last + 1, 3 * sizeof(last[0]));
+        last[3] = ins;
+        pc += ins.size;
+    }
+    uint8_t values = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        for (int v = 0; v < 3; v++)
+            values |= stored[i].area == vector.area && stored[i].at == vector.at + v * 4 ? (uint8_t)(1 << v) : 0;
+    }
+    return values;
+}
+
 // A call that changes the face of a character with a known character; the point of EyesLook is read from the memory
 static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     if (call->count < 2 || !VM_Known(call, 0))
         return;
-    SCNCutscene_Face face = { frame, call->address, call->id, call->values[0], { 0 }, { 0 }, 0 };
+    SCNCutscene_Face face = { .frame = frame, .address = call->address, .function = call->id, .character = call->values[0] };
     for (uint32_t a = 1; a < call->count && a <= 3; a++) {
         face.values[a - 1] = call->values[a];
         face.known |= VM_Known(call, a) ? (uint8_t)(1 << (a - 1)) : 0;
@@ -1244,6 +1317,18 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
         if (VM_ReadMemory(memory, face.values[1], sizeof(bytes), bytes, &known) && known == 0xFFF) {
             memcpy(face.point, bytes, sizeof(face.point));
             face.known |= isfinite(face.point[0]) && isfinite(face.point[1]) && isfinite(face.point[2]) ? 8 : 0;
+        }
+        const NodeRead* read = LastRead(c, face.values[1]);
+        uint8_t fixed = read != NULL ? StoredValues(c->program, call->address) : 0;
+        if (read != NULL && fixed != 7) {
+            face.source = read->character;
+            face.sourceNode = read->node;
+            face.sourceFrame = read->frame;
+            face.fixed = fixed;
+            // The position itself, when the read didn't answer it
+            for (int v = 0; v < 3 && !(face.known & 8); v++)
+                face.point[v] = fixed & (1 << v) ? face.point[v] : 0.0f;
+            face.known |= 8;
         }
     }
     ADD_CALL(c, faces, faceCount, 16, face);
@@ -2154,6 +2239,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_LOOK_AT:
     case SCNGAME_LOOK_AT_START:
         LookAtCall(c, frame, call, memory);
+        break;
+    case SCNGAME_NECK:
+        NeckCall(c, frame, call);
         break;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:

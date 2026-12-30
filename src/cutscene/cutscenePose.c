@@ -579,20 +579,25 @@ void CutscenePose_PosePlaced(CutscenePlayer* player, const CutscenePlayer_Placed
 
 // The node of a body to which a bone of the skeleton of the game is attached (SCNCutscene_Attach.node): the bones of the
 // skeletons of the persons, from the hips (bone 0), are the torso (1 to 3), the head (4 to 6), the arms of the −Z side
-// (7 to 12, the hand) and +Z side (13 to 18), and the legs, so the bones 11 and 12 are the left hand (0xFFBE) and 17 and
-// 18 the right hand (0xFFBF), and the torso (0x01) for 1 to 3 (e.g. the bag ABAG on the back of Ryo, bone 2, in
-// scene/03/dxms). -1 for the others, and for the models that aren't bodies: the character itself
+// (7 to 12: the shoulder, two of the upper arm, the forearm and two of the hand) and +Z side (13 to 18), the pelvis (19 to
+// 21) and the legs (22 to 28 of the −Z side, 29 to 35: three of the thigh, the shin and three of the foot), so the bones 11
+// and 12 are the left hand (0xFFBE) and 17 and 18 the right hand (0xFFBF), and the torso (0x01) for 1 to 3 (e.g. the bag
+// ABAG on the back of Ryo, bone 2, in scene/03/dxms). -1 for the others, and for the models that aren't bodies: the
+// character itself
 int CutscenePose_BoneNode(const CutscenePlayer_Model* model, uint16_t bone) {
     if (!model->body)
         return -1;
     if (bone >= 1 && bone <= 3)
         return model->bodyNodes.torso;
-    if (bone == 11 || bone == 12)
-        return model->bodyNodes.arms[0][3];
-    if (bone == 17 || bone == 18)
-        return model->bodyNodes.arms[1][3];
     if (bone >= 4 && bone <= 6)
         return model->bodyNodes.head;
+    static const uint8_t arm[6] = { 0, 1, 1, 2, 3, 3 }, leg[7] = { 0, 0, 0, 1, 2, 2, 2 };
+    if (bone >= 7 && bone <= 18)
+        return model->bodyNodes.arms[(bone - 7) / 6][arm[(bone - 7) % 6]];
+    if (bone >= 19 && bone <= 21)
+        return model->bodyNodes.pelvis;
+    if (bone >= 22 && bone <= 35)
+        return model->bodyNodes.legs[bone < 29 ? 1 : 0][leg[(bone - 22) % 7]];
     return -1;
 }
 

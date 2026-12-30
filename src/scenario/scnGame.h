@@ -94,6 +94,7 @@
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
 #define SCNGAME_SMOKE               0x100   // (operation, ...): the emitters of puffs of smoke (scnMap.h)
 #define SCNGAME_SHADOW              0x091   // (character, 1 / 0): its shadow on or off
+#define SCNGAME_NECK                0x09D   // (character, -1 / 0 to 3): how far its neck turns (scnCutscene.h)
 #define SCNGAME_CHARACTER_LIGHTS    0x105   // (0 / 1): the light of the characters (SCNMap_CharacterLight), all of them
 #define SCNGAME_CHARACTER_LIGHT_COLOR 0x10B // (&color): of those without their own (luminance, red, green, blue)
 #define SCNGAME_MIRROR              0x10E   // (&plane, &angles): the characters drawn again reflected in the plane

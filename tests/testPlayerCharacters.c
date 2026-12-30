@@ -824,10 +824,10 @@ static void CheckLooks(const TestContext* context) {
                 "jd00 KSBT: Ryo looks at KISY, off by %.2f and %.2f degrees", there, last);
             float before = LookErrorTo(&player, ryo, kisy, 760), first = LookErrorTo(&player, ryo, kisy, 761);
             CHECK(before > 10.0f && fabsf(first - before) < 2.0f, "jd00 KSBT: his head starts from %.1f degrees off, then %.1f", before, first);
-            uint32_t looks = player.program.lookCount, end = player.sequence.duration - 1;
-            player.program.lookCount = 0;
+            uint32_t end = player.sequence.duration - 1;
+            player.gazeBusy = true; // As the motions say
             float motion = LookErrorTo(&player, ryo, kisy, 1000), after = LookErrorTo(&player, ryo, kisy, end);
-            player.program.lookCount = looks;
+            player.gazeBusy = false;
             CHECK(motion > 30.0f, "jd00 KSBT: the motion alone looks %.1f degrees off", motion);
             float back = LookErrorTo(&player, ryo, kisy, end);
             CHECK(fabsf(back - after) < 0.01f, "jd00 KSBT: then it is back to the motion (%.2f degrees)", back - after);
@@ -864,6 +864,95 @@ static void CheckLooks(const TestContext* context) {
         CHECK(player.program.lookCount == 0, "ju00 CATA1: %u calls turn a head", player.program.lookCount);
         CutscenePlayer_Close(&player);
     }
+}
+
+// The pitch of the head of a character from its torso at a frame, in degrees, positive down
+static float HeadPitch(CutscenePlayer* player, int32_t character, uint32_t frame, bool motionOnly) {
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
+    player->time = frame / AUTH_FRAME_RATE;
+    player->gazeBusy = motionOnly;
+    CutscenePose_ComputeBody(player, (uint32_t)character);
+    player->gazeBusy = false;
+    Matrix torso = model->pose[model->bodyNodes.torso], head = model->pose[model->bodyNodes.head];
+    return Vector3Angle((Vector3) { torso.m0, torso.m1, torso.m2 }, (Vector3) { head.m0, head.m1, head.m2 }) * RAD2DEG - 90.0f;
+}
+
+// How far the motions turn the heads: up to the reach of the neck, unless the program frees it (Neck)
+static void CheckNecks(const TestContext* context) {
+    CutscenePlayer player;
+    // Nothing frees the neck of Fuku-san when he bows in the cutscene 0 of scene/03/ydma
+    if (TestPlayer_OpenCutscene(context, "03/ydma", 0, NULL, &player)) {
+        int32_t fuku = TestPlayer_FindCharacter(&player, "FUKU");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, fuku);
+        CHECK(model != NULL && model->body, "ydma cutscene 0: Fuku-san");
+        if (model != NULL && model->body) {
+            float motion = HeadPitch(&player, fuku, 617, true), head = HeadPitch(&player, fuku, 617, false);
+            CHECK(motion > 45.0f && fabsf(head - 22.5f) < 0.1f, "ydma cutscene 0: the motion bends the head of Fuku-san %.1f degrees, the neck %.1f",
+                motion, head);
+            float last = HeadPitch(&player, fuku, 500, false), fastest = 0.0f, lowest = last;
+            for (uint32_t frame = 501; frame < 800; frame++) {
+                float now = HeadPitch(&player, fuku, frame, false);
+                fastest = fmaxf(fastest, fabsf(now - last));
+                lowest = fmaxf(lowest, now);
+                last = now;
+            }
+            CHECK(fastest < 5.7f && lowest < 22.6f, "ydma cutscene 0: his head turns %.2f degrees in a frame at most, %.1f down", fastest, lowest);
+            CHECK(HeadPitch(&player, fuku, 617, false) == head, "ydma cutscene 0: the same after other frames");
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // Neck(IWAO, -1) is called before the cutscene 10 of scene/01/op00
+    if (TestPlayer_OpenCutscene(context, "01/op00", 10, NULL, &player)) {
+        int32_t iwao = TestPlayer_FindCharacter(&player, "IWAO");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, iwao);
+        CHECK(model != NULL && model->body && player.program.neckCount > 0 && player.program.necks[0].value == SCNCUTSCENE_NECK_FREE,
+            "op00 cutscene 10: the necks are free");
+        if (model != NULL && model->body) {
+            float motion = HeadPitch(&player, iwao, 239, true), head = HeadPitch(&player, iwao, 239, false);
+            CHECK(motion > 60.0f && motion == head, "op00 cutscene 10: the head of Iwao goes %.1f degrees down, as its motion says %.1f", head, motion);
+        }
+        CutscenePlayer_Close(&player);
+    }
+    CHECK(CutsceneLookAt_NeckSide(-1) == 0.0f && fabsf(CutsceneLookAt_NeckSide(0) - 61.875f) < 0.001f &&
+        fabsf(CutsceneLookAt_NeckSide(2) - 78.75f) < 0.001f, "the neck turns up to 61.9 degrees with 0 and 78.8 with 2");
+}
+
+// The call of EyesLook of a character at a frame of the program, NULL if none
+static const SCNCutscene_Face* EyesCallAt(const CutscenePlayer* player, const char* id, uint32_t frame) {
+    for (uint32_t i = 0; i < player->program.faceCount; i++) {
+        const SCNCutscene_Face* call = &player->program.faces[i];
+        if (call->function == SCNGAME_EYES && call->frame == frame && memcmp(&call->character, id, 4) == 0)
+            return call;
+    }
+    return NULL;
+}
+
+// The points where the eyes look that the program takes from another character (GetPosition), in the cutscene 0 of
+// scene/02/gmct
+static void CheckEyesPoints(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "02/gmct", 0, NULL, &player))
+        return;
+    int32_t jimmy = TestPlayer_FindCharacter(&player, "JIMY");
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, jimmy);
+    const SCNCutscene_Face* hand = EyesCallAt(&player, "AKIR", 380), * end = EyesCallAt(&player, "AKIR", 1193);
+    CHECK(model != NULL && model->body && hand != NULL && end != NULL, "gmct cutscene 0: Jimmy and the calls of the eyes of Ryo");
+    if (model != NULL && model->body && hand != NULL && end != NULL) {
+        Vector3 point = { 0 };
+        player.time = 900 / AUTH_FRAME_RATE;
+        bool known = CutsceneLookAt_EyesPoint(&player, hand, &point);
+        player.time = SCNCutscene_DrawnFrame(380) / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)jimmy);
+        Vector3 there = Vector3Transform(NodePosition(CutscenePose_BodyWorld(&player, (uint32_t)jimmy), model->bodyNodes.arms[1][3]),
+            CutscenePose_CharacterTransform(&player, (uint32_t)jimmy));
+        CHECK(known && Vector3Distance(point, there) < 0.001f && Vector3Length(point) > 1.0f,
+            "gmct cutscene 0: Ryo looks at where the hand of Jimmy was at 380, %.3f m from it", Vector3Distance(point, there));
+        // X and Z are constants of the program, Y that of his arm
+        known = CutsceneLookAt_EyesPoint(&player, end, &point);
+        CHECK(known && fabsf(point.x - 3.76f) < 0.001f && fabsf(point.z + 3.17f) < 0.001f && point.y > 1.0f && point.y < 1.6f,
+            "gmct cutscene 0: at the end he looks at (%.2f, %.2f, %.2f)", point.x, point.y, point.z);
+    }
+    CutscenePlayer_Close(&player);
 }
 
 // When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
@@ -1722,6 +1811,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckPhones(context);
     CheckHandAngles(context);
     CheckLooks(context);
+    CheckNecks(context);
+    CheckEyesPoints(context);
     CheckShadows(context);
     CheckShadowPixels();
     CheckMotorbike(context);

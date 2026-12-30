@@ -163,6 +163,9 @@
 //                 that of Reach. The part, always 0 in the cutscenes, would turn the torso too. E.g. Ryo to KISY in KSBT
 //                 of scene/02/jd00, he and TMRA to MARK in MARU of scene/03/mfsy, or YKHI to the letter in the hand of
 //                 Ryo in DJHN_03 of scene/01/d000. How the head moves: cutsceneLookAt.c
+//   Neck          (0x09D): (character, reach) how far the head of a character turns, also in its motions: -1 as far as they
+//                 say, 0 to 3 up to a limit. It has the widest one (2) until the program calls it, and most programs call
+//                 it with -1 for their characters before a cutscene. LookAt limits the neck again (cutsceneLookAt.c)
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -365,8 +368,12 @@ typedef struct {
     uint32_t    function;   // SCNGAME_FACE, SCNGAME_EYELIDS, SCNGAME_EYES or SCNGAME_EXPRESSION
     uint32_t    character;
     uint32_t    values[3];  // Arguments 1 to 3
-    float       point[3];   // The point of EyesLook (mode 2)
+    float       point[3];   // The point of EyesLook (mode 2): of the map, or from the position of source
     uint8_t     known;      // Bit i: values[i] is known; bit 3: point is known
+    uint32_t    source;     // The character whose position the program read for the point, 0 if none
+    uint32_t    sourceNode; // Bone of the skeleton of the game, 0xFFFFFFFF the character itself
+    uint32_t    sourceFrame; // When it read it
+    uint8_t     fixed;      // Bit i: point[i] is of the map, although the point has a source
 } SCNCutscene_Face;
 
 // A call that changes a hand of a character: HandMotion (0x0DF) shows its detailed hand or the hand of its body and
@@ -552,6 +559,18 @@ typedef struct {
     uint32_t    sourceNode; // Bone of the skeleton of the game, 0xFFFFFFFF the character itself
 } SCNCutscene_LookAt;
 
+#define SCNCUTSCENE_NECK_FREE   (-1)    // Values of Neck: the head turns as the motion says
+#define SCNCUTSCENE_NECK_WIDEST 2       // The one of a character until the program changes it
+
+// A call that changes how far the head of a character turns (Neck)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    int32_t     value;      // SCNCUTSCENE_NECK_FREE, or 0 to 3
+} SCNCutscene_Neck;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -730,6 +749,8 @@ typedef struct {
     SCNCutscene_Shadow* shadows;    // In the order of the calls
     uint32_t            lookCount;
     SCNCutscene_LookAt* looks;      // In the order of the calls, those with their point known
+    uint32_t            neckCount;
+    SCNCutscene_Neck*   necks;      // In the order of the calls
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;

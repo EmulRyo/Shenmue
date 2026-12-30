@@ -641,6 +641,22 @@ static void LookProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Point", TextFormat("%.3f, %.3f, %.3f", look->point[0], look->point[1], look->point[2]));
 }
 
+static void NeckText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Neck* neck = first;
+    snprintf(text, size, "%s %s", IDText(neck->character), neck->value == SCNCUTSCENE_NECK_FREE ? "neck free" : "neck limited");
+}
+
+static void NeckProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Neck* neck = first;
+    FunctionRow(properties, SCNGAME_NECK);
+    CharacterRow(properties, "Character", neck->character);
+    if (neck->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Int(properties, "Value", neck->value);
+    float side = CutsceneLookAt_NeckSide(neck->value);
+    Properties_Text(properties, "Turns", side > 0.0f ? TextFormat("up to %.0f degrees, 22.5 down", side) : "as the motion says");
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -684,6 +700,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
     [PROGRAM_SHADOW] = { KIND(shadows, shadowCount, SCNCutscene_Shadow), NULL, ShadowText, ShadowProperties },
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
+    [PROGRAM_NECK] = { KIND(necks, neckCount, SCNCutscene_Neck), NULL, NeckText, NeckProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

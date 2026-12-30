@@ -519,7 +519,7 @@ static Matrix TorsoPlace(const Source* torsoFrom, const Source* headFrom, Vector
 }
 
 // The head under the torso, looking where the motion says: the face looks to the X axis of the head, turned to the look
-// position from where the head is (code at 0x0C103388 of 1ST_READ.BIN), without any limit: when the rigid torso can't
+// position from where the head is (code at 0x0C103388 of 1ST_READ.BIN; cutsceneLookAt.c limits it): when the rigid torso can't
 // bring the head to its position (e.g. 0.26 from the hips at the frame 4 of AK_TA_SY_F), the head looks from where it ends.
 // look: the direction where it looks instead, NULL if the motion decides it
 static Matrix HeadPlace(const Source* from, const MT5Mesh_Node* node, Matrix parentWorld, const Vector3* look) {

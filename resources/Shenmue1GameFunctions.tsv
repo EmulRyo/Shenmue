@@ -156,7 +156,7 @@ id	handler	arguments	name	description	character
 09A	0x0C17412C	3, 4	ArrayAccess	Operation chosen by argument 1 (18 operations) on the element of argument 2 of the array of argument 0, of bytes, halfwords or words	
 09B	0x0C1668C0	1			
 09C	0x0C1668CE	2			yes
-09D	0x0C166918	2			yes
+09D	0x0C166918	2	Neck	Limits how far the head of the character of ID argument 0 turns from its torso, in its motion module: -1 frees it (clears the bit 0x4000 of its flags, set at the start), 0 to 3 limit it to 61.9, 39.4, 78.8 and 50.6 degrees to each side (3, 7, 0 and 5 in the word 0x1CC, 0 at the start) and 22.5 degrees down	yes
 09E	0x0C1669FC				
 09F	0x0C156582	1			
 0A0	0x0C157566				

@@ -717,8 +717,8 @@ static void EyeLimits(const CutscenePlayer_Face* face, bool left, float limits[4
 // The angles of an eye (its node of the face model, whose parent is in a pose) that look at a point of the map, in
 // degrees: around its Y axis (down, the top of the head is Z) and its Z axis (to the left of the face, +Y), within its
 // limits. The eye looks to its X axis; inverse is the inverse of the matrix of its parent in the map
-static Vector2 EyeAngles(const CutscenePlayer_Face* face, const MT5Mesh_Node* node, Matrix inverse, const float point[3]) {
-    Vector3 local = Vector3Subtract(Vector3Transform((Vector3) { point[0], point[1], point[2] }, inverse), node->position);
+static Vector2 EyeAngles(const CutscenePlayer_Face* face, const MT5Mesh_Node* node, Matrix inverse, Vector3 point) {
+    Vector3 local = Vector3Subtract(Vector3Transform(point, inverse), node->position);
     float limits[4];
     EyeLimits(face, (node->id & 0xFFFF) == CUTSCENEFACES_EYE_LEFT, limits);
     float down = atan2f(-local.z, sqrtf(local.x * local.x + local.y * local.y)) * RAD2DEG;
@@ -727,10 +727,11 @@ static Vector2 EyeAngles(const CutscenePlayer_Face* face, const MT5Mesh_Node* no
 }
 
 // Where the eyes look by a call of EyesLook of the program of the map: the front (modes 0 and 1), or a point
-static Vector2 CallAngles(const CutscenePlayer_Face* face, const SCNCutscene_Face* call, const MT5Mesh_Node* node, Matrix inverse) {
-    if (call == NULL || call->values[0] != SCNCUTSCENE_EYES_POINT || !(call->known & 8))
+static Vector2 CallAngles(CutscenePlayer* player, const CutscenePlayer_Face* face, const SCNCutscene_Face* call, const MT5Mesh_Node* node, Matrix inverse) {
+    Vector3 point;
+    if (call == NULL || call->values[0] != SCNCUTSCENE_EYES_POINT || !CutsceneLookAt_EyesPoint(player, call, &point))
         return (Vector2) { 0.0f, 0.0f };
-    return EyeAngles(face, node, inverse, call->point);
+    return EyeAngles(face, node, inverse, point);
 }
 
 // The angles of an eye at a frame of the program, simulated frame by frame as the game does (0x0C0BC3F4, 0x0C0BC494, 0x0C0BC75C): each
@@ -761,7 +762,7 @@ static Vector2 EyeAt(CutscenePlayer* player, const CutscenePlayer_Face* face, ui
             point = call->values[0] == SCNCUTSCENE_EYES_POINT;
             frames = point ? (int32_t)call->values[2] : (int32_t)CUTSCENEFACES_FRONT_FRAMES;
             count = 0;
-            target = CallAngles(face, call, node, inverse);
+            target = CallAngles(player, face, call, node, inverse);
             step = Vector2Scale(Vector2Subtract(target, eye), 1.0f / (float)(frames > 1 ? frames : 1));
         }
         if (point) {

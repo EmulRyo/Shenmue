@@ -1,20 +1,34 @@
 // The heads that the program turns to a point (LookAtStart, 0x02C, and LookAt, 0x16C), by the component LKPT and the motion
 // module of 1ST_READ.BIN: every frame (0x0C106AA0) the angles of the head go a step (0x0C1063F6) from those that it has to
 // those of the point, kept in the reach of the neck (0x0C105E08), speeding up at the start and slowing down at the end
-// (0x0C106134). The angles are integers (65536 = 360 degrees): the yaw, around the axis of the torso, and the pitch
+// (0x0C106134). The angles are integers (65536 = 360 degrees): the yaw, around the axis of the torso, and the pitch.
+// A head that only follows its motion is also kept in a reach, and turns at a top speed (0x0C10683C), unless the program
+// frees it (Neck, 0x09D, with -1), as most do with the characters of a cutscene before it
 #include "core/growArray.h"
 #include "cutscene/cutscenePlayer.h"
 
 #define UNITS           65536.0f
 #define RIGHT_ANGLE     16384
-#define YAW_LIMIT       10012.0f    // 55 degrees, by the factor of the type of the character
 #define UP_LIMIT        10922.0f    // 60 degrees, by its factor
 #define DOWN_LIMIT      5632.0f     // 31 degrees
 #define NEAR            12          // Less than this is at the point
 #define FIRST_STEP      12
 #define MODE_STOP       12          // Of the mode -1
+#define NECK_YAW        0x3800      // Reach of the motions: 78.75 degrees to each side, less NECK_YAW_STEP by step
+#define NECK_YAW_STEP   0x400
+#define NECK_DOWN       0x1000      // 22.5 degrees; nothing limits them up
+#define NECK_YAW_SPEED  0x800       // The most that a motion turns the head in a frame: 11.25 and 5.6 degrees
+#define NECK_PITCH_SPEED 0x400
+#define BEHIND          0x7000      // From here (157.5 degrees) the head stays at the side where it was
+#define DOG             18          // Types of the animals (MOTN_Motion.type), whose heads aren't followed
+#define CAT             20
 
 enum { YAW, PITCH, AXES };
+
+// The steps that each value of Neck takes from the reach (0x0C16699C), and the limit of the yaw of a point for every two of
+// them (0x0C2A23D8), by the factor of the type of the character: 65 to 50 degrees
+static const int32_t g_neckSteps[] = { 3, 7, 0, 5 };
+static const float g_yawLimits[] = { 11832.0f, 10922.0f, 10012.0f, 9102.0f };
 
 // Yaw and pitch of the reach of the neck by type of character (MOTN_Motion.type), 0 the one of Ryo (0x0C2A23E0)
 static const float g_reach[][AXES] = {
@@ -54,7 +68,8 @@ typedef struct {
 struct CutscenePlayer_Gaze {
     uint32_t    turnCount;      // Of the frames known, from the first one
     struct {
-        bool    on;
+        bool    on;             // The head isn't where the motion says
+        bool    known;          // The angles are those of the head
         int32_t angles[AXES];
     }*          turns;
     // The state after them
@@ -65,6 +80,11 @@ struct CutscenePlayer_Gaze {
     int         speed;
     Vector3     point;          // Of the world
     Axis        axes[AXES];
+    uint32_t    nextNeck;
+    bool        free;           // Without the reach of the neck
+    int32_t     steps;          // Of the reach (g_neckSteps)
+    int32_t     side;           // The last yaw that wasn't behind
+    bool        followed;       // The axes have the angles of the last frame
 };
 
 // The mode chooses among the speeds by ranges (0x0C106FA6)
@@ -210,12 +230,27 @@ static void AnglesOf(Vector3 direction, int32_t angles[AXES]) {
     angles[PITCH] = (int32_t)(-atan2f(direction.x, sqrtf(direction.y * direction.y + direction.z * direction.z)) * UNITS / (2.0f * PI));
 }
 
-static void KeepInReach(int32_t angles[AXES], uint32_t type) {
+// That of a point
+static void KeepInReach(int32_t angles[AXES], uint32_t type, int32_t steps) {
     const float* reach = g_reach[type < sizeof(g_reach) / sizeof(g_reach[0]) ? type : 0];
-    float yaw = YAW_LIMIT * reach[YAW];
+    float yaw = g_yawLimits[steps >> 1] * reach[YAW];
     angles[YAW] = (int32_t)Clamp((float)angles[YAW], -yaw, yaw);
     float side = fabsf(cosf(angles[YAW] * 2.0f * PI / UNITS));
     angles[PITCH] = (int32_t)Clamp((float)angles[PITCH], -UP_LIMIT * reach[PITCH] * side, DOWN_LIMIT * side);
+}
+
+// That of a motion
+static void KeepInNeck(CutscenePlayer_Gaze* gaze, int32_t angles[AXES]) {
+    int32_t limit = NECK_YAW - gaze->steps * NECK_YAW_STEP, yaw = angles[YAW] > limit ? limit : angles[YAW] < -limit ? -limit : angles[YAW];
+    if (abs(angles[YAW]) <= BEHIND || abs(gaze->side) != limit)
+        gaze->side = yaw;
+    angles[YAW] = gaze->side;
+    if (angles[PITCH] > NECK_DOWN)
+        angles[PITCH] = NECK_DOWN;
+}
+
+static int32_t StepTo(int32_t from, int32_t to, int32_t speed) {
+    return to > from + speed ? from + speed : to < from - speed ? from - speed : to;
 }
 
 static Vector3 ToSpaceOf(Matrix world, Vector3 direction) {
@@ -297,16 +332,44 @@ static bool PlacedPosition(CutscenePlayer* player, uint32_t idValue, Vector3* po
     return false;
 }
 
+// What GetPosition gives of a character at the time of the player. Returns false if it isn't there
+static bool SourcePosition(CutscenePlayer* player, uint32_t source, uint32_t node, Vector3* position) {
+    return BonePosition(player, source, node, Vector3Zero(), position) || PlacedPosition(player, source, position);
+}
+
 // The point of a call in the world, at the time of the player. Returns false if the character it is from isn't there
 static bool PointOf(CutscenePlayer* player, const SCNCutscene_LookAt* call, Vector3* point) {
-    *point = (Vector3) { call->point[0], call->point[1], call->point[2] };
-    if (call->source == 0)
-        return true;
-    Vector3 from;
-    if (!BonePosition(player, call->source, call->sourceNode, Vector3Zero(), &from) && !PlacedPosition(player, call->source, &from))
+    Vector3 from = { 0 };
+    if (call->source != 0 && !SourcePosition(player, call->source, call->sourceNode, &from))
         return false;
-    *point = Vector3Add(*point, from);
+    *point = Vector3Add((Vector3) { call->point[0], call->point[1], call->point[2] }, from);
     return true;
+}
+
+bool CutsceneLookAt_EyesPoint(CutscenePlayer* player, const SCNCutscene_Face* call, Vector3* point) {
+    *point = (Vector3) { call->point[0], call->point[1], call->point[2] };
+    if (!(call->known & 8) || call->source == 0)
+        return (call->known & 8) != 0;
+    if (player->eyesPoints == NULL && (player->eyesPoints = calloc(player->program.faceCount, sizeof(*player->eyesPoints))) == NULL)
+        return false;
+    CutscenePlayer_EyesPoint* kept = &player->eyesPoints[call - player->program.faces];
+    if (!kept->done) {
+        // Where the character was when the program read it: the eyes don't follow it
+        float time = player->time;
+        bool busy = player->clothBusy;
+        player->clothBusy = true;
+        player->time = SCNCutscene_DrawnFrame(call->sourceFrame) / AUTH_FRAME_RATE;
+        Vector3 from;
+        kept->known = SourcePosition(player, call->source, call->sourceNode, &from);
+        player->clothBusy = busy;
+        player->time = time;
+        kept->done = true;
+        if (kept->known)
+            kept->point = (Vector3) { call->fixed & 1 ? point->x : point->x + from.x, call->fixed & 2 ? point->y : point->y + from.y,
+                call->fixed & 4 ? point->z : point->z + from.z };
+    }
+    *point = kept->point;
+    return kept->known;
 }
 
 static void StartTurn(CutscenePlayer_Gaze* gaze) {
@@ -314,20 +377,33 @@ static void StartTurn(CutscenePlayer_Gaze* gaze) {
         gaze->axes[a] = (Axis) { .start = gaze->axes[a].current, .current = gaze->axes[a].current };
 }
 
-// The turn of the head at the next frame
-static void NextFrame(CutscenePlayer* player, uint32_t character, CutscenePlayer_Gaze* gaze) {
+static void SetNeck(CutscenePlayer_Gaze* gaze, int32_t value) {
+    gaze->free = value == SCNCUTSCENE_NECK_FREE;
+    gaze->steps = gaze->free ? 0 : g_neckSteps[value];
+}
+
+float CutsceneLookAt_NeckSide(int32_t value) {
+    return value == SCNCUTSCENE_NECK_FREE ? 0.0f : (NECK_YAW - g_neckSteps[value] * NECK_YAW_STEP) * 360.0f / UNITS;
+}
+
+// The turn of the head at the next frame, in the element of the frame
+static void NextFrame(CutscenePlayer* player, uint32_t character, CutscenePlayer_Gaze* gaze, bool* on, bool* known) {
     const SCNCutscene* program = &player->program;
     uint32_t idValue = player->sequence.characters[character].idValue, called = SCNCutscene_ProgramFrame(gaze->turnCount);
     bool posed = false, there = false;
     Matrix torso, head;
     uint32_t type;
     int32_t own[AXES] = { 0, 0 }; // Where the motion looks
+    for (; gaze->nextNeck < program->neckCount && program->necks[gaze->nextNeck].frame <= called; gaze->nextNeck++) {
+        if (program->necks[gaze->nextNeck].character == idValue)
+            SetNeck(gaze, program->necks[gaze->nextNeck].value);
+    }
     for (;; gaze->nextCall++) {
         const SCNCutscene_LookAt* call = gaze->nextCall < program->lookCount ? &program->looks[gaze->nextCall] : NULL;
         bool now = call != NULL && call->frame <= called;
         if (now && call->character != idValue)
             continue;
-        if (!posed && (now || gaze->looking)) {
+        if (!posed && (now || gaze->looking || !gaze->free)) {
             posed = true;
             if (!PoseAt(player, character, player->models[player->characterModels[character].model].bodyNodes.head, &torso, &head, &type))
                 return;
@@ -347,8 +423,9 @@ static void NextFrame(CutscenePlayer* player, uint32_t character, CutscenePlayer
             gaze->point = point;
             if (call->restart || !gaze->looking || gaze->returning) {
                 for (int a = 0; a < AXES && !gaze->looking; a++)
-                    gaze->axes[a].current = own[a];
+                    gaze->axes[a].current = gaze->followed ? gaze->axes[a].current : own[a];
                 StartTurn(gaze);
+                gaze->free = false;
                 gaze->looking = true;
                 gaze->returning = false;
                 SetMode(gaze, call->mode);
@@ -356,15 +433,32 @@ static void NextFrame(CutscenePlayer* player, uint32_t character, CutscenePlayer
             }
         }
     }
-    if (!gaze->looking)
-        return;
     int32_t target[AXES];
+    if (!gaze->looking) {
+        if (gaze->free || !posed || type == DOG || type == CAT) {
+            gaze->followed = false;
+            return;
+        }
+        memcpy(target, own, sizeof(target));
+        KeepInNeck(gaze, target);
+        for (int a = 0; a < AXES; a++) {
+            // At the start of the cutscene it isn't known where the head was: it is there at once
+            int32_t from = gaze->followed ? gaze->axes[a].current : gaze->turnCount == 0 ? target[a] : own[a];
+            gaze->axes[a].current = StepTo(from, target[a], a == YAW ? NECK_YAW_SPEED : NECK_PITCH_SPEED);
+        }
+        gaze->followed = true;
+        *known = true;
+        *on = memcmp(own, (int32_t[AXES]) { gaze->axes[YAW].current, gaze->axes[PITCH].current }, sizeof(own)) != 0;
+        return;
+    }
+    gaze->followed = true;
+    *on = *known = !gaze->free;
     if (gaze->returning)
         memcpy(target, own, sizeof(target));
-    else {
+    else
         AnglesOf(ToSpaceOf(torso, Vector3Subtract(gaze->point, PositionOf(head))), target);
-        KeepInReach(target, type);
-    }
+    if (!gaze->free)
+        KeepInReach(target, type, gaze->steps);
     bool done = true;
     for (int a = 0; a < AXES; a++) {
         if (gaze->atOnce || there) {
@@ -388,12 +482,14 @@ static bool Advance(CutscenePlayer* player, uint32_t character, CutscenePlayer_G
     player->clothBusy = true;
     while (ok && gaze->turnCount <= frame) {
         player->time = gaze->turnCount / AUTH_FRAME_RATE;
-        NextFrame(player, character, gaze);
+        bool on = false, known = false;
+        NextFrame(player, character, gaze, &on, &known);
         uint32_t count = gaze->turnCount;
         ok = GrowArray_Reserve((void**)&gaze->turns, count, 256, sizeof(*gaze->turns));
         if (!ok)
             break;
-        gaze->turns[count].on = gaze->looking;
+        gaze->turns[count].on = on;
+        gaze->turns[count].known = known;
         for (int a = 0; a < AXES; a++)
             gaze->turns[count].angles[a] = gaze->axes[a].current;
         gaze->turnCount++;
@@ -404,12 +500,8 @@ static bool Advance(CutscenePlayer* player, uint32_t character, CutscenePlayer_G
 }
 
 bool CutsceneLookAt_Direction(CutscenePlayer* player, uint32_t character, Vector3* direction) {
-    if (player->gazeBusy || player->program.lookCount == 0)
-        return false;
-    uint32_t idValue = player->sequence.characters[character].idValue, call = 0;
-    while (call < player->program.lookCount && player->program.looks[call].character != idValue)
-        call++;
-    if (call == player->program.lookCount)
+    const MT5Pose_Body* body = &player->models[player->characterModels[character].model].bodyNodes;
+    if (player->gazeBusy || body->head < 0 || body->torso < 0)
         return false;
     if (player->gazes == NULL && (player->gazes = calloc(player->sequence.characterCount, sizeof(*player->gazes))) == NULL)
         return false;
@@ -421,12 +513,12 @@ bool CutsceneLookAt_Direction(CutscenePlayer* player, uint32_t character, Vector
     player->gazeBusy = true;
     bool known = Advance(player, character, gaze, next);
     player->gazeBusy = false;
-    if (!known || !gaze->turns[frame].on)
+    if (!known || !gaze->turns[frame].known || !(gaze->turns[frame].on || (gaze->turns[next].known && gaze->turns[next].on)))
         return false;
     float angles[AXES];
     for (int a = 0; a < AXES; a++) {
         float from = (float)gaze->turns[frame].angles[a];
-        angles[a] = (gaze->turns[next].on ? Lerp(from, (float)gaze->turns[next].angles[a], Clamp(part, 0.0f, 1.0f)) : from) * 2.0f * PI / UNITS;
+        angles[a] = (gaze->turns[next].known ? Lerp(from, (float)gaze->turns[next].angles[a], Clamp(part, 0.0f, 1.0f)) : from) * 2.0f * PI / UNITS;
     }
     *direction = (Vector3) { -sinf(angles[PITCH]), -cosf(angles[PITCH]) * cosf(angles[YAW]), -cosf(angles[PITCH]) * sinf(angles[YAW]) };
     return true;
@@ -437,4 +529,6 @@ void CutsceneLookAt_Free(CutscenePlayer* player) {
         free(player->gazes[i].turns);
     free(player->gazes);
     player->gazes = NULL;
+    free(player->eyesPoints);
+    player->eyesPoints = NULL;
 }
