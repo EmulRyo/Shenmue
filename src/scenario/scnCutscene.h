@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "formats/animation/auth.h"
 #include "formats/animation/dyna.h"
 #include "scenario/scnBytecode.h"
 #include "scenario/scnData.h"
@@ -848,6 +849,8 @@ typedef struct {
     float           ryoAngle[3];    // Degrees
     uint32_t        characterCount; // Characters of the AUTH file, moved by it during the cutscene
     const uint32_t* characters;
+    const AUTH_Sequence* sequence;  // The AUTH file, with the characters in the same order: where the program finds them when
+                                    // it reads their position (GetPosition, GetAngle), NULL if not known
     const SCNMap_Setup* map;        // What the map loads at its start, NULL if not known (the state of the map isn't
                                     // followed)
     const SCNMap_State* mapStart;   // The state of the map at the first frame of its program (at the date of the game),

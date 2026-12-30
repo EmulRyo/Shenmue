@@ -160,6 +160,7 @@ static bool ReadCutscenes(MapSession* session) {
 static void SequenceScene(const AUTH_Sequence* sequence, uint32_t* characters, SCNCutscene_MotionCommand* motions,
     SCNCutscene_Scene* scene) {
     scene->characters = characters;
+    scene->sequence = characters != NULL ? sequence : NULL;
     scene->characterCount = 0;
     scene->motions = motions;
     scene->motionCount = 0;

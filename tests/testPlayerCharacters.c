@@ -955,6 +955,64 @@ static void CheckEyesPoints(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// Where the program places a character with SetPosition and SetAngle at a frame of it, without where it is attached
+static bool ProgramPlace(CutscenePlayer* player, const char* id, uint32_t frame, float position[3], float angle[3]) {
+    uint32_t idValue;
+    memcpy(&idValue, id, 4);
+    memset(position, 0, 3 * sizeof(float));
+    memset(angle, 0, 3 * sizeof(float));
+    return SCNCutscene_PlaceAt(&player->program, idValue, frame, position, angle);
+}
+
+// What the programs place where they read that another character is (GetPosition, then SetPosition): the copies of the
+// mirror that turns in seqdata1.bin of KKYB of scene/02/jomo, each one where it was a frame before the previous one, and
+// the can that falls from the hand of Yukihisa in DJHN_04 of scene/01/d000, from where it was in it
+static void CheckPlacedFromReads(const TestContext* context) {
+    CutscenePlayer player;
+    if (TestPlayer_OpenSequence(context, "02/jomo", "seqdata1.bin", "KKYB", NULL, &player)) {
+        int32_t mirror = TestPlayer_FindCharacter(&player, "HOMR");
+        CHECK(mirror >= 0, "jomo KKYB: the mirror HOMR");
+        float worst = 0.0f, worstAngle = 0.0f, moved = 0.0f;
+        for (int copy = 1; copy <= 9 && mirror >= 0; copy++) {
+            float position[3], angle[3];
+            char id[5];
+            snprintf(id, sizeof(id), "HBL%d", copy);
+            bool placed = ProgramPlace(&player, id, 700, position, angle);
+            CHECK(placed, "jomo KKYB: %s placed", id);
+            uint32_t frame = SCNCutscene_DrawnFrame((uint32_t)(701 - copy));
+            Vector3 there = CutscenePose_CurvePosition(&player, (uint32_t)mirror, frame);
+            float turn = AUTH_CurveValue(&player.sequence.characters[mirror].curves[AUTH_CHARACTER_ROTATION_X],
+                frame / AUTH_FRAME_RATE, 0.0f);
+            worst = fmaxf(worst, Vector3Distance(there, (Vector3) { position[0], position[1], position[2] }));
+            worstAngle = fmaxf(worstAngle, fabsf(remainderf(turn - angle[0], 360.0f)));
+            moved = fmaxf(moved, fabsf(position[1] - CutscenePose_CurvePosition(&player, (uint32_t)mirror, 701).y));
+        }
+        CHECK(worst < 0.001f && worstAngle < 0.02f && moved > 0.1f,
+            "jomo KKYB: the copies at %.4f m and %.3f degrees of the mirror at the frames before, up to %.3f m behind it", worst,
+            worstAngle, moved);
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenSequence(context, "01/d000", "seqdata4.bin", "DJHN_04", NULL, &player)) {
+        const CutscenePlayer_Placed* can = TestPlayer_FindPlaced(&player, "CAN1");
+        CHECK(can != NULL, "d000 DJHN_04: the can CAN1");
+        Matrix hand, first, last;
+        bool known = can != NULL;
+        const uint32_t frames[3] = { 1106, 1107, 1119 };
+        Matrix* transforms[3] = { &hand, &first, &last };
+        for (int i = 0; i < 3 && known; i++) {
+            player.time = SCNCutscene_DrawnFrame(frames[i]) / AUTH_FRAME_RATE;
+            known = CutscenePose_ProgramTransform(&player, can, transforms[i]);
+        }
+        CHECK(known, "d000 DJHN_04: the can is placed");
+        // Its speed grows 0.007 per frame, from the frame 1107: 0.007 * (1 + 2 + ... + 13)
+        if (known)
+            CHECK(fabsf(first.m13 - last.m13 - 0.007f * 90.0f) < 0.002f && fabsf(first.m12 - last.m12) < 0.001f &&
+                fabsf(first.m14 - last.m14) < 0.001f && fabsf(hand.m13 - first.m13) < 0.05f && hand.m13 > 0.9f,
+                "d000 DJHN_04: the can falls from %.3f (%.3f in the hand) to %.3f", first.m13, hand.m13, last.m13);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // When Ryo gets off the bus in scene/03/mend, his right hand, with the bag BAG0, is on his shoulder: the program plays the
 // motion 657 of the left arm mirrored on the right one (PartMotion, last argument)
 static void CheckMirroredPart(const TestContext* context) {
@@ -1813,6 +1871,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLooks(context);
     CheckNecks(context);
     CheckEyesPoints(context);
+    CheckPlacedFromReads(context);
     CheckShadows(context);
     CheckShadowPixels();
     CheckMotorbike(context);

@@ -82,6 +82,28 @@ static bool IsSceneCharacter(const Context* c, uint32_t character) {
     return false;
 }
 
+// The position (floats) or the angles (integers) that the curves of the AUTH file give to a character of the cutscene
+// when the program runs a frame. Returns false if they don't move it
+static bool CurveVector(const Context* c, uint32_t character, bool angle, uint8_t bytes[12]) {
+    const AUTH_Sequence* sequence = c->scene != NULL ? c->scene->sequence : NULL;
+    for (uint32_t i = 0; sequence != NULL && i < sequence->characterCount; i++) {
+        if (sequence->characters[i].idValue != character)
+            continue;
+        const AUTH_Curve* curves = &sequence->characters[i].curves[angle ? AUTH_CHARACTER_ROTATION_X : AUTH_CHARACTER_X];
+        if (curves[0].count == 0 && curves[1].count == 0 && curves[2].count == 0)
+            return false;
+        // Past the jumps of that frame, as it is drawn
+        float time = (SCNCutscene_DrawnFrame(c->callFrame) + 0.001f) / AUTH_FRAME_RATE;
+        for (int v = 0; v < 3; v++) {
+            float value = AUTH_CurveValue(&curves[v], time, 0.0f);
+            uint32_t units = (uint32_t)(int32_t)lroundf(value * 65536.0f / 360.0f) & 0xFFFF;
+            memcpy(bytes + v * 4, angle ? (const void*)&units : &value, 4);
+        }
+        return true;
+    }
+    return false;
+}
+
 // SetPosition and SetAngle: the values of the vector selected by the flags, set or added
 static void SetsVector(VM_Memory* memory, const VM_Call* call) {
     if (call->count < 3 || !VM_Known(call, 0) || !VM_Known(call, 1) || !VM_Known(call, 2))
@@ -184,8 +206,8 @@ static void ForgetReads(Context* c, uint32_t address) {
 }
 
 // GetPosition and GetAngle write the vector that the program has set for the character: of Ryo at the start of the
-// cutscene before it (timed false), or the one of the functions that place the character, unknown for the characters of
-// the AUTH file during it and for the nodes
+// cutscene before it (timed false), or the one of the functions that place the character; during it, the one of the
+// curves for the characters of the AUTH file, unknown for the nodes
 static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool timed, VM_Answer* answer) {
     bool angle = call->id == SCNGAME_GET_ANGLE;
     uint32_t argument = call->id == SCNGAME_GET_POSITION ? 2 : angle ? 1 : 0;
@@ -203,8 +225,24 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
     if (!VM_Known(call, 0) || (!angle && (!VM_Known(call, 1) || call->values[1] != 0xFFFFFFFF)))
         return;
     uint32_t character = call->values[0];
+    uint32_t entry = CutsceneCalls_CharacterEntry(memory, character, false);
+    uint8_t byte;
+    uint32_t attached = 0;
+    if (entry != 0)
+        VM_ReadMemory(memory, entry + CHARACTER_ATTACHED, 1, &byte, &attached);
+    // E.g. the mirror that the cutscene 51 of the jomo programs gives a trail to, with its place at the frames before
+    if (timed && !attached && IsSceneCharacter(c, character) && CurveVector(c, character, angle, answer->bytes)) {
+        answer->knownBytes = 0xFFF;
+        if (angle)
+            c->angleRead = 0;
+        else {
+            c->positionRead = (NodeRead) { 0 };
+            ForgetReads(c, call->values[argument]);
+        }
+        return;
+    }
     if (timed && IsSceneCharacter(c, character)) {
-        // Kept for the Water and the Smoke that the program puts where the character is (MapCall). The position is
+        // Attached to another one, or not moved by the file. Kept for the Water and the Smoke that the program puts where the character is (MapCall). The position is
         // given as 0, so that what the program adds to it is known
         if (angle)
             c->angleRead = character;
@@ -216,12 +254,7 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
         }
         return;
     }
-    uint32_t entry = CutsceneCalls_CharacterEntry(memory, character, false);
     bool ryo = !timed && character == SCNCUTSCENE_RYO && c->scene != NULL && c->scene->ryo;
-    uint8_t byte;
-    uint32_t attached = 0;
-    if (entry != 0)
-        VM_ReadMemory(memory, entry + CHARACTER_ATTACHED, 1, &byte, &attached);
     const Setter* setter = NULL;
     for (int v = 0; v < 3; v++) {
         bool known = false;
@@ -250,9 +283,14 @@ static void ReadsVector(Context* c, VM_Memory* memory, const VM_Call* call, bool
         memcpy(answer->bytes + v * 4, &value, 4);
         answer->knownBytes |= (uint16_t)(0xF << (v * 4));
     }
-    // E.g. a thing in the hand of Ryo
-    if (timed && !angle && answer->knownBytes != 0xFFF)
+    // E.g. a thing in the hand of Ryo. Given as 0, so that what the program adds to it is known (PlaceCall)
+    if (timed && !angle && answer->knownBytes != 0xFFF) {
         NoteRead(c, call->values[argument], character, call->values[1]);
+        if (attached && answer->knownBytes == 0) {
+            memset(answer->bytes, 0, 12);
+            answer->knownBytes = 0xFFF;
+        }
+    }
     else if (!angle)
         ForgetReads(c, call->values[argument]);
 }
@@ -1778,6 +1816,22 @@ static void PlaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory
         memcpy(&place.values[v], bytes + v * 4, 4);
         if ((place.flags & selected[v]) && ((known >> (v * 4)) & 0xF) == 0xF)
             place.known |= (uint8_t)(1 << v);
+    }
+    // From where the character is, which isn't known (it was in a hand): moved. E.g. the can CAN1 that falls from the hand of
+    // YKHI in DJHN_04 of scene/01/d000
+    const NodeRead* read = place.angle ? NULL : LastRead(c, call->values[2]);
+    if (read != NULL && read->character == place.character && read->node == 0xFFFFFFFF && read->frame == frame &&
+        place.known == 7 && StoredValues(c->program, call->address) == 0) {
+        uint32_t entry = CutsceneCalls_CharacterEntry(memory, place.character, false);
+        uint8_t byte;
+        uint32_t attached = 0;
+        if (entry != 0)
+            VM_ReadMemory(memory, entry + CHARACTER_ATTACHED, 1, &byte, &attached);
+        if (attached) {
+            place.flags |= SCNCUTSCENE_PLACE_ADD;
+            for (int v = 0; v < 3; v++)
+                CutsceneCalls_WriteWord(memory, entry + CHARACTER_POSITION + v * 4, 0, false);
+        }
     }
     if (place.known != 0)
         AddPlace(c, &place);

@@ -2,6 +2,8 @@ map	cutscene	folder	kind	name	frame	verdict	note
 MFSY	seqdata5.bin	M0W1	camera	*	*	ok	A fast pan of the camera after the bottle, not a cut
 MFSY	seqdata6.bin	M0W1	camera	*	*	ok	The same pan as in seqdata5.bin
 MFSY	SEQDATA4.BIN	NIGHT	model	dumy	*	ok	Nothing is seen in its place
+MFSY	seqdata5.bin	M0W1	body	BTLD	*	ok	The faint copy of the bottle is where the bottle was a frame before, also at its cuts
+MFSY	seqdata6.bin	M0W1	body	BTLD	*	ok	The same as in seqdata5.bin
 MFSY	seqdata0.bin	HISA	body	MIHO	*	ok	Out of the picture at the jumps
 JD00	seqdata1.bin	KSBT	*	KISY	1951	ok	Not seen in the picture
 JD00	seqdata1.bin	KSBT	*	KISY	1954	ok	Not seen in the picture
