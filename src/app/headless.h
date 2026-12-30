@@ -15,6 +15,7 @@
 //                                  cutscenes, sounds or files
 //   mapkind <kind>                 Shows the maps of a kind in the home screen: playable (the default), cutscene, event,
 //                                  beta, test, duplicate, unknown or all
+//   cutscenekind <kind>            Shows the cutscenes of a kind in the home screen: used (the default), unused or all
 //   select <text>                 Selects the first item of the home screen whose title or detail (e.g. the ID of a map)
 //                                  is the text, or else that contains it
 //   entry <text>                   Selects the first entry of the selected archive (voices) whose name contains the text

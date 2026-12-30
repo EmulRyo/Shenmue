@@ -39,7 +39,7 @@
 // <map>/<cutscene> only that map or cutscene
 
 #define INDEX_PATH          SHENMUE_RESOURCES "/Shenmue1Cutscenes.tsv"
-#define FIELDS              9
+#define FIELDS              12
 #define HISTORY             4       // Frames kept of each character: k - 2 to k + 1
 #define NO_CUT              99
 #define CUT_NEAR            3
@@ -55,7 +55,8 @@
 
 typedef struct {
     char        text[1024];
-    const char* fields[FIELDS];     // map, scenes, cutscene, folder, duration, next, characters, hour, subtitle
+    const char* fields[FIELDS];     // map, scenes, cutscene, folder, duration, next, characters, hour, unused,
+                                    // instead, notes, subtitle
 } Row;
 
 typedef struct {

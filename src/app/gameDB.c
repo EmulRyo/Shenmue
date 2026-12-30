@@ -18,8 +18,6 @@ extern const unsigned char g_shenmue1Cutscenes[];
 extern const size_t g_shenmue1CutscenesSize;
 extern const unsigned char g_shenmue1Slots[];
 extern const size_t g_shenmue1SlotsSize;
-extern const unsigned char g_shenmue1Unused[];
-extern const size_t g_shenmue1UnusedSize;
 extern const unsigned char g_shenmue1Arrivals[];
 extern const size_t g_shenmue1ArrivalsSize;
 
@@ -37,11 +35,10 @@ typedef struct {
 } Table;
 
 static bool g_loaded;
-static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount, g_unusedCount, g_arrivalCount;
+static size_t g_characterCount, g_mapCount, g_gameFunctionCount, g_cutsceneCount, g_slotCount, g_arrivalCount;
 static GameDB_Arrival* g_arrivals;
 static GameDB_Cutscene* g_cutscenes;
 static GameDB_SlotCutscene* g_slots;
-static GameDB_UnusedCutscene* g_unused;
 static GameDB_Character* g_characters;
 static GameDB_Map* g_maps;
 static GameDB_GameFunction* g_gameFunctions;
@@ -159,21 +156,17 @@ static void ReadGameFunction(const char** cells, void* row) {
         strcmp(cells[5], "yes") == 0 };
 }
 
-// map, scenes, cutscene, folder, duration, next, characters, hour, subtitle
+// map, scenes, cutscene, folder, duration, next, characters, hour, unused ("yes"), instead, notes, subtitle
 static void ReadCutscene(const char** cells, void* row) {
     int hour, minute;
     *(GameDB_Cutscene*)row = (GameDB_Cutscene) { cells[0], cells[1], cells[2], cells[3], (unsigned)strtoul(cells[4], NULL, 10),
-        cells[5], cells[6], sscanf(cells[7], "%d:%d", &hour, &minute) == 2 ? hour * 60 + minute : -1, cells[8] };
+        cells[5], cells[6], sscanf(cells[7], "%d:%d", &hour, &minute) == 2 ? hour * 60 + minute : -1,
+        strcmp(cells[8], "yes") == 0, cells[9], cells[10], cells[11] };
 }
 
 // map, scene, slot, source, package, file, notes
 static void ReadSlot(const char** cells, void* row) {
     *(GameDB_SlotCutscene*)row = (GameDB_SlotCutscene) { cells[0], cells[1], atoi(cells[2]), cells[3], cells[4], cells[5], cells[6] };
-}
-
-// map, scene, folder, cutscene, instead, notes
-static void ReadUnused(const char** cells, void* row) {
-    *(GameDB_UnusedCutscene*)row = (GameDB_UnusedCutscene) { cells[0], cells[1], cells[2], cells[3], cells[4], cells[5] };
 }
 
 // map, scene, point, from
@@ -189,9 +182,8 @@ static void Load(void) {
     g_maps = LoadRows(g_shenmue1Maps, g_shenmue1MapsSize, 9, sizeof(GameDB_Map), ReadMap, &g_mapCount);
     g_gameFunctions = LoadRows(g_shenmue1GameFunctions, g_shenmue1GameFunctionsSize, 6, sizeof(GameDB_GameFunction), ReadGameFunction,
         &g_gameFunctionCount);
-    g_cutscenes = LoadRows(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 9, sizeof(GameDB_Cutscene), ReadCutscene, &g_cutsceneCount);
+    g_cutscenes = LoadRows(g_shenmue1Cutscenes, g_shenmue1CutscenesSize, 12, sizeof(GameDB_Cutscene), ReadCutscene, &g_cutsceneCount);
     g_slots = LoadRows(g_shenmue1Slots, g_shenmue1SlotsSize, 7, sizeof(GameDB_SlotCutscene), ReadSlot, &g_slotCount);
-    g_unused = LoadRows(g_shenmue1Unused, g_shenmue1UnusedSize, 6, sizeof(GameDB_UnusedCutscene), ReadUnused, &g_unusedCount);
     g_arrivals = LoadRows(g_shenmue1Arrivals, g_shenmue1ArrivalsSize, 4, sizeof(GameDB_Arrival), ReadArrival, &g_arrivalCount);
 }
 
@@ -228,17 +220,6 @@ const GameDB_SlotCutscene* GameDB_SlotCutscenes(size_t* count) {
     Load();
     *count = g_slotCount;
     return g_slots;
-}
-
-const GameDB_UnusedCutscene* GameDB_FindUnused(const char* map, const char* scene, const char* folder, const char* cutscene) {
-    Load();
-    for (size_t i = 0; i < g_unusedCount; i++) {
-        const GameDB_UnusedCutscene* unused = &g_unused[i];
-        if (Text_EqualsIgnoreCase(unused->map, map) && (scene == NULL || strcmp(unused->scene, scene) == 0) &&
-            Text_EqualsIgnoreCase(unused->folder, folder) && Text_EqualsIgnoreCase(unused->cutscene, cutscene))
-            return unused;
-    }
-    return NULL;
 }
 
 const GameDB_Cutscene* GameDB_FindCutscene(const char* map, const char* scene, const char* cutscene, const char* folder) {

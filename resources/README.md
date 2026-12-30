@@ -52,7 +52,7 @@ The files are UTF-8 (`jpname` has Japanese text).
 
 ## Shenmue1Cutscenes.tsv
 
-Cutscenes of the maps of Shenmue I, generated from the game files by the test `cutscene_index` (with `SHENMUE_WRITE_INDEX=1`; without it, the test checks that the file matches the game files, but the subtitles). Those of the `SCEX` chunk of each `mapinfo.bin` and those that its scene program loads from its packages, once each: a cutscene found in several scenes with the same duration, characters, next cutscene and hour is one row. Tab-separated, with a header row, in the order of the maps.
+Cutscenes of the maps of Shenmue I, generated from the game files by the test `cutscene_index` (with `SHENMUE_WRITE_INDEX=1`; without it, the test checks that the file matches the game files, but the subtitles). `unused`, `instead` and `notes` are written by hand, and the test keeps them. Those of the `SCEX` chunk of each `mapinfo.bin` and those that its scene program loads from its packages, once each: a cutscene found in several scenes with the same duration, characters, next cutscene and hour is one row. Tab-separated, with a header row, in the order of the maps.
 
 | Column       | Description |
 |--------------|-------------|
@@ -63,6 +63,9 @@ Cutscenes of the maps of Shenmue I, generated from the game files by the test `c
 | `duration`   | Frames, 30 per second |
 | `characters` | IDs of its characters, separated by spaces |
 | `hour`       | Hour at which the game plays it (`H:MM`), found by the emulation of the programs: the one that the path to the cutscene sets (`SetDate`, e.g. `17:00` for `GBTM` of `scene/03/mfsy`), else the one that all the maps that go to the map set before (`22:00` for `scene/03/mfbt`, set by `mfsy`), else, when the path asks for the date, the first hour of the view of the maps (6:30, 10:00, 15:00, 17:00, 19:30, 23:00) at which the program gets to it from the furthest function (`19:30` for those played from 19:00 on, such as `NIGHT` of `scene/02/mksg`). `any` when the hour doesn't decide it, and for the cutscenes of slots filled by another map |
+| `unused`     | `yes` for the cutscenes that the game never plays, empty for the others. Found by reading the scene programs of all the maps: the calls of `Cutscene` (`0x050`) reached from their entry, with the points of arrival that the other maps give; those of the menus of the developers (90 to 99) don't count. It is about the row, not the file: some of these are played by another map that has them too (e.g. those of `YQ14`, by `D000`). A cutscene that depends on a flag counts as played |
+| `instead`    | For an unused cutscene that is another version of one that the program plays: the file of the same package in whose place it is played (e.g. `seqdataE.bin`), so that it starts as that one. Empty for the others |
+| `notes`      | Why the cutscene is unused, empty for the others |
 | `subtitle`   | First line of its English subtitles, in ASCII (the full-width punctuation and the ellipsis of the game font replaced), empty if it has none |
 
 ## Shenmue1GameFunctions.tsv

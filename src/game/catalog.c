@@ -187,7 +187,8 @@ static bool SharesScene(const char* a, const char* b) {
     return false;
 }
 
-// The cutscene of the index that the program plays after the one i (the same map, in a scene of the same ones), -1 if none
+// The cutscene of the index that the program plays after the one i (the same map, in a scene of the same ones), -1 if none.
+// A used one and an unused one are different items: the menus of the developers can play one after the other
 static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i) {
     const GameDB_Cutscene* cutscene = &cutscenes[i];
     // The folder can have several levels
@@ -196,7 +197,7 @@ static int NextCutscene(const GameDB_Cutscene* cutscenes, size_t count, size_t i
     size_t folder = slash != NULL ? (size_t)(slash - cutscene->next) : 0;
     for (size_t j = 0; j < count && file[0] != '\0'; j++) {
         const GameDB_Cutscene* next = &cutscenes[j];
-        if (j != i && CompareNoCase(next->map, cutscene->map) == 0 && SharesScene(cutscene->scenes, next->scenes) &&
+        if (j != i && next->unused == cutscene->unused && CompareNoCase(next->map, cutscene->map) == 0 && SharesScene(cutscene->scenes, next->scenes) &&
             strcmp(next->cutscene, file) == 0 && strlen(next->folder) == folder &&
             strncmp(next->folder, cutscene->next, folder) == 0)
             return (int)j;
@@ -243,8 +244,7 @@ static void AddCharacterIds(char* ids, size_t size, const GameDB_Cutscene* cutsc
 }
 
 // The cutscenes of the index in the maps found, in their order in each map. Those that the program plays one after the
-// other are one item, the first of them, which the player plays on into the next ones. Those that it never plays
-// (GameDB_FindUnused) are left out: they are only in the list of their map
+// other are one item, the first of them, which the player plays on into the next ones
 static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
     size_t count;
     const GameDB_Cutscene* cutscenes = GameDB_Cutscenes(&count);
@@ -270,8 +270,6 @@ static void AddCutscenes(const FoundMap* maps, uint32_t mapCount) {
         if (pass == 0 ? played[i] : shown[i])
             continue;
         const GameDB_Cutscene* cutscene = &cutscenes[i];
-        if (GameDB_FindUnused(cutscene->map, NULL, cutscene->folder, cutscene->cutscene) != NULL)
-            continue;
         // The chain: its duration, its characters, the first line of its subtitles and its cutscenes
         unsigned duration = 0, chainCount = 0;
         char ids[256] = "", numbers[256] = "";

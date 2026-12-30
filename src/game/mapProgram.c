@@ -264,19 +264,22 @@ static bool SlotFunction(const BC_Program* program, int32_t slot, uint32_t* star
     return true;
 }
 
-bool MapProgram_IsUnused(const char* mapinfoPath, const SD_Reference* sequence) {
-    char root[MAPPROGRAM_PATH_SIZE];
-    const char* parts[4] = { NULL };
-    return sequence != NULL && SplitPath(mapinfoPath, root, sizeof(root), parts, 4) &&
-        GameDB_FindUnused(parts[1], parts[2], sequence->folder, sequence->name) != NULL;
-}
-
-bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode) {
+// The unused cutscene of the index played in the place of another one (GameDB_Cutscene.instead), NULL if it isn't one
+static const GameDB_Cutscene* PlacedCutscene(const char* mapinfoPath, const SD_Reference* sequence) {
     char root[MAPPROGRAM_PATH_SIZE];
     const char* parts[4] = { NULL };
     if (sequence == NULL || !SplitPath(mapinfoPath, root, sizeof(root), parts, 4))
-        return false;
-    const GameDB_UnusedCutscene* unused = GameDB_FindUnused(parts[1], parts[2], sequence->folder, sequence->name);
+        return NULL;
+    const GameDB_Cutscene* cutscene = GameDB_FindCutscene(parts[1], parts[2], sequence->name, sequence->folder);
+    return cutscene != NULL && cutscene->instead[0] != '\0' ? cutscene : NULL;
+}
+
+bool MapProgram_IsPlaced(const char* mapinfoPath, const SD_Reference* sequence) {
+    return PlacedCutscene(mapinfoPath, sequence) != NULL;
+}
+
+bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode) {
+    const GameDB_Cutscene* unused = PlacedCutscene(mapinfoPath, sequence);
     if (unused == NULL)
         return false;
     for (uint32_t i = 0; i < data->count; i++) {

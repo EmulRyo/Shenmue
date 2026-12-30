@@ -482,7 +482,7 @@ bool CutsceneProgram_Run(CutscenePlayer* player, int cutscene, const SD_Referenc
     // The session of the open map; its own one without the map, or if the bytecode is changed for the cutscene
     MapSession* own = NULL;
     MapSession* session = map != NULL && MapProgram_IsSession(map->session, player->mapinfoPath) &&
-        !MapProgram_IsUnused(player->mapinfoPath, file) ? map->session : NULL;
+        !MapProgram_IsPlaced(player->mapinfoPath, file) ? map->session : NULL;
     if (session == NULL)
         session = own = MapProgram_OpenSession(player->mapinfoPath);
     if (session == NULL)

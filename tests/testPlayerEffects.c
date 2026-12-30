@@ -402,7 +402,7 @@ static void CheckSpray(const TestProgram* program) {
     CutscenePlayer_Close(&player);
 }
 
-// seqdataC.bin and seqdataF.bin of ENDAUTH of scene/03/mend, which the program never plays (Shenmue1Unused.tsv), start as
+// seqdataC.bin and seqdataF.bin of ENDAUTH of scene/03/mend, which the program never plays (GameDB_Cutscene.instead), start as
 // seqdataE.bin, in whose place they are played: with the same sea and the same sky at night. Emulated from their
 // function alone, they had the sky of the day and no sea
 static void CheckUnused(const TestProgram* program) {

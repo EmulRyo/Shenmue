@@ -71,11 +71,14 @@ static const struct {
 
 static const int TAB_COUNT = (int)(sizeof(g_tabs) / sizeof(g_tabs[0]));
 
-// The kinds of maps of the selector of the Maps tab (GameDB_Map.kind), the default first; nullptr for all of them
-static const struct {
+// A choice of the selector of a tab, which shows only the items of a kind; kind: nullptr for all of them
+struct ItemKind {
     const char* kind;
     const char* name;
-} g_mapKinds[] = {
+};
+
+// The kinds of maps (GameDB_Map.kind), the default first
+static const ItemKind g_mapKinds[] = {
     { "playable",  "Playable" },
     { "cutscene",  "Cutscenes" },
     { "event",     "Fights and QTE" },
@@ -86,8 +89,46 @@ static const struct {
     { nullptr,     "All maps" },
 };
 
-static const int MAP_KIND_COUNT = (int)(sizeof(g_mapKinds) / sizeof(g_mapKinds[0]));
-static const float MAP_KIND_WIDTH = 160.0f;
+// The kinds of cutscenes (GameDB_Cutscene.unused)
+static const ItemKind g_cutsceneKinds[] = {
+    { "used",      "Used" },
+    { "unused",    "Unused" },
+    { nullptr,     "All cutscenes" },
+};
+
+// The kind of a map, "unknown" for those missing from the table of the maps
+static const char* MapKind(const CatalogItem& item) {
+    return item.map != nullptr && item.map->kind[0] != '\0' ? item.map->kind : "unknown";
+}
+
+static const char* CutsceneKind(const CatalogItem& item) {
+    return item.cutscene != nullptr && item.cutscene->unused ? "unused" : "used";
+}
+
+// The tabs with a selector of the kind of their items
+static const struct Selector {
+    CatalogKind     tab;
+    const ItemKind* kinds;
+    int             count;
+    const char*     (*kindOf)(const CatalogItem& item);
+    const char*     tooltip;
+} g_selectors[] = {
+    { CATALOG_MAPS, g_mapKinds, (int)(sizeof(g_mapKinds) / sizeof(g_mapKinds[0])), MapKind,
+      "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..." },
+    { CATALOG_CUTSCENES, g_cutsceneKinds, (int)(sizeof(g_cutsceneKinds) / sizeof(g_cutsceneKinds[0])), CutsceneKind,
+      "The cutscenes shown: those that the game plays, or those that are in its files but that it never plays" },
+};
+static const int MAX_ITEM_KINDS = 16;
+static const float ITEM_KIND_WIDTH = 160.0f;
+
+// The selector of a tab, nullptr if it has none
+static const Selector* SelectorOf(int tab) {
+    for (const Selector& selector : g_selectors) {
+        if (selector.tab == g_tabs[tab].kind)
+            return &selector;
+    }
+    return nullptr;
+}
 
 // Of the images of the cards until they have their own, by group
 static const ImVec4 g_tints[] = {
@@ -105,7 +146,7 @@ struct Line {
 static struct {
     int         tab;
     char        filter[64];
-    int         mapKind;                // Of the maps shown, in g_mapKinds
+    int         itemKind[TAB_COUNT];    // Of the items shown, in the kinds of the selector of the tab
     int64_t     selected[TAB_COUNT];    // Index of the item in its kind, -1 if none
     int         scene[TAB_COUNT];       // Of the selected map, character or cutscene: 0 to CATALOG_SCENES - 1
     char        root[1024];             // Folder of the catalog
@@ -126,7 +167,7 @@ static struct {
         int     scene;
         char    entry[AFS_NAME_SIZE];
     } pending;
-} g_home = { 0, "", 0, { -1, -1, -1, -1, -1 }, { 0, 0, 0, 0, 0 } };
+} g_home = { 0, "", { 0, 0, 0, 0, 0 }, { -1, -1, -1, -1, -1 }, { 0, 0, 0, 0, 0 } };
 
 static ImVector<int> g_visible;         // Items of the kind that match the filter
 static ImVector<Line> g_lines;
@@ -221,18 +262,15 @@ static bool Matches(const CatalogItem& item, const char* filter) {
         ImStristr(item.group, nullptr, filter, nullptr) != nullptr;
 }
 
-// The kind of a map, "unknown" for those missing from the table of the maps
-static const char* MapKind(const CatalogItem& item) {
-    return item.map != nullptr && item.map->kind[0] != '\0' ? item.map->kind : "unknown";
+static bool IsOfKind(const Selector& selector, const CatalogItem& item, int itemKind) {
+    const char* kind = selector.kinds[itemKind].kind;
+    return kind == nullptr || std::strcmp(selector.kindOf(item), kind) == 0;
 }
 
-static bool IsMapOfKind(const CatalogItem& item, int mapKind) {
-    return g_mapKinds[mapKind].kind == nullptr || std::strcmp(MapKind(item), g_mapKinds[mapKind].kind) == 0;
-}
-
-// The item is in the list: it matches the filter, and for a map, it is of the kind chosen
+// The item is in the list: it matches the filter, and it is of the kind chosen if the tab has a selector
 static bool Shown(int tab, const CatalogItem& item, const char* filter) {
-    return (g_tabs[tab].kind != CATALOG_MAPS || IsMapOfKind(item, g_home.mapKind)) && Matches(item, filter);
+    const Selector* selector = SelectorOf(tab);
+    return (selector == nullptr || IsOfKind(*selector, item, g_home.itemKind[tab])) && Matches(item, filter);
 }
 
 // The kinds whose items are in several scenes, chosen in the details panel
@@ -291,14 +329,14 @@ static void Select(int tab, int64_t index) {
         g_home.scene[tab] = ImMax(Catalog_FirstScene(item), 0);
 }
 
-// Shows the maps of a kind (in g_mapKinds), the selected one unselected if it is of another
-static void SetMapKind(int mapKind) {
-    g_home.mapKind = mapKind;
-    int tab = 0;
-    while (tab < TAB_COUNT && g_tabs[tab].kind != CATALOG_MAPS)
-        tab++;
+// Shows the items of a kind of the selector of the tab, the selected one unselected if it is of another
+static void SetItemKind(int tab, int itemKind) {
+    const Selector* selector = SelectorOf(tab);
+    if (selector == nullptr)
+        return;
+    g_home.itemKind[tab] = itemKind;
     const CatalogItem* selected = SelectedItem(tab);
-    if (selected != nullptr && !IsMapOfKind(*selected, mapKind))
+    if (selected != nullptr && !IsOfKind(*selector, *selected, itemKind))
         Select(tab, -1);
 }
 
@@ -878,6 +916,8 @@ static void CutsceneFields(const CatalogItem& item, float width) {
     std::snprintf(text, sizeof(text), "%s %s%s%s", cutscene->map, item.chain, cutscene->folder[0] != '\0' ? " of " : "",
         cutscene->folder);
     Field(item.chainCount > 1 ? "Cutscenes" : "Cutscene", text, width);
+    if (cutscene->unused)
+        Field("Not used in the game", cutscene->notes, width);
 }
 
 // The scenes that have the item: the one opened is chosen if there are several
@@ -1103,25 +1143,26 @@ bool Home_Open(void) {
     }
 }
 
-// The selector of the kind of the maps shown, with the number of maps of each
-static void MapKinds(void) {
-    int counts[MAP_KIND_COUNT] = {};
+// The selector of the kind of the items shown, with the number of items of each
+static void ItemKinds(int tab, const Selector& selector) {
+    static_assert(sizeof(g_mapKinds) / sizeof(g_mapKinds[0]) <= MAX_ITEM_KINDS, "too many kinds of maps");
+    int counts[MAX_ITEM_KINDS] = {};
+    const char* names[MAX_ITEM_KINDS];
     uint32_t count;
-    const CatalogItem* items = Catalog_Items(CATALOG_MAPS, &count);
-    for (uint32_t i = 0; i < count; i++) {
-        for (int k = 0; k < MAP_KIND_COUNT; k++)
-            counts[k] += IsMapOfKind(items[i], k);
+    const CatalogItem* items = Catalog_Items(selector.tab, &count);
+    for (int k = 0; k < selector.count; k++) {
+        names[k] = selector.kinds[k].name;
+        for (uint32_t i = 0; i < count; i++)
+            counts[k] += IsOfKind(selector, items[i], k);
     }
-    static const char* names[MAP_KIND_COUNT];
-    for (int k = 0; k < MAP_KIND_COUNT; k++)
-        names[k] = g_mapKinds[k].name;
-    int mapKind = g_home.mapKind;
-    if (Ui::Dropdown("map kind", names, counts, MAP_KIND_COUNT, &mapKind, S(MAP_KIND_WIDTH), S(BAR_HEIGHT),
-        "The kind of maps shown: those walked through in the game, or those only of cutscenes, fights, betas..."))
-        SetMapKind(mapKind);
+    int itemKind = g_home.itemKind[tab];
+    ImGui::PushID(tab);
+    if (Ui::Dropdown("item kind", names, counts, selector.count, &itemKind, S(ITEM_KIND_WIDTH), S(BAR_HEIGHT), selector.tooltip))
+        SetItemKind(tab, itemKind);
+    ImGui::PopID();
 }
 
-// The tabs, the kind of the maps shown and the filter, then the cursor under them
+// The tabs, the kind of the items shown and the filter, then the cursor under them
 static void Bar(bool ready) {
     ImVec2 start = ImGui::GetCursorScreenPos();
     float width = ImGui::GetContentRegionAvail().x;
@@ -1132,8 +1173,8 @@ static void Bar(bool ready) {
     ImGui::SetCursorPosY(std::floor((S(BAR_HEIGHT) - S(32.0f)) * 0.5f));
     Ui::Segmented("kind", labels, TAB_COUNT, &g_home.tab);
     ImGui::EndChild();
-    bool maps = g_tabs[g_home.tab].kind == CATALOG_MAPS;
-    float kindWidth = maps ? S(MAP_KIND_WIDTH) + S(8.0f) : 0.0f;
+    const Selector* selector = SelectorOf(g_home.tab);
+    float kindWidth = selector != nullptr ? S(ITEM_KIND_WIDTH) + S(8.0f) : 0.0f;
     // The kind and the filter at the right of the tabs, or under them at the left when they don't fit
     float filterWidth = ImMin(S(300.0f), width - S(TAB_WIDTH) * TAB_COUNT - S(12.0f) - kindWidth);
     float right = start.x + width;  // Of the filter
@@ -1142,9 +1183,9 @@ static void Bar(bool ready) {
         filterWidth = ImMax(ImMin(S(300.0f), width - kindWidth), 0.0f);
         right = start.x + kindWidth + filterWidth;
     }
-    if (maps && ready) {
+    if (selector != nullptr && ready) {
         ImGui::SetCursorScreenPos(ImVec2(right - filterWidth - kindWidth, start.y));
-        MapKinds();
+        ItemKinds(g_home.tab, *selector);
     }
     ImGui::SetCursorScreenPos(ImVec2(right - filterWidth, start.y));
     Ui::Filter("filter", g_home.filter, (int)sizeof(g_home.filter), "Filter", filterWidth, S(BAR_HEIGHT));
@@ -1247,14 +1288,18 @@ extern "C" int Shell_HomePictures(size_t* bytes) {
     return loaded;
 }
 
-extern "C" int Shell_HomeMapKind(const char* kind) {
-    int k = 0;
-    while (k < MAP_KIND_COUNT && (g_mapKinds[k].kind != nullptr ? std::strcmp(g_mapKinds[k].kind, kind) != 0 : std::strcmp(kind, "all") != 0))
-        k++;
-    if (k == MAP_KIND_COUNT || Shell_Home("maps") < 0)
+extern "C" int Shell_HomeItemKind(const char* tabKind, const char* kind) {
+    if (Shell_Home(tabKind) < 0)
         return -1;
-    SetMapKind(k);
-    return ShownCount(g_home.tab);
+    const Selector* selector = SelectorOf(g_home.tab);
+    for (int k = 0; selector != nullptr && k < selector->count; k++) {
+        const char* name = selector->kinds[k].kind;
+        if (std::strcmp(name != nullptr ? name : "all", kind) == 0) {
+            SetItemKind(g_home.tab, k);
+            return ShownCount(g_home.tab);
+        }
+    }
+    return -1;
 }
 
 extern "C" const char* Shell_HomeSelect(const char* text) {
@@ -1268,14 +1313,13 @@ extern "C" const char* Shell_HomeSelect(const char* text) {
         for (uint32_t i = 0; i < count; i++) {
             bool found = pass == 0 ? ImStricmp(items[i].title, text) == 0 || ImStricmp(items[i].detail, text) == 0 : Matches(items[i], text);
             if (found) {
-                // A map of another kind: the maps of its kind are shown
-                if (g_tabs[tab].kind == CATALOG_MAPS && !IsMapOfKind(items[i], g_home.mapKind)) {
-                    for (int k = 0; k < MAP_KIND_COUNT; k++) {
-                        if (g_mapKinds[k].kind != nullptr && std::strcmp(g_mapKinds[k].kind, MapKind(items[i])) == 0)
-                            g_home.mapKind = k;
-                    }
-                    if (!IsMapOfKind(items[i], g_home.mapKind))
-                        g_home.mapKind = MAP_KIND_COUNT - 1;
+                // An item of another kind: those of its kind are shown, or all of them (the last one) if it isn't known
+                const Selector* selector = SelectorOf(tab);
+                if (selector != nullptr && !IsOfKind(*selector, items[i], g_home.itemKind[tab])) {
+                    int k = 0;
+                    while (k < selector->count - 1 && !IsOfKind(*selector, items[i], k))
+                        k++;
+                    g_home.itemKind[tab] = k;
                 }
                 Select(tab, i);
                 g_home.collapsed.SetInt(GroupKey(tab, items[i].group), 2);

@@ -322,12 +322,21 @@ static bool RunMemory(const Command* c) {
 }
 
 static bool RunMapKind(const Command* c) {
-    int items = Shell_HomeMapKind(c->words[0]);
+    int items = Shell_HomeItemKind("maps", c->words[0]);
     if (items < 0)
         Fail(c->line, TextFormat("No game folder, or unknown kind of map %s (playable, cutscene, event, beta, test, duplicate, "
             "unknown, all)", c->words[0]));
     else
         Answer(TextFormat("Maps %s: ", c->words[0]), TextFormat("%d maps", items));
+    return true;
+}
+
+static bool RunCutsceneKind(const Command* c) {
+    int items = Shell_HomeItemKind("cutscenes", c->words[0]);
+    if (items < 0)
+        Fail(c->line, TextFormat("No game folder, or unknown kind of cutscene %s (used, unused, all)", c->words[0]));
+    else
+        Answer(TextFormat("Cutscenes %s: ", c->words[0]), TextFormat("%d cutscenes", items));
     return true;
 }
 
@@ -568,6 +577,7 @@ static const struct {
     { "home", 1, 1, RunHome },
     { "memory", 0, 0, RunMemory },
     { "mapkind", 1, 1, RunMapKind },
+    { "cutscenekind", 1, 1, RunCutsceneKind },
     { "select", 1, MAX_WORDS, RunSelect },
     { "entry", 1, MAX_WORDS, RunEntry },
     { "thumbs", 2, 2, RunThumbs },

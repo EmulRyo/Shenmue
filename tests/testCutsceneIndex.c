@@ -22,6 +22,8 @@
 
 #define INDEX_PATH SHENMUE_RESOURCES "/Shenmue1Cutscenes.tsv"
 #define INDEX_FIELD 256
+#define COLUMNS     12
+#define HAND_COLUMN 8   // The first of those written by hand: unused, instead and notes
 
 typedef struct {
     char    map[16];
@@ -34,6 +36,7 @@ typedef struct {
                                 // SCEX chunk, or the folder and the file (e.g. "ENDAUTH/seqdata2.bin"), empty if none
     char    characters[INDEX_FIELD];
     char    hour[8];            // At which the game plays it (CutsceneProgram_NextCutscenes), e.g. "22:00", or "any"
+    char    hand[INDEX_FIELD];  // The columns written by hand, with the tabs between them; empty if none has text
     char    subtitle[INDEX_FIELD];
     char    mapinfo[1024];      // Of the first scene
     char    package[32];        // Name for the sounds: the package, or the folder of the map
@@ -334,9 +337,56 @@ static void AddMap(const MapJob* job, bool subtitles) {
         SD_FreeData(&data);
 }
 
+// The columns of the index written by hand (unused, instead and notes) are kept from the file: they come from reading the
+// programs, not from this test. Each row that has them must still be a cutscene, else what it says would be lost
+static void KeepColumns(void) {
+    FILE* file = fopen(INDEX_PATH, "r");
+    CHECK(file != NULL, "can't read %s", INDEX_PATH);
+    char line[1024];
+    bool header = true;
+    uint32_t unused = 0;
+    while (file != NULL && fgets(line, sizeof(line), file) != NULL) {
+        if (header) {
+            header = false;
+            continue;
+        }
+        char* cells[COLUMNS] = { NULL };
+        char* cell = line;
+        for (int c = 0; c < COLUMNS && cell != NULL; c++) {
+            cells[c] = cell;
+            cell = strchr(cell, '\t');
+            if (cell != NULL)
+                *cell++ = '\0';
+        }
+        CHECK(cells[COLUMNS - 1] != NULL, "%s %s: a row without all the columns", cells[0], cells[2] != NULL ? cells[2] : "");
+        if (cells[COLUMNS - 1] == NULL)
+            continue;
+        const char* const* hand = (const char* const*)&cells[HAND_COLUMN];
+        if (hand[0][0] == '\0' && hand[1][0] == '\0' && hand[2][0] == '\0')
+            continue;
+        unused++;
+        CHECK(strcmp(hand[0], "yes") == 0 && hand[2][0] != '\0', "%s %s %s: unused \"%s\", or without notes", cells[0], cells[2],
+            cells[3], hand[0]);
+        Entry* found = NULL;
+        for (uint32_t i = 0; i < g_count && found == NULL; i++) {
+            Entry* entry = &g_entries[i];
+            if (strcmp(entry->map, cells[0]) == 0 && strcmp(entry->scenes, cells[1]) == 0 &&
+                strcmp(entry->cutscene, cells[2]) == 0 && strcmp(entry->folder, cells[3]) == 0)
+                found = entry;
+        }
+        CHECK(found != NULL, "no cutscene %s %s %s %s, unused: %s", cells[0], cells[1], cells[2], cells[3], hand[2]);
+        if (found != NULL)
+            snprintf(found->hand, sizeof(found->hand), "%s\t%s\t%s", hand[0], hand[1], hand[2]);
+    }
+    if (file != NULL)
+        fclose(file);
+    Test_Info("%u cutscenes that the game never plays", unused);
+}
+
 static void FormatEntry(const Entry* entry, bool subtitle, char* line, size_t size) {
-    snprintf(line, size, "%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
-        entry->duration, entry->next, entry->characters, entry->hour, subtitle ? entry->subtitle : "");
+    snprintf(line, size, "%s\t%s\t%s\t%s\t%u\t%s\t%s\t%s\t%s\t%s", entry->map, entry->scenes, entry->cutscene, entry->folder,
+        entry->duration, entry->next, entry->characters, entry->hour, entry->hand[0] != '\0' ? entry->hand : "\t\t",
+        subtitle ? entry->subtitle : "");
 }
 
 void Test_CutsceneIndex(const TestContext* context) {
@@ -373,12 +423,14 @@ void Test_CutsceneIndex(const TestContext* context) {
     Catalog_Free();
     Test_Info("%u cutscenes, read in %.1f s", g_count, (double)(clock() - start) / CLOCKS_PER_SEC);
 
+    KeepColumns();
+
     char line[1024];
     if (writing) {
         FILE* file = fopen(INDEX_PATH, "w");
         CHECK(file != NULL, "can't write %s", INDEX_PATH);
         if (file != NULL) {
-            fputs("map\tscenes\tcutscene\tfolder\tduration\tnext\tcharacters\thour\tsubtitle\n", file);
+            fputs("map\tscenes\tcutscene\tfolder\tduration\tnext\tcharacters\thour\tunused\tinstead\tnotes\tsubtitle\n", file);
             uint32_t titled = 0;
             for (uint32_t i = 0; i < g_count; i++) {
                 FormatEntry(&g_entries[i], true, line, sizeof(line));

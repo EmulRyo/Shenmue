@@ -36,7 +36,7 @@ typedef struct {
 // Returns false if the map has no bytecode (or no SCN file)
 bool MapProgram_LoadBytecode(const char* mapinfoPath, const MAPINFO_File* file, MapBytecode* bytecode);
 void MapProgram_FreeBytecode(MapBytecode* bytecode);
-// For a cutscene that the program never plays (GameDB_FindUnused, sequence its load): its function is called in the place
+// For a cutscene that the program never plays (GameDB_Cutscene.instead, sequence its load): its function is called in the place
 // of that of the cutscene that the program plays instead, so that it starts as that one (e.g. seqdataC.bin of ENDAUTH of
 // MEND in the place of seqdataE.bin: at night, over the sea). data: that of the program. Returns whether it is one
 bool MapProgram_PlaceUnused(const char* mapinfoPath, const SD_Data* data, const SD_Reference* sequence, MapBytecode* bytecode);
@@ -79,8 +79,8 @@ MapSession* MapProgram_OpenSession(const char* mapinfoPath);
 void MapProgram_CloseSession(MapSession* session);
 // The session is that of the mapinfo.bin (session can be NULL)
 bool MapProgram_IsSession(const MapSession* session, const char* mapinfoPath);
-// The game never plays the cutscene (MapProgram_PlaceUnused changes the bytecode for it)
-bool MapProgram_IsUnused(const char* mapinfoPath, const SD_Reference* sequence);
+// The game never plays the cutscene, and MapProgram_PlaceUnused changes the bytecode for it
+bool MapProgram_IsPlaced(const char* mapinfoPath, const SD_Reference* sequence);
 // The hour (minutes since midnight) at which the game plays a cutscene of the map (GameDB_Cutscene.hour), -1 if the hour
 // doesn't decide it or it isn't known. cutscene: its number in the SCEX chunk; sequence: its load, NULL for one of the
 // SCEX chunk
