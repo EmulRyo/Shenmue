@@ -111,6 +111,8 @@ typedef struct {
     SCNCutscene_Border* poolBorders;
     uint32_t            poolLampCount;
     SCNCutscene_Lamp*   poolLamps;
+    uint32_t            poolShadowCount;
+    SCNCutscene_Shadow* poolShadows;
     uint32_t            poolLookCount;
     SCNCutscene_LookAt* poolLooks;
     uint32_t            poolTextCount;
@@ -138,6 +140,7 @@ typedef struct {
 #define CARRY_SCALES    8
 #define CARRY_CLOTHS    8
 #define CARRY_LOOKS     8
+#define CARRY_SHADOWS   24
 #define CARRY_CLOTH_FLAGS 32
 #define CARRY_CLOTH_RESETS 16
 
@@ -176,6 +179,7 @@ typedef struct {
                                         // 0 if none
     int32_t     scales[CARRY_SCALES];   // Index in the pool of the CharacterScale of each character, -1 if none
     int32_t     cloths[CARRY_CLOTHS];   // Index in the pool of the ClothType of each character, -1 if none
+    int32_t     shadows[CARRY_SHADOWS]; // Of the state of the shadow of each character that the program changes, -1 if none
     int32_t     looks[CARRY_LOOKS];     // Of the LookAt of each character that looks somewhere, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
     int32_t     clothResets[CARRY_CLOTH_RESETS]; // And of the OsageReset of each character since the last cutscene played
@@ -232,6 +236,8 @@ void CutsceneCalls_AddBorder(Context* c, const SCNCutscene_Border* border);
 bool CutsceneCalls_ReadLamp(uint32_t frame, const VM_Call* call, SCNCutscene_Lamp* lamp);
 void CutsceneCalls_AddLamp(Context* c, const SCNCutscene_Lamp* lamp);
 // known: whether the point is, that of the calls that stop is
+bool CutsceneCalls_ReadShadow(uint32_t frame, const VM_Call* call, SCNCutscene_Shadow* shadow);
+void CutsceneCalls_AddShadow(Context* c, const SCNCutscene_Shadow* shadow);
 bool CutsceneCalls_ReadLookAt(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_LookAt* look,
     bool* known);
 void CutsceneCalls_AddLookAt(Context* c, const SCNCutscene_LookAt* look);

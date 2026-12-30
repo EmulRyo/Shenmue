@@ -559,6 +559,57 @@ static void LampProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Lamp", lamp->on ? "On" : "Off");
 }
 
+// The lights of the bits, "none" if none
+static void ShadowLights(uint32_t lights, char* text, size_t size) {
+    int length = snprintf(text, size, "%s", lights == 0 ? "none" : "");
+    for (int l = 0; l < 32 && length < (int)size - 4; l++) {
+        if (lights & (1u << l))
+            length += snprintf(text + length, size - length, "%s%d", length > 0 ? ", " : "", l);
+    }
+}
+
+static void ShadowText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Shadow* shadow = first;
+    const char* id = IDText(shadow->character);
+    switch (shadow->operation) {
+    case SCNCUTSCENE_SHADOW_REMOVE_OP: snprintf(text, size, "Shadow of %s without the light %u", id, shadow->value); break;
+    case SCNCUTSCENE_SHADOW_ADD_OP: snprintf(text, size, "Shadow of %s from the light %u", id, shadow->value); break;
+    case SCNCUTSCENE_SHADOW_FIRST_OP: snprintf(text, size, shadow->value == 0 ? "Shadow of %s from no light" :
+        "Shadow of %s from the first lights: %u", id, shadow->value); break;
+    case SCNCUTSCENE_SHADOW_REACH_OP: snprintf(text, size, "Reach of the shadow of %s", id); break;
+    case SCNCUTSCENE_SHADOW_ON_OP: snprintf(text, size, "Shadow of %s %s", id, shadow->value != 0 ? "on" : "off"); break;
+    case SCNCUTSCENE_SHADOW_KIND_OP: snprintf(text, size, "Shadow of %s of kind %u", id, shadow->value); break;
+    case SCNCUTSCENE_SHADOW_GROUND_OP: snprintf(text, size, "Ground of the shadow of %s", id); break;
+    default: snprintf(text, size, "Shadow of %s", id); break;
+    }
+}
+
+static void ShadowProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Shadow* shadow = first;
+    FunctionRow(properties, shadow->operation == SCNCUTSCENE_SHADOW_ON_OP ? SCNGAME_SHADOW :
+        shadow->operation == SCNCUTSCENE_SHADOW_KIND_OP || shadow->operation == SCNCUTSCENE_SHADOW_GROUND_OP ? SCNGAME_SHADOW_KIND :
+        SCNGAME_SHADOW_LIGHTS);
+    CharacterRow(properties, "Character", shadow->character);
+    // As the calls up to this one leave it
+    const SCNCutscene* program = &g_auth.player.program;
+    SCNCutscene_ShadowState state = { .lights = SCNCUTSCENE_SHADOW_LIGHTS, .reach = SCNCUTSCENE_SHADOW_REACH };
+    for (const SCNCutscene_Shadow* call = program->shadows; call <= shadow; call++) {
+        if (call->character == shadow->character)
+            SCNCutscene_ApplyShadow(&state, call);
+    }
+    if (state.set & SCNCUTSCENE_SHADOW_ON)
+        Properties_Text(properties, "Shadow", state.on ? "On" : "Off");
+    if (state.set & SCNCUTSCENE_SHADOW_KIND)
+        Properties_Text(properties, "Kind", TextFormat("%u (%s)", state.kind, state.kind == 4 || state.kind == 5 ? "volume" :
+            "on the ground"));
+    char lights[128];
+    ShadowLights(state.lights, lights, sizeof(lights));
+    Properties_Text(properties, "Lights", lights);
+    Properties_Text(properties, "Reach", TextFormat("%g m", state.reach));
+    if (state.fixed)
+        Properties_Float(properties, "Ground", state.ground);
+}
+
 // The calls made every frame, to follow a point that moves
 static bool LookContinues(const void* lastCall, const void* call) {
     const SCNCutscene_LookAt* last = lastCall, * look = call;
@@ -631,6 +682,7 @@ static const KindInfo g_kinds[] = {
         ClothResetProperties },
     [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
     [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
+    [PROGRAM_SHADOW] = { KIND(shadows, shadowCount, SCNCutscene_Shadow), NULL, ShadowText, ShadowProperties },
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },

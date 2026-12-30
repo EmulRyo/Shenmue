@@ -48,6 +48,10 @@ typedef struct {
                                     // the program shows it (CharacterDisplay)
     bool            human;          // Human command: a person, whose body model has its origin at the hips
     bool            refBoard;       // RefBoard command: the game lights it with its own light (game/characterLight.h)
+    bool            unshadowed;     // CutMvShadow command: the shadow volumes of the characters don't darken it
+    bool            shadowOff;      // ShadowOff command: without shadow until the program switches it on
+    bool            hasShadowKind;  // Shadow command with a kind
+    uint8_t         shadowKind;     // How its shadow is drawn (0 to 11), 0 for those over 11
     bool            tailLamp;       // TailLamp command: a motorbike, whose tail lamp the program switches on
     bool            arm;            // Object command, with a Hand command or the model of an arm: an arm of Ryo for the
                                     // close-ups (e.g. putting a coin in a jukebox), whose model is scaled 10 times

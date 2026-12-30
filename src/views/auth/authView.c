@@ -10,6 +10,7 @@
 #include "game/mapProgram.h"
 #include "render/bounds.h"
 #include "render/scene3D.h"
+#include "render/sceneBuffer.h"
 #include "ui/input.h"
 #include "ui/toolbar.h"
 #include "views/auth/authView.h"
@@ -88,6 +89,7 @@ void AUTHView_Close(void) {
     AUTHNext_Cancel();
     AUTHView_Clear(true);
     MAPINFOView_SetCutsceneHour(-1);
+    SceneBuffer_SetStencil(false);
 }
 
 // The characters shown are posed by the drawing at the current frame
@@ -112,6 +114,7 @@ bool AUTHView_Show(const char* package, const char* soundMapinfo, CutsceneSounds
     g_auth.selectedCharacter = -1;
     g_auth.selectedProgram = -1;
     g_auth.open = true;
+    SceneBuffer_SetStencil(true); // For the shadows of the characters
     if (g_authOptions.map)
         OpenMap();
     // The program of the map loads the bank of the sounds with the name of the PKS of an AUTH file (the package it loads

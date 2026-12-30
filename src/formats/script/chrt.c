@@ -138,6 +138,16 @@ void CHRT_ReadCharacter(const CHRT_Script* script, uint32_t index, CHRT_Characte
             character->human = true;
         else if (CHRT_IsCommand(child, "RefBoard"))
             character->refBoard = true;
+        else if (CHRT_IsCommand(child, "CutMvShadow"))
+            character->unshadowed = true;
+        else if (CHRT_IsCommand(child, "ShadowOff"))
+            character->shadowOff = true;
+        else if (CHRT_IsCommand(child, "Shadow") && child->argCount > 0) {
+            const CHRT_Arg* arg = &child->args[0];
+            float kind = arg->type == CHRT_ARG_INT ? (float)arg->i : arg->type == CHRT_ARG_FLOAT ? arg->f : 0.0f;
+            character->hasShadowKind = true;
+            character->shadowKind = kind > 0.0f && kind < 12.0f ? (uint8_t)kind : 0;
+        }
         else if (CHRT_IsCommand(child, "TailLamp"))
             character->tailLamp = true;
         else if (CHRT_IsCommand(child, "Cloth") && child->argCount > 0) {

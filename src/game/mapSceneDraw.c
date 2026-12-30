@@ -485,21 +485,25 @@ static void ChangeBySun(MapScene* scene, const SCNMap_State* state, SCNMap_Light
         light->intensity = air.intensity;
 }
 
-void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, const SCNMap_State* state, MT5Render_Lighting* lighting,
-    MT5Render_Light* lights, uint32_t max) {
-    // The ambient color is the last 3 values of the group
-    *lighting = (MT5Render_Lighting) { { 1.0f, 1.0f, 1.0f }, 0, lights };
-    if (scene == NULL)
-        return;
+// Where the lights of a group go: to a lighting, or to a table by ID (table not NULL)
+typedef struct {
+    MT5Render_Lighting* lighting;
+    MT5Render_Light*    lights;
+    uint32_t            max;
+    SCNMap_LightState*  table;
+} LightTarget;
+
+static void GiveLight(const LightTarget* target, uint32_t id, const SCNMap_LightState* light) {
+    if (target->table == NULL)
+        AddLight(target->lighting, light, target->lights, target->max);
+    else if (id < SCNMAP_LIGHTS)
+        target->table[id] = *light;
+}
+
+// The lights of a group as the program leaves them. one: only the light 0; reset: the program has replaced those of the group
+static void GiveGroupLights(MapScene* scene, uint32_t group, uint16_t flags, const SCNMap_State* state, bool one, bool reset,
+    const LightTarget* target) {
     const MAPINFO_File* file = &scene->file;
-    bool reset = state != NULL && state->sun == SCNMAP_SET && !state->lamps;
-    bool one = reset ? state->sunOn != 0 : group < file->lightGroupCount && file->lightGroups[group].mode == MAPINFO_LIGHTS_ONE;
-    for (int c = 0; c < 3 && group < file->lightGroupCount; c++)
-        lighting->ambient[c] = file->lightGroups[group].ambient[c + 1];
-    if (state != NULL && state->ambientSet == SCNMAP_SET)
-        memcpy(lighting->ambient, state->ambient, sizeof(lighting->ambient));
-    if (state != NULL)
-        MapScene_AirAmbient(scene, state, lighting->ambient);
     uint32_t found = 0;
     for (uint32_t i = 0; i < file->lightCount && !reset; i++) {
         const MAPINFO_Light* light = &file->lights[i];
@@ -515,7 +519,7 @@ void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, con
         }
         if (state != NULL && light->id == 0)
             ChangeBySun(scene, state, &l);
-        AddLight(lighting, &l, lights, max);
+        GiveLight(target, light->id, &l);
     }
     // Those that the group doesn't have: with the default values, but what the program has set
     for (uint32_t l = 0; l < (one ? 1u : SCNMAP_LIGHTS) && state != NULL && flags == 0; l++) {
@@ -526,8 +530,51 @@ void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, con
         ChangeLight(&light, &state->lights[l]);
         if (l == 0)
             ChangeBySun(scene, state, &light);
-        AddLight(lighting, &light, lights, max);
+        GiveLight(target, l, &light);
     }
+}
+
+static bool IsReset(const SCNMap_State* state) {
+    return state != NULL && state->sun == SCNMAP_SET && !state->lamps;
+}
+
+// The scene only has the light 0
+static bool IsOneLight(const MapScene* scene, uint32_t group, const SCNMap_State* state) {
+    const MAPINFO_File* file = &scene->file;
+    return IsReset(state) ? state->sunOn != 0 : group < file->lightGroupCount && file->lightGroups[group].mode == MAPINFO_LIGHTS_ONE;
+}
+
+bool MapScene_ShadowLights(MapScene* scene, const SCNMap_State* state, SCNMap_LightState lights[SCNMAP_LIGHTS]) {
+    memset(lights, 0, SCNMAP_LIGHTS * sizeof(*lights));
+    if (scene == NULL)
+        return false;
+    uint32_t group = state != NULL ? state->lightGroup : 0;
+    const MT5Render_Lighting* air = MapScene_StateAirLighting(scene, state);
+    if (air != NULL) {
+        lights[0] = (SCNMap_LightState) { .set = SCNMAP_LIGHT_ALL, .on = 1, .type = SCNMAP_LIGHT_DIRECTIONAL };
+        memcpy(lights[0].direction, air->sunDirection, sizeof(lights[0].direction));
+        return false;
+    }
+    LightTarget target = { .table = lights };
+    GiveGroupLights(scene, group, 0, state, IsOneLight(scene, group, state), IsReset(state), &target);
+    return !IsReset(state) && MapScene_IsOutdoorGroup(scene, group);
+}
+
+void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, const SCNMap_State* state, MT5Render_Lighting* lighting,
+    MT5Render_Light* lights, uint32_t max) {
+    // The ambient color is the last 3 values of the group
+    *lighting = (MT5Render_Lighting) { { 1.0f, 1.0f, 1.0f }, 0, lights };
+    if (scene == NULL)
+        return;
+    const MAPINFO_File* file = &scene->file;
+    bool reset = IsReset(state), one = IsOneLight(scene, group, state);
+    for (int c = 0; c < 3 && group < file->lightGroupCount; c++)
+        lighting->ambient[c] = file->lightGroups[group].ambient[c + 1];
+    if (state != NULL && state->ambientSet == SCNMAP_SET)
+        memcpy(lighting->ambient, state->ambient, sizeof(lighting->ambient));
+    if (state != NULL)
+        MapScene_AirAmbient(scene, state, lighting->ambient);
+    GiveGroupLights(scene, group, flags, state, one, reset, &(LightTarget) { lighting, lights, max });
     lighting->characterLights = reset || MapScene_HasCharacterLights(scene, group);
     if (one)
         lighting->lights = NULL;

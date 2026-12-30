@@ -168,10 +168,10 @@ static int FileModel(MapScene* scene, const MapFile* files, int f, int* fileMode
     return fileModels[f];
 }
 
-static void AddInstance(MapScene* scene, uint32_t model, Matrix transform) {
+static void AddInstance(MapScene* scene, uint32_t model, Matrix transform, bool unshadowed) {
     MT5Render_Model* instanced = &scene->models[model];
     scene->instances[scene->instanceCount++] = (MT5Render_Instance) { instanced, transform,
-        Vector3Transform(instanced->mesh.center, transform), 0 };
+        Vector3Transform(instanced->mesh.center, transform), .unshadowed = unshadowed };
 }
 
 // In the bounding sphere of a model of the map, or true if there is none. Some characters wait outside the map at
@@ -245,7 +245,8 @@ void MapSceneModels_ShowCharacters(MapScene* scene) {
         }
         bool leftToCutscene;
         if (MapSceneModels_HasInstance(scene, i, &leftToCutscene)) {
-            AddInstance(scene, (uint32_t)character->model, CharacterTransform(&character->info, &scene->models[character->model]));
+            AddInstance(scene, (uint32_t)character->model, CharacterTransform(&character->info, &scene->models[character->model]),
+                character->info.human || character->info.unshadowed);
             scene->modelledCharacters += !leftToCutscene;
         }
     }
@@ -289,7 +290,7 @@ static void PlaceModels(MapScene* scene, const char* folder, const MapFile* file
             snprintf(scene->mapModelPackages[scene->instanceCount], IPAC_FILENAME_SIZE, "%s", files[i].package);
             snprintf(scene->mapModelFiles[scene->instanceCount], SCNMAP_NAME_SIZE, "%s",
                 TextToUpper(GetFileNameWithoutExt(files[i].name)));
-            AddInstance(scene, (uint32_t)fileModels[i], MatrixIdentity());
+            AddInstance(scene, (uint32_t)fileModels[i], MatrixIdentity(), false);
         }
     }
     scene->mapModelCount = scene->modelCount;
@@ -307,7 +308,7 @@ static void PlaceModels(MapScene* scene, const char* folder, const MapFile* file
             continue;
         }
         scene->doorInstances[i] = (int32_t)scene->instanceCount;
-        AddInstance(scene, (uint32_t)doorFiles->fileModels[f], MapSceneModels_DoorTransform(door));
+        AddInstance(scene, (uint32_t)doorFiles->fileModels[f], MapSceneModels_DoorTransform(door), false);
         scene->loadedDoors++;
     }
 

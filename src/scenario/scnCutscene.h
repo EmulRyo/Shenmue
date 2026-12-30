@@ -148,6 +148,14 @@
 //                 of the package BIKE of scene/03/tery. While it is on, the game leaves every frame a copy of
 //                 model/object/tals500g.mt5 that fades out in 14 frames (0x0C0F54E8, cutsceneLamp.c). (1, character,
 //                 brightness), 0x80 by default, is never called in the cutscenes
+//   Shadow        (0x091): (character, on) draws the shadow of a character or not; that of its script is on without
+//                 ShadowOff
+//   ShadowLights  (0x118): (character, operation, value) chooses the lights that cast it, by their bits: 0 takes the
+//                 light value away, 1 adds it, 2 leaves the first value ones (0: no shadow). 3 changes how far a lamp casts
+//                 it (0x0C1650A0). The operations 4 to 6, of all the shadows, are never called in the cutscenes
+//   ShadowKind    (0x121): (character, kind) how it is drawn: 4 and 5 as the volume that the body leaves dark on
+//                 everything behind it, 0 as a silhouette on the ground (cutsceneShadow.c). (character, 101, on, height)
+//                 fixes the height of that ground, instead of the floor under the character
 //   LookAtStart   (0x02C): (character, mode, &point, part) turns the head of a character to a point of the map, little by
 //                 little, from where it is; a negative mode turns it back to where its motion looks. LookAt (0x16C) is the
 //                 same, but only changes the point when the character already looks. The mode chooses the speed (three of
@@ -492,6 +500,45 @@ typedef struct {
     bool        on;
 } SCNCutscene_Lamp;
 
+// The shadow of a character
+#define SCNCUTSCENE_SHADOW_ON       0x01    // Of set: what the program has changed of that of the script of the character
+#define SCNCUTSCENE_SHADOW_KIND     0x02
+#define SCNCUTSCENE_SHADOW_GROUND   0x04
+#define SCNCUTSCENE_SHADOW_LIGHTS   0x7u    // The lights that cast it at the start, 0 to 2 (0x0C2265FC)
+#define SCNCUTSCENE_SHADOW_REACH    10.0f   // How far a lamp casts it at the start (0x0C226600)
+typedef struct {
+    uint8_t     set;
+    bool        on;
+    uint8_t     kind;       // 0 to 11
+    bool        fixed;      // At the height ground, instead of the floor
+    float       ground;
+    uint32_t    lights;     // Bit l: the light l casts it
+    float       reach;      // Meters
+} SCNCutscene_ShadowState;
+
+typedef enum {
+    SCNCUTSCENE_SHADOW_REMOVE_OP,   // The operations of ShadowLights
+    SCNCUTSCENE_SHADOW_ADD_OP,
+    SCNCUTSCENE_SHADOW_FIRST_OP,
+    SCNCUTSCENE_SHADOW_REACH_OP,
+    SCNCUTSCENE_SHADOW_ON_OP,       // Shadow
+    SCNCUTSCENE_SHADOW_KIND_OP,     // ShadowKind
+    SCNCUTSCENE_SHADOW_GROUND_OP,
+    SCNCUTSCENE_SHADOW_STATE_OP,    // The one that the calls made before the cutscene leave
+} SCNCutscene_ShadowOperation;
+
+// A call that changes the shadow of a character (Shadow, ShadowLights, ShadowKind)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    uint8_t     operation;  // SCNCutscene_ShadowOperation
+    uint32_t    value;      // A light, a number of lights, a kind, 0 or 1, or the bits of a float
+    float       ground;     // Of the operation of the ground
+    SCNCutscene_ShadowState state; // Of the operation of the state
+} SCNCutscene_Shadow;
+
 // A call that turns the head of a character to a point (LookAtStart, LookAt), or back to its motion
 typedef struct {
     uint32_t    frame;
@@ -679,6 +726,8 @@ typedef struct {
     SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
     uint32_t            lampCount;
     SCNCutscene_Lamp*   lamps;      // In the order of the calls
+    uint32_t            shadowCount;
+    SCNCutscene_Shadow* shadows;    // In the order of the calls
     uint32_t            lookCount;
     SCNCutscene_LookAt* looks;      // In the order of the calls, those with their point known
     uint32_t            textCount;
@@ -896,6 +945,9 @@ bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offs
 bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);
 // The kind and the opacity (1 to 255) of the border of the memories at a frame (included). Returns false if none
 bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t* kind, uint8_t* opacity);
+// The shadow of a character at a frame (included): changes *state, the one of its script
+void SCNCutscene_ShadowAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_ShadowState* state);
+void SCNCutscene_ApplyShadow(SCNCutscene_ShadowState* state, const SCNCutscene_Shadow* call);
 // The tail lamp of a character is on at a frame (included)
 bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The text that the program keeps on the screen at a frame (included), NULL if none

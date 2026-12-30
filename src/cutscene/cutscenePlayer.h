@@ -28,6 +28,9 @@
 #include "formats/archive/ipac.h"
 #include "formats/archive/pkf.h"
 #include "formats/archive/pks.h"
+#include "formats/model/mt5.h"
+#include "formats/model/mvs.h"
+#include "render/shadowRender.h"
 #include "formats/map/mapinfo.h"
 #include "formats/model/ftbl.h"
 #include "formats/model/hm.h"
@@ -165,6 +168,9 @@ typedef struct {
                                 // (e.g. the lightning bolts THN1 to THN5 of the cutscene 24 of scene/01/op00, without it,
                                 // shown by the program only while the thunder is heard)
     bool            mirrored;   // Reflected by the mirror of the map: without the NOTMIRRORED flag of its script
+    bool            unshadowed; // The shadow volumes of the characters don't darken it
+    bool            shadow;     // Without the ShadowOff command of its script
+    uint8_t         shadowKind; // Of the Shadow command, 0 without it
     int             lamp;       // Index in the models of its tail lamp, if the program switches it on or off (cutsceneLamp.c),
                                 // -1 if none
     bool            lampLight;  // Its tail lamp also lights: its script is loaded by the program, after its LightGroup
@@ -202,12 +208,55 @@ typedef struct {
     bool            refBoard;   // With its own light (the RefBoard command of its script)
     bool            displayed;  // The DISP flag of its script (see CutscenePlayer_CharacterModel)
     bool            mirrored;   // Without the NOTMIRRORED flag of its script
+    bool            unshadowed; // The shadow volumes of the characters don't darken it
+    bool            shadow;     // Without the ShadowOff command of its script
+    uint8_t         shadowKind; // Of the Shadow command, 0 without it
     bool            shownOnly;  // Not placed, attached nor moved by the program, only shown, where its script places it
     const char*     source;     // Script where it was found (allocated), NULL if none
     float           position[3]; // Of its script, which the calls change
     float           angle[3];   // Degrees
     IPAC_FileList   files;      // Of its PKF/PKS pair in stream/humans if it isn't extracted, or in stream
 } CutscenePlayer_Placed;
+
+// A shadow of a person at the current frame (cutsceneShadow.c)
+typedef struct {
+    uint32_t        character;
+    uint32_t        lights;     // Bit l: the light l casts it
+    bool            volume;     // A volume that darkens what is inside, else a silhouette on the ground
+    float           opacity;
+    Vector3         position;   // Of the character
+    uint32_t        vertexCount;
+    Vector3*        vertices;   // Of its triangles, in the map
+} CutscenePlayer_Shadow;
+
+typedef struct {
+    bool            loaded;     // The two simple bodies, the first time that one is needed
+    MVS_Volume      volume;     // Empty if not found
+    bool            hasFlat;
+    MT5_Model       flat;
+    uint32_t        count;
+    CutscenePlayer_Shadow* items; // Of the current frame
+} CutscenePlayer_Shadows;
+
+// The lights that cast the shadows (MapScene_ShadowLights), and the camera
+typedef struct {
+    bool            nearest;    // On the ground, only the two nearest ones
+    SCNMap_LightState lights[SCNMAP_LIGHTS];
+    Camera3D        camera;
+    float           viewDistance; // Where the shadows on the ground end
+} CutscenePlayer_ShadowLights;
+
+// Who casts a shadow
+typedef struct {
+    uint32_t        idValue;
+    bool            on;         // Of its script, before the program
+    uint8_t         kind;
+    const MT5Mesh*  mesh;
+    const Matrix*   world;      // Of its nodes in their pose
+    Matrix          transform;
+    float           ground;     // Height of the floor under it
+    float           opacity;    // Of the character, 1 without fade
+} CutscenePlayer_ShadowBody;
 
 typedef struct CutscenePlayer {
     bool            open;       // Loaded by CutscenePlayer_Open
@@ -241,6 +290,7 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Cloth* cloth;      // Of each character
     bool            clothBusy;  // Simulating the frames of a character (its poses at other times)
     CutscenePlayer_Gaze* gazes; // Of each character, NULL until one looks somewhere (cutsceneLookAt.c)
+    CutscenePlayer_Shadows shadows; // Of the current frame
     bool            gazeBusy;   // Posing a character without the turn of its head
     uint32_t        handMotionCount;
     HMOT_File*      handMotions; // The HMOT files of the folder of the map
@@ -421,6 +471,14 @@ void CutsceneCloth_FreeCarried(CutscenePlayer_CarriedCloth* carried, uint32_t co
 // current time, in the space of the torso; false if the motion decides it
 bool CutsceneLookAt_Direction(CutscenePlayer* player, uint32_t character, Vector3* direction);
 void CutsceneLookAt_Free(CutscenePlayer* player);
+
+// cutsceneShadow.c: the shadows of the persons on the map, by the lights that the program chooses. Cleared at every frame, then
+// added for each one drawn
+void CutsceneShadow_Clear(CutscenePlayer* player);
+void CutsceneShadow_Add(CutscenePlayer* player, const CutscenePlayer_ShadowLights* lights, const CutscenePlayer_ShadowBody* body);
+// Draws them, after the opaque models and before the translucent ones
+void CutsceneShadow_Draw(const CutscenePlayer* player, Camera3D camera, const Fog_Settings* fog);
+void CutsceneShadow_Free(CutscenePlayer* player);
 
 // cutscenePose.c: the poses and the transforms of the characters at the current frame
 int CutscenePose_BoneNode(const CutscenePlayer_Model* model, uint16_t bone); // The node of a bone of the skeleton of the game

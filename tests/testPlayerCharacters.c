@@ -4,6 +4,7 @@
 #include <string.h>
 #include <raylib.h>
 #include <raymath.h>
+#include <rlgl.h>
 #include "core/fileSystem.h"
 #include "core/text.h"
 #include "cutscene/cutsceneSounds.h"
@@ -13,6 +14,7 @@
 #include "game/nightLight.h"
 #include "render/mt5Pose.h"
 #include "render/mt5Render.h"
+#include "render/sceneBuffer.h"
 #include "testPlayer.h"
 
 // The characters of the cutscenes: their models, their motions and what the programs do with them
@@ -1561,6 +1563,149 @@ static void CheckThreadsBefore(const TestContext* context) {
     }
 }
 
+// The shadow of a character of a cutscene at a frame, with the lights that the program leaves and the camera above it. NULL if it
+// casts none
+static const CutscenePlayer_Shadow* ShadowOf(CutscenePlayer* player, MapScene* scene, const char* id, uint32_t frame) {
+    CutsceneShadow_Clear(player);
+    int32_t character = TestPlayer_FindCharacter(player, id);
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
+    SCNMap_State state;
+    player->time = frame / AUTH_FRAME_RATE;
+    if (model == NULL || !model->body || !SCNCutscene_MapAt(&player->program, &player->mapSetup, CutscenePlayer_ProgramFrame(player), &state))
+        return NULL;
+    CutscenePose_PoseCharacter(player, (uint32_t)character);
+    Matrix transform = CutscenePose_CharacterTransform(player, (uint32_t)character);
+    CutscenePlayer_ShadowLights lights = { .viewDistance = 1000.0f };
+    lights.nearest = MapScene_ShadowLights(scene, &state, lights.lights);
+    lights.camera.position = (Vector3) { transform.m12, transform.m13 + 3.0f, transform.m14 + 1.0f };
+    const CutscenePlayer_CharacterModel* info = &player->characterModels[character];
+    CutsceneShadow_Add(player, &lights, &(CutscenePlayer_ShadowBody) { player->sequence.characters[character].idValue, info->shadow,
+        info->shadowKind, &model->model.mesh, CutscenePose_BodyWorld(player, (uint32_t)character), transform, transform.m13, 1.0f });
+    return player->shadows.count > 0 ? &player->shadows.items[0] : NULL;
+}
+
+// 6 times the volume enclosed by the triangles of a shadow, seen from its center so that the floats are enough: positive if
+// they go counter-clockwise from outside. open: the sum of their normals, 0 if they are closed
+static float Enclosed(const CutscenePlayer_Shadow* shadow, float* open) {
+    float volume = 0.0f;
+    Vector3 sum = { 0 };
+    for (uint32_t v = 0; v + 2 < shadow->vertexCount; v += 3) {
+        Vector3 a = Vector3Subtract(shadow->vertices[v], shadow->position), b = Vector3Subtract(shadow->vertices[v + 1], shadow->position);
+        Vector3 c = Vector3Subtract(shadow->vertices[v + 2], shadow->position);
+        volume += Vector3DotProduct(a, Vector3CrossProduct(b, c));
+        sum = Vector3Add(sum, Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)));
+    }
+    *open = Vector3Length(sum);
+    return volume;
+}
+
+static float HeightRange(const CutscenePlayer_Shadow* shadow) {
+    float low = 1e9f, high = -1e9f;
+    for (uint32_t v = 0; v < shadow->vertexCount; v++) {
+        low = fminf(low, shadow->vertices[v].y);
+        high = fmaxf(high, shadow->vertices[v].y);
+    }
+    return high - low;
+}
+
+static uint32_t ShadowCalls(const CutscenePlayer* player, uint32_t address) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < player->program.shadowCount; i++)
+        count += player->program.shadows[i].address == address && !player->program.shadows[i].carried;
+    return count;
+}
+
+// The shadows of the persons, with the kind and the lights that the program chooses (0x121, 0x118)
+static void CheckShadows(const TestContext* context) {
+    char path[1024];
+    MAPINFO_File file;
+    MapScene_Options options = { .lights = true, .date = true, .hour = 1 };
+    MapScene scene;
+    TestPlayer_MapPath(context, "01/jd00", path);
+    if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+        Test_Info("No %s", path);
+        return;
+    }
+    TestPlayer_WaitDate();
+    CutscenePlayer player;
+    // On the ground until the frame 309, then a volume (drawn one frame later)
+    if (TestPlayer_OpenSequence(context, "01/jd00", "seqdata3.bin", "EVSN", &scene, &player)) {
+        CHECK(ShadowCalls(&player, 0x2D076) == 1 && ShadowCalls(&player, 0x2CD45) == 1, "jd00 EVSN: the calls of the shadows of Ryo, %u in all",
+            player.program.shadowCount);
+        const CutscenePlayer_Shadow* shadow = ShadowOf(&player, &scene, "AKIR", 309);
+        CHECK(shadow != NULL && player.shadows.count == 1 && !shadow->volume && shadow->vertexCount == 330 && shadow->lights == 1 &&
+            HeightRange(shadow) < 0.001f, "jd00 EVSN: his shadow on the ground, %u vertices", shadow != NULL ? shadow->vertexCount : 0);
+        shadow = ShadowOf(&player, &scene, "AKIR", 310);
+        float open = 1.0f, volume = shadow != NULL ? Enclosed(shadow, &open) : 0.0f;
+        CHECK(shadow != NULL && player.shadows.count == 1 && shadow->volume && shadow->lights == 1 && shadow->opacity == 0.5f && volume > 0.0f,
+            "jd00 EVSN: then a volume of %.3f, %.4f open", volume / 6.0f, open);
+        CHECK(open < 0.01f, "jd00 EVSN: the volume is closed (%.4f)", open);
+        // Without lights, or without shadow
+        SCNCutscene_ShadowState state = { .on = true, .kind = 4, .lights = SCNCUTSCENE_SHADOW_LIGHTS, .reach = SCNCUTSCENE_SHADOW_REACH };
+        SCNCutscene_ShadowAt(&player.program, player.sequence.characters[TestPlayer_FindCharacter(&player, "AKIR")].idValue, 310, &state);
+        CHECK(state.on && state.kind == 4 && state.lights == 1, "jd00 EVSN: only the light 0 (%X)", state.lights);
+        for (uint32_t i = 0; i < player.program.shadowCount; i++) {
+            if (player.program.shadows[i].operation == SCNCUTSCENE_SHADOW_FIRST_OP)
+                player.program.shadows[i].value = 0;
+        }
+        CHECK(ShadowOf(&player, &scene, "AKIR", 310) == NULL, "jd00 EVSN: no shadow without lights");
+        CutscenePlayer_Close(&player);
+    }
+    MapScene_Free(&scene);
+}
+
+static Color DrawShadowPixel(const CutscenePlayer* shadows, bool person) {
+    Camera3D camera = { .position = { 0.0f, 5.0f, 0.01f }, .target = { 0 }, .up = { 0.0f, 0.0f, -1.0f }, .fovy = 45.0f };
+    BeginDrawing();
+    SceneBuffer_Begin(BLACK);
+    BeginMode3D(camera);
+    SceneBuffer_Begin3D(0.4 * GetScreenWidth() / GetScreenHeight(), 0.4, 0.1, 100.0);
+    ShadowRender_Mark(person);
+    DrawPlane((Vector3) { 0 }, (Vector2) { 20.0f, 20.0f }, WHITE);
+    ShadowRender_EndMarks();
+    CutsceneShadow_Draw(shadows, camera, NULL);
+    EndMode3D();
+    SceneBuffer_End3D();
+    SceneBuffer_End();
+    rlDrawRenderBatchActive();
+    Image image = LoadImageFromScreen();
+    Color color = GetImageColor(image, image.width / 2, image.height / 2);
+    UnloadImage(image);
+    EndDrawing();
+    return color;
+}
+
+// A pixel is darkened once by all the volumes, or by a silhouette of several layers, and a person isn't by the volumes
+static void CheckShadowPixels(void) {
+    // A box around the center of the floor, twice, and two layers of a silhouette
+    static const Vector3 corners[8] = { { -1, -1, -1 }, { 1, -1, -1 }, { 1, 1, -1 }, { -1, 1, -1 }, { -1, -1, 1 }, { 1, -1, 1 }, { 1, 1, 1 }, { -1, 1, 1 } };
+    static const uint8_t faces[36] = { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5 };
+    Vector3 box[72], flat[12];
+    for (int i = 0; i < 72; i++)
+        box[i] = corners[faces[i % 36]];
+    static const Vector3 square[6] = { { -1, 0.01f, -1 }, { -1, 0.01f, 1 }, { 1, 0.01f, 1 }, { -1, 0.01f, -1 }, { 1, 0.01f, 1 }, { 1, 0.01f, -1 } };
+    for (int i = 0; i < 12; i++)
+        flat[i] = square[i % 6];
+    CutscenePlayer_Shadow items[2] = { { .volume = true, .opacity = 0.5f, .vertexCount = 72, .vertices = box },
+        { .volume = true, .opacity = 0.5f, .vertexCount = 36, .vertices = box } };
+    CutscenePlayer* player = calloc(1, sizeof(CutscenePlayer));
+    if (player == NULL)
+        return;
+    SceneBuffer_SetStencil(true);
+    Color none = DrawShadowPixel(player, false);
+    player->shadows.items = items;
+    player->shadows.count = 2;
+    Color volume = DrawShadowPixel(player, false), person = DrawShadowPixel(player, true);
+    items[0] = (CutscenePlayer_Shadow) { .opacity = 0.5f, .vertexCount = 12, .vertices = flat };
+    player->shadows.count = 1;
+    Color silhouette = DrawShadowPixel(player, false);
+    CHECK(none.r == 255 && abs(volume.r - 128) <= 1, "shadows: the floor %u, inside of three volumes %u", none.r, volume.r);
+    CHECK(person.r == 255, "shadows: a person inside of them %u", person.r);
+    CHECK(abs(silhouette.r - 128) <= 1, "shadows: a silhouette of two layers %u", silhouette.r);
+    SceneBuffer_SetStencil(false);
+    CHECK(DrawShadowPixel(player, false).r == 255, "shadows: none without the stencil");
+    free(player);
+}
 void Test_PlayerCharacters(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
@@ -1577,6 +1722,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckPhones(context);
     CheckHandAngles(context);
     CheckLooks(context);
+    CheckShadows(context);
+    CheckShadowPixels();
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

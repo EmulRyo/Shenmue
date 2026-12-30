@@ -93,6 +93,7 @@
 #define SCNGAME_PHONE               0x0F1   // (operation, telephone, ...): the receiver in the hand of a character
 #define SCNGAME_SOUND_BANKS         0x0F3   // (8 names): the sound banks of the 8 slots
 #define SCNGAME_SMOKE               0x100   // (operation, ...): the emitters of puffs of smoke (scnMap.h)
+#define SCNGAME_SHADOW              0x091   // (character, 1 / 0): its shadow on or off
 #define SCNGAME_CHARACTER_LIGHTS    0x105   // (0 / 1): the light of the characters (SCNMap_CharacterLight), all of them
 #define SCNGAME_CHARACTER_LIGHT_COLOR 0x10B // (&color): of those without their own (luminance, red, green, blue)
 #define SCNGAME_MIRROR              0x10E   // (&plane, &angles): the characters drawn again reflected in the plane
@@ -108,6 +109,8 @@
 #define SCNGAME_CHARACTER_OPACITY   0x13A   // (character, opacity)
 #define SCNGAME_PACKAGE             0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of
                                             // an AFS; (0, 6, name); (1, 0, ?, AFS)
+#define SCNGAME_SHADOW_LIGHTS       0x118   // (character, operation, value): the lights that cast its shadow (scnCutscene.h)
+#define SCNGAME_SHADOW_KIND         0x121   // (character, kind, ...): how its shadow is drawn
 #define SCNGAME_SEQUENCE            0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of
                                             // cutscenes
 #define SCNGAME_POEM                0x152   // (operation, ...): the poem of the ending over the screen (scnCutscene.h)

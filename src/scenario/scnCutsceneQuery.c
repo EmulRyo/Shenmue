@@ -80,6 +80,57 @@ bool SCNCutscene_BorderAt(const SCNCutscene* cutscene, uint32_t frame, uint32_t*
     return *opacity != 0;
 }
 
+void SCNCutscene_ApplyShadow(SCNCutscene_ShadowState* state, const SCNCutscene_Shadow* call) {
+    uint32_t bit = call->value < 32 ? 1u << call->value : 0;
+    switch (call->operation) {
+    case SCNCUTSCENE_SHADOW_REMOVE_OP:
+        state->lights &= ~bit;
+        break;
+    case SCNCUTSCENE_SHADOW_ADD_OP:
+        state->lights |= bit;
+        break;
+    case SCNCUTSCENE_SHADOW_FIRST_OP:
+        state->lights = bit - 1u;
+        break;
+    case SCNCUTSCENE_SHADOW_REACH_OP:
+        state->reach = Bytes_FloatFromBits(call->value);
+        break;
+    case SCNCUTSCENE_SHADOW_ON_OP:
+        state->set |= SCNCUTSCENE_SHADOW_ON;
+        state->on = call->value != 0;
+        break;
+    case SCNCUTSCENE_SHADOW_KIND_OP:
+        state->set |= SCNCUTSCENE_SHADOW_KIND;
+        state->kind = (uint8_t)call->value;
+        break;
+    case SCNCUTSCENE_SHADOW_GROUND_OP:
+        state->set |= SCNCUTSCENE_SHADOW_GROUND;
+        state->fixed = call->value != 0;
+        state->ground = call->ground;
+        break;
+    case SCNCUTSCENE_SHADOW_STATE_OP:
+        state->set |= call->state.set;
+        if (call->state.set & SCNCUTSCENE_SHADOW_ON)
+            state->on = call->state.on;
+        if (call->state.set & SCNCUTSCENE_SHADOW_KIND)
+            state->kind = call->state.kind;
+        if (call->state.set & SCNCUTSCENE_SHADOW_GROUND) {
+            state->fixed = call->state.fixed;
+            state->ground = call->state.ground;
+        }
+        state->lights = call->state.lights;
+        state->reach = call->state.reach;
+        break;
+    }
+}
+
+void SCNCutscene_ShadowAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_ShadowState* state) {
+    CALLS_UNTIL(call, SCNCutscene_Shadow, shadows, shadowCount, frame) {
+        if (call->character == character)
+            SCNCutscene_ApplyShadow(state, call);
+    }
+}
+
 bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     bool on = false;
     CALLS_UNTIL(call, SCNCutscene_Lamp, lamps, lampCount, frame) {

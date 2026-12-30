@@ -578,6 +578,9 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
                 ShownBefore(&player->program, character->idValue, characterModel->human);
             characterModel->mirrored = !info.notMirrored;
             characterModel->refBoard = info.refBoard;
+            characterModel->unshadowed = info.unshadowed || characterModel->human;
+            characterModel->shadow = !info.shadowOff;
+            characterModel->shadowKind = info.shadowKind;
             // That of the script, unless the program changes it before the cutscene
             if (first != NULL || !declared)
                 LoadImages(player, i, &info, hasMapScript ? &mapScript : NULL, mapFolder);
@@ -698,6 +701,9 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
         placed->displayed = !info.flags || info.display;
         placed->mirrored = !info.notMirrored;
         placed->refBoard = info.refBoard;
+        placed->unshadowed = info.unshadowed || placed->human;
+        placed->shadow = !info.shadowOff;
+        placed->shadowKind = info.shadowKind;
         memcpy(placed->position, info.position, sizeof(placed->position));
         memcpy(placed->angle, info.angle, sizeof(placed->angle));
         if (image != NULL && !ImageModel(player, image, placed->id, hasMapScript ? &mapScript : NULL, mapFolder, &placed->files, path,

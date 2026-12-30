@@ -108,13 +108,13 @@ The most common commands, from most to least used:
 | `Angle` | `y:float` or `x:float, y:float, z:float` | 2307 | Rotation in degrees (`0`, `90`, `-90`, `180`, `270`...). The short form has only the rotation around the vertical axis. It is applied as the rotation of the nodes of the [MT5](MT5) models, so with angle 0 a character faces −Z, as the bodies of the models: in a sample of 27 maps, 110 of the 113 `Entry` blocks less than 2 m from a door of the [MAPINFO](MAPINFO) door table face away from the door, and none faces it |
 | `Object` | — | 1917 | The character is an object (doors, cans, boxes, bikes...) |
 | `ColiOff` | — | 1898 | *Probably* disables the collision of the character |
-| `ShadowOff` | — | 1553 | *Probably* disables the shadow of the character |
+| `ShadowOff` | — | 1553 | The character starts without [shadow](MAPINFO#shadows-of-the-characters) |
 | `Human` | — | 557 | The character is a person. Never in the same block as `Object`; 310 characters have neither. The body model of some of them has its origin at the hips, not at the feet: in the pose of its nodes, the vertices of `YKB_M.MT5` (`AKIR`, Ryo) go from y = -1.145 to 0.649, and those of `BAT_L.MT5` (`HATO`) start at -1.156, while the objects stand on their origin (e.g. the slot machine `SLT02LWX.MT5`, from 0 to 1.781). Placed at its `Position` (y = 0), such a model is under the floor up to the chest; *probably* the motions of the character give the height of its hips. Other `Human` models, like `KC1_M.MT5` (`CATM`), start at the origin |
 | `Range` | `range:float` | 543 | Unknown distance. Values from 0.6 to 1000 (0.6, 5, 30, 9, 1.5, 100...) |
 | `Trans` | — or `unknown:float` | 364 | Unknown. One `Trans(0.5)`, the rest without arguments |
 | `MOTCLIP` | `mode:string` | 324 | Only in `Human` characters: `HYPER` (321) or `HIGH` (8), once `NONE` |
 | `RefBoard` | — | 301 | The character has its own light, which goes from the camera to it (its component `REFB`, see [the light of the characters](MAPINFO#light-of-the-characters)). A `Human` without it has the light switched off until the program switches it on (function `0x16B`), and the other characters without it can't have it |
-| `Shadow` | `type:int` | 267 | Shadow of the character: 3, 11, 13, 6 or 8 |
+| `Shadow` | `type:int` | 267 | Kind of the [shadow](MAPINFO#shadows-of-the-characters) of the character: 3, 11, 13, 6 or 8 (12 or more is 0) |
 | `Coli` | `type:int` | 237 | Collision of the character: 8, 5, 4, 3, 6, 12, 15 or 11 |
 | `Mode` | `mode:float` | 222 | Unknown: 2, 4, 0, 1 or 3 |
 | `Size` | `x:float` or `x:float, y:float` or `x:float, y:float, z:float` | 191 | *Probably* size of the collision of objects (e.g. `(0.9, 0.9, 0.9)`, `(0.8, 0.8, 0.8)`) |
@@ -140,7 +140,7 @@ The most common commands, from most to least used:
 | `Blur` | `file:string` | 12 | A model, e.g. `CHA_B.MT5` |
 | `Fight` | `unknown:int` | 12 | Unknown, always 3 |
 | `Player` | — | 11 | The character is the player (e.g. `AKIR`) |
-| `CutMvShadow` | — | 11 | Unknown |
+| `CutMvShadow` | — | 11 | The [shadow volumes](MAPINFO#shadows-of-the-characters) of the characters don't darken it |
 
 Other commands without arguments, used less than 11 times: `ForkLift`, `Clock`, `Patrol`, `Knife`, `Bicycle`, `Vehicle`, `Calendar`. Others with arguments: `Tel(unknown:float)` (or without arguments), `Vender(unknown:float)`, `Entry` (see below).
 

@@ -331,6 +331,13 @@ bool MapScene_AirAmbient(MapScene* scene, const SCNMap_State* state, float ambie
 #define MAPSCENE_LIGHT_BAKED    0x8     // Of flags: the lamps that 0x170 adds to the map
 void MapScene_GroupLighting(MapScene* scene, uint32_t group, uint16_t flags, const SCNMap_State* state, MT5Render_Lighting* lighting,
     MT5Render_Light* lights, uint32_t max);
+// The lights that cast the shadows of the characters in a state of the map, by ID: those of GroupLighting that are on, or only
+// the light 0 while it is the one of the weather module (MapScene_StateAirLighting). Returns whether the group is of an
+// exterior at night, where the game only takes the two nearest ones of the first MAPSCENE_NEAR_LIGHTS for the shadows on
+// the ground
+#define MAPSCENE_NEAR_LIGHTS    7
+bool MapScene_ShadowLights(MapScene* scene, const SCNMap_State* state, SCNMap_LightState lights[SCNMAP_LIGHTS]);
+
 // Whether the game gives a light to each character with a group (MAPSCENE_CHARACTER_LIGHT, see game/characterLight.h):
 // unless the group has it switched on, which lights then the whole scene as the others
 #define MAPSCENE_CHARACTER_LIGHT 31

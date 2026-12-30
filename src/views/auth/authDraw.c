@@ -15,6 +15,7 @@
 
 #define AUTHVIEW_NEAR           0.05    // Planes of the camera of the cutscene, and of the free camera with the map
 #define AUTHVIEW_FAR            2000.0
+#define AUTHVIEW_SHADOW_DISTANCE 100.0f // Where the shadows on the ground end in the maps without fog
 #define AUTHVIEW_CAMERA_FOV     55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
 
 // The camera of the cutscene at a time, with its roll, and shaken by the program of the map (CameraShake, e.g.
@@ -356,12 +357,30 @@ static uint32_t AddLamp(uint32_t character, float fade, const MT5Render_Lighting
     return count;
 }
 
+static void DrawShadows(void* context) {
+    CutsceneShadow_Draw(&g_auth.player, *(const Camera3D*)context, MapScene_Fog(MAPINFOView_Scene()));
+}
+
+// The lights of the map that cast the shadows of the persons. Returns false without them: without the map, or with the lights off
+static bool ShadowLights(Camera3D camera, const SCNMap_State* mapState, CutscenePlayer_ShadowLights* lights) {
+    CutsceneShadow_Clear(&g_auth.player);
+    if (!ShowsMap() || !g_authOptions.lights)
+        return false;
+    lights->nearest = MapScene_ShadowLights(MAPINFOView_Scene(), mapState, lights->lights);
+    lights->camera = camera;
+    const Fog_Settings* fog = MapScene_Fog(MAPINFOView_Scene());
+    lights->viewDistance = fog->on && fog->farDistance > 0.0f ? fog->farDistance : AUTHVIEW_SHADOW_DISTANCE;
+    return true;
+}
+
 // With their model, or as cylinders with a line to the direction they face if it wasn't found; then the characters placed
 // or attached by the program, from the first call that places or attaches them. With the mirror of the map (Mirror), those
 // without the NOTMIRRORED flag drawn again reflected in it, as the game draws each character a second time with the
 // transform of the mirror after its own (code at 0x0C11D9DA)
 static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
     uint32_t count = 0;
+    CutscenePlayer_ShadowLights shadowLights;
+    bool shadows = ShadowLights(camera, mapState, &shadowLights);
     Matrix mirror;
     bool reflects = MapScene_MirrorTransform(mapState, &mirror);
     MT5Render_Instance* reflected = NULL;
@@ -390,6 +409,12 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         uint32_t handCount = CutsceneHands_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), hands);
         for (uint32_t h = 0; h < handCount; h++)
             g_auth.player.instances[count++] = (MT5Render_Instance) { hands[h], transform, center, 0, fade, lighting };
+        for (uint32_t k = first; k < count; k++)
+            g_auth.player.instances[k].unshadowed = characterModel->unshadowed;
+        if (shadows && characterModel->human)
+            CutsceneShadow_Add(&g_auth.player, &shadowLights, &(CutscenePlayer_ShadowBody) { idValue, characterModel->shadow,
+                characterModel->shadowKind, &instanced->mesh, pose != NULL ? pose : instanced->mesh.pose, transform,
+                AUTH_CurveValue(&g_auth.player.sequence.characters[i].curves[AUTH_CHARACTER_Y], g_auth.player.time, transform.m13), 1.0f - fade });
         if (reflects && characterModel->mirrored)
             Reflect(g_auth.player.instances + first, count - first, mirror, CharacterLighting(idValue, characterModel->refBoard,
                 characterModel->human, &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
@@ -418,13 +443,17 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         const Matrix* pose = model->posed || model->programPosed ? model->pose : NULL;
         g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
             fade, CharacterLighting(placed->idValue, placed->refBoard, placed->human, &instanced->mesh, pose, transform, camera) };
+        g_auth.player.instances[count - 1].unshadowed = placed->unshadowed;
+        if (shadows && placed->human)
+            CutsceneShadow_Add(&g_auth.player, &shadowLights, &(CutscenePlayer_ShadowBody) { placed->idValue, placed->shadow,
+                placed->shadowKind, &instanced->mesh, pose != NULL ? pose : instanced->mesh.pose, transform, transform.m13, 1.0f - fade });
         if (reflects && placed->mirrored)
             Reflect(g_auth.player.instances + count - 1, 1, mirror, CharacterLighting(placed->idValue, placed->refBoard, placed->human,
                 &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
     }
     // Fogged as the map: the game draws every model with the fog of its polygons (the fog table of the frame)
     MT5Render_SetFog(&g_auth.player.render, ShowsMap() ? MapScene_Fog(MAPINFOView_Scene()) : NULL);
-    MT5Render_DrawInstances(&g_auth.player.render, g_auth.player.instances, count, camera);
+    MT5Render_DrawInstancesWith(&g_auth.player.render, g_auth.player.instances, count, camera, DrawShadows, &camera);
     if (reflectedCount > 0)
         MT5Render_DrawReflected(&g_auth.player.render, reflected, reflectedCount, camera);
     free(reflected);

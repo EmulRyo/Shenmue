@@ -24,6 +24,8 @@ static struct {
     bool        active;         // Between SceneBuffer_Begin and SceneBuffer_End
     ClipControl clipControl;    // NULL if the driver doesn't have it: then the depth isn't reversed
     int         width, height;
+    bool        stencil;        // Asked for
+    bool        hasStencil;     // Of the framebuffers created
     Target      scene;
     Target      saved;          // The depth kept by SceneBuffer_SaveDepth, created the first time
     GLint       savedArea[4];   // The part of the viewport saved: its corner and its size
@@ -54,7 +56,8 @@ static GLuint CreateRenderbuffer(GLenum format, GLenum attachment) {
 static bool CreateTarget(Target* target, bool color) {
     glGenFramebuffers(1, &target->framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, target->framebuffer);
-    target->depth = CreateRenderbuffer(GL_DEPTH_COMPONENT32F, GL_DEPTH_ATTACHMENT);
+    target->depth = g_buffer.hasStencil ? CreateRenderbuffer(GL_DEPTH32F_STENCIL8, GL_DEPTH_STENCIL_ATTACHMENT) :
+        CreateRenderbuffer(GL_DEPTH_COMPONENT32F, GL_DEPTH_ATTACHMENT);
     if (color)
         target->color = CreateRenderbuffer(GL_RGBA8, GL_COLOR_ATTACHMENT0);
     else {
@@ -82,7 +85,7 @@ static void CopyToWindow(void) {
 static bool Prepare(int width, int height) {
     if (g_buffer.failed || width <= 0 || height <= 0)
         return false;
-    if (g_buffer.width == width && g_buffer.height == height)
+    if (g_buffer.width == width && g_buffer.height == height && g_buffer.hasStencil == g_buffer.stencil)
         return true;
     if (!g_buffer.prepared) {
         g_buffer.prepared = true;
@@ -93,6 +96,7 @@ static bool Prepare(int width, int height) {
     FreeTargets();
     g_buffer.width = width;
     g_buffer.height = height;
+    g_buffer.hasStencil = g_buffer.stencil;
     while (glGetError() != GL_NO_ERROR);
     bool created = CreateTarget(&g_buffer.scene, true);
     // The window needs the same format to copy a multisampled framebuffer to it
@@ -124,7 +128,11 @@ void SceneBuffer_Begin(Color background) {
     const GLfloat color[4] = { background.r / 255.0f, background.g / 255.0f, background.b / 255.0f, background.a / 255.0f };
     const GLfloat depth = IsReversed() ? 0.0f : 1.0f;
     glClearBufferfv(GL_COLOR, 0, color);
-    glClearBufferfv(GL_DEPTH, 0, &depth);
+    if (g_buffer.hasStencil) {
+        glStencilMask(0xFF);
+        glClearBufferfi(GL_DEPTH_STENCIL, 0, depth, 0);
+    } else
+        glClearBufferfv(GL_DEPTH, 0, &depth);
 }
 
 void SceneBuffer_End(void) {
@@ -207,6 +215,14 @@ bool SceneBuffer_SaveDepth(const float area[4]) {
 void SceneBuffer_RestoreDepth(void) {
     rlDrawRenderBatchActive();
     CopyDepth(&g_buffer.saved, &g_buffer.scene);
+}
+
+void SceneBuffer_SetStencil(bool stencil) {
+    g_buffer.stencil = stencil;
+}
+
+bool SceneBuffer_HasStencil(void) {
+    return g_buffer.active && g_buffer.hasStencil;
 }
 
 void SceneBuffer_Unload(void) {

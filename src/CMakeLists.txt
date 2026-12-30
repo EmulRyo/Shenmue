@@ -74,6 +74,8 @@ set(SRC_CORE
     src/formats/model/hm.h
     src/formats/model/mt5.c
     src/formats/model/mt5.h
+    src/formats/model/mvs.c
+    src/formats/model/mvs.h
 
     src/formats/script/chrt.c
     src/formats/script/chrt.h
@@ -168,6 +170,7 @@ set(SRC_ENGINE
     src/cutscene/cutsceneHands.c
     src/cutscene/cutsceneLamp.c
     src/cutscene/cutsceneLookAt.c
+    src/cutscene/cutsceneShadow.c
     src/cutscene/cutsceneModels.c
     src/cutscene/cutsceneMotions.c
     src/cutscene/cutsceneMusic.c
@@ -237,6 +240,8 @@ set(SRC_ENGINE
     src/render/particlesRender.h
     src/render/sceneBuffer.c
     src/render/sceneBuffer.h
+    src/render/shadowRender.c
+    src/render/shadowRender.h
     src/render/skyRender.c
     src/render/skyRender.h
     src/render/waterRender.c

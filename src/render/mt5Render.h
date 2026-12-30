@@ -88,6 +88,7 @@ typedef struct {
     uint32_t            frame;    // Animation frame
     float               fade;     // 0 opaque, up to 1 invisible: the whole model is blended with an opacity of 1 - fade
     const MT5Render_Lighting* lighting; // Lit by these lights (the nearest ones that reach it), NULL: from the camera
+    bool                unshadowed; // The volumes of the shadows of the characters don't darken it (shadowRender.h)
 } MT5Render_Instance;
 
 void MT5Render_Init(MT5Render* render);
@@ -135,6 +136,9 @@ void MT5Render_DrawTranslucent(MT5Render* render, MT5Render_Model* model, Matrix
 // Lights the instances from the camera and draws the opaque part of all of them, then the translucent part from the
 // farthest instance to the nearest one, with the faded instances among them (without writing the depth)
 void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
+// The same, calling a function between the opaque part and the translucent one (e.g. to draw the shadows on what is opaque)
+void MT5Render_DrawInstancesWith(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera,
+    void (*between)(void* context), void* context);
 // The same for instances whose transforms reflect them (a mirror), whose polygons turn the other way
 void MT5Render_DrawReflected(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera);
 // Whether the bounding sphere of a model placed by transform reaches the view of the current 3D mode (false: none of

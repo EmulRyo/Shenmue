@@ -24,6 +24,11 @@ void SceneBuffer_End3D(void); // After EndMode3D
 // false if there is no scene buffer
 bool SceneBuffer_SaveDepth(const float area[4]);
 void SceneBuffer_RestoreDepth(void);
+// Whether the next ones have a stencil of 8 bits, for the shadows (shadowRender.h). Only when it is needed: with it a frame
+// takes about a millisecond more
+void SceneBuffer_SetStencil(bool stencil);
+// Between Begin and End, it has the stencil, 0 at the start
+bool SceneBuffer_HasStencil(void);
 void SceneBuffer_Unload(void);
 
 #endif

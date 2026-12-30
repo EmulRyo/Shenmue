@@ -25,6 +25,7 @@ This wiki describes the file formats of Shenmue, with their fields and sizes.
 | [SND](SND)         | `.snd`        | `DTPK`           | Audio             | Sound bank: instruments, sequences, DSP settings and samples |
 | [MT5 / CHRM](MT5)  | `.mt5` `.chrm` | `HRCM`          | Model             | 3D model (CHRM: textures stored in the PKF)  |
 | [FTBL](FTBL)       | `.bin` (`*_ftbl.bin`) | —         | Model             | Skin of a face: 25 face bones and the bones and weights of each vertex |
+| [MVS](MVS)         | `.mvs` `.bin` | `MVSD`           | Model             | Shadow volume: simple bodies attached to the nodes of a character |
 | [TALK](TALK)       | `.bin` (`talk_*.bin`) | —         | Animation         | Poses of the faces: expressions, blinking and shapes of the mouth |
 | [HM](HM)           | `.bin` (`*_hm.bin`) | —           | Model             | Skeleton (71 nodes) and skin of the detailed hands |
 | [HMOT](HMOT)       | `.bin` (`hmot*.bin`) | —          | Animation         | Motions of the detailed hands, numbered |
@@ -50,6 +51,7 @@ TAD/TAC
  ├─ CYCLEMAN (cycleman.bin of d000, jomo and mfsy, misc/cm_*.bin)
  ├─ MOTN (motion/motion.bin, m_*.bin of the maps)
  ├─ MT5 → TEXN → PVR / DDS
+ ├─ MVS (misc/*.mvs, SYD_MUNE.BIN of misc/cold.bin)
  ├─ FTBL, TALK (model/face, with the faces _F.MT5)
  ├─ HM (model/hand, with the hands _TL.MT5 and _TR.MT5)
  ├─ HMOT (hmot*.bin of the maps and of their packages)
@@ -84,6 +86,7 @@ Most formats can be identified by their first bytes. This is useful in container
 | `DTPK`                        | `.snd`    | [SND](SND)              |
 | `TRCK`                        | `.auth`   | [AUTH](AUTH)            |
 | `HRCM`                        | `.mt5` `.chrm` | [MT5 / CHRM](MT5)  |
+| `MVSD`                        | `.mvs`    | [MVS](MVS)              |
 | `PAKF`                        | `.pkf`    | [PKF](PKF)              |
 | `PAKS`                        | `.pks`    | [PKS](PKS)              |
 | `TEXN`                        | `.spr`    | [SPR](SPR)              |

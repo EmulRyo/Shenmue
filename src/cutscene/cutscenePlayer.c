@@ -187,6 +187,7 @@ void CutscenePlayer_Close(CutscenePlayer* player) {
     CutsceneSubtitles_Free(&player->subtitles);
     CutscenePoem_Free(&player->poem);
     CutsceneBorder_Free(&player->border);
+    CutsceneShadow_Free(player);
     free(player->models);
     free(player->characterModels);
     free(player->instances);

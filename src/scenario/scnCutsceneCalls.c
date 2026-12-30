@@ -664,6 +664,45 @@ static void LampCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddLamp(c, &lamp);
 }
 
+// A call that changes the shadow of a character: false if its arguments aren't known, or if it changes nothing followed
+bool CutsceneCalls_ReadShadow(uint32_t frame, const VM_Call* call, SCNCutscene_Shadow* shadow) {
+    if (!VM_Known(call, 0) || call->values[0] == 0 || !VM_Known(call, 1))
+        return false;
+    *shadow = (SCNCutscene_Shadow) { .frame = frame, .address = call->address, .character = call->values[0],
+        .value = call->values[1] };
+    if (call->id == SCNGAME_SHADOW) {
+        shadow->operation = SCNCUTSCENE_SHADOW_ON_OP;
+        return true;
+    }
+    if (call->id == SCNGAME_SHADOW_KIND) {
+        shadow->operation = SCNCUTSCENE_SHADOW_KIND_OP;
+        if (call->values[1] <= 10)
+            return true;
+        // The place of the models shared by the characters (100) isn't followed
+        if (call->values[1] != 101 || !VM_Known(call, 2) || (call->values[2] != 0 && !VM_Known(call, 3)))
+            return false;
+        shadow->operation = SCNCUTSCENE_SHADOW_GROUND_OP;
+        shadow->value = call->values[2];
+        shadow->ground = call->values[2] != 0 ? Bytes_FloatFromBits(call->values[3]) : 0.0f;
+        return isfinite(shadow->ground);
+    }
+    if (call->values[1] > SCNCUTSCENE_SHADOW_REACH_OP || !VM_Known(call, 2))
+        return false;
+    shadow->operation = (uint8_t)call->values[1];
+    shadow->value = call->values[2];
+    return true;
+}
+
+void CutsceneCalls_AddShadow(Context* c, const SCNCutscene_Shadow* shadow) {
+    ADD_CALL(c, shadows, shadowCount, 16, *shadow);
+}
+
+static void ShadowCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Shadow shadow;
+    if (CutsceneCalls_ReadShadow(frame, call, &shadow))
+        CutsceneCalls_AddShadow(c, &shadow);
+}
+
 // A call that turns the head of a character: the point, and the character whose position read at that same frame it is
 // from. False if the call doesn't tell the character nor the mode
 bool CutsceneCalls_ReadLookAt(const Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_LookAt* look,
@@ -2106,6 +2145,11 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_TAIL_LAMP:
         LampCall(c, frame, call);
+        break;
+    case SCNGAME_SHADOW:
+    case SCNGAME_SHADOW_LIGHTS:
+    case SCNGAME_SHADOW_KIND:
+        ShadowCall(c, frame, call);
         break;
     case SCNGAME_LOOK_AT:
     case SCNGAME_LOOK_AT_START:

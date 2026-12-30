@@ -144,7 +144,7 @@ id	handler	arguments	name	description	character
 08E	0x0C165866				
 08F	0x0C173ED4	3	CharacterImage	Changes the model of the character of ID argument 0: the image (DefImage of the CHRT scripts) whose name argument 1 points to, with the number of images of an animated one in argument 2 (0: a single model); with argument 1 at 0, removes its model. E.g. ('ETC1', "ETCS", 0): Santa Claus at Christmas in DXMS	yes
 090	0x0C1585A4	1	GetParent	Returns the parent of the character of ID argument 0, as Parent (0x043) sets it: the entry (0 to 31) of the table of the map, else the ID of the parent character, else -1	yes
-091	0x0C158710	2			yes
+091	0x0C158710	2	Shadow	Switches on (argument 1 not 0) or off (0) the shadow of the character of ID argument 0. It starts on, except with the command ShadowOff of its script	yes
 092	0x0C174036				
 093	0x0C174056				
 094	0x0C165874	4	Eyelids	Eyelids of the character of ID argument 0, the mode in argument 1: 0 blinks by itself (every 60 to 90 frames), 1 closes the eyes, 2 opens them, in the number of frames of argument 2, and keeps them so until the next call. Mode 3 (unused by the programs) closes them too. With argument 3 at 2 or more the eyes stop blinking after the change	yes
@@ -279,7 +279,7 @@ id	handler	arguments	name	description	character
 115	0x0C158CFE	1			
 116	0x0C15791A	1, 2	Interaction	*Probably* the places of the map where the player can act (Free Quest), the operation in argument 0: 0 starts with the table pointed by argument 1, -1 returns the ID of the place the player acts on, or -1 (e.g. 'TEL0' a telephone, 'GCH0' to 'GCH5' the capsule machines in D000), 2 ends it (and gives back the button guide, 0x143), 3 returns another result (0 to 8 in D000), 4 and 5 set two values, 6 returns a value
 117	0x0C1565D8	1-6, 9, 10			yes
-118	0x0C1650A0	3			yes
+118	0x0C1650A0	3	ShadowLights	The lights that cast the shadow of the character of ID argument 0 (0: the default of all), the operation in argument 1: 0 takes away the light of argument 2, 1 adds it, 2 leaves the first argument 2 lights (0: no shadow), 3 sets how far a lamp casts it (a float), 4 and 5 choose how the volumes are stretched and 6 their darkness (a float). At the start the lights 0 to 2, up to 10	yes
 119	0x0C165090	2	LightPosition	Writes the position of the light of argument 0 in the 3 floats pointed by argument 1 (0x0C0EB5D8)	
 11A	0x0C16BC4E	1			
 11B	0x0C172E30				
@@ -288,7 +288,7 @@ id	handler	arguments	name	description	character
 11E	0x0C172E30				
 11F	0x0C165F84				
 120	0x0C1652DA	2, 3			
-121	0x0C158BD0	2-4			yes
+121	0x0C158BD0	2-4	ShadowKind	The kind of the shadow of the character of ID argument 0 (argument 1, 0 to 11): 4 and 5 a volume that darkens the map, the others a silhouette on the ground (7, 8 and 11 with its own model). 100 places the shared model of the shadow, 101 fixes (argument 2: 1) or not (0) the height of its ground (argument 3, a float)	yes
 122	0x0C181C1C				
 123	0x0C181C20				
 124	0x0C15790C	1			

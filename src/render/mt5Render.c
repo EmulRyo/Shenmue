@@ -16,6 +16,7 @@
 #include "render/mt5Mesh.h"
 #include "render/mt5Render.h"
 #include "render/sceneBuffer.h"
+#include "render/shadowRender.h"
 
 typedef struct {
     float       depth;
@@ -688,17 +689,29 @@ static void SetLighting(MT5Render* render, const MT5Render_Instance* instance) {
 }
 
 void MT5Render_DrawInstances(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera) {
+    MT5Render_DrawInstancesWith(render, instances, count, camera, NULL, NULL);
+}
+
+void MT5Render_DrawInstancesWith(MT5Render* render, const MT5Render_Instance* instances, uint32_t count, Camera3D camera,
+    void (*between)(void* context), void* context) {
     MT5Render_SortEntry* order = malloc((count + 1) * sizeof(MT5Render_SortEntry));
     if (order == NULL)
         return;
     MT5Render_SetCamera(render, camera);
+    bool unshadowed = false;
+    ShadowRender_Mark(false);
     for (uint32_t i = 0; i < count; i++) {
         if (instances[i].fade <= 0.0f) {
+            if (instances[i].unshadowed != unshadowed)
+                ShadowRender_Mark(unshadowed = instances[i].unshadowed);
             SetLighting(render, &instances[i]);
             MT5Render_DrawOpaque(render, instances[i].model, instances[i].transform, instances[i].frame);
         }
         order[i] = (MT5Render_SortEntry) { Vector3DistanceSqr(instances[i].center, camera.position), i };
     }
+    ShadowRender_EndMarks();
+    if (between != NULL)
+        between(context);
     qsort(order, count, sizeof(MT5Render_SortEntry), CompareDepth);
     for (uint32_t i = 0; i < count; i++) {
         const MT5Render_Instance* instance = &instances[order[i].index];
