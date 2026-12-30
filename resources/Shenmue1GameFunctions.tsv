@@ -350,7 +350,7 @@ id	handler	arguments	name	description	character
 15C	0x0C16BC14	2	StreamMusic	Plays a music clip streamed from the disc: the entry named argument 0 (e.g. "OPEN1") of the music AFS files of the stream folder of the scene (bgm01.afs...), searched by 0x0C0B4370 among the open archives, in one of 2 stream players; argument 1 is 0. Returns a handle of the player	
 15D	0x0C1742C8	1			
 15E	0x0C160B40	0			
-15F	0x0C158CC8	2	CameraFade	*Probably* fades out the character of ID argument 0 when the camera comes too close: argument 1 enables (1) or disables (0) its CPAM component and returns whether it was enabled; disabling it sets the opacity (word 0x48, as CharacterOpacity) back to 1.0. Each frame the component lowers the opacity by 0.05 down to 0 while a value of the camera (0x10C of 0x0C203670) is below the float 0x4C of the character, or while the character is in the middle of the screen, else raises it by 0.05 up to 1.0	yes
+15F	0x0C158CC8	2	CameraFade	Fades out the character of ID argument 0 when it is far from the camera or the camera is inside it: argument 1 enables (1) or disables (0) its CPAM component (0x0C0F5460) and returns whether it was enabled; disabling it sets the opacity (word 0x48, as CharacterOpacity) back to 1.0. Each frame (0x0C0F5348) the component lowers the opacity by 0.05 down to 0 while the distance of the person to the camera (float 0x4C) is over the one of the camera (0x10C of 0x0C203670, 48.0 at the start, see CameraFloats); else, if the character is within 0.5 of the camera in x and z of its space, the opacity is twice its depth (0 behind it); else it rises by 0.05 up to 1.0. Every person of the CHRT scripts but the player has it from its creation	yes
 160	0x0C167128	3			yes
 161	0x0C0C2EE8	2			
 162	0x0C0C2F0C	1			yes

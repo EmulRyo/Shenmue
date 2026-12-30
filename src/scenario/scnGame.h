@@ -107,6 +107,7 @@
 #define SCNGAME_LIGHT_POSITION      0x119   // (light, &position): writes there the position of the light
 #define SCNGAME_FOG_SET             0x128   // (set): applies a set of the FOG chunk (scnSky.h)
 #define SCNGAME_CHARACTER_OPACITY   0x13A   // (character, opacity)
+#define SCNGAME_CAMERA_FADE         0x15F   // (character, on): it fades out far from the camera or around it
 #define SCNGAME_PACKAGE             0x13C   // (0, 0, folder, name): loads a package; (0, 8, AFS, entry, entry): one of
                                             // an AFS; (0, 6, name); (1, 0, ?, AFS)
 #define SCNGAME_SHADOW_LIGHTS       0x118   // (character, operation, value): the lights that cast its shadow (scnCutscene.h)
