@@ -1455,6 +1455,8 @@ static void FaceCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory*
 // those that HandTurn uses)
 bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out) {
     uint32_t count = call->id == SCNGAME_HAND_MOTION ? 9 : 4;
+    if (call->id == SCNGAME_HAND_CONTROL && call->count > 4 && VM_Known(call, 2) && call->values[2] == 0)
+        count = 5;
     bool body = call->id == SCNGAME_BODY_HAND || call->id == SCNGAME_BODY_HAND_POSE;
     if (body && call->count >= 3 && VM_Known(call, 1) && call->values[1] > 2)
         return false;   // -1 to -3: other operations
@@ -1506,6 +1508,19 @@ bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memo
                 hand.pose[0][a] = 0;
         }
     }
+    else if (call->id == SCNGAME_HAND_CONTROL) {
+        hand.side = call->values[1];
+        hand.flags = 0;
+        if (count == 5) {
+            hand.on = (call->values[3] & 0xFFFF) != 0;
+            hand.flags = call->values[4] & 0xFF;
+        }
+        else {
+            memcpy(&hand.speed, &call->values[3], sizeof(float));
+            if (call->values[2] != 1 || !isfinite(hand.speed) || hand.speed <= 0.0f)
+                return false;   // The game does nothing
+        }
+    }
     else if (call->id == SCNGAME_HAND) {
         hand.on = (int32_t)call->values[1];
         hand.side = call->values[2];
@@ -1519,6 +1534,7 @@ bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memo
         hand.current = (int32_t)call->values[5];
         hand.flags = call->values[6];
         memcpy(&hand.speed, &call->values[7], sizeof(float));
+        hand.frames = (int16_t)call->values[8];
         if (!isfinite(hand.speed))
             return false;
     }
@@ -1540,12 +1556,29 @@ uint32_t CutsceneCalls_SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand
     return 2;
 }
 
+bool CutsceneCalls_SameHandControl(const SCNCutscene_Hand* a, const SCNCutscene_Hand* b) {
+    return a->function == b->function && a->character == b->character && a->side == b->side && a->flags == b->flags &&
+        (a->flags != 0 ? a->on == b->on : a->speed == b->speed);
+}
+
+// A HandControl that the program repeats every frame (e.g. a pause), after which nothing has changed the hand
+static bool IsRepeatedControl(const SCNCutscene* cutscene, const SCNCutscene_Hand* hand) {
+    for (uint32_t i = cutscene->handCount; hand->function == SCNGAME_HAND_CONTROL && i-- > 0;) {
+        const SCNCutscene_Hand* last = &cutscene->hands[i];
+        if (last->character == hand->character && last->side == hand->side && last->function != SCNGAME_HAND_TURN)
+            return CutsceneCalls_SameHandControl(last, hand);
+    }
+    return false;
+}
+
 static void HandCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Hand hand, calls[2];
     if (!CutsceneCalls_ReadHand(frame, call, memory, &hand))
         return;
-    for (uint32_t i = 0; i < CutsceneCalls_SplitHands(&hand, calls); i++)
-        CutsceneCalls_AddHand(c, &calls[i]);
+    for (uint32_t i = 0; i < CutsceneCalls_SplitHands(&hand, calls); i++) {
+        if (!IsRepeatedControl(c->cutscene, &calls[i]))
+            CutsceneCalls_AddHand(c, &calls[i]);
+    }
 }
 
 // A call that changes the lights, unless the last one of the same function (and light and operation) leaves the same
@@ -2174,6 +2207,7 @@ void CutsceneCalls_OnCallBefore(void* context, uint32_t before, const VM_Call* c
     case SCNGAME_HAND:
     case SCNGAME_HAND_MOTION:
     case SCNGAME_HAND_POSE:
+    case SCNGAME_HAND_CONTROL:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
     case SCNGAME_BODY_HAND_POSE:
@@ -2314,6 +2348,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_HAND:
     case SCNGAME_HAND_MOTION:
     case SCNGAME_HAND_POSE:
+    case SCNGAME_HAND_CONTROL:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
     case SCNGAME_BODY_HAND_POSE:

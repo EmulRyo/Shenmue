@@ -89,6 +89,8 @@
                                             // the body
 #define SCNGAME_ATTACH              0x0E6   // (character, to character, node, &position, &angles)
 #define SCNGAME_HAND_MOTION         0x0E7   // (character, side, motion, first, last, current, flags, speed, blend)
+#define SCNGAME_HAND_CONTROL        0x0E9   // (character, side, 0, set, flags) or (character, side, 1, speed): of the
+                                            // motion that plays on the hand
 #define SCNGAME_HAND_TURN           0x0EB   // (character, side, flags, &angles): turns the detailed hand at the wrist
 #define SCNGAME_OBJECT_MOTION       0x0EC   // (character, motion, first, last, current, speed, flags): a sampled
                                             // motion on the nodes of the model

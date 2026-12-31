@@ -283,7 +283,7 @@ typedef struct CutscenePlayer {
                                                      // an AUTH file, or the open file for a cutscene of a mapinfo.bin
     bool            hasMapinfo; // mapinfoPath exists
     int             cutscene;   // TRCK chunk of the SCEX chunk of the open mapinfo.bin, -1 for an AUTH file
-    MapFiles        mapFiles;   // For a cutscene of a mapinfo.bin: the CHRT, model and MOTN files of its map
+    MapFiles        mapFiles;   // For a cutscene of a mapinfo.bin: the CHRT, model, MOTN and HMOT (.bin) files of its map
     char            motionBank[CUTSCENEPLAYER_PATH_SIZE]; // Motion file that the program of the map loads for the cutscene,
                                                     // empty if none (it has its motions)
     MT5Render       render;
@@ -304,7 +304,7 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Arms* arms;  // Of each character, NULL until one is posed (cutsceneArms.c)
     bool            armsBusy;   // Posing a character without the turn of its arms
     uint32_t        handMotionCount;
-    HMOT_File*      handMotions; // The HMOT files of the folder of the map
+    HMOT_File*      handMotions; // The HMOT files of the map and of its packages
     bool            handMotionsLoaded;
     uint32_t        lookCount;
     CutscenePlayer_Look*  looks;      // The models that the program changes, but the ones of the current frame

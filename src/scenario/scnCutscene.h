@@ -90,6 +90,8 @@
 //   HandMotion (0x0DF), PlayHandMotion (0x0E7), HandPose (0x05E) and HandTurn (0x0EB): the detailed hands of a
 //                 character, shown or not, the motions of the HMOT files played on them, the poses of their fingers
 //                 and how they turn at the wrist (kept by the hand until another HandTurn, also in the next cutscenes).
+//                 HandControl (0x0E9) sets (value 1) or clears the flags of the motion that plays (argument 2 at 0), or
+//                 changes its speed (1), until another one plays, e.g. to stop it at a frame.
 //                 BodyHand (0x081): the shape of the fingers of the hands of the body (kept by the model, also in the
 //                 next cutscenes), one call per hand
 //   ObjectMotion  (0x0EC): (character, motion, first, last, current, speed, flags) plays a sampled motion of a MOTN
@@ -231,6 +233,7 @@
                                         // adds to it
 #define SCNCUTSCENE_HAND_LOOP   1       // Flags of the hand motions: loop
 #define SCNCUTSCENE_HAND_BACK   2       // Backwards
+#define SCNCUTSCENE_HAND_PAUSE  4       // Stopped where it is
 #define SCNCUTSCENE_EYES_FRONT  0       // Modes of EyesLook: to the front, in 16 frames
 #define SCNCUTSCENE_EYES_GAME   1       // To a point chosen by the game
 #define SCNCUTSCENE_EYES_POINT  2       // To the point of the call
@@ -393,22 +396,24 @@ typedef struct {
 
 // A call that changes a hand of a character: HandMotion (0x0DF) shows its detailed hand or the hand of its body and
 // loops a motion of the HMOT files on it, PlayHandMotion (0x0E7) plays a motion between two frames, HandPose (0x05E)
-// bends its fingers and HandTurn (0x0EB) turns it at the wrist; BodyHand (0x081) shapes the fingers of a hand of the
+// bends its fingers, HandControl (0x0E9) changes how the motion goes on and HandTurn (0x0EB) turns it at the wrist; BodyHand (0x081) shapes the fingers of a hand of the
 // body (motion: the shape, frames: the frames to reach it), and BodyHandPose (0x0C4) with the angles of the program
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
     uint32_t    function;   // SCNGAME_HAND, SCNGAME_HAND_MOTION or SCNGAME_HAND_POSE
     uint32_t    character;
-    int32_t     on;         // SCNGAME_HAND: 1 the detailed hand, 0 the hand of the body
+    int32_t     on;         // SCNGAME_HAND: 1 the detailed hand, 0 the hand of the body; SCNGAME_HAND_CONTROL: 1 sets the
+                            // flags, 0 clears them
     uint32_t    side;       // 0 left (node 0xFFBE of the body), 1 right (0xFFBF)
     uint32_t    motion;     // ID in the HMOT files
     int32_t     first;      // Frames of the motion plus 1, 0 for its first frame
     int32_t     last;       // 0 for its last frame
     int32_t     current;    // Where it starts, 0 for the first frame (the last one backwards)
-    uint32_t    flags;      // SCNCUTSCENE_HAND_LOOP, SCNCUTSCENE_HAND_BACK; those of HandTurn
-    float       speed;      // Frames of the motion per frame
-    int32_t     frames;     // SCNGAME_HAND_POSE: frames to reach the pose (twice the frames it takes)
+    uint32_t    flags;      // SCNCUTSCENE_HAND_*, 0 for the speed of SCNGAME_HAND_CONTROL; those of HandTurn
+    float       speed;      // Half the frames of the motion per frame
+    int32_t     frames;     // To reach the pose of SCNGAME_HAND_POSE, or the first one of the motion of
+                            // SCNGAME_HAND_MOTION (twice the frames it takes)
     uint32_t    before;     // Carried from before the cutscene: the frames since the call (0 for the calls of the cutscene)
     bool        carried;
     int32_t     pose[SCNCUTSCENE_POSE_JOINTS][3]; // Its angles around X, Y and Z (0x10000 = 360 degrees), read from the

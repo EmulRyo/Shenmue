@@ -69,7 +69,7 @@ bool CutscenePlayer_Load(CutscenePlayer* player, const char* package) {
     const AUTH_Sequence* sequence = &player->sequence;
     char mapFolder[CUTSCENEPLAYER_PATH_SIZE];
     Path_Directory(player->path, mapFolder, sizeof(mapFolder));
-    if (player->cutscene >= 0 && !MapFiles_Load(mapFolder, ".mt5;.chrm;.chrt;.motn", &player->mapFiles)) {
+    if (player->cutscene >= 0 && !MapFiles_Load(mapFolder, ".mt5;.chrm;.chrt;.motn;.bin", &player->mapFiles)) {
         CutscenePlayer_Close(player);
         return false;
     }

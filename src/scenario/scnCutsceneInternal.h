@@ -142,6 +142,7 @@ typedef struct {
 #define CARRY_OFFSET    0x2600
 #define CARRY_MARKER    0x59525243u     // "CRRY"
 #define CARRY_HANDS     16
+#define CARRY_HAND_CONTROLS 8
 #define CARRY_SOUNDS    64      // The longest path, to the ending of scene/03/mend, gives more than 24
 #define CARRY_BANKS     (SCNCUTSCENE_STREAM_SLOT + 1)
 #define CARRY_ATTACHES  8
@@ -183,6 +184,8 @@ typedef struct {
     int32_t     sounds[CARRY_SOUNDS];   // The oldest first
     int32_t     banks[CARRY_BANKS];     // Of the slots, and the streamed music
     CarryHand   hands[CARRY_HANDS];
+    int32_t     handControls[CARRY_HAND_CONTROLS]; // Of the HandControl calls after the last motion of each hand, the oldest
+                                        // first, -1 if none
     int32_t     attaches[CARRY_ATTACHES]; // Index in the pool of the Attach of each attached character, -1 if none
     int32_t     parts[CARRY_PARTS];     // Index in the pool of the PartMotion of each character, -1 if none
     int32_t     images[CARRY_IMAGES];   // Index in the pool of the CharacterImage of each character, -1 if none
@@ -287,6 +290,8 @@ void CutsceneCalls_AddSource(Context* c, const SCNCutscene_Source* source);
 uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS]);
 bool CutsceneCalls_ReadHand(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Hand* out);
 void CutsceneCalls_AddHand(Context* c, const SCNCutscene_Hand* hand);
+// Two HandControl calls that do the same
+bool CutsceneCalls_SameHandControl(const SCNCutscene_Hand* a, const SCNCutscene_Hand* b);
 uint32_t CutsceneCalls_SplitHands(const SCNCutscene_Hand* call, SCNCutscene_Hand calls[2]);
 void CutsceneCalls_AddSnapshotCharacters(Context* c, const VM_Snapshot* snapshot);
 // The door that a thread of the path hides near Ryo (SCNCutscene.hiddenDoor)

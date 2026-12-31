@@ -1,6 +1,6 @@
 // The detailed hands of the characters of a cutscene: the hand models (_TL, _TR) of a character replace the hands of its
 // body (nodes 0xFFBE and 0xFFBF) while the program of the map shows them (HandMotion, 0x0DF), and their skin (HM file)
-// is posed with the motions of the HMOT files of the map, or at rest
+// is posed with the motions of the HMOT files of the map and of its packages, or at rest
 #include "core/fileSystem.h"
 #include "core/log.h"
 #include "cutscene/cutscenePlayer.h"
@@ -14,24 +14,41 @@ static const uint8_t g_poseJoints[SCNCUTSCENE_POSE_JOINTS] = {
     31, 30, 29, 35, 34, 33, 32, 39, 38, 37, 36, 43, 42, 41, 40, 47, 46, 45, 44,
 };
 
-// The HMOT files of the folder of the map
+// An HMOT file, by its name: in memory (packed), or on disk
+static void AddMotions(CutscenePlayer* player, const char* name, const char* path, const IPAC_File* packed) {
+    if (!IsFileExtension(name, ".bin") || !Text_EqualsIgnoreCase(Text_Part(name, 0, 4), "hmot"))
+        return;
+    HMOT_File* grown = realloc(player->handMotions, (player->handMotionCount + 1) * sizeof(HMOT_File));
+    if (grown == NULL)
+        return;
+    player->handMotions = grown;
+    HMOT_File* file = &player->handMotions[player->handMotionCount];
+    if (packed != NULL ? HMOT_LoadFromMemory(packed->data, packed->size, name, file) : HMOT_Load(path, file))
+        Log_Debug("    hand motions %s: %u\n", name, player->handMotions[player->handMotionCount++].motionCount);
+}
+
+static void AddFolderMotions(CutscenePlayer* player, const char* folder) {
+    FilePathList files = FS_ListFilesEx(folder, ".bin", false);
+    for (unsigned int i = 0; i < files.count; i++)
+        AddMotions(player, GetFileName(files.paths[i]), files.paths[i], NULL);
+    FS_FreeList(files);
+}
+
+// The HMOT files of the folder of the map and of its packages (e.g. HMOT_YKB of scene/03/mfsy/m0w1.pks, the hands of Tom);
+// for an AUTH file, those of its folder and of the folder of its map
 static void LoadMotions(CutscenePlayer* player) {
     if (player->handMotionsLoaded)
         return;
     player->handMotionsLoaded = true;
-    FilePathList files = FS_ListFilesEx(Path_Folder(player->mapinfoPath), ".bin", false);
-    for (unsigned int i = 0; i < files.count; i++) {
-        const char* name = GetFileName(files.paths[i]);
-        if (!Text_EqualsIgnoreCase(Text_Part(name, 0, 4), "hmot"))
-            continue;
-        HMOT_File* grown = realloc(player->handMotions, (player->handMotionCount + 1) * sizeof(HMOT_File));
-        if (grown == NULL)
-            break;
-        player->handMotions = grown;
-        if (HMOT_Load(files.paths[i], &player->handMotions[player->handMotionCount]))
-            Log_Debug("    hand motions %s: %u\n", name, player->handMotions[player->handMotionCount++].motionCount);
+    if (player->cutscene < 0) {
+        AddFolderMotions(player, Path_Folder(player->path));
+        AddFolderMotions(player, Path_Folder(player->mapinfoPath));
+        return;
     }
-    FS_FreeList(files);
+    for (uint32_t i = 0; i < player->mapFiles.count; i++) {
+        const MapFile* file = &player->mapFiles.files[i];
+        AddMotions(player, file->name, file->path, file->packed);
+    }
 }
 
 void CutsceneHands_FreeMotions(CutscenePlayer* player) {
@@ -161,31 +178,59 @@ void CutsceneHands_Free(CutscenePlayer* player, uint32_t character) {
     memset(hands, 0, sizeof(*hands));
 }
 
-// Whether a call changes what a detailed hand shows (not HandTurn nor BodyHand)
+// Whether a call changes what a detailed hand shows (not HandControl, HandTurn nor BodyHand)
 static bool Detailed(const SCNCutscene_Hand* call) {
     return call->function == SCNGAME_HAND || call->function == SCNGAME_HAND_MOTION ||
         call->function == SCNGAME_HAND_POSE;
 }
 
+// The frames that a hand takes to reach a pose or the first one of a motion
+static float BlendFrames(const SCNCutscene_Hand* call) {
+    if (call->function != SCNGAME_HAND_POSE && call->frames <= 0)
+        return 0.0f;
+    return (float)(call->frames > 3 ? call->frames >> 1 : 1);
+}
+
+#define MOTION_STEP 2.0f  // Frames of a motion per frame at the speed 1 (0x0C0DE01C)
+
 // The frame of a motion played by a call at a frame of the program (code at 0x0C0DEADA and 0x0C0DDEFC of 1ST_READ.BIN):
-// from the current frame of the call between its first and last ones, in a loop or stopping at the end
-static float MotionFrame(const SCNCutscene_Hand* call, const HMOT_Motion* motion, float frame) {
+// from the current frame of the call between its first and last ones, in a loop or stopping at the end, once the hand has
+// reached the first one. The HandControl calls that follow stop it, take it out of the loop or change its speed
+static float MotionFrame(CutscenePlayer* player, const SCNCutscene_Hand* call, const HMOT_Motion* motion, float frame) {
     int32_t frames = motion->frames > 0 ? motion->frames : 1;
     int32_t first = call->first - 1, last = call->last - 1, current = call->current - 1;
     first = first < 0 ? 0 : first >= frames ? frames - 1 : first;
     last = last < 0 || last >= frames ? frames - 1 : last;
     if (first > last)
         first = last = 0;
-    bool back = (call->flags & SCNCUTSCENE_HAND_BACK) != 0;
     if (current < first || current > last)
-        current = back ? last : first;
-    float m = (float)current + (frame - (float)call->frame + (float)call->before) * call->speed * (back ? -1.0f : 1.0f);
-    if (call->flags & SCNCUTSCENE_HAND_LOOP) {
-        float span = (float)(last - first + 1);
-        m = (float)first + fmodf(fmodf(m - (float)first, span) + span, span);
-        return fminf(m, (float)last);
+        current = (call->flags & SCNCUTSCENE_HAND_BACK) ? last : first;
+    float m = (float)current, speed = call->speed, span = (float)(last - first + 1);
+    float at = (float)call->frame - (float)call->before + BlendFrames(call);
+    uint32_t flags = call->flags;
+    const SCNCutscene* program = &player->program;
+    for (const SCNCutscene_Hand* next = call + 1; ; next++) {
+        // Up to the next HandControl of the hand
+        bool ends = next >= program->hands + program->handCount || (float)next->frame > frame;
+        if (!ends && (next->function != SCNGAME_HAND_CONTROL || next->character != call->character || next->side != call->side))
+            continue;
+        float until = ends ? frame : (float)next->frame - (float)next->before;
+        if (until > at) {
+            if (!(flags & SCNCUTSCENE_HAND_PAUSE))
+                m += (until - at) * MOTION_STEP * speed * ((flags & SCNCUTSCENE_HAND_BACK) ? -1.0f : 1.0f);
+            at = until;
+            if (flags & SCNCUTSCENE_HAND_LOOP)
+                m = (float)first + fmodf(fmodf(m - (float)first, span) + span, span);
+            else
+                m = Clamp(m, (float)first, (float)last);
+        }
+        if (ends)
+            return fminf(m, (float)last);
+        if (next->flags == 0)
+            speed = next->speed;
+        else
+            flags = next->on > 0 ? flags | next->flags : flags & ~next->flags;
     }
-    return Clamp(m, (float)first, (float)last);
 }
 
 // Whether a hand of a character is shown at a frame, and the last call for it (NULL if none)
@@ -205,12 +250,12 @@ static bool HandAt(CutscenePlayer* player, uint32_t idValue, uint32_t side, floa
 }
 
 // The angles of the nodes of a hand at a frame by a call for it (NULL: the rest), from those at the frame of the call
-// for a pose
+// for a pose, or for a motion that the hand reaches little by little
 static void CallAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands, const SCNCutscene_Hand* call,
     const float from[HM_NODES][3], float frame, float angles[HM_NODES][3]) {
     const float units = CUTSCENEHANDS_UNITS * RAD2DEG;
     const HMOT_Motion* motion = call != NULL && call->function != SCNGAME_HAND_POSE ? FindMotion(player, call->motion) : NULL;
-    float motionFrame = motion != NULL ? MotionFrame(call, motion, frame) : 0.0f;
+    float motionFrame = motion != NULL ? MotionFrame(player, call, motion, frame) : 0.0f;
     for (int n = 0; n < HM_NODES; n++) {
         for (int a = 0; a < 3; a++) {
             float rest = hands->skin.nodes[n].angles[a] * units;
@@ -218,13 +263,15 @@ static void CallAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands
                 HMOT_Value(motion, (uint32_t)(n * 3 + a), motionFrame, rest / CUTSCENEHANDS_UNITS) * CUTSCENEHANDS_UNITS;
         }
     }
-    if (call == NULL || call->function != SCNGAME_HAND_POSE)
+    float blend = call != NULL ? BlendFrames(call) : 0.0f;
+    if (blend <= 0.0f)
         return;
-    int32_t frames = call->frames >> 1;
-    float t = Clamp((frame - (float)call->frame + (float)call->before + 1.0f) / (float)(frames > 1 ? frames : 1), 0.0f, 1.0f);
+    float t = Clamp((frame - (float)call->frame + (float)call->before + 1.0f) / blend, 0.0f, 1.0f);
+    if (t >= 1.0f && call->function != SCNGAME_HAND_POSE)
+        return;
     for (int n = 0; n < HM_NODES; n++) {
         const int32_t* pose = NULL;
-        for (int k = 0; k < SCNCUTSCENE_POSE_JOINTS && pose == NULL; k++) {
+        for (int k = 0; call->function == SCNGAME_HAND_POSE && k < SCNCUTSCENE_POSE_JOINTS && pose == NULL; k++) {
             if (hands->skin.nodes[n].joint == g_poseJoints[k])
                 pose = call->pose[k];
         }
@@ -242,7 +289,7 @@ static void CallAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands
 // of HandPose. A pose gives the angles of 19 joints of the fingers, from the rest, and puts the others at rest; the hand
 // goes to it in max(frames / 2, 1) frames, the same part of the way for every joint, from the angles of the frame of the
 // call (the difference wrapped to half a turn), and keeps it until another motion. The calls are followed in their
-// order, a pose from where the previous call left the hand at its frame
+// order, a pose from where the previous call left the hand at its frame, and a motion with frames to reach it too
 static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands, uint32_t idValue, uint32_t side, float frame,
     float angles[HM_NODES][3]) {
     const SCNCutscene* program = &player->program;
@@ -252,7 +299,7 @@ static void HandAngles(CutscenePlayer* player, const CutscenePlayer_Hands* hands
         const SCNCutscene_Hand* call = &program->hands[i];
         if (call->character != idValue || call->side != side || !Detailed(call))
             continue;
-        if (call->function == SCNGAME_HAND_POSE) {
+        if (BlendFrames(call) > 0.0f) {
             float at[HM_NODES][3];
             CallAngles(player, hands, last, from, (float)call->frame, at);
             memcpy(from, at, sizeof(at));
@@ -307,7 +354,7 @@ const bool* CutsceneHands_HiddenNodes(CutscenePlayer* player, uint32_t character
         hand->shown = hand->loaded && HandAt(player, idValue, (uint32_t)side, frame, &call);
         hand->posed = hand->shown && call != NULL && call->function == SCNGAME_HAND_POSE;
         hand->motion = hand->shown && !hand->posed && call != NULL ? FindMotion(player, call->motion) : NULL;
-        hand->motionFrame = hand->motion != NULL ? MotionFrame(call, hand->motion, frame) : 0.0f;
+        hand->motionFrame = hand->motion != NULL ? MotionFrame(player, call, hand->motion, frame) : 0.0f;
         any |= hand->shown;
     }
     if (!any)

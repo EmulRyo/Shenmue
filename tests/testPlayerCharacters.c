@@ -811,6 +811,82 @@ static void CheckDetailedHands(const TestContext* context) {
     }
 }
 
+// The motions of the packages with the name of a .bin file of the folder of the map: those of CHAIAUTH in scene/03/mend
+static void CheckPackageMotions(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenSequence(context, "03/mend", "seqdata5.bin", "CHAIAUTH", NULL, &player))
+        return;
+    bool found[2] = { false, false };
+    for (uint32_t b = 0; b < player.bankCount; b++) {
+        for (int i = 0; i < 2; i++)
+            found[i] |= MOTN_FindMotion(&player.banks[b], 0x1047 + i) >= 0;
+    }
+    CHECK(found[0] && found[1], "mend seqdata5.bin of CHAIAUTH: the motions 0x1047 and 0x1048 of Ryo and Chai (%d, %d)", found[0], found[1]);
+    CutscenePlayer_Close(&player);
+}
+
+// The motions that the programs play on the detailed hands (PlayHandMotion), two frames of them per frame, and how they stop
+// or change them (HandControl): Lan Di in scene/01/op00 (20 times faster for two frames, then paused), and Tom in
+// scene/03/mfsy and the boy of scene/01/jomo, whose motions are in a package
+static void CheckHandMotions(const TestContext* context) {
+    static const struct {
+        const char* map;
+        int32_t     cutscene;
+        const char* file;
+        const char* folder;
+        const char* character;
+        int         side;
+        uint32_t    frame;      // Of the program
+        const char* motion;
+        float       motionFrame;
+    } cases[] = {
+        { "01/op00", 9, NULL, NULL, "SORY", 1, 212, "HMN_KOK_ENGETU_R", 40.0f },
+        { "01/op00", 9, NULL, NULL, "SORY", 1, 213, "HMN_KOK_ENGETU_R", 80.0f },
+        { "01/op00", 9, NULL, NULL, "SORY", 1, 226, "HMN_KOK_ENGETU_R", 80.0f },
+        { "01/op00", 19, NULL, NULL, "SORY", 1, 100, "HMN_KOK_SHOUDA_R_0101", 80.0f },
+        { "01/jomo", 2, NULL, NULL, "JAKR", 0, 740, "HMN_WHO_NINJIN_0122", 40.0f - 10.0f },
+        { "03/mfsy", -1, "seqdata1.bin", "TOMOGORI", "TOM_", 1, 651, "HMN_YKB_LOOK_TOM", 0.0f },
+        { "03/mfsy", -1, "seqdata1.bin", "TOMOGORI", "TOM_", 1, 660, "HMN_YKB_LOOK_TOM", 16.0f },
+        { "03/mfsy", -1, "seqdata1.bin", "TOMOGORI", "TOM_", 1, 740, "HMN_YKB_LOOK_TOM", 116.0f },
+        { "03/mfsy", -1, "seqdataA.bin", "M0W1", "TOM_", 0, 2610, "HMN_YKB_COFF_TOM", 22.0f },
+        { "03/mfsy", -1, "seqdataA.bin", "M0W1", "TOM_", 0, 2750, "HMN_YKB_COFF_TOM", 38.0f },
+    };
+    CutscenePlayer player;
+    bool open = false;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        bool same = i > 0 && cases[i].map == cases[i - 1].map && cases[i].cutscene == cases[i - 1].cutscene &&
+            cases[i].file == cases[i - 1].file;
+        if (!same) {
+            if (open)
+                CutscenePlayer_Close(&player);
+            open = cases[i].cutscene >= 0 ? TestPlayer_OpenCutscene(context, cases[i].map, (uint32_t)cases[i].cutscene, NULL, &player) :
+                TestPlayer_OpenSequence(context, cases[i].map, cases[i].file, cases[i].folder, NULL, &player);
+        }
+        if (!open)
+            continue;
+        int32_t character = TestPlayer_FindCharacter(&player, cases[i].character);
+        bool loaded = character >= 0 && player.hands != NULL && player.hands[character].loaded;
+        CHECK(loaded, "%s %s: the hands of %s", cases[i].map, cases[i].file != NULL ? cases[i].file : "", cases[i].character);
+        if (!loaded)
+            continue;
+        player.time = SCNCutscene_DrawnFrame(cases[i].frame) / AUTH_FRAME_RATE;
+        CutscenePose_PoseCharacter(&player, (uint32_t)character);
+        CutsceneHands_HiddenNodes(&player, (uint32_t)character, NULL);
+        const CutscenePlayer_Hand* hand = &player.hands[character].hands[cases[i].side];
+        CHECK(hand->shown && hand->motion != NULL && strcmp(hand->motion->name, cases[i].motion) == 0 &&
+            fabsf(hand->motionFrame - cases[i].motionFrame) < 0.1f, "%s %d %s: %s at %u: %s, frame %.1f", cases[i].map, cases[i].cutscene,
+            cases[i].file != NULL ? cases[i].file : "", cases[i].character, cases[i].frame, hand->motion != NULL ? hand->motion->name :
+            "no motion", hand->motionFrame);
+        // A pause that the program repeats every frame is kept once
+        uint32_t controls = 0;
+        for (uint32_t h = 0; h < player.program.handCount; h++)
+            controls += player.program.hands[h].function == SCNGAME_HAND_CONTROL;
+        CHECK(controls <= 12, "%s: %u HandControl calls", cases[i].map, controls);
+    }
+    if (open)
+        CutscenePlayer_Close(&player);
+}
+
 // Degrees between where the face of a character looks and a point of the world, at a frame
 static float LookError(CutscenePlayer* player, int32_t character, Vector3 point, uint32_t frame) {
     const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
@@ -2079,6 +2155,8 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckPhones(context);
     CheckHandAngles(context);
     CheckDetailedHands(context);
+    CheckHandMotions(context);
+    CheckPackageMotions(context);
     CheckLooks(context);
     CheckNecks(context);
     CheckMotionBlend(context);

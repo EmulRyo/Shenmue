@@ -135,6 +135,7 @@ static void InitCarry(Carry* carry) {
     carry->previous = -1;
     for (int h = 0; h < CARRY_HANDS; h++)
         carry->hands[h].on = carry->hands[h].last = carry->hands[h].turn = carry->hands[h].shape = -1;
+    SET_NONE(carry->handControls);
     SET_NONE(carry->banks);
     SET_NONE(carry->attaches);
     SET_NONE(carry->parts);
@@ -216,11 +217,36 @@ static int FindEntry(const int32_t* entries, int count, const void* pool, size_t
 #define FIND_ENTRY(entries, pool, character, found) \
     FindEntry((entries), (int)(sizeof(entries) / sizeof((entries)[0])), (pool), sizeof(*(pool)), (character), (found))
 
+// A HandControl stays until another motion plays on its hand (HandMotion, PlayHandMotion)
+static void CarryHandControls(Context* c, Carry* carry, const SCNCutscene_Hand* call) {
+    bool control = call->function == SCNGAME_HAND_CONTROL;
+    int32_t* controls = carry->handControls;
+    int count = 0, last = -1;
+    for (int i = 0; i < CARRY_HAND_CONTROLS && controls[i] >= 0; i++) {
+        const SCNCutscene_Hand* other = &c->poolHands[controls[i]];
+        bool same = other->character == call->character && other->side == call->side;
+        if (same && !control)
+            continue;
+        if (same)
+            last = count;
+        controls[count++] = controls[i];
+    }
+    for (int i = count; i < CARRY_HAND_CONTROLS; i++)
+        controls[i] = -1;
+    if (control && count < CARRY_HAND_CONTROLS &&
+        (last < 0 || !CutsceneCalls_SameHandControl(&c->poolHands[controls[last]], call)))
+        controls[count] = POOL(c, poolHands, poolHandCount, *call);
+}
+
 // A call for a hand at a clock: the last one of the hand, the last HandMotion, and the angles of the wrist that the
 // HandTurn calls leave (as a call that sets them)
 static void CarryHandCall(Context* c, Carry* carry, const SCNCutscene_Hand* call, uint32_t clock) {
     SCNCutscene_Hand hand = *call;
     hand.before = clock;
+    if (hand.function == SCNGAME_HAND || hand.function == SCNGAME_HAND_MOTION || hand.function == SCNGAME_HAND_CONTROL)
+        CarryHandControls(c, carry, &hand);
+    if (hand.function == SCNGAME_HAND_CONTROL)
+        return;
     CarryHand* entry = NULL;
     for (int h = 0; h < CARRY_HANDS; h++) {
         CarryHand* candidate = &carry->hands[h];
@@ -1089,6 +1115,7 @@ static CarryFunction CarryFunctionOf(int32_t id) {
     case SCNGAME_HAND:
     case SCNGAME_HAND_MOTION:
     case SCNGAME_HAND_POSE:
+    case SCNGAME_HAND_CONTROL:
     case SCNGAME_HAND_TURN:
     case SCNGAME_BODY_HAND:
     case SCNGAME_BODY_HAND_POSE:
@@ -1203,6 +1230,8 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         for (int k = 0; k < 4 && entry->character != 0; k++)
             ADD_CARRIED(SCNCutscene_Hand, poolHands, calls[k], CutsceneCalls_AddHand, SET_CARRIED_BEFORE);
     }
+    for (int i = 0; i < CARRY_HAND_CONTROLS; i++)
+        ADD_CARRIED(SCNCutscene_Hand, poolHands, carry->handControls[i], CutsceneCalls_AddHand, SET_CARRIED_BEFORE);
     for (int i = 0; i < CARRY_ATTACHES; i++)
         ADD_CARRIED(SCNCutscene_Attach, poolAttaches, carry->attaches[i], CutsceneCalls_AddAttach, SET_CARRIED);
     for (int i = 0; i < CARRY_PARTS; i++)
