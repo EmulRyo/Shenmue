@@ -459,6 +459,8 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     // First, as it poses the character at other frames
     Vector3 look = Vector3Zero();
     bool looking = model->body && CutsceneLookAt_Direction(player, index, &look);
+    float twists[2];
+    bool twisted = model->body && CutsceneArms_Twist(player, index, twists);
     BodyMotion body = MotionAt(player, index);
     const MOTN_Motion* motion = body.motion;
     Vector3 shift = body.shift;
@@ -479,6 +481,8 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         motion, body.frame, reaching ? &reach : NULL, model->pose);
     if (model->posed)
         BlendStart(player, index, &body, reaching ? &reach : NULL);
+    for (int side = 0; side < 2 && model->posed && twisted; side++)
+        MT5Pose_TurnUpperArm(&model->model.mesh, &model->bodyNodes, side, -twists[side], model->pose);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
     if (model->posed && Vector3Length(body.worldShift) > 0.0f) {

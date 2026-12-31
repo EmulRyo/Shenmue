@@ -824,6 +824,24 @@ static void BlendCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddBlend(c, &blend);
 }
 
+// A call that sets the twist of the arms: false if its value isn't known
+bool CutsceneCalls_ReadTwist(uint32_t frame, const VM_Call* call, SCNCutscene_ArmTwist* twist) {
+    if (!VM_Known(call, 0))
+        return false;
+    *twist = (SCNCutscene_ArmTwist) { .frame = frame, .address = call->address, .share = Bytes_FloatFromBits(call->values[0]) };
+    return true;
+}
+
+void CutsceneCalls_AddTwist(Context* c, const SCNCutscene_ArmTwist* twist) {
+    ADD_CALL(c, twists, twistCount, 4, *twist);
+}
+
+static void TwistCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_ArmTwist twist;
+    if (CutsceneCalls_ReadTwist(frame, call, &twist))
+        CutsceneCalls_AddTwist(c, &twist);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -2317,6 +2335,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_MOTION_FLAGS:
         BlendCall(c, frame, call);
+        break;
+    case SCNGAME_ARM_TWIST:
+        TwistCall(c, frame, call);
         break;
     case SCNGAME_NECK:
         NeckCall(c, frame, call);

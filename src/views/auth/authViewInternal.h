@@ -80,6 +80,7 @@ typedef enum {
     PROGRAM_LOOK,
     PROGRAM_NECK,
     PROGRAM_MOTION_BLEND,
+    PROGRAM_ARM_TWIST,
     PROGRAM_TEXT,
 } ProgramKind;
 

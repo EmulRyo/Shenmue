@@ -334,7 +334,7 @@ id	handler	arguments	name	description	character
 14C	0x0C166F5A	3			yes
 14D	0x0C166FF0				yes
 14E	0x0C17115C	1			
-14F	0x0C1670AA	1		Sets the float at 0x0C21D834 (0 to 0.6): how much the shoulders (bones 7 and 13) of the characters nearer than 10 m are turned from their pose, reached by steps of 0.05 per frame (0x0C10E74E, 0x0C1107E4)	
+14F	0x0C1670AA	1	ArmTwist	How much of the twist of the arms around their length the upper halves of the arms of all the characters leave out (float, 0.5 until it is called): the float at 0x0C21D834, used by the motion module (0x0C10E74E, 0x0C1107E4) for those nearer than 10 m from the camera	
 150	0x0C0EA852	2			
 151	0x0C1670B2	4			yes
 152	0x0C163E0C	3	Poem	The poem of the letter in Japanese over the screen at the end of the game, by the operation of argument 0: 0 puts it at (-256, 0); 1 loads the 3 textures of sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); 2 frees them; 3 moves it to (argument 1, argument 2), the right edge of the first texture and the middle of the textures in the pixels of the screen (scene/03/mend moves it 1 pixel per frame)

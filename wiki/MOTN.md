@@ -224,6 +224,17 @@ The pose is then built from the hips (code from `0x0C109C54`), with these rules:
 
 When a motion is changed, the game blends the two: the rotations of each bone (and the aimed ones) with a quaternion interpolation, the targets linearly.
 
+##### Twist of the arms
+
+The motions turn the arms around their length: the upper arm (bone 26) can be up to 80 degrees or more away from how the shoulder alone would leave it. The game takes a part of that turn off the upper half of the arm, so that the sleeve isn't wrung at the shoulder. The forearm and the hand don't change. At each frame (`0x0C10E74E` and `0x0C1107E4` of `1ST_READ.BIN`):
+
+1. A share, 0 at first, goes up by 0.05 to the value of the program (0.5, or that of [ArmTwist](MAPINFO#functions-of-the-game)) if the hips are nearer than 10 m from the camera, else down by 0.05 to 0.
+2. If the share is 0, there is no correction. Otherwise the shoulder (bone 25) and the bent upper arm are both aimed at the wrist: they only differ in a turn around X, the twist.
+3. The angle of each arm goes 2 % of the way to the twist times the share.
+4. The upper arm is turned back by that angle around its X axis.
+
+It takes about 50 frames to do most of the turn. E.g. the arms of `TAIJ` in `scene/02/ms8a/SEQDATA7` are twisted 70 degrees, and turned back 35.
+
 **Skeleton entries.** Each skeleton of the table is a count (uint16) followed by one 36-byte entry per bone, in the order of the bone numbers of the motions:
 
 | Offset | Size | Type     | Name       | Description |

@@ -171,6 +171,9 @@
 //                 With 0x40, set until the program clears it, each motion that starts is blended with the last pose of
 //                 the one before (cutscenePose.c). Most programs clear it for some of their characters before a
 //                 cutscene. The other bits (0x80 mirrored, 0x20 backwards, 4 looped) change nothing in the cutscenes
+//   ArmTwist      (0x14F): (share) how much of the twist that the motions give to the arms their upper half leaves out, at
+//                 the shoulder, so that the sleeve doesn't wring (cutsceneArms.c). It is of all the characters, and 0.5
+//                 until the program calls it: with 0 the arms are as the motions say
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -588,6 +591,16 @@ typedef struct {
     bool        on;
 } SCNCutscene_MotionBlend;
 
+#define SCNCUTSCENE_ARM_TWIST       0.5f    // Of the game before any call
+
+// A call that sets how much of the twist of the arms their upper half leaves out (ArmTwist)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    bool        carried;    // Made before the cutscene
+    float       share;
+} SCNCutscene_ArmTwist;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -770,6 +783,8 @@ typedef struct {
     SCNCutscene_Neck*   necks;      // In the order of the calls
     uint32_t            blendCount;
     SCNCutscene_MotionBlend* blends; // In the order of the calls
+    uint32_t            twistCount;
+    SCNCutscene_ArmTwist* twists;   // In the order of the calls
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
@@ -1043,6 +1058,8 @@ const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutsce
     float* current, float* weight);
 // Whether a motion of the character that starts at a frame of the program is blended with the pose before it (MotionFlags)
 bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// How much of the twist of the arms their upper half leaves out at a frame of the program (ArmTwist)
+float SCNCutscene_ArmTwistAt(const SCNCutscene* cutscene, uint32_t frame);
 // The last call that changes the model of the character up to a frame (included), NULL if none
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed

@@ -167,6 +167,7 @@ set(SRC_ENGINE
     src/audio/sndSynthInternal.h
     src/cutscene/cutsceneCloth.c
     src/cutscene/cutsceneFaces.c
+    src/cutscene/cutsceneArms.c
     src/cutscene/cutsceneHands.c
     src/cutscene/cutsceneLamp.c
     src/cutscene/cutsceneLookAt.c

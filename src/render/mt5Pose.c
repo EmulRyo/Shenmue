@@ -877,6 +877,35 @@ void MT5Pose_BlendFrom(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN
     free(to);
 }
 
+// Code at 0x0C1107E4 of 1ST_READ.BIN: the shoulder and the upper arm, both aimed at the wrist, differ in the turn around the
+// arm
+float MT5Pose_ArmTwist(const MT5Mesh* mesh, const MT5Pose_Body* body, int side, const Matrix* world) {
+    const int32_t* arm = body->arms[side];
+    if (arm[1] < 0 || arm[2] < 0 || arm[3] < 0 || mesh->nodes[arm[1]].parent < 0)
+        return 0.0f;
+    Vector3 length = Vector3Subtract(Origin(world[arm[3]]), Origin(world[arm[1]]));
+    if (Vector3Length(length) < 1e-4f)
+        return 0.0f;
+    Matrix rest = RotationOf(world[mesh->nodes[arm[1]].parent]), bent = RotationOf(world[arm[1]]);
+    Matrix turn = Mul(MatrixTranspose(Mul(LookAt(rest, length), rest)), Mul(LookAt(bent, length), bent));
+    return atan2f(turn.m6, turn.m5);
+}
+
+void MT5Pose_TurnUpperArm(const MT5Mesh* mesh, const MT5Pose_Body* body, int side, float angle, Matrix* world) {
+    int32_t upper = body->arms[side][1], forearm = body->arms[side][2];
+    if (upper < 0 || angle == 0.0f)
+        return;
+    Matrix before = world[upper];
+    Matrix change = Mul(Mul(before, MatrixRotateX(angle)), MatrixInvert(before));
+    for (int32_t i = upper; i < (int32_t)mesh->nodeCount; i++) {
+        int32_t n = i;
+        while (n >= 0 && n != upper && n != forearm)
+            n = mesh->nodes[n].parent;
+        if (n == upper)
+            world[i] = Mul(change, world[i]);
+    }
+}
+
 bool MT5Pose_CanPoseNodes(const MT5Mesh* mesh, const MOTN_Motion* motion) {
     uint32_t nodes = SampledNodes(motion);
     return nodes > 0 && nodes <= mesh->nodeCount;

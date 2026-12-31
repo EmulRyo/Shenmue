@@ -671,6 +671,19 @@ static void MotionBlendProperties(Properties* properties, const AUTHView_Program
     Properties_Text(properties, "Motions", blend->on ? TextFormat("from the pose before, in %d frames", SCNCUTSCENE_BLEND_FRAMES) : "at once");
 }
 
+static void ArmTwistText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_ArmTwist* twist = first;
+    snprintf(text, size, "Arms turned back %.0f %%", twist->share * 100.0f);
+}
+
+static void ArmTwistProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_ArmTwist* twist = first;
+    FunctionRow(properties, SCNGAME_ARM_TWIST);
+    if (twist->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Text(properties, "Share", TextFormat("%.2f of the twist of the upper arms", twist->share));
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -716,6 +729,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
     [PROGRAM_NECK] = { KIND(necks, neckCount, SCNCutscene_Neck), NULL, NeckText, NeckProperties },
     [PROGRAM_MOTION_BLEND] = { KIND(blends, blendCount, SCNCutscene_MotionBlend), NULL, MotionBlendText, MotionBlendProperties },
+    [PROGRAM_ARM_TWIST] = { KIND(twists, twistCount, SCNCutscene_ArmTwist), NULL, ArmTwistText, ArmTwistProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

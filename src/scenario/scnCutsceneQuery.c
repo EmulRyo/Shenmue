@@ -535,6 +535,13 @@ bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character
     return on;
 }
 
+float SCNCutscene_ArmTwistAt(const SCNCutscene* cutscene, uint32_t frame) {
+    float share = SCNCUTSCENE_ARM_TWIST;
+    CALLS_UNTIL(call, SCNCutscene_ArmTwist, twists, twistCount, frame)
+        share = call->share;
+    return share;
+}
+
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     const SCNCutscene_Image* last = NULL;
     CALLS_UNTIL(call, SCNCutscene_Image, images, imageCount, frame) {

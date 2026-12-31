@@ -1002,6 +1002,55 @@ static void CheckMotionBlend(const TestContext* context) {
     }
 }
 
+// The share of the twist of the arms that their upper halves leave out (ArmTwist)
+static void CheckArmTwist(const TestContext* context) {
+    CutscenePlayer player;
+    // The arms of TAIJ are twisted about 70 degrees through seqdata7.bin of MS8A, near the camera
+    if (TestPlayer_OpenSequence(context, "02/ms8a", "seqdata7.bin", "MS8A", NULL, &player)) {
+        int32_t taij = TestPlayer_FindCharacter(&player, "TAIJ");
+        const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, taij);
+        CHECK(model != NULL && model->body, "ms8a seqdata7: Taijin");
+        if (model != NULL && model->body) {
+            float angles[2] = { 0 }, first[2] = { 0 }, again[2] = { 0 };
+            player.time = 10.0f / AUTH_FRAME_RATE;
+            CutsceneArms_Twist(&player, (uint32_t)taij, first);
+            player.time = 600.0f / AUTH_FRAME_RATE;
+            CHECK(CutsceneArms_Twist(&player, (uint32_t)taij, angles), "ms8a seqdata7: his arms turn back");
+            player.armsBusy = true;
+            Matrix* motion = PoseAt(&player, taij, 600, true);
+            player.armsBusy = false;
+            Matrix* drawn = PoseAt(&player, taij, 600, true);
+            for (int side = 0; motion != NULL && drawn != NULL && side < 2; side++) {
+                const int32_t* arm = model->bodyNodes.arms[side];
+                float twist = MT5Pose_ArmTwist(&model->model.mesh, &model->bodyNodes, side, motion);
+                Matrix turn = MatrixMultiply(drawn[arm[1]], MatrixInvert(motion[arm[1]]));
+                CHECK(fabsf(twist) * RAD2DEG > 60.0f && fabsf(angles[side] / twist - 0.5f) < 0.05f && fabsf(first[side]) < fabsf(angles[side]) * 0.3f,
+                    "ms8a seqdata7: the motion twists the arm %d %.0f degrees, half goes little by little: %.0f", side, twist * RAD2DEG,
+                    angles[side] * RAD2DEG);
+                CHECK(fabsf(atan2f(turn.m6, turn.m5) + angles[side]) < 0.01f && turn.m0 > 0.999f,
+                    "ms8a seqdata7: the upper arm turns %.0f degrees around its length", atan2f(turn.m6, turn.m5) * RAD2DEG);
+                CHECK(memcmp(&motion[arm[2]], &drawn[arm[2]], sizeof(Matrix)) == 0 && memcmp(&motion[arm[3]], &drawn[arm[3]], sizeof(Matrix)) == 0,
+                    "ms8a seqdata7: the forearm and the hand stay");
+            }
+            free(motion);
+            free(drawn);
+            player.time = 10.0f / AUTH_FRAME_RATE;
+            CutsceneArms_Twist(&player, (uint32_t)taij, again);
+            CHECK(again[0] == first[0] && again[1] == first[1], "ms8a seqdata7: the same going back");
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // ArmTwist(0) at the start of seqdata1.bin of CATA1 in scene/01/ju00
+    if (TestPlayer_OpenSequence(context, "01/ju00", "seqdata1.bin", "CATA1", NULL, &player)) {
+        float angles[2];
+        int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+        player.time = 100.0f / AUTH_FRAME_RATE;
+        CHECK(ryo >= 0 && SCNCutscene_ArmTwistAt(&player.program, 100) == 0.0f && !CutsceneArms_Twist(&player, (uint32_t)ryo, angles),
+            "ju00 CATA1: the arms as the motions say");
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The call of EyesLook of a character at a frame of the program, NULL if none
 static const SCNCutscene_Face* EyesCallAt(const CutscenePlayer* player, const char* id, uint32_t frame) {
     for (uint32_t i = 0; i < player->program.faceCount; i++) {
@@ -2007,6 +2056,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLooks(context);
     CheckNecks(context);
     CheckMotionBlend(context);
+    CheckArmTwist(context);
     CheckEyesPoints(context);
     CheckPlacedFromReads(context);
     CheckShadows(context);

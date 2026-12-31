@@ -76,6 +76,11 @@ bool MT5Pose_ComputeReaching(const MT5Mesh* mesh, const MT5Pose_Body* body, cons
 // of the pose stays, from 0 to 1. reached: the hands that stay where they are (NULL for none). motion: that of the pose
 void MT5Pose_BlendFrom(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, const Matrix* from,
     float weight, const bool reached[2], Matrix* world);
+// How much an arm of a posed body turns around its length from where the shoulder alone leaves it (radians, -PI to PI), 0 if
+// the model has no such arm
+float MT5Pose_ArmTwist(const MT5Mesh* mesh, const MT5Pose_Body* body, int side, const Matrix* world);
+// Turns the upper half of an arm around its length, without the forearm nor the hand
+void MT5Pose_TurnUpperArm(const MT5Mesh* mesh, const MT5Pose_Body* body, int side, float angle, Matrix* world);
 // Whether a sampled motion can pose the nodes of a model (objects and animals): it animates the first nodes of the
 // model, in the order of the file, so the model has at least as many nodes as the motion
 bool MT5Pose_CanPoseNodes(const MT5Mesh* mesh, const MOTN_Motion* motion);

@@ -119,6 +119,8 @@ typedef struct {
     SCNCutscene_Neck*   poolNecks;
     uint32_t            poolBlendCount;
     SCNCutscene_MotionBlend* poolBlends;
+    uint32_t            poolTwistCount;
+    SCNCutscene_ArmTwist* poolTwists;
     uint32_t            poolTextCount;
     SCNCutscene_Text*   poolTexts;
     int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
@@ -194,6 +196,7 @@ typedef struct {
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     int32_t     text;                   // Index in the pool of the text left on the screen, -1 if none
     int32_t     border;                 // Index in the pool of the Border left on the screen, -1 if none
+    int32_t     twist;                  // Index in the pool of the last ArmTwist, -1 if none
     int32_t     lamp;                   // Index in the pool of the last TailLamp (only BIKE has it), -1 if none
     SCNCutscene_Screen screenCall;      // The last fade, at the clock screenClock
     uint32_t    screenClock;
@@ -253,6 +256,8 @@ bool CutsceneCalls_ReadNeck(uint32_t frame, const VM_Call* call, SCNCutscene_Nec
 void CutsceneCalls_AddNeck(Context* c, const SCNCutscene_Neck* neck);
 bool CutsceneCalls_ReadBlend(uint32_t frame, const VM_Call* call, SCNCutscene_MotionBlend* blend);
 void CutsceneCalls_AddBlend(Context* c, const SCNCutscene_MotionBlend* blend);
+bool CutsceneCalls_ReadTwist(uint32_t frame, const VM_Call* call, SCNCutscene_ArmTwist* twist);
+void CutsceneCalls_AddTwist(Context* c, const SCNCutscene_ArmTwist* twist);
 bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* text);
 void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text);
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen);

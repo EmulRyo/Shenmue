@@ -117,6 +117,7 @@
 #define SCNGAME_SHADOW_KIND         0x121   // (character, kind, ...): how its shadow is drawn
 #define SCNGAME_SEQUENCE            0x13E   // (0, slot, file, package): loads an AUTH file in a slot of the table of
                                             // cutscenes
+#define SCNGAME_ARM_TWIST           0x14F   // (share): how much of the twist of the arms their upper half leaves out
 #define SCNGAME_POEM                0x152   // (operation, ...): the poem of the ending over the screen (scnCutscene.h)
 #define SCNGAME_BORDER              0x156   // (0, kind, frames), (1, 0, frames): the shadows of the corners of the screen
 #define SCNGAME_OWN_LIGHT_COLOR     0x15B   // (character, &color)

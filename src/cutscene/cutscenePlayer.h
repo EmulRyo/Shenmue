@@ -79,6 +79,7 @@ typedef struct {
 } CutscenePlayer_Cloth;
 
 typedef struct CutscenePlayer_Gaze CutscenePlayer_Gaze;
+typedef struct CutscenePlayer_Arms CutscenePlayer_Arms;
 
 // Where a call of EyesLook looks, when the program has read the point from a character
 typedef struct {
@@ -300,6 +301,8 @@ typedef struct CutscenePlayer {
     CutscenePlayer_Gaze* gazes; // Of each character, NULL until one is posed (cutsceneLookAt.c)
     CutscenePlayer_Shadows shadows; // Of the current frame
     bool            gazeBusy;   // Posing a character without the turn of its head
+    CutscenePlayer_Arms* arms;  // Of each character, NULL until one is posed (cutsceneArms.c)
+    bool            armsBusy;   // Posing a character without the turn of its arms
     uint32_t        handMotionCount;
     HMOT_File*      handMotions; // The HMOT files of the folder of the map
     bool            handMotionsLoaded;
@@ -483,6 +486,11 @@ bool CutsceneLookAt_EyesPoint(CutscenePlayer* player, const SCNCutscene_Face* ca
 // How many degrees a value of Neck lets the motions turn a head to each side, 0 for no limit
 float CutsceneLookAt_NeckSide(int32_t value);
 void CutsceneLookAt_Free(CutscenePlayer* player);
+
+// cutsceneArms.c: how much the upper halves of the arms of a character turn back at the current time (radians, by side), as
+// the program says (ArmTwist). False if they don't
+bool CutsceneArms_Twist(CutscenePlayer* player, uint32_t character, float angles[2]);
+void CutsceneArms_Free(CutscenePlayer* player);
 
 // cutsceneShadow.c: the shadows of the persons on the map, by the lights that the program chooses. Cleared at every frame, then
 // added for each one drawn
