@@ -104,6 +104,7 @@ ClothSim* ClothSim_Create(const MT5_Model* model, const MT5Mesh* mesh, const cha
         return NULL;
     sim->nodeCount = mesh->nodeCount;
     sim->hips = -1;
+    sim->time = 1.0f;
     ClothChains_Setup(sim, model, mesh, body);
     ClothPanels_Setup(sim, model, mesh, body, variant);
     if (sim->recordCount == 0 && sim->panelCount == 0) {
@@ -186,6 +187,11 @@ void ClothSim_Reset(ClothSim* sim) {
 
 void ClothSim_SetFlags(ClothSim* sim, uint8_t set, uint8_t cleared) {
     sim->flags = (uint8_t)((sim->firstFlags & ~cleared) | set);
+}
+
+void ClothSim_SetHair(ClothSim* sim, float speed, const ClothSim_Hair* hair) {
+    sim->time = speed > 1e-6f ? speed : 1.0f;
+    sim->hair = *hair;
 }
 
 void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground) {

@@ -671,6 +671,45 @@ static void MotionBlendProperties(Properties* properties, const AUTHView_Program
     Properties_Text(properties, "Motions", blend->on ? TextFormat("from the pose before, in %d frames", SCNCUTSCENE_BLEND_FRAMES) : "at once");
 }
 
+static void HairSpeedText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_HairSpeed* hair = first;
+    snprintf(text, size, "Hair of %s at %.2fx", IDText(hair->character), hair->speed);
+}
+
+static void HairSpeedProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_HairSpeed* hair = first;
+    FunctionRow(properties, SCNGAME_OSAGE_SPEED);
+    CharacterRow(properties, "Character", hair->character);
+    if (hair->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Text(properties, "Speed", TextFormat("%.3f, of its hair and sleeves", hair->speed));
+}
+
+// What a value of OsageValue sets
+static const char* HairValueName(uint32_t kind) {
+    if (kind == SCNCUTSCENE_HAIR_WIND)
+        return "Wind in the hair of Shenhua";
+    if (kind == SCNCUTSCENE_HAIR_WIND_NZM)
+        return "Wind in the hair of Nozomi";
+    if (kind < SCNCUTSCENE_HAIR_WIND)
+        return TextFormat("Length of the sleeve %u", kind + 1);
+    return TextFormat("Turn %c of the sleeve %u", "XZY"[(kind / SCNCUTSCENE_HAIR_ANGLES - 1) % 3], kind % 10 + 1);
+}
+
+static void HairValueText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    snprintf(text, size, "%s", HairValueName(((const SCNCutscene_HairValue*)first)->kind));
+}
+
+static void HairValueProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_HairValue *hair = first, *end = last;
+    FunctionRow(properties, SCNGAME_OSAGE_VALUE);
+    if (hair->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Text(properties, "Sets", HairValueName(hair->kind));
+    Properties_Text(properties, "Value", hair->value == end->value ? TextFormat("%.4g", hair->value) :
+        TextFormat("%.4g to %.4g", hair->value, end->value));
+}
+
 static void ArmTwistText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     const SCNCutscene_ArmTwist* twist = first;
     snprintf(text, size, "Arms turned back %.0f %%", twist->share * 100.0f);
@@ -730,6 +769,8 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_NECK] = { KIND(necks, neckCount, SCNCutscene_Neck), NULL, NeckText, NeckProperties },
     [PROGRAM_MOTION_BLEND] = { KIND(blends, blendCount, SCNCutscene_MotionBlend), NULL, MotionBlendText, MotionBlendProperties },
     [PROGRAM_ARM_TWIST] = { KIND(twists, twistCount, SCNCutscene_ArmTwist), NULL, ArmTwistText, ArmTwistProperties },
+    [PROGRAM_HAIR_SPEED] = { KIND(hairSpeeds, hairSpeedCount, SCNCutscene_HairSpeed), NULL, HairSpeedText, HairSpeedProperties },
+    [PROGRAM_HAIR_VALUE] = { KIND(hairValues, hairValueCount, SCNCutscene_HairValue), NULL, HairValueText, HairValueProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

@@ -121,6 +121,10 @@ typedef struct {
     SCNCutscene_MotionBlend* poolBlends;
     uint32_t            poolTwistCount;
     SCNCutscene_ArmTwist* poolTwists;
+    uint32_t            poolHairSpeedCount;
+    SCNCutscene_HairSpeed* poolHairSpeeds;
+    uint32_t            poolHairValueCount;
+    SCNCutscene_HairValue* poolHairValues;
     uint32_t            poolTextCount;
     SCNCutscene_Text*   poolTexts;
     int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
@@ -149,6 +153,8 @@ typedef struct {
 #define CARRY_SHADOWS   24
 #define CARRY_NECKS     24
 #define CARRY_BLENDS    32
+#define CARRY_HAIR_SPEEDS 4     // Only Ryo and Lan Di in scene/01/op00
+#define CARRY_HAIR_VALUES 10    // All the kinds
 #define CARRY_CLOTH_FLAGS 32
 #define CARRY_CLOTH_RESETS 16
 
@@ -196,6 +202,8 @@ typedef struct {
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
     int32_t     text;                   // Index in the pool of the text left on the screen, -1 if none
     int32_t     border;                 // Index in the pool of the Border left on the screen, -1 if none
+    int32_t     hairSpeeds[CARRY_HAIR_SPEEDS]; // Of the last OsageSpeed of each character, -1 if none
+    int32_t     hairValues[CARRY_HAIR_VALUES]; // Of the last OsageValue of each kind, -1 if none
     int32_t     twist;                  // Index in the pool of the last ArmTwist, -1 if none
     int32_t     lamp;                   // Index in the pool of the last TailLamp (only BIKE has it), -1 if none
     SCNCutscene_Screen screenCall;      // The last fade, at the clock screenClock
@@ -258,6 +266,10 @@ bool CutsceneCalls_ReadBlend(uint32_t frame, const VM_Call* call, SCNCutscene_Mo
 void CutsceneCalls_AddBlend(Context* c, const SCNCutscene_MotionBlend* blend);
 bool CutsceneCalls_ReadTwist(uint32_t frame, const VM_Call* call, SCNCutscene_ArmTwist* twist);
 void CutsceneCalls_AddTwist(Context* c, const SCNCutscene_ArmTwist* twist);
+bool CutsceneCalls_ReadHairSpeed(uint32_t frame, const VM_Call* call, SCNCutscene_HairSpeed* speed);
+void CutsceneCalls_AddHairSpeed(Context* c, const SCNCutscene_HairSpeed* speed);
+bool CutsceneCalls_ReadHairValue(uint32_t frame, const VM_Call* call, SCNCutscene_HairValue* value);
+void CutsceneCalls_AddHairValue(Context* c, const SCNCutscene_HairValue* value);
 bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* text);
 void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text);
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen);

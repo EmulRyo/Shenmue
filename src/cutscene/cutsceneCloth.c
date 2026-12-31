@@ -69,6 +69,19 @@ static void GoBack(CutscenePlayer_Cloth* cloth, int32_t frame) {
     cloth->frame = -1;
 }
 
+// What the program says of the hair and the sleeves at a frame of the program (OsageSpeed, OsageValue)
+static void SetHair(CutscenePlayer* player, ClothSim* sim, uint32_t character, uint32_t called) {
+    const SCNCutscene* program = &player->program;
+    ClothSim_Hair hair = { .wind = SCNCutscene_HairValueAt(program, SCNCUTSCENE_HAIR_WIND, called),
+        .hairWind = SCNCutscene_HairValueAt(program, SCNCUTSCENE_HAIR_WIND_NZM, called) };
+    for (uint32_t side = 0; side < 2; side++) {
+        hair.sleeveScales[side] = SCNCutscene_HairValueAt(program, SCNCUTSCENE_HAIR_SLEEVES + side, called);
+        for (uint32_t axis = 0; axis < 3; axis++)
+            hair.sleeveAngles[side][axis] = SCNCutscene_HairValueAt(program, SCNCUTSCENE_HAIR_ANGLES * (axis + 1) + side, called);
+    }
+    ClothSim_SetHair(sim, SCNCutscene_HairSpeedAt(program, character, called), &hair);
+}
+
 // Simulates the frames up to the current one, with the pose of the body at each one
 static void Advance(CutscenePlayer* player, uint32_t character) {
     CutscenePlayer_Cloth* cloth = &player->cloth[character];
@@ -91,6 +104,7 @@ static void Advance(CutscenePlayer* player, uint32_t character) {
         SCNCutscene_ClothFlagsAt(&player->program, auth->idValue, called, &set, &cleared);
         ClothSim_SetType(cloth->sim, &model->model.mesh, SCNCutscene_ClothTypeAt(&player->program, auth->idValue, called));
         ClothSim_SetFlags(cloth->sim, set, cleared);
+        SetHair(player, cloth->sim, auth->idValue, called);
         // The frame 0 of the program is drawn in the first one and only once
         if (f != SCNCUTSCENE_PROGRAM_DELAY && SCNCutscene_ClothResetAt(&player->program, auth->idValue, called))
             ClothSim_Reset(cloth->sim);

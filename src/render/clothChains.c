@@ -134,6 +134,7 @@ typedef struct {
     bool    set;
     float   amplitudes[2];
     float   steps[2];       // Of the phases (degrees per frame)
+    bool    held;           // NZM and HGN: the wind of the program doesn't turn the chain of the last root (0x0C21F560)
 } HairShare;
 
 // What the handler of a node is given: the frame, the same for all the nodes, and the node
@@ -171,8 +172,8 @@ static uint16_t HeadingOf(ClothSim* sim, int32_t record, const uint16_t* heading
     return (uint16_t)(headings[entry] + turn);
 }
 
-// 0x0C136E12: the speed of the anchor, measured every 6 frames
-static float Speed(OsageState* s) {
+// 0x0C136E12: the speed of the anchor, measured every 6 frames, in the time of the chains
+static float Speed(const ClothSim* sim, OsageState* s) {
     if (s->flags & 0xF0) {
         s->count = 6;
         s->sum = Vector3Zero();
@@ -188,12 +189,12 @@ static float Speed(OsageState* s) {
         s->sum = Vector3Zero();
     }
     s->previous = s->anchor;
-    return s->speed;
+    return s->speed / sim->time;
 }
 
 // 0x0C136F44: the amplitudes go to their targets
-static void StepAmplitudes(OsageState* s, float stepA, float stepB, float targetA, float targetB) {
-    const float steps[2] = { stepA, stepB }, targets[2] = { targetA, targetB };
+static void StepAmplitudes(const ClothSim* sim, OsageState* s, float stepA, float stepB, float targetA, float targetB) {
+    const float steps[2] = { stepA * sim->time, stepB * sim->time }, targets[2] = { targetA, targetB };
     for (int i = 0; i < 2; i++) {
         float a = s->amplitudes[i];
         if (a > targets[i]) {
@@ -211,10 +212,10 @@ static void StepAmplitudes(OsageState* s, float stepA, float stepB, float target
 }
 
 // 0x0C136F98: the phases turn, with the random part of the frame
-static void StepPhases(OsageState* s, const float jitter[2], float a, float b) {
+static void StepPhases(const ClothSim* sim, OsageState* s, const float jitter[2], float a, float b) {
     const float steps[2] = { a, b };
     for (int i = 0; i < 2; i++) {
-        float phase = s->phases[i] + jitter[i] + steps[i];
+        float phase = s->phases[i] + (jitter[i] + steps[i]) * sim->time;
         phase = fmodf(phase, 360.0f);
         if (phase < 0.0f)
             phase += 360.0f;
@@ -336,9 +337,9 @@ static BraidParameters BraidParametersOf(const ClothSim* sim, const OsageRecord*
 
 // Raised by the speed, and out of the capsule of the torso
 static void SwingBraid(const ClothSim* sim, OsageState* s, const ChainStep* step, float k, float radius, Vector3 child) {
-    float speed = Speed(s);
-    StepAmplitudes(s, 5.0f, 0.0f, fminf(speed * 12.0f, 50.0f), 0.0f);
-    StepPhases(s, step->jitter, 20.0f, 0.0f);
+    float speed = Speed(sim, s);
+    StepAmplitudes(sim, s, 5.0f, 0.0f, fminf(speed * 12.0f, 50.0f), 0.0f);
+    StepPhases(sim, s, step->jitter, 20.0f, 0.0f);
     float angle = fmaxf(s->amplitudes[0] * (1.0f + 0.1f * SinDegrees(s->phases[0])), 0.0f);
     s->angles[1] = s->heading;
     s->angles[2] = 0;
@@ -379,6 +380,37 @@ static void SwingBraid(const ClothSim* sim, OsageState* s, const ChainStep* step
     }
 }
 
+// The wind of the program (0x0C133898, OsageValue): the anchor of a node 0x78 goes to and fro, forwards by up to a quarter of
+// it and up by a third, and backwards by all of it; the nodes below repeat it 3 frames later each
+static Vector3 BlownAnchor(ClothSim* sim, const OsageRecord* r, OsageState* s) {
+    static const float limits[2] = { 0.25f, 0.33333f }, steps[2] = { 0.066666f, 0.1f };
+    float* w = s->work;
+    memmove(&w[2], &w[0], 16 * sizeof(float));
+    if (!IsRoot(r)) {
+        const float* above = Osage(sim, r->parent)->work;
+        w[0] = above[6];
+        w[1] = above[7];
+    }
+    for (int i = 0; IsRoot(r) && i < 2; i++) {
+        float limit = sim->hair.wind * limits[i], step = limit * steps[i], *speed = &w[18 + i];
+        if (*speed < 0.0f)
+            step = -step;
+        w[i] += *speed + step;
+        if (w[i] > limit) {
+            *speed = -fabsf(*speed);
+            if (*speed > -1e-6f)
+                *speed = -step;
+        }
+        else if (w[i] < -limit) {
+            *speed = Random(sim) * fabsf(step);
+            if (*speed < 1e-6f)
+                *speed = step;
+        }
+    }
+    float a = -Radians(s->heading), sn = sinf(a), cs = cosf(a), wind = sim->hair.wind;
+    return Vector3Add(s->anchor, (Vector3) { wind * sn + w[0] * cs, w[1], w[0] * sn - wind * cs });
+}
+
 // Verlet: the speed of the tip damped on the ground plane, with gravity
 static void FallBraid(ClothSim* sim, const OsageRecord* r, OsageState* s, ChainStep* step, const BraidParameters* p,
     Vector3 child) {
@@ -388,7 +420,7 @@ static void FallBraid(ClothSim* sim, const OsageRecord* r, OsageState* s, ChainS
         v.y -= 0.1f;
     }
     else {
-        v = (Vector3) { (s->tip.x - s->previous.x) * p->damping, (s->tip.y - s->previous.y) - p->gravity,
+        v = (Vector3) { (s->tip.x - s->previous.x) * p->damping, (s->tip.y - s->previous.y) - sim->time * p->gravity,
             (s->tip.z - s->previous.z) * p->damping };
     }
     s->previous = s->tip;
@@ -401,7 +433,8 @@ static void FallBraid(ClothSim* sim, const OsageRecord* r, OsageState* s, ChainS
         s->flags |= 1;
     }
     float length = p->k * Length(child);
-    FixLength(s->anchor, &tip, length);
+    bool blown = sim->hair.wind > 1e-6f && IsBody(sim, WIND_BODIES);
+    FixLength(blown ? BlownAnchor(sim, r, s) : s->anchor, &tip, length);
     if (!IsRoot(r))
         Bend(s->anchor, &tip, Osage(sim, r->parent)->anchor, length);
     // REN (0x0C133F08): the tip pulled by a fifth towards the tip of its child at the last frame, unless the anchor is
@@ -421,7 +454,6 @@ static void FallBraid(ClothSim* sim, const OsageRecord* r, OsageState* s, ChainS
     s->moved = 1;
 }
 
-// The wind of the program (0x0C21F540, the bodies of WIND_BODIES) is 0 unless a program sets it, so its sway isn't here
 static void Braid(ClothSim* sim, ChainStep* step) {
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
@@ -445,18 +477,25 @@ static void Braid(ClothSim* sim, ChainStep* step) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sleeves 0x81 and the nodes 0x79, that sway with the wind
 
+#define WIND_SCALE  30.0f   // Of the wind of the program, that replaces the gusts
+
 // The sleeves 0x81 (0x0C136130): they sway with the speed of the arm and the wind (its gusts, 0x0C1371A6), without
 // collisions. KOK: also with the turn of the hand; the bodies of WIND_BODIES: a little and tilted by 1.5 degrees
 static void Sleeve(ClothSim* sim, ChainStep* step) {
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
-    float speed = Speed(s), wind = step->wind;
+    float speed = Speed(sim, s), wind = step->wind;
+    const float* turn = sim->hair.sleeveAngles[r->side];
+    float length = sim->hair.sleeveScales[r->side];
+    bool fixed = length > 1e-6f || fabsf(turn[0]) > 1e-6f || fabsf(turn[1]) > 1e-6f;
     s->offsets[0] = s->offsets[1] = 0.0f;
     s->scale = 1.0f;
     s->turn = 0.0f;
     float targetA, targetB;
     if (IsBody(sim, WIND_BODIES)) {
         // 0x0C136546
+        if (sim->hair.wind > 1e-6f)
+            wind = sim->hair.wind * WIND_SCALE;
         targetA = fminf(2.0f * speed + wind, 1.5f);
         targetB = fminf(3.0f * speed + wind, 1.5f);
         s->offsets[0] = s->offsets[1] = -1.5f;
@@ -472,8 +511,14 @@ static void Sleeve(ClothSim* sim, ChainStep* step) {
         targetA = fminf(speed + wind, 3.0f);
         targetB = fminf(2.0f * speed + wind, 3.0f);
         // The turn of the hand of the side (its rotation in the space of its parent) lifts and shortens the sleeve
+        // unless the program sets how they are (OsageValue)
         int32_t hand = sim->hands[r->side], arm = hand >= 0 ? step->mesh->nodes[hand].parent : -1;
-        if (arm >= 0) {
+        if (fixed) {
+            s->offsets[0] = turn[0];
+            s->offsets[1] = turn[1];
+            s->scale = length > 1e-6f ? length : 1.0f;
+        }
+        else if (arm >= 0) {
             Matrix local = Mul(MatrixInvert(step->world[arm]), step->world[hand]);
             Vector3 v = Vector3Negate(Vector3Normalize((Vector3) { local.m0, local.m1, local.m2 }));
             s->offsets[0] = -4.5f * v.y;
@@ -481,13 +526,14 @@ static void Sleeve(ClothSim* sim, ChainStep* step) {
             s->scale = 1.0f - 0.35f * sqrtf(v.y * v.y + v.z * v.z);
         }
         s->chainScale = s->scale;
+        s->turn = turn[2];
     }
     else {
         targetA = targetB = speed;
         if (r->parent >= 0) {
             const OsageState* parent = Osage(sim, r->parent);
-            s->offsets[0] = 1.1f * parent->offsets[0];
-            s->offsets[1] = 1.1f * parent->offsets[1];
+            s->offsets[0] = fixed ? 0.0f : 1.1f * parent->offsets[0];
+            s->offsets[1] = fixed ? 0.0f : 1.1f * parent->offsets[1];
             float p = parent->chainScale;
             if (fabsf(p) > 1e-6f) {
                 s->scale = (0.2f + 0.8f * p) / p;
@@ -495,8 +541,8 @@ static void Sleeve(ClothSim* sim, ChainStep* step) {
             }
         }
     }
-    StepAmplitudes(s, 0.2f, 0.2f, targetA, targetB);
-    StepPhases(s, step->jitter, 10.0f, -15.0f);
+    StepAmplitudes(sim, s, 0.2f, 0.2f, targetA, targetB);
+    StepPhases(sim, s, step->jitter, 10.0f, -15.0f);
     float angles[2];
     SwayAngles(s, angles);
     float x = angles[0] + s->offsets[0], z = angles[1] + s->offsets[1];
@@ -578,16 +624,30 @@ static void HairTargets(const ClothSim* sim, float speed, float wind, float targ
 // 0x79 (0x0C1340C8): the first one of a character in the frame takes its amplitudes towards the targets of its body and
 // the others share them and the steps of the phases; each one swings with its own phases around X and Z on top of its
 // pose (NZM and HGN: around Y instead of Z at the root of the chain)
+// The wind of the program (OsageValue) replaces the gusts: that of the bodies of WIND_BODIES, or that of NZM and HGN, which also
+// turns their hair by 30 degrees for each unit: the root around Y and the nodes below around Z, but none if the root is at
+// the side that it would push into the head
 static void Hair(ClothSim* sim, ChainStep* step) {
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
     HairShare* share = &step->share;
+    bool nozomi = IsBody(sim, "NZM HGN ");
+    float blow = nozomi ? sim->hair.hairWind : 0.0f, wind = step->wind;
+    if (nozomi && fabsf(blow) > 1e-6f)
+        wind = fabsf(blow) * WIND_SCALE;
+    else if (sim->hair.wind > 1e-6f && IsBody(sim, WIND_BODIES))
+        wind = sim->hair.wind * WIND_SCALE;
     if (share->set)
         memcpy(s->amplitudes, share->amplitudes, sizeof(s->amplitudes));
     else {
         float targets[2];
-        HairTargets(sim, Speed(s), step->wind, targets, share->steps);
-        StepAmplitudes(s, 0.2f, 0.2f, targets[0], targets[1]);
+        HairTargets(sim, Speed(sim, s), wind, targets, share->steps);
+        if (fabsf(blow) > 1e-6f && IsBody(sim, "NZM ")) {
+            targets[1] = fminf(wind, 5.0f);
+            share->steps[0] = 16.0f;
+            share->steps[1] = -24.0f;
+        }
+        StepAmplitudes(sim, s, 0.2f, 0.2f, targets[0], targets[1]);
         memcpy(share->amplitudes, s->amplitudes, sizeof(s->amplitudes));
         share->set = true;
     }
@@ -598,7 +658,7 @@ static void Hair(ClothSim* sim, ChainStep* step) {
         s->amplitudes[0] *= 1.2f;
         s->amplitudes[1] *= 1.2f;
     }
-    StepPhases(s, step->jitter, share->steps[0], share->steps[1]);
+    StepPhases(sim, s, step->jitter, share->steps[0], share->steps[1]);
     float angles[2];
     SwayAngles(s, angles);
     // HGC: the nodes below the root take +0xAC and +0xB0 of their parent, which the nodes 0x79 never set (0)
@@ -606,10 +666,17 @@ static void Hair(ClothSim* sim, ChainStep* step) {
         memcpy(angles, Osage(sim, r->parent)->offsets, sizeof(angles));
     memcpy(s->angles, step->rotation, sizeof(s->angles));
     s->angles[0] += DegreesAngle(angles[0]);
-    if (IsBody(sim, "NZM HGN ") && r->depth == 0)
-        s->angles[1] += DegreesAngle(-angles[1]);
+    if (nozomi && r->depth == 0) {
+        float side = step->mesh->nodes[r->node].position.y;
+        share->held = (blow > 1e-6f && side < -0.05f) || (blow < -1e-6f && side > 0.05f);
+        blow = -blow;
+    }
+    if (share->held)
+        blow = 0.0f;
+    if (nozomi && r->depth == 0)
+        s->angles[1] += DegreesAngle(-angles[1]) + DegreesAngle(blow * WIND_SCALE);
     else
-        s->angles[2] += DegreesAngle(angles[1]);
+        s->angles[2] += DegreesAngle(angles[1]) + DegreesAngle(blow * WIND_SCALE);
     // YAA: the root bends forward by half the turn of the pelvis from the head when it is positive (0x0C134814)
     if (IsBody(sim, "YAA ") && r->depth == 0) {
         int16_t turn = (int16_t)(uint16_t)(step->headings[2] - step->headings[0]);
@@ -629,10 +696,10 @@ static void ShiftAngles(OsageState* s) {
 }
 
 // The amplitudes go down to their targets by a step, or up to them at once (0x7A and 0x7B)
-static void FollowAmplitudes(OsageState* s, float step, float targetA, float targetB) {
+static void FollowAmplitudes(const ClothSim* sim, OsageState* s, float step, float targetA, float targetB) {
     const float targets[2] = { targetA, targetB };
     for (int i = 0; i < 2; i++)
-        s->amplitudes[i] = s->amplitudes[i] > targets[i] ? fmaxf(s->amplitudes[i] - step, 0.0f) : targets[i];
+        s->amplitudes[i] = s->amplitudes[i] > targets[i] ? fmaxf(s->amplitudes[i] - step * sim->time, 0.0f) : targets[i];
 }
 
 // Capsules of the body (first sphere, number of spheres) that a swinging node can't enter
@@ -706,9 +773,9 @@ static float RaiseOutOf(const ClothSim* sim, OsageState* s, float angle, Vector3
 }
 
 // The root of a chain swings backwards by the speed of its anchor, X always forwards (negative): the angles go to +0xA4
-static void SwingBack(OsageState* s, const float jitter[2], float targetA, float targetB, float step) {
-    FollowAmplitudes(s, step, targetA, targetB);
-    StepPhases(s, jitter, 15.0f, -20.0f);
+static void SwingBack(const ClothSim* sim, OsageState* s, const float jitter[2], float targetA, float targetB, float step) {
+    FollowAmplitudes(sim, s, step, targetA, targetB);
+    StepPhases(sim, s, jitter, 15.0f, -20.0f);
     SwayAngles(s, s->work);
     s->work[0] = -fabsf(s->work[0]);
 }
@@ -722,11 +789,11 @@ static void Hang(ClothSim* sim, ChainStep* step) {
     OsageState* s = Osage(sim, step->record);
     ShiftAngles(s);
     if (IsRoot(r)) {
-        float speed = Speed(s);
+        float speed = Speed(sim, s);
         if (IsBody(sim, "HGC "))
-            SwingBack(s, step->jitter, fminf(speed * 12.0f, 30.0f), fminf(speed * 9.0f, 30.0f), 0.2f);
+            SwingBack(sim, s, step->jitter, fminf(speed * 12.0f, 30.0f), fminf(speed * 9.0f, 30.0f), 0.2f);
         else
-            SwingBack(s, step->jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
+            SwingBack(sim, s, step->jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
     }
     else {
         // The frames before (0x0C134AC0)
@@ -754,8 +821,8 @@ static void Dreadlock(ClothSim* sim, ChainStep* step) {
     OsageState* s = Osage(sim, step->record);
     ShiftAngles(s);
     if (IsRoot(r)) {
-        float speed = Speed(s);
-        SwingBack(s, step->jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
+        float speed = Speed(sim, s);
+        SwingBack(sim, s, step->jitter, fminf(speed * 4.0f, 20.0f), fminf(speed * 3.0f, 20.0f), 0.3f);
     }
     else
         memcpy(s->work, &Osage(sim, r->parent)->work[10], 2 * sizeof(float));
@@ -797,14 +864,14 @@ static void Ribbon(ClothSim* sim, ChainStep* step) {
     OsageState* s = Osage(sim, step->record);
     ShiftAngles(s);
     if (IsRoot(r)) {
-        float speed = Speed(s);
+        float speed = Speed(sim, s);
         if (IsBody(sim, "REN ")) {
             float w = fminf(step->wind, 1.5f);
-            StepAmplitudes(s, 0.2f, 0.2f, (speed + w) * 0.8f, (speed + w) * 1.2f);
+            StepAmplitudes(sim, s, 0.2f, 0.2f, (speed + w) * 0.8f, (speed + w) * 1.2f);
         }
         else
-            StepAmplitudes(s, 0.2f, 0.2f, speed + step->wind, speed + step->wind);
-        StepPhases(s, step->jitter, 10.0f, -15.0f);
+            StepAmplitudes(sim, s, 0.2f, 0.2f, speed + step->wind, speed + step->wind);
+        StepPhases(sim, s, step->jitter, 10.0f, -15.0f);
         SwayAngles(s, s->work);
     }
     else {
@@ -823,15 +890,15 @@ static void Tail(ClothSim* sim, ChainStep* step) {
     static const OsageCapsules torso = { 1, { { 4, 4 } } };
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
-    float speed = Speed(s);
+    float speed = Speed(sim, s);
     int root = IsBody(sim, "REN ") ? 1 : 0;
     bool swings = r->depth == root || r->depth == root + 1, last = FirstChild(step->mesh, r->node) < 0;
     if (swings)
-        StepAmplitudes(s, 0.2f, 0.2f, speed * 6.0f, speed * 4.0f);
+        StepAmplitudes(sim, s, 0.2f, 0.2f, speed * 6.0f, speed * 4.0f);
     else if (last)
-        StepAmplitudes(s, 0.2f, 0.2f, speed * 8.0f, speed * 8.0f);
+        StepAmplitudes(sim, s, 0.2f, 0.2f, speed * 8.0f, speed * 8.0f);
     if (swings && (r->depth == root || r->parent < 0))
-        StepPhases(s, step->jitter, 20.0f, -30.0f);
+        StepPhases(sim, s, step->jitter, 20.0f, -30.0f);
     else if (r->parent >= 0)
         memcpy(s->phases, Osage(sim, r->parent)->phases, sizeof(s->phases));
     if (!swings && !last) {
@@ -855,10 +922,10 @@ static void Tail(ClothSim* sim, ChainStep* step) {
 static void Flap(ClothSim* sim, ChainStep* step) {
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
-    float target = 2.0f * step->wind + (IsRoot(r) ? 5.0f : 12.0f) * Speed(s);
-    StepAmplitudes(s, 0.2f, 0.2f, target, target);
+    float target = 2.0f * step->wind + (IsRoot(r) ? 5.0f : 12.0f) * Speed(sim, s);
+    StepAmplitudes(sim, s, 0.2f, 0.2f, target, target);
     if (IsRoot(r))
-        StepPhases(s, step->jitter, 20.0f, -30.0f);
+        StepPhases(sim, s, step->jitter, 20.0f, -30.0f);
     else
         memcpy(s->phases, Osage(sim, r->parent)->phases, sizeof(s->phases));
     SwayAngles(s, s->work);
@@ -898,7 +965,7 @@ static void Hood(ClothSim* sim, ChainStep* step) {
 }
 
 // The speed of the anchor forwards, with its sign, measured every 6 frames
-static float ForwardSpeed(OsageState* s) {
+static float ForwardSpeed(const ClothSim* sim, OsageState* s) {
     if (s->flags & 0xF0) {
         s->count = 6;
         s->sum.x = 0.0f;
@@ -914,13 +981,13 @@ static float ForwardSpeed(OsageState* s) {
         }
     }
     s->previous = s->anchor;
-    return s->speed;
+    return s->speed / sim->time;
 }
 
 // The height (w[14], +0xDC) and the half period (w[16], +0xE4) of the bounce of the anchor, from its lowest (w[2],
 // +0xAC) and highest (w[6], +0xBC) heights, the frames since them (w[4], w[8], +0xB4 and +0xC4) and whether they are new
 // (w[5], w[9])
-static void MeasureBounce(OsageState* s) {
+static void MeasureBounce(const ClothSim* sim, OsageState* s) {
     float* w = s->work;
     if (w[2] > s->anchor.y) {
         w[2] = s->anchor.y;
@@ -932,8 +999,8 @@ static void MeasureBounce(OsageState* s) {
         w[8] = 0.0f;
         w[9] = 1.0f;
     }
-    w[4] += 1.0f;
-    w[8] += 1.0f;
+    w[4] += sim->time;
+    w[8] += sim->time;
     bool turned = false;
     if (w[4] >= 4.0f && w[5] > 0.0f) {
         w[10] = w[6] - w[2];
@@ -968,8 +1035,8 @@ static void Bounce(ClothSim* sim, ChainStep* step) {
     const OsageRecord* r = &sim->records[step->record];
     OsageState* s = Osage(sim, step->record);
     float* w = s->work;
-    float speed = ForwardSpeed(s);
-    MeasureBounce(s);
+    float speed = ForwardSpeed(sim, s);
+    MeasureBounce(sim, s);
     float scale = 0.0f, top = 0.0f;
     if (IsBody(sim, "SYE SYJ SYP "))
         scale = 0.05f, top = 0.005f;

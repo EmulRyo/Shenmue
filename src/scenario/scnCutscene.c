@@ -12,7 +12,8 @@
     X(nodes, nodeCount) X(sounds, soundCount) X(banks, bankCount) X(places, placeCount) X(displays, displayCount) \
     X(attaches, attachCount) X(phones, phoneCount) X(reaches, reachCount) X(fades, fadeCount) X(lights, lightCount) X(faces, faceCount) \
     X(hands, handCount) X(shakes, shakeCount) X(poems, poemCount) X(borders, borderCount) X(lamps, lampCount) X(shadows, shadowCount) \
-    X(looks, lookCount) X(necks, neckCount) X(blends, blendCount) X(twists, twistCount) X(texts, textCount) X(scales, scaleCount) \
+    X(looks, lookCount) X(necks, neckCount) X(blends, blendCount) X(twists, twistCount) \
+    X(hairSpeeds, hairSpeedCount) X(hairValues, hairValueCount) X(texts, textCount) X(scales, scaleCount) \
     X(clothTypes, clothTypeCount) X(clothFlags, clothFlagCount) X(clothResets, clothResetCount) \
     X(objectMotions, objectMotionCount) X(playMotions, playMotionCount) X(partMotions, partMotionCount) \
     X(images, imageCount) X(sources, sourceCount) X(screens, screenCount) X(mapCalls, mapCallCount)
@@ -46,6 +47,8 @@ static void FreeContext(Context* c) {
     free(c->poolNecks);
     free(c->poolBlends);
     free(c->poolTwists);
+    free(c->poolHairSpeeds);
+    free(c->poolHairValues);
 }
 
 // The run of a function that places a character

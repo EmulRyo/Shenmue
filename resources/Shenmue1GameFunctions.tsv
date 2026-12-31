@@ -318,7 +318,7 @@ id	handler	arguments	name	description	character
 13C	0x0C15FC78	2-5	Package	Packages (PKF/PKS files), in a table of 32 loaded ones, the operation in arguments 0 and 1. (0, 0): starts loading the package named in argument 3 from the folder of argument 2 (e.g. "scene/01/JOMO", "COMMON01"), returning 0 if it is already loaded; (0, 2): returns the state of the loading (the programs wait while it isn't 0); (0, 5): returns 1 if the package of argument 2 is loaded; (0, 6): frees it; (0, 8): loads the PKF and PKS pair of entries argument 3 and 4 of the AFS file of argument 2 (OP99.afs). (2, 2) and (2, 3) take a package by name too	
 13D	0x0C16951C	2, 3, 7			yes
 13E	0x0C155D4E	2, 4	SequenceData	Cutscenes of the table of 70 slots played by game_050, the slot in argument 1: with argument 0 equal to 0, loads in it the AUTH file named in argument 2 (e.g. "seqdata1.bin": SEQDATA1.AUTH) from the package of argument 3 (e.g. "D0W0": d0w0.pks)	
-13F	0x0C132078	2			yes
+13F	0x0C132078	2	OsageSpeed	How fast the time of the hair and the sleeves (component OSAG) of the character of argument 0 goes: the float of argument 1 at +0x1E8 of the component, 0 (the speed of its motion) when it is created	yes
 140	0x0C1579A0	1			
 141	0x0C165FF4	2	Nop141	Does nothing in this version (only returns), though the programs call it with 2 arguments	
 142	0x0C0AE048	2	ClothType	Chooses how the cloth panels (CLMD component: robes, skirts, jackets) of the character of ID argument 0 move: argument 1 is stored in the byte 6 of the component (0 at first), which selects the spheres of the body (0x0C0AE0DE), the speed, the wind and the waves of the panels (0x0C0AF44C)	yes
@@ -355,7 +355,7 @@ id	handler	arguments	name	description	character
 161	0x0C0C2EE8	2			
 162	0x0C0C2F0C	1			yes
 163	0x0C160B5C	2-6, 8	Water	The surfaces of water (the pond and the sea of the harbor; a table of 2 at 0x0C227030), the operation in argument 0: 0 creates one (position, folder and texture, folder and model, scale of the grid of 17 x 17, flags), 17 the file of its grid, 24 its color (4 bytes, the first not alpha), 18 probably its height	yes
-164	0x0C1320AA	2			
+164	0x0C1320AA	2	OsageValue	Sets a value of the hair and the sleeves of all the characters (float in argument 1) by the number of argument 0: 0 and 1 the length of the sleeves of Lan Di (0x0C21F520), 10 to 31 their turns (0x0C21F528), 2 the wind in the hair of Shenhua (0x0C21F540), 3 in that of Nozomi (0x0C21F544)	
 165	0x0C167330	5			yes
 166	0x0C168368	1-4, 6, 8	Characters	The characters loaded in the map (lists by state at 0x0C21D850 to 0x0C21D86C), the operation in argument 0 (0 to 0x1F, and 600 to 602, 666) and returns a value: 1 returns whether the character of ID argument 1 exists (searched in the table of the map, 0x0C15363C), 2 with 0 processes the list 0x0C21D864 (1 only sets 0x0C21D8A8), 3 frees the characters of two lists, 4 removes the character of ID argument 1 from its list (argument 2 equal to 0: frees it), 5 starts loading the files of the character of ID argument 1 and 6 ends it (returns 0 while not loaded), 8 sets or clears a flag (0x0C21D8A4), 15 returns the sum of 6 counters, 16 the smaller of two
 167	0x0C158CE2	1			

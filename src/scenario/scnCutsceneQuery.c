@@ -535,6 +535,24 @@ bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character
     return on;
 }
 
+float SCNCutscene_HairSpeedAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    float speed = 1.0f;
+    CALLS_UNTIL(call, SCNCutscene_HairSpeed, hairSpeeds, hairSpeedCount, frame) {
+        if (call->character == character)
+            speed = call->speed;
+    }
+    return speed;
+}
+
+float SCNCutscene_HairValueAt(const SCNCutscene* cutscene, uint32_t kind, uint32_t frame) {
+    float value = 0.0f;
+    CALLS_UNTIL(call, SCNCutscene_HairValue, hairValues, hairValueCount, frame) {
+        if (call->kind == kind)
+            value = call->value;
+    }
+    return value;
+}
+
 float SCNCutscene_ArmTwistAt(const SCNCutscene* cutscene, uint32_t frame) {
     float share = SCNCUTSCENE_ARM_TWIST;
     CALLS_UNTIL(call, SCNCutscene_ArmTwist, twists, twistCount, frame)

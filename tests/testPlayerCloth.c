@@ -711,6 +711,107 @@ static void CheckShipRobe(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The tip of a braid at a frame, simulated from the start of the cutscene
+static Vector3 TipFromStart(CutscenePlayer* player, uint32_t character, uint32_t frame, int32_t tip) {
+    ClothShape shape;
+    PoseCloth(player, character, 0, tip, &shape);
+    PoseCloth(player, character, frame, tip, &shape);
+    return shape.tip;
+}
+
+// What the programs set of the hair and the sleeves (OsageSpeed, OsageValue)
+static void CheckHairValues(const TestContext* context) {
+    CutscenePlayer player;
+    // The program of the cutscene 17 of op00 shortens the sleeve of Lan Di that hides his hand from the camera
+    if (TestPlayer_OpenCutscene(context, "01/op00", 17, NULL, &player)) {
+        int32_t sory = TestPlayer_FindCharacter(&player, "SORY");
+        CHECK(sory >= 0 && player.cloth[sory].sim != NULL, "op00 17: Lan Di");
+        float lengths[2] = { 0 };
+        for (int i = 0; sory >= 0 && i < 2; i++) {
+            const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, sory);
+            ClothShape shape;
+            PoseCloth(&player, (uint32_t)sory, i == 0 ? 320 : 340, 0, &shape);
+            const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)sory);
+            for (uint32_t n = 0; n < model->model.mesh.nodeCount; n++) {
+                const MT5Mesh_Node* node = &model->model.mesh.nodes[n];
+                if ((node->id & 0xFFFF) != 0x81 || (model->model.mesh.nodes[node->parent].id & 0xFFFF) == 0x81 ||
+                    model->model.mesh.pose[n].m12 > 0.0f)
+                    continue;
+                lengths[i] = Vector3Length((Vector3) { world[n].m4, world[n].m5, world[n].m6 });
+            }
+        }
+        CHECK(fabsf(lengths[0] - 1.0f) < 0.01f && fabsf(lengths[1] - 0.23f) < 0.01f,
+            "op00 17: the sleeve goes from %.2f to %.2f of its length", lengths[0], lengths[1]);
+        CHECK(SCNCutscene_HairValueAt(&player.program, SCNCUTSCENE_HAIR_ANGLES * 3, 340) == 29.0f, "op00 17: the sleeve turns 29 degrees");
+        CutscenePlayer_Close(&player);
+    }
+    // The braid in the slow motions of the cutscenes 7 and 14 isn't where it would be without them
+    static const struct { uint32_t cutscene; float speed; } slows[] = { { 7, 0.12f }, { 14, 0.1f } };
+    float farthest = 0.0f;
+    for (int i = 0; i < 2; i++) {
+        if (!TestPlayer_OpenCutscene(context, "01/op00", slows[i].cutscene, NULL, &player))
+            continue;
+        int32_t sory = TestPlayer_FindCharacter(&player, "SORY");
+        if (sory >= 0) {
+            uint32_t c = (uint32_t)sory;
+            float speed = SCNCutscene_HairSpeedAt(&player.program, player.sequence.characters[c].idValue, 40);
+            CHECK(fabsf(speed - slows[i].speed) < 1e-4f, "op00 %u: the hair at %.2f of its speed", slows[i].cutscene, speed);
+            int32_t tip = LastNode(&TestPlayer_ModelOf(&player, sory)->model.mesh, 0x78);
+            for (uint32_t frame = 20; frame <= 140; frame += 20) {
+                Vector3 slow = TipFromStart(&player, c, frame, tip), again = TipFromStart(&player, c, frame, tip);
+                uint32_t count = player.program.hairSpeedCount;
+                player.program.hairSpeedCount = 0;
+                Vector3 fast = TipFromStart(&player, c, frame, tip);
+                player.program.hairSpeedCount = count;
+                CHECK(Vector3Distance(slow, again) < 1e-5f, "op00 %u: the same braid at %u after a seek", slows[i].cutscene, frame);
+                Test_Info("op00 %u at %u: the braid %.3f m away without the slow motion", slows[i].cutscene, frame, Vector3Distance(slow, fast));
+                farthest = fmaxf(farthest, Vector3Distance(slow, fast));
+            }
+        }
+        CutscenePlayer_Close(&player);
+    }
+    CHECK(farthest > 0.05f, "op00: the slow motion moves the braid %.3f m", farthest);
+    // The wind in the braids of Shenhua, set before the cutscene 0 of op02 and carried to the next ones
+    if (TestPlayer_OpenCutscene(context, "01/op02", 2, NULL, &player)) {
+        const SCNCutscene* program = &player.program;
+        CHECK(program->hairValueCount > 0 && program->hairValues[0].carried &&
+            fabsf(SCNCutscene_HairValueAt(program, SCNCUTSCENE_HAIR_WIND, 0) - 0.075f) < 1e-4f, "op02 2: the wind of before");
+        float moved = 0.0f;
+        for (uint32_t c = 0; c < player.sequence.characterCount; c++) {
+            const CutscenePlayer_Model* model = TestPlayer_ModelOf(&player, (int32_t)c);
+            int32_t tip = model != NULL ? LastNode(&model->model.mesh, 0x78) : -1;
+            if (tip < 0 || player.cloth[c].sim == NULL)
+                continue;
+            Vector3 blown = TipFromStart(&player, c, 60, tip);
+            uint32_t count = player.program.hairValueCount;
+            player.program.hairValueCount = 0;
+            moved = fmaxf(moved, Vector3Distance(blown, TipFromStart(&player, c, 60, tip)));
+            player.program.hairValueCount = count;
+        }
+        CHECK(moved > 0.01f && moved < 0.5f, "op02 2: the wind moves the braid %.3f m", moved);
+        CutscenePlayer_Close(&player);
+    }
+    // The wind of the ending rises little by little
+    if (TestPlayer_OpenSequence(context, "03/mend", "seqdataE.bin", "ENDAUTH", NULL, &player)) {
+        float before = SCNCutscene_HairValueAt(&player.program, SCNCUTSCENE_HAIR_WIND, 400), last = before, highest = before;
+        bool rises = true;
+        for (uint32_t frame = 401; frame < 700; frame++) {
+            float wind = SCNCutscene_HairValueAt(&player.program, SCNCUTSCENE_HAIR_WIND, frame);
+            rises = rises && wind >= last;
+            if (frame % 20 == 0)
+                Test_Info("mend E at %u: wind %.4f", frame, wind);
+            last = wind;
+            highest = fmaxf(highest, wind);
+        }
+        CHECK(rises && before == 0.0f && highest > 0.0f, "mend E: the wind rises from %.4f to %.4f", before, highest);
+        CutscenePlayer_Close(&player);
+    }
+    if (TestPlayer_OpenCutscene(context, "03/nbik", 1, NULL, &player)) {
+        CHECK(fabsf(SCNCutscene_HairValueAt(&player.program, SCNCUTSCENE_HAIR_WIND_NZM, 1) - 0.2f) < 1e-4f, "nbik 1: the wind in the hair of Nozomi");
+        CutscenePlayer_Close(&player);
+    }
+}
+
 void Test_PlayerCloth(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
@@ -720,6 +821,7 @@ void Test_PlayerCloth(const TestContext* context) {
     CheckSkirt(context);
     CheckClothFlags(context);
     CheckClothReset(context);
+    CheckHairValues(context);
     CheckShipRobe(context);
     CheckDefaultCloth(context);
     CheckBraids(context);

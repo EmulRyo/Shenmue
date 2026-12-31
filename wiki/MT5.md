@@ -192,6 +192,19 @@ Some bodies have nodes that the game moves with the motions of the character, by
 
 The game finds these nodes when it creates the character: it simulates the chains (the first nodes of the braid swing with the speed of the head, the others fall with gravity and stay outside capsules on the bones of the body; the nodes `0x0079` of Nozomi sway by about a degree with the speed of the head or the gusts of the wind) and the panels (each row falls from the one above, out of spheres on the bones of the legs, above the ground; the rows of a closed panel keep the vertices at most twice the radius of the smallest sphere apart); the inside of a panel takes its vertices. The panels `0xFFB6` and `0xFFB7`, and `0xFFB8` and `0xFFB9`, move together, and for some bodies (e.g. Ryo) an edge of both is sewn: the vertices of the same row of that column of the two panels (the last column for Ryo, below the first row) go to their middle, so the two halves of the jacket stay joined along that edge.
 
+The programs of the maps can change how fast the time of the chains of a character goes (`0x13F`, OsageSpeed, see [MAPINFO](MAPINFO#functions-of-the-game)): its gravity, its phases and the changes of its amplitudes are multiplied by it, and the speed of the body divided. They can also set some values, shared by all the characters, 0 until then (`0x164`, OsageValue):
+
+| Number | Value |
+|--------|-------|
+| 0, 1 | Length of the first node of each sleeve (`0x0081`) of Lan Di (body `KOK`), 1 for that of the model. E.g. 0.23 in the cutscene 17 of `scene/01/op00`, where the sleeve would hide his arm |
+| 10, 11 | Turn of each of these sleeves around X, in degrees |
+| 20, 21 | Around Z |
+| 30, 31 | Around Y |
+| 2 | Wind in the hair of the bodies `SIH`, `SIN`, `HGR`, `MGR`, `SIX` and `SIY` (Shenhua): it pushes the braids (`0x0078`) backwards by this distance, with a slower movement to the sides and up, and 30 times it replaces the gusts in the nodes `0x0079` and `0x0081`. 0.075 in `scene/01/op02`, and up to 0.109, rising little by little, in the ending of `scene/03/mend` |
+| 3 | Wind in the hair of the bodies `NZM` and `HGN` (Nozomi): 30 times it replaces the gusts, and turns the hair by 30 degrees per unit, to the side of its sign. 0.2 on the motorbike (`scene/03/nbik`) |
+
+The length and the turns around X and Z replace those that the sleeve takes from the turn of the hand, if any of the three isn't 0 for that side.
+
 The programs of the maps can choose another type of movement for the panels of a character (`0x142`, ClothType, see [MAPINFO](MAPINFO#functions-of-the-game)):
 
 | Type | Movement of the panels |

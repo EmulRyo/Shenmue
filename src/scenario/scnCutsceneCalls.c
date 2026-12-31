@@ -842,6 +842,45 @@ static void TwistCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddTwist(c, &twist);
 }
 
+// A call that sets the speed of the time of the hair of a character: false if its arguments aren't known
+bool CutsceneCalls_ReadHairSpeed(uint32_t frame, const VM_Call* call, SCNCutscene_HairSpeed* speed) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1))
+        return false;
+    *speed = (SCNCutscene_HairSpeed) { .frame = frame, .address = call->address, .character = call->values[0],
+        .speed = Bytes_FloatFromBits(call->values[1]) };
+    return true;
+}
+
+void CutsceneCalls_AddHairSpeed(Context* c, const SCNCutscene_HairSpeed* speed) {
+    ADD_CALL(c, hairSpeeds, hairSpeedCount, 8, *speed);
+}
+
+static void HairSpeedCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_HairSpeed speed;
+    if (CutsceneCalls_ReadHairSpeed(frame, call, &speed))
+        CutsceneCalls_AddHairSpeed(c, &speed);
+}
+
+// A call that sets one of the values of the hair: false if its arguments aren't known, or for a value that doesn't exist
+bool CutsceneCalls_ReadHairValue(uint32_t frame, const VM_Call* call, SCNCutscene_HairValue* value) {
+    uint32_t kind = call->values[0];
+    if (!VM_Known(call, 0) || !VM_Known(call, 1) || !(kind < 4 || (kind >= 10 && kind < 40 && kind % 10 < 2)))
+        return false;
+    *value = (SCNCutscene_HairValue) { .frame = frame, .address = call->address, .kind = kind,
+        .value = Bytes_FloatFromBits(call->values[1]) };
+    return true;
+}
+
+void CutsceneCalls_AddHairValue(Context* c, const SCNCutscene_HairValue* value) {
+    ADD_CALL(c, hairValues, hairValueCount, 8, *value);
+}
+
+static void HairValueCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_HairValue value;
+    if (CutsceneCalls_ReadHairValue(frame, call, &value))
+        CutsceneCalls_AddHairValue(c, &value);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -2335,6 +2374,12 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_MOTION_FLAGS:
         BlendCall(c, frame, call);
+        break;
+    case SCNGAME_OSAGE_SPEED:
+        HairSpeedCall(c, frame, call);
+        break;
+    case SCNGAME_OSAGE_VALUE:
+        HairValueCall(c, frame, call);
         break;
     case SCNGAME_ARM_TWIST:
         TwistCall(c, frame, call);

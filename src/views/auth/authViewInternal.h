@@ -81,6 +81,8 @@ typedef enum {
     PROGRAM_NECK,
     PROGRAM_MOTION_BLEND,
     PROGRAM_ARM_TWIST,
+    PROGRAM_HAIR_SPEED,
+    PROGRAM_HAIR_VALUE,
     PROGRAM_TEXT,
 } ProgramKind;
 

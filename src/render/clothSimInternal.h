@@ -53,9 +53,9 @@ typedef struct {
     float       chainScale; // +0xB8
     float       turn;       // +0xBC
     // +0xA4 to +0xEB for the chains 0x7A to 0x7C: the angles X and Z (degrees) of the last 9 frames, the first one of
-    // this frame; for 0x8D: its offset, the lowest and highest heights of the anchor and the frames since them, the
+    // this frame; for 0x78 with wind: its offsets, across the heading and up, of the last 9 frames, and their speeds; for 0x8D: its offset, the lowest and highest heights of the anchor and the frames since them, the
     // height and the half period of its bounce
-    float       work[18];
+    float       work[20];
     Matrix      matrix;     // +0x10, in the map
     Matrix      model;      // The same in the space of the model
 } OsageState;
@@ -125,6 +125,8 @@ struct ClothSim {
     char            name[5];    // Of the body for the chains (+0 of the component): three letters and a space, or JOJL, JOJM
     const int8_t    (*osageSpheres)[4]; // Of the body (0x0C1321F0)
     bool            windy;      // Has nodes 0x79, 0x7C, 0x7E or 0x81, which sway with the gusts of the wind
+    float           time;       // How fast it goes (0x0C21F518)
+    ClothSim_Hair   hair;       // 0x0C21F520 to 0x0C21F544
     // The panels
     uint32_t        panelCount;
     ClothPanel*     panels;

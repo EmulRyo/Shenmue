@@ -118,6 +118,13 @@
 //                 panels at rest, 4 as they are, 8 lets them go through the ground
 //   OsageReset    (0x132): (character) its hair and sleeves follow the body for 8 frames, and its cloth panels hang again
 //                 from their first row (0x0C131FEA of 1ST_READ.BIN): the programs call it when they move the character
+//   OsageSpeed    (0x13F): (character, speed) how fast the time of its hair and its sleeves goes, for its slow motions: 1
+//                 until the program calls it (0x0C132078 of 1ST_READ.BIN), e.g. 0.1 for Lan Di in the cutscene 14 of
+//                 scene/01/op00
+//   OsageValue    (0x164): (value, float) sets one of the values of the hair and the sleeves of all the characters
+//                 (0x0C1320AA): 0 and 1 the length of each sleeve of Lan Di (KOK), instead of the one given by the turn of
+//                 his hand; 10 and 11, 20 and 21, 30 and 31 their turns around X, Z and Y (degrees); 2 the wind in the
+//                 hair of Shenhua (SIH, SIN, HGR, MGR, SIX and SIY); 3 the wind in that of Nozomi (NZM and HGN)
 //   FadeKept      (0x1A1): (frames, mode, A, R, G, B, A, R, G, B) is Fade with a mode (0x0C16B728): with 1, the game keeps
 //                 the second color, also in the next map, and with 2 it starts from the color kept instead of the first
 //                 one. The cutscenes only use the mode 1: SAKR of scene/01/yd01 fades to white from its frame 1440
@@ -591,6 +598,30 @@ typedef struct {
     bool        on;
 } SCNCutscene_MotionBlend;
 
+// A call that changes the speed of the time of the hair of a character (OsageSpeed)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    float       speed;
+} SCNCutscene_HairSpeed;
+
+// The values of OsageValue
+#define SCNCUTSCENE_HAIR_SLEEVES    0   // 0 and 1: their lengths
+#define SCNCUTSCENE_HAIR_WIND       2
+#define SCNCUTSCENE_HAIR_WIND_NZM   3
+#define SCNCUTSCENE_HAIR_ANGLES     10  // 10, 20 and 30 for the first sleeve, 11, 21 and 31 for the second one
+
+// A call that sets one of them (OsageValue)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    kind;       // SCNCUTSCENE_HAIR_*
+    bool        carried;    // Made before the cutscene
+    float       value;
+} SCNCutscene_HairValue;
+
 #define SCNCUTSCENE_ARM_TWIST       0.5f    // Of the game before any call
 
 // A call that sets how much of the twist of the arms their upper half leaves out (ArmTwist)
@@ -785,6 +816,10 @@ typedef struct {
     SCNCutscene_MotionBlend* blends; // In the order of the calls
     uint32_t            twistCount;
     SCNCutscene_ArmTwist* twists;   // In the order of the calls
+    uint32_t            hairSpeedCount;
+    SCNCutscene_HairSpeed* hairSpeeds; // In the order of the calls
+    uint32_t            hairValueCount;
+    SCNCutscene_HairValue* hairValues; // In the order of the calls
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
@@ -1058,6 +1093,10 @@ const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutsce
     float* current, float* weight);
 // Whether a motion of the character that starts at a frame of the program is blended with the pose before it (MotionFlags)
 bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// How fast the time of the hair of a character goes at a frame of the program (OsageSpeed)
+float SCNCutscene_HairSpeedAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// One of the values of the hair at a frame of the program (OsageValue), 0 if it hasn't set it
+float SCNCutscene_HairValueAt(const SCNCutscene* cutscene, uint32_t kind, uint32_t frame);
 // How much of the twist of the arms their upper half leaves out at a frame of the program (ArmTwist)
 float SCNCutscene_ArmTwistAt(const SCNCutscene* cutscene, uint32_t frame);
 // The last call that changes the model of the character up to a frame (included), NULL if none

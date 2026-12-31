@@ -145,6 +145,8 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->looks);
     SET_NONE(carry->necks);
     SET_NONE(carry->blends);
+    SET_NONE(carry->hairSpeeds);
+    SET_NONE(carry->hairValues);
     SET_NONE(carry->clothFlags);
     SET_NONE(carry->clothResets);
     SET_NONE(carry->sources);
@@ -188,6 +190,7 @@ HAS_CALL_HEAD(SCNCutscene_ClothReset);
 HAS_CALL_HEAD(SCNCutscene_LookAt);
 HAS_CALL_HEAD(SCNCutscene_Neck);
 HAS_CALL_HEAD(SCNCutscene_MotionBlend);
+HAS_CALL_HEAD(SCNCutscene_HairSpeed);
 HAS_CALL_HEAD(SCNCutscene_Shadow);
 
 // The entry of a character in a list of the carried state, whose entries are the indexes of its calls in a pool (elements
@@ -331,6 +334,11 @@ static void CarryImageCall(Context* c, Carry* carry, const SCNCutscene_Image* ca
         if (carry->clothFlags[i] >= 0 && c->poolClothFlags[carry->clothFlags[i]].character == call->character)
             carry->clothFlags[i] = -1;
     }
+    // And the time of its hair (0x0C131DC2)
+    for (int i = 0; i < CARRY_HAIR_SPEEDS; i++) {
+        if (carry->hairSpeeds[i] >= 0 && c->poolHairSpeeds[carry->hairSpeeds[i]].character == call->character)
+            carry->hairSpeeds[i] = -1;
+    }
 }
 
 // A CharacterScale: the character keeps the scale
@@ -461,6 +469,46 @@ static void CarryBlendCall(Context* c, Carry* carry, const SCNCutscene_MotionBle
         }
     }
     carry->blends[entry] = POOL(c, poolBlends, poolBlendCount, *call);
+}
+
+static void CarryHairSpeedCall(Context* c, Carry* carry, const SCNCutscene_HairSpeed* call) {
+    bool found;
+    int entry = FIND_ENTRY(carry->hairSpeeds, c->poolHairSpeeds, call->character, &found);
+    if (entry < 0)
+        return;
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    for (uint32_t i = 0; i < c->poolHairSpeedCount; i++) {
+        const SCNCutscene_HairSpeed* old = &c->poolHairSpeeds[i];
+        if (old->character == call->character && old->address == call->address && old->speed == call->speed) {
+            carry->hairSpeeds[entry] = (int32_t)i;
+            return;
+        }
+    }
+    carry->hairSpeeds[entry] = POOL(c, poolHairSpeeds, poolHairSpeedCount, *call);
+}
+
+static void CarryHairValueCall(Context* c, Carry* carry, const SCNCutscene_HairValue* call) {
+    int slot = -1;
+    for (int i = 0; i < CARRY_HAIR_VALUES; i++) {
+        int32_t last = carry->hairValues[i];
+        if (last >= 0 && c->poolHairValues[last].kind == call->kind) {
+            slot = i;
+            break;
+        }
+        if (last < 0 && slot < 0)
+            slot = i;
+    }
+    if (slot < 0)
+        return;
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    for (uint32_t i = 0; i < c->poolHairValueCount; i++) {
+        const SCNCutscene_HairValue* old = &c->poolHairValues[i];
+        if (old->kind == call->kind && old->address == call->address && old->value == call->value) {
+            carry->hairValues[slot] = (int32_t)i;
+            return;
+        }
+    }
+    carry->hairValues[slot] = POOL(c, poolHairValues, poolHairValueCount, *call);
 }
 
 static void CarryTwistCall(Context* c, Carry* carry, const SCNCutscene_ArmTwist* call) {
@@ -645,6 +693,10 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryShadowCall(c, carry, &played->shadows[i]);
     OWN_CALLS(necks, neckCount)
         CarryNeckCall(c, carry, &played->necks[i]);
+    OWN_CALLS(hairSpeeds, hairSpeedCount)
+        CarryHairSpeedCall(c, carry, &played->hairSpeeds[i]);
+    OWN_CALLS(hairValues, hairValueCount)
+        CarryHairValueCall(c, carry, &played->hairValues[i]);
     OWN_CALLS(twists, twistCount)
         CarryTwistCall(c, carry, &played->twists[i]);
     OWN_CALLS(blends, blendCount)
@@ -961,6 +1013,24 @@ static bool CarryBlend(Context* c, Carry* carry, const VM_Call* call, VM_Memory*
     return true;
 }
 
+static bool CarryHairSpeed(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_HairSpeed speed;
+    if (!CutsceneCalls_ReadHairSpeed(0, call, &speed))
+        return false;
+    CarryHairSpeedCall(c, carry, &speed);
+    return true;
+}
+
+static bool CarryHairValue(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_HairValue value;
+    if (!CutsceneCalls_ReadHairValue(0, call, &value))
+        return false;
+    CarryHairValueCall(c, carry, &value);
+    return true;
+}
+
 static bool CarryTwist(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_ArmTwist twist;
@@ -1065,6 +1135,10 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryNeck;
     case SCNGAME_MOTION_FLAGS:
         return CarryBlend;
+    case SCNGAME_OSAGE_SPEED:
+        return CarryHairSpeed;
+    case SCNGAME_OSAGE_VALUE:
+        return CarryHairValue;
     case SCNGAME_ARM_TWIST:
         return CarryTwist;
     case SCNGAME_TEXT:
@@ -1149,6 +1223,10 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_Shadow, poolShadows, carry->shadows[i], CutsceneCalls_AddShadow, SET_CARRIED);
     for (int i = 0; i < CARRY_NECKS; i++)
         ADD_CARRIED(SCNCutscene_Neck, poolNecks, carry->necks[i], CutsceneCalls_AddNeck, SET_CARRIED);
+    for (int i = 0; i < CARRY_HAIR_SPEEDS; i++)
+        ADD_CARRIED(SCNCutscene_HairSpeed, poolHairSpeeds, carry->hairSpeeds[i], CutsceneCalls_AddHairSpeed, SET_CARRIED);
+    for (int i = 0; i < CARRY_HAIR_VALUES; i++)
+        ADD_CARRIED(SCNCutscene_HairValue, poolHairValues, carry->hairValues[i], CutsceneCalls_AddHairValue, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_ArmTwist, poolTwists, carry->twist, CutsceneCalls_AddTwist, SET_CARRIED);
     for (int i = 0; i < CARRY_BLENDS; i++)
         ADD_CARRIED(SCNCutscene_MotionBlend, poolBlends, carry->blends[i], CutsceneCalls_AddBlend, SET_CARRIED);

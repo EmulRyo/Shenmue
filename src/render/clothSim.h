@@ -84,6 +84,15 @@ extern const float g_clothWave4Rows[8];
 extern const float g_clothWave7[4][10];
 extern const float g_clothWind9[8];
 
+// What the programs set of all the chains (OsageValue, 0x164). All 0 at first
+typedef struct {
+    float       sleeveScales[2];    // KOK, by side (0 for -X): the length of the first node of the sleeves, 0 for that of the turn
+                                    // of the hand
+    float       sleeveAngles[2][3]; // KOK: their turn around X, Z and Y (degrees). X and Z replace the turn of the hand
+    float       wind;               // Of the bodies SIH, SIN, HGR, MGR, SIX and SIY
+    float       hairWind;           // Of the hair of NZM and HGN, by its sign to one side or the other
+} ClothSim_Hair;
+
 typedef struct ClothSim ClothSim;
 
 // The simulation of the hair and the clothes of a character whose model (the file and its meshes) has these nodes. body:
@@ -106,6 +115,9 @@ void ClothSim_SetType(ClothSim* sim, const MT5Mesh* mesh, int32_t type);
 // The flags of the panels from the next frame (ClothFlags, 0x025): those set and cleared, the others are those of the body.
 // They aren't in the state either
 void ClothSim_SetFlags(ClothSim* sim, uint8_t set, uint8_t cleared);
+// How fast the time of the chains goes from the next frame (OsageSpeed, 0x13F, 1 at first), and what the programs set of
+// them. They aren't in the state either
+void ClothSim_SetHair(ClothSim* sim, float speed, const ClothSim_Hair* hair);
 // One frame: world, the world matrix of each node of the model in the pose of the body at the frame (in the space of the
 // model); placement, the transform of the model in the map; ground, the height of the ground in the map
 void ClothSim_Step(ClothSim* sim, const MT5Mesh* mesh, const Matrix* world, Matrix placement, float ground);
