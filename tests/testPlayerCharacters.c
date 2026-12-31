@@ -1405,6 +1405,57 @@ static void CheckProps(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The dreams of Ryo are played without the house, whose package MPK00 the program frees before them, nor its furniture; the
+// other cutscenes of the map have both
+static void CheckDreams(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* name;
+        const char* folder;
+        bool        house;
+    } cutscenes[] = {
+        { "02/jomo", "seqdata1.bin", "KKYB", false }, { "02/jomo", "seqdata2.bin", "KKYC", false },
+        { "03/jomo", "seqdata0.bin", "KKYA", false }, { "03/jomo", "seqdata3.bin", "KKYD", false },
+        { "03/jomo", "seqdata4.bin", "KKYE", false }, { "03/jomo", "seqdata5.bin", "KKYF", false },
+        { "02/jomo", "seqdata0.bin", "BEBF", true },
+    };
+    for (uint32_t i = 0; i < sizeof(cutscenes) / sizeof(cutscenes[0]); i++) {
+        // The scene gives the packages with which the map starts
+        char path[1024];
+        MAPINFO_File file;
+        TestPlayer_MapPath(context, cutscenes[i].map, path);
+        MapScene_Options options = { .date = true };
+        MapScene scene;
+        if (!FS_FileExists(path) || !MAPINFO_Load(path, &file) || !MapScene_Load(&scene, path, &file, &options)) {
+            CHECK(false, "%s: map loaded", cutscenes[i].map);
+            continue;
+        }
+        CutscenePlayer player;
+        if (!TestPlayer_OpenSequence(context, cutscenes[i].map, cutscenes[i].name, cutscenes[i].folder, &scene, &player)) {
+            MapScene_Free(&scene);
+            continue;
+        }
+        // The tree, the ship and the cave of three of them are models of their own packages
+        int house = SCNMap_FindPackage(&player.mapSetup, "MPK00");
+        uint32_t slots = 0;
+        for (int s = 0; s < SCNMAP_SLOTS; s++)
+            slots += player.program.mapStart.slotPackages[s] == house;
+        CHECK(house >= 0 && (slots > 0) == cutscenes[i].house && player.program.mapFreed == !cutscenes[i].house,
+            "%s of %s: %u models of the house", cutscenes[i].name, cutscenes[i].folder, slots);
+        static const char* const furniture[] = { "FUT1", "TOKE", "TEL_" };
+        for (uint32_t c = 0; c < 3; c++) {
+            // The script of the clock has no flags
+            CHRT_Character character = { .flags = c != 1 };
+            snprintf(character.id, sizeof(character.id), "%s", furniture[c]);
+            // FUT1, the quilt of another scene, is a prop
+            CHECK((cutscenes[i].house && c == 0) || CutscenePose_MapCharacterHidden(&player, &character) == !cutscenes[i].house,
+                "%s of %s: %s", cutscenes[i].name, cutscenes[i].folder, furniture[c]);
+        }
+        CutscenePlayer_Close(&player);
+        MapScene_Free(&scene);
+    }
+}
+
 static Vector3 ChannelPosition(const MOTN_Motion* motion, uint32_t bone, float frame, bool* found) {
     float values[3] = { 0 };
     *found = false;
@@ -1887,6 +1938,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckCreated(context);
     CheckThreadsBefore(context);
     CheckProps(context);
+    CheckDreams(context);
     CheckDoors(context);
     CheckOpenDoor(context);
     CheckHiddenDoor(context);

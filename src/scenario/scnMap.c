@@ -16,6 +16,7 @@ static void LoadPackage(const SCNMap_Setup* setup, SCNMap_State* state, int pack
     if (package < 0 || IsLoaded(state, package))
         return;
     state->loaded[package / 32] |= 1u << (package % 32);
+    state->freed[package / 32] &= ~(1u << (package % 32));
     const SCNMap_Package* p = &setup->packages[package];
     for (int s = 0; s < SCNMAP_SCROLL_SLOTS; s++) {
         if (p->scrolls[s] != SCNMAP_SCROLL_NONE)
@@ -79,7 +80,10 @@ bool SCNMap_SlotPlace(const SCNMap_State* state, int slot, float translation[3],
 }
 
 static void FreePackage(SCNMap_State* state, int package) {
-    if (package < 0 || !IsLoaded(state, package))
+    if (package < 0)
+        return;
+    state->freed[package / 32] |= 1u << (package % 32);
+    if (!IsLoaded(state, package))
         return;
     state->loaded[package / 32] &= ~(1u << (package % 32));
     for (int s = 0; s < SCNMAP_SLOTS; s++) {
@@ -1023,6 +1027,9 @@ void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
         uint8_t p = start->slotPackages[s];
         if (p >= SCNMAP_PACKAGES || state->slotPackages[s] != SCNMAP_SLOT_FREE || IsLoaded(state, p) || !IsLoaded(start, p))
             continue;
+        // Freed on the path: not one that it doesn't follow. E.g. MPK00, the whole house of the jomo maps, during the dreams
+        if ((state->freed[p / 32] >> (p % 32)) & 1)
+            continue;
         uint32_t bit = 1u << s;
         state->slotPackages[s] = p;
         state->slotModels[s] = start->slotModels[s];
@@ -1042,6 +1049,19 @@ void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state) {
         if (p < SCNMAP_PACKAGES && IsLoaded(start, p))
             state->loaded[p / 32] |= 1u << (p % 32);
     }
+}
+
+bool SCNMap_IsFreed(const SCNMap_State* start, const SCNMap_State* state) {
+    bool models = false;
+    for (uint32_t s = 0; s < SCNMAP_SLOTS; s++) {
+        uint8_t p = start->slotPackages[s];
+        if (p == SCNMAP_SLOT_FREE)
+            continue;
+        if (p >= SCNMAP_PACKAGES || !((state->freed[p / 32] >> (p % 32)) & 1))
+            return false;
+        models = true;
+    }
+    return models;
 }
 
 void SCNMap_FindUnloaded(const SCNMap_Setup* setup, const BC_Program* program, uint32_t unloaded[SCNMAP_PACKAGE_WORDS]) {

@@ -414,6 +414,7 @@ bool SCNCutscene_Run(const BC_Program* program, uint32_t slot, const char* file,
         // of map0 of scene/01/d000, loaded before the first frame on a path other than that to its cutscene 2)
         if (scene->mapStart != NULL && !packageMap)
             SCNMap_AddPackages(loadedMap ? scene->mapLoaded : scene->mapStart, &cutscene->mapStart);
+        cutscene->mapFreed = scene->mapStart != NULL && SCNMap_IsFreed(scene->mapStart, &cutscene->mapStart);
     }
     // What the cutscenes played before and the path carry to it, before its calls (those of the start of the function
     // are run again)

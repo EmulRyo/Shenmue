@@ -554,7 +554,14 @@ bool CutscenePose_MapCharacterHidden(const CutscenePlayer* player, const CHRT_Ch
     uint32_t idValue = 0;
     memcpy(&idValue, character->id, strlen(character->id) < 4 ? strlen(character->id) : 4);
     bool shown = !character->flags || character->display || !SCNCutscene_IsProp(&player->program, idValue);
+    // Without the house, its furniture is hidden too: by the lists of the rooms, which the emulation doesn't follow. What a
+    // cutscene played before left shown (e.g. the quilt FUT1 of the wake-up scene) isn't there either
+    bool freed = player->program.mapFreed, before = false;
+    if (freed)
+        shown = false;
     SCNCutscene_ShownAt(&player->program, idValue, CutscenePlayer_ProgramFrame(player), &shown);
+    if (freed && shown && SCNCutscene_ShownAt(&player->program, idValue, 0, &before) && before)
+        shown = false;
     return !shown;
 }
 

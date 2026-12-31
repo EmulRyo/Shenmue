@@ -791,6 +791,8 @@ typedef struct {
     bool                asksDate;   // The path asks for the date (GetDate) before the call: the hour can decide it
     bool                mapFollowed; // The state of the map is followed (the scene gave the setup of the map)
     SCNMap_State        mapStart;   // At the call that plays the cutscene
+    bool                mapFreed;   // The program has freed all the models with which the map starts (e.g. the package MPK00 of
+                                    // the house of the jomo maps, before the dreams)
     uint32_t            mapCallCount;
     SCNMap_Call*        mapCalls;   // That change it during the cutscene (the frames grow)
     int32_t             previous;   // With a chain: the last cutscene played by the path before the call, -1 if none

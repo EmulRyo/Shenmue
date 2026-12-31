@@ -433,6 +433,7 @@ typedef struct {
     float       translations[SCNMAP_SLOTS][3];
     int32_t     angles[SCNMAP_SLOTS];           // Around Y, 0x10000 per turn
     uint32_t    loaded[SCNMAP_PACKAGE_WORDS]; // Bit p: the package p is loaded
+    uint32_t    freed[SCNMAP_PACKAGE_WORDS];  // Bit p: the program has freed the package p, and hasn't loaded it again
     uint32_t    unknownLoads;                   // Packages loaded whose name the emulation doesn't know
     // Sky
     int8_t      scroll;                         // Shown: SCNMAP_SCROLL_* or its number
@@ -622,6 +623,8 @@ bool SCNMap_Run(const SCNMap_Setup* setup, const BC_Program* program, const VM_C
 // Adds to a state the packages loaded in another one (start) that it hasn't loaded, in their slots and as start shows
 // them, where its slots are free
 void SCNMap_AddPackages(const SCNMap_State* start, SCNMap_State* state);
+// The packages of all the models of the start of the map have been freed in the state
+bool SCNMap_IsFreed(const SCNMap_State* start, const SCNMap_State* state);
 // The packages that the program unloads somewhere by their name (bits, as SCNMap_State.loaded): the models of an event (e.g.
 // SOUKMBUI of scene/02/mfsy), not of the map
 void SCNMap_FindUnloaded(const SCNMap_Setup* setup, const BC_Program* program, uint32_t unloaded[SCNMAP_PACKAGE_WORDS]);
