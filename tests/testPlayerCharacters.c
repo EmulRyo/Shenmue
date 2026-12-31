@@ -786,6 +786,31 @@ static void CheckHandAngles(const TestContext* context) {
     }
 }
 
+// The detailed hands of Lan Di in the cutscenes 7 and 8 of scene/01/op00, posed by HandPose: his fist, and the hand that he
+// takes away from the face of Ryo. If one isn't loaded, the open hand of his body is drawn instead
+static void CheckDetailedHands(const TestContext* context) {
+    static const struct { uint32_t cutscene; float frame; int side; } cases[] = { { 7, 40.0f, 1 }, { 8, 150.0f, 0 } };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, "01/op00", cases[i].cutscene, NULL, &player))
+            continue;
+        int32_t character = TestPlayer_FindCharacter(&player, "SORY");
+        CHECK(character >= 0 && player.hands != NULL, "op00 %u: Lan Di", cases[i].cutscene);
+        if (character >= 0 && player.hands != NULL) {
+            const CutscenePlayer_Hands* hands = &player.hands[character];
+            CHECK(hands->loaded && hands->hands[0].loaded && hands->hands[1].loaded, "op00 %u: the detailed hands of Lan Di",
+                cases[i].cutscene);
+            player.time = cases[i].frame / AUTH_FRAME_RATE;
+            CutscenePose_PoseCharacter(&player, (uint32_t)character);
+            CutsceneHands_HiddenNodes(&player, (uint32_t)character, NULL);
+            const CutscenePlayer_Hand* hand = &hands->hands[cases[i].side];
+            CHECK(hand->shown && hand->posed, "op00 %u: his hand %d at %.0f is the detailed one, in the pose of the program",
+                cases[i].cutscene, cases[i].side, cases[i].frame);
+        }
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // Degrees between where the face of a character looks and a point of the world, at a frame
 static float LookError(CutscenePlayer* player, int32_t character, Vector3 point, uint32_t frame) {
     const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
@@ -2053,6 +2078,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckLightModes();
     CheckPhones(context);
     CheckHandAngles(context);
+    CheckDetailedHands(context);
     CheckLooks(context);
     CheckNecks(context);
     CheckMotionBlend(context);

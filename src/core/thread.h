@@ -22,6 +22,8 @@ typedef void (*ThreadFunc)(void* arg);
 Thread Thread_Create(ThreadFunc func, void* arg);
 // Waits for the thread to end and frees it
 void   Thread_Join(Thread thread);
+// Stops this thread for at least a time
+void   Thread_Sleep(unsigned int milliseconds);
 
 // A lock that only one thread has at a time, not twice the same one. Static and zeroed, it is ready
 typedef struct {

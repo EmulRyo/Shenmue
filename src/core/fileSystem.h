@@ -18,7 +18,7 @@
 
 typedef struct FS_File FS_File;
 
-// NULL if it doesn't exist
+// NULL if it doesn't exist. If another program has it without sharing it, waits for it up to 2 s
 FS_File*    FS_Open(const char* path);
 void        FS_Close(FS_File* file);
 uint64_t    FS_Size(const FS_File* file);

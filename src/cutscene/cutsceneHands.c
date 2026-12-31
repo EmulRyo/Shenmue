@@ -114,18 +114,24 @@ bool CutsceneHands_Load(CutscenePlayer* player, uint32_t character, const char* 
         snprintf(name, sizeof(name), "%.3s", Text_ToLower(hand));
         snprintf(path, sizeof(path), "%s/%s/%s_hm.bin", player->sceneFolder, CUTSCENEHANDS_FOLDER, name);
     }
-    if (!FS_FileExists(path) || !HM_Load(path, &result->skin))
+    if (!FS_FileExists(path))
         return false;
+    // From here on the character has detailed hands: without them those of its body are drawn, in another pose
+    if (!HM_Load(path, &result->skin)) {
+        Log_Error("[CutsceneHands_Load]: Detailed hands not loaded: %s\n", path);
+        return false;
+    }
     MT5_Model source;
     if (!(packed != NULL ? MT5_LoadFromMemory(packed->data, packed->size, packed->filename, &source) : MT5_Load(body, &source))) {
+        Log_Error("[CutsceneHands_Load]: Detailed hands not loaded, without the body %s\n", body);
         HM_Free(&result->skin);
         return false;
     }
     for (int side = 0; side < CUTSCENEPLAYER_HAND_SIDES; side++) {
         snprintf(path, sizeof(path), "%s/%s/%s_%s.mt5", player->sceneFolder, CUTSCENEHANDS_FOLDER, name, g_handSuffixes[side]);
         int32_t node = HandNode(&source, model->bodyNodes.arms[side][3], side);
-        if (node >= 0)
-            LoadHand(&result->hands[side], path, &source, node);
+        if (node >= 0 && !LoadHand(&result->hands[side], path, &source, node) && FS_FileExists(path))
+            Log_Error("[CutsceneHands_Load]: Detailed hand not loaded: %s\n", path);
     }
     MT5_Free(&source);
     result->hidden = calloc(model->model.mesh.nodeCount + 1, sizeof(bool));

@@ -3,9 +3,12 @@
 #include <string.h>
 #include "core/fileSystem.h"
 #include "core/log.h"
+#include "core/thread.h"
 #include "formats/archive/afs.h"
 
 #define PATH_SIZE 1024
+#define LOCKED_WAIT 2000    // Milliseconds that a file in use by another program is waited for
+#define LOCKED_STEP 10
 
 struct FS_File {
     FILE*       file;       // The file, or the archive that contains it
@@ -145,11 +148,33 @@ static bool SeekFile(FILE* file, uint64_t position, int origin) {
 #endif
 }
 
+// The last fopen failed because another program has the file open without sharing it
+static bool IsLocked(void) {
+#ifdef _WIN32
+    return _doserrno == 32 || _doserrno == 33;  // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+#else
+    return false;
+#endif
+}
+
+// Another program can have a file for an instant (an antivirus, a copy). What is loaded goes on without the files that can't
+// be opened: e.g. a cutscene without kok_hm.bin draws the hands of the body of Lan Di instead of the detailed ones
+static FILE* OpenShared(const char* path) {
+    FILE* file = fopen(path, "rb");
+    for (int waited = 0; file == NULL && IsLocked() && waited < LOCKED_WAIT; waited += LOCKED_STEP) {
+        if (waited == 0)
+            Log_Warning("[FS_Open]: In use by another program, waiting for it: %s\n", path);
+        Thread_Sleep(LOCKED_STEP);
+        file = fopen(path, "rb");
+    }
+    return file;
+}
+
 static FS_File* OpenRange(const char* path, uint64_t offset, uint64_t size, bool whole) {
     FS_File* file = calloc(1, sizeof(FS_File));
     if (file == NULL)
         return NULL;
-    file->file = fopen(path, "rb");
+    file->file = OpenShared(path);
     if (file->file == NULL) {
         free(file);
         return NULL;

@@ -9,6 +9,9 @@
 #include "core/fileSystem.h"
 #include "core/thread.h"
 #include "test.h"
+#ifdef _WIN32
+#include <share.h>
+#endif
 
 // The files of the installed game read from its archives are the extracted ones, with the same names in the same order, also
 // from several threads. And the search of the game: in the libraries of Steam, and from the folder that a user chooses
@@ -162,6 +165,36 @@ static void CheckResolve(const char* root, const char* folder, const char* expec
     CHECK(!found || expected == NULL || strcmp(content, full) == 0, "%s: %s, expected %s", folder, content, full);
 }
 
+#ifdef _WIN32
+static void CloseLater(void* arg) {
+    Thread_Sleep(200);
+    fclose(arg);
+}
+
+// A file that another program has for an instant without sharing it is waited for, and one that doesn't exist isn't
+static void CheckLocked(const char* root) {
+    char path[1024];
+    WriteText(root, "locked/file.bin", "read");
+    snprintf(path, sizeof(path), "%s/locked/file.bin", root);
+    FILE* owner = _fsopen(path, "rb", _SH_DENYRW);
+    CHECK(owner != NULL, "%s: not locked", path);
+    if (owner == NULL)
+        return;
+    FILE* other = fopen(path, "rb");
+    CHECK(other == NULL, "a locked file can't be opened");
+    if (other != NULL)
+        fclose(other);
+    Thread thread = Thread_Create(CloseLater, owner);
+    size_t size = 0;
+    uint8_t* data = File_LoadToMemoryEx(path, &size);
+    CHECK(data != NULL && size == 4 && memcmp(data, "read", 4) == 0, "a file locked for an instant is read");
+    free(data);
+    Thread_Join(thread);
+    snprintf(path, sizeof(path), "%s/locked/nothing.bin", root);
+    CHECK(FS_Open(path) == NULL, "a file that doesn't exist");
+}
+#endif
+
 void Test_GameInstall(const TestContext* context) {
     (void)context;
     const char* temp = getenv("TEMP") != NULL ? getenv("TEMP") : "/tmp";
@@ -171,6 +204,10 @@ void Test_GameInstall(const TestContext* context) {
         if (*c == '\\')
             *c = '/';
     }
+
+#ifdef _WIN32
+    CheckLocked(root);
+#endif
 
     // Steam with two libraries: the game is in the second one, whose path has escaped separators
     #define TEST_DATA "library/steamapps/common/SMLaunch/sm1/archives/dx11/data"

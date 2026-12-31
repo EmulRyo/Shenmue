@@ -4,6 +4,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <time.h>
 #endif
 #include "core/thread.h"
 
@@ -59,6 +60,14 @@ void Thread_Join(Thread thread) {
     pthread_join(thread->handle, NULL);
 #endif
     free(thread);
+}
+
+void Thread_Sleep(unsigned int milliseconds) {
+#ifdef _WIN32
+    Sleep(milliseconds);
+#else
+    nanosleep(&(struct timespec) { milliseconds / 1000, (long)(milliseconds % 1000) * 1000000L }, NULL);
+#endif
 }
 
 void Mutex_Lock(Mutex* mutex) {
