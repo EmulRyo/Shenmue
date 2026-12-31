@@ -34,6 +34,8 @@
 #define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
 #define SCNGAME_FOG_ENABLE          0x04B   // (0 / 1)
 #define SCNGAME_LINE_WALK           0x04C   // (operation, character, ...): the paths that the characters follow
+#define SCNGAME_MOTION_FLAGS        0x040   // (character, 1 sets / 2 clears, bits): of its motions; 0x40 blends each one
+                                            // with the pose before it (scnCutscene.h)
 #define SCNGAME_MOTION_SPEED        0x04E   // (character, speed): of the motion that PlayMotion plays
 #define SCNGAME_CUTSCENE            0x050   // (slot): plays a cutscene of the table; (-1): 1 while it plays
 #define SCNGAME_FLAGS               0x051   // (11, flag) / (12, flag, value): reads / sets a flag; (15, byte) / (16,

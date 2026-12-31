@@ -117,6 +117,8 @@ typedef struct {
     SCNCutscene_LookAt* poolLooks;
     uint32_t            poolNeckCount;
     SCNCutscene_Neck*   poolNecks;
+    uint32_t            poolBlendCount;
+    SCNCutscene_MotionBlend* poolBlends;
     uint32_t            poolTextCount;
     SCNCutscene_Text*   poolTexts;
     int32_t             screenEnd;  // Of the last fade of the screen made before the cutscene by a thread still running: its
@@ -144,6 +146,7 @@ typedef struct {
 #define CARRY_LOOKS     8
 #define CARRY_SHADOWS   24
 #define CARRY_NECKS     24
+#define CARRY_BLENDS    32
 #define CARRY_CLOTH_FLAGS 32
 #define CARRY_CLOTH_RESETS 16
 
@@ -185,6 +188,7 @@ typedef struct {
     int32_t     shadows[CARRY_SHADOWS]; // Of the state of the shadow of each character that the program changes, -1 if none
     int32_t     looks[CARRY_LOOKS];     // Of the LookAt of each character that looks somewhere, -1 if none
     int32_t     necks[CARRY_NECKS];     // Of the last Neck of each character, -1 if none
+    int32_t     blends[CARRY_BLENDS];   // Of the last MotionFlags of each character that changes the blend, -1 if none
     int32_t     clothFlags[CARRY_CLOTH_FLAGS]; // And of the ClothFlags of each character and bits, -1 if none
     int32_t     clothResets[CARRY_CLOTH_RESETS]; // And of the OsageReset of each character since the last cutscene played
     int32_t     sources[SCNCUTSCENE_SOURCES]; // Of the state of each source of the ambient sound, -1 if none
@@ -247,6 +251,8 @@ bool CutsceneCalls_ReadLookAt(const Context* c, uint32_t frame, const VM_Call* c
 void CutsceneCalls_AddLookAt(Context* c, const SCNCutscene_LookAt* look);
 bool CutsceneCalls_ReadNeck(uint32_t frame, const VM_Call* call, SCNCutscene_Neck* neck);
 void CutsceneCalls_AddNeck(Context* c, const SCNCutscene_Neck* neck);
+bool CutsceneCalls_ReadBlend(uint32_t frame, const VM_Call* call, SCNCutscene_MotionBlend* blend);
+void CutsceneCalls_AddBlend(Context* c, const SCNCutscene_MotionBlend* blend);
 bool CutsceneCalls_ReadText(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Text* text);
 void CutsceneCalls_AddText(Context* c, const SCNCutscene_Text* text);
 bool CutsceneCalls_ReadScreen(uint32_t frame, const VM_Call* call, SCNCutscene_Screen* screen);

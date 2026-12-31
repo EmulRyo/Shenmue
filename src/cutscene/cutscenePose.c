@@ -347,16 +347,22 @@ static Vector3 HipsAt(CutscenePlayer* player, uint32_t index, Vector3 hips, floa
     return Vector3Subtract(Vector3Scale(near, 2.0f), far);
 }
 
-void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
+// The motion that poses the body of a character at the current time
+typedef struct {
+    const MOTN_Motion*  motion;     // NULL if none
+    float               frame;      // Of the motion
+    uint32_t            start;      // The first frame of the cutscene drawn with it
+    Vector3             worldShift; // Added to the pose, in the space of the map
+    Vector3             shift;      // And in that of the character
+} BodyMotion;
+
+static BodyMotion MotionAt(CutscenePlayer* player, uint32_t index) {
     const AUTH_Character* character = &player->sequence.characters[index];
-    CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
-    model->clothPosed = false;
-    // First, as it poses the character at other frames
-    Vector3 look = Vector3Zero();
-    bool looking = model->body && CutsceneLookAt_Direction(player, index, &look);
+    const CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
     const AUTH_Command* command = model->body ? PoseCommand(player, character->idValue) : NULL;
     const MOTN_Motion* motion = command != NULL ? CutsceneMotions_FindOfCommand(player, command) : NULL;
     float frame = 0.0f;
+    uint32_t begins = command != NULL ? command->frame : 0;
     Vector3 worldShift = Vector3Zero(), shift = Vector3Zero();
     if (motion != NULL) {
         // The frames of the arguments count from 1: the game plays the frames first - 1 to last - 1 of the motion, then
@@ -395,6 +401,7 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
         const MOTN_Motion* programMotion = CutsceneMotions_Find(player, played);
         if (programMotion != NULL && programMotion->frames > 0) {
             motion = programMotion;
+            begins = SCNCutscene_DrawnFrame(start);
             worldShift = Vector3Zero();
             float frames = (float)motion->frames;
             frame = fmodf(fmodf(current, frames) + frames, frames);
@@ -404,6 +411,57 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
             shift = Vector3Scale(travel, -frame / frames);
         }
     }
+    return (BodyMotion) { motion, frame, begins, worldShift, shift };
+}
+
+// When a motion starts, the game keeps the last pose of the one before and goes from it to the motion in 5 frames, 1/5 at
+// the first one (code at 0x0C10D0CC, 0x0C10F610 and 0x0C109620 of 1ST_READ.BIN). It doesn't if the program says so
+// (MotionFlags) nor at the cuts of the camera (0x0C155260). The pose before turns with the character, as it is in the
+// map, and is moved so that its hips are over those of the motion: the curves often move the character at that frame by
+// what the hips went forward in the motion before. The first motion of a cutscene starts from the pose of the character
+// in the map, which isn't known
+static void BlendStart(CutscenePlayer* player, uint32_t index, const BodyMotion* now, const MT5Pose_Reach* reach) {
+    const AUTH_Character* character = &player->sequence.characters[index];
+    CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
+    const MT5Mesh* mesh = &model->model.mesh;
+    float weight = (player->time * AUTH_FRAME_RATE - (float)now->start + 1.0f) / SCNCUTSCENE_BLEND_FRAMES;
+    if (now->start == 0 || weight >= 0.999f || AUTH_IsCut(&player->sequence.camera[AUTH_CAMERA_X], now->start) ||
+        !SCNCutscene_BlendsMotionsAt(&player->program, character->idValue, SCNCutscene_ProgramFrame(now->start)))
+        return;
+    float time = player->time;
+    Matrix place = CurveTransform(player, index, time + 0.001f / AUTH_FRAME_RATE);
+    player->time = (float)(now->start - 1) / AUTH_FRAME_RATE;
+    BodyMotion before = MotionAt(player, index);
+    Matrix placeBefore = CurveTransform(player, index, player->time + 0.001f / AUTH_FRAME_RATE);
+    player->time = time;
+    Matrix* from = before.motion != NULL ? malloc((mesh->nodeCount + 1) * sizeof(Matrix)) : NULL;
+    MT5Pose_Reach own = { 0 };
+    if (reach != NULL)
+        own = *reach;
+    own.on[0] = own.on[1] = false;
+    if (from != NULL && MT5Pose_ComputeReaching(mesh, &model->bodyNodes, before.motion, before.frame, &own, from)) {
+        Matrix change = MatrixMultiply(placeBefore, MatrixInvert(place));
+        Vector3 hips = Vector3Transform(MT5Pose_HipsPosition(before.motion, before.frame), change);
+        Vector3 apart = Vector3Subtract(MT5Pose_HipsPosition(now->motion, now->frame), hips);
+        change = MatrixMultiply(change, MatrixTranslate(apart.x, 0.0f, apart.z));
+        for (uint32_t i = 0; i < mesh->nodeCount; i++)
+            from[i] = MatrixMultiply(from[i], change);
+        MT5Pose_BlendFrom(mesh, &model->bodyNodes, now->motion, from, fmaxf(weight, 0.0f), reach != NULL ? reach->on : NULL,
+            model->pose);
+    }
+    free(from);
+}
+
+void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
+    const AUTH_Character* character = &player->sequence.characters[index];
+    CutscenePlayer_Model* model = &player->models[player->characterModels[index].model];
+    model->clothPosed = false;
+    // First, as it poses the character at other frames
+    Vector3 look = Vector3Zero();
+    bool looking = model->body && CutsceneLookAt_Direction(player, index, &look);
+    BodyMotion body = MotionAt(player, index);
+    const MOTN_Motion* motion = body.motion;
+    Vector3 shift = body.shift;
     model->motionType = motion != NULL ? motion->type : 0;
     MT5Pose_Reach reach;
     bool reaching = motion != NULL && ProgramReach(player, index, &reach);
@@ -418,13 +476,15 @@ void CutscenePose_ComputeBody(CutscenePlayer* player, uint32_t index) {
     if (motion != NULL && model->body)
         ShapeHands(player, index, model, saved);
     model->posed = motion != NULL && model->pose != NULL && MT5Pose_ComputeReaching(&model->model.mesh, &model->bodyNodes,
-        motion, frame, reaching ? &reach : NULL, model->pose);
+        motion, body.frame, reaching ? &reach : NULL, model->pose);
+    if (model->posed)
+        BlendStart(player, index, &body, reaching ? &reach : NULL);
     if (motion != NULL && model->body)
         UnshapeHands(model, saved);
-    if (model->posed && Vector3Length(worldShift) > 0.0f) {
+    if (model->posed && Vector3Length(body.worldShift) > 0.0f) {
         // From the world to the space of the character
         Matrix inverse = MatrixInvert(CutscenePose_CharacterTransform(player, index));
-        shift = Vector3Subtract(Vector3Transform(worldShift, inverse), Vector3Transform(Vector3Zero(), inverse));
+        shift = Vector3Subtract(Vector3Transform(body.worldShift, inverse), Vector3Transform(Vector3Zero(), inverse));
     }
     if (model->posed && Vector3Length(shift) > 0.0f) {
         for (uint32_t i = 0; i < model->model.mesh.nodeCount; i++) {

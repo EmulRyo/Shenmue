@@ -79,6 +79,7 @@ typedef enum {
     PROGRAM_SHADOW,
     PROGRAM_LOOK,
     PROGRAM_NECK,
+    PROGRAM_MOTION_BLEND,
     PROGRAM_TEXT,
 } ProgramKind;
 

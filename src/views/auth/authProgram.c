@@ -657,6 +657,20 @@ static void NeckProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Turns", side > 0.0f ? TextFormat("up to %.0f degrees, 22.5 down", side) : "as the motion says");
 }
 
+static void MotionBlendText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_MotionBlend* blend = first;
+    snprintf(text, size, "%s %s", IDText(blend->character), blend->on ? "motions blended" : "motions not blended");
+}
+
+static void MotionBlendProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_MotionBlend* blend = first;
+    FunctionRow(properties, SCNGAME_MOTION_FLAGS);
+    CharacterRow(properties, "Character", blend->character);
+    if (blend->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    Properties_Text(properties, "Motions", blend->on ? TextFormat("from the pose before, in %d frames", SCNCUTSCENE_BLEND_FRAMES) : "at once");
+}
+
 static void ScreenText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Fade screen");
 }
@@ -701,6 +715,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_SHADOW] = { KIND(shadows, shadowCount, SCNCutscene_Shadow), NULL, ShadowText, ShadowProperties },
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
     [PROGRAM_NECK] = { KIND(necks, neckCount, SCNCutscene_Neck), NULL, NeckText, NeckProperties },
+    [PROGRAM_MOTION_BLEND] = { KIND(blends, blendCount, SCNCutscene_MotionBlend), NULL, MotionBlendText, MotionBlendProperties },
     [PROGRAM_TEXT] = { KIND(texts, textCount, SCNCutscene_Text), NULL, TextText, TextProperties },
     [PROGRAM_SCREEN] = { KIND(screens, screenCount, SCNCutscene_Screen), NULL, ScreenText, ScreenProperties },
 };

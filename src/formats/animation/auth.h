@@ -97,6 +97,9 @@ void AUTH_Free(AUTH_Sequence* sequence);
 float AUTH_CurveValue(const AUTH_Curve* curve, float time, float fallback);
 // Rule of the jumps of the cutscenes played in the map of a path (the folder after "scene/NN/", e.g. "op00")
 AUTH_Jumps AUTH_JumpsOfPath(const char* path);
+// Whether the camera of a cutscene has a cut at a frame: two keys of its position a frame apart. The game doesn't blend
+// the motions that start there with the pose before them
+bool AUTH_IsCut(const AUTH_Curve* cameraX, uint32_t frame);
 // Marks the angles among the curves of a camera (roll and field of view) and sets their rule of the jumps
 void AUTH_SetCameraCurves(AUTH_Curve curves[AUTH_CAMERA_CURVES], AUTH_Jumps jumps);
 // Index of the character with this ID (the first argument of the commands), -1 if none

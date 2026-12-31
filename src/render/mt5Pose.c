@@ -820,6 +820,63 @@ bool MT5Pose_ComputeReaching(const MT5Mesh* mesh, const MT5Pose_Body* body, cons
     return FindBoneSet(motion) != NULL && ComputeBetweenFrames(mesh, &context, motion, frame, world, ComputeBody);
 }
 
+// The matrix of a node in the space of its parent in a pose
+static Matrix LocalOf(const MT5Mesh* mesh, const Matrix* world, int32_t node) {
+    int32_t parent = mesh->nodes[node].parent;
+    return parent >= 0 ? Mul(MatrixInvert(world[parent]), world[node]) : world[node];
+}
+
+// Bends a limb of the mixed pose so that its end goes straight from where it is in one pose to where it is in the other
+static void BlendLimb(const MT5Mesh* mesh, const Matrix* from, const Matrix* to, float weight, const int32_t limb[3],
+    Vector3 bendAxis, bool reached, Matrix* world) {
+    world[limb[1]] = Mul(world[limb[0]], Blend(LocalOf(mesh, from, limb[1]), LocalOf(mesh, to, limb[1]), weight));
+    Vector3 target = Vector3Lerp(Origin(from[limb[2]]), Origin(to[limb[2]]), reached ? 1.0f : weight);
+    SolveLimb(mesh, world, limb[0], limb[1], limb[2], target, bendAxis);
+}
+
+void MT5Pose_BlendFrom(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, const Matrix* from,
+    float weight, const bool reached[2], Matrix* world) {
+    const BoneSet* bones = FindBoneSet(motion);
+    bool* done = calloc(mesh->nodeCount + 1, sizeof(bool));
+    Matrix* to = malloc((mesh->nodeCount + 1) * sizeof(Matrix));
+    if (bones != NULL && done != NULL && to != NULL) {
+        memcpy(to, world, mesh->nodeCount * sizeof(Matrix));
+        for (int32_t i = 0; i < (int32_t)mesh->nodeCount; i++) {
+            int32_t parent = mesh->nodes[i].parent;
+            bool trunk = i == body->torso || i == body->pelvis;
+            // The nodes out of the body stay at the character
+            if (done[i] || (!trunk && (parent < 0 || mesh->nodes[parent].parent < 0)))
+                continue;
+            Matrix straight = Blend(from[i], to[i], weight);
+            // The torso and the pelvis hang from the hips, whose rotation is that of the body in the map
+            if (i == body->torso || parent < 0 || mesh->nodes[parent].parent < 0) {
+                world[i] = straight;
+                continue;
+            }
+            world[i] = Mul(world[parent], Blend(LocalOf(mesh, from, i), LocalOf(mesh, to, i), weight));
+            if (i == body->pelvis)
+                world[i] = Place(Origin(world[i]), straight);
+            for (int side = 0; side < 2; side++) {
+                const int32_t* leg = body->legs[side];
+                const int32_t* arm = body->arms[side];
+                if (i == leg[0]) {
+                    BlendLimb(mesh, from, to, weight, leg, bones->kneeAxis, false, world);
+                    world[leg[2]] = Place(Vector3Transform(mesh->nodes[leg[2]].position, world[leg[1]]),
+                        Blend(from[leg[2]], to[leg[2]], weight));
+                    done[leg[1]] = done[leg[2]] = true;
+                }
+                else if (i == arm[1]) {
+                    BlendLimb(mesh, from, to, weight, &arm[1], g_elbowAxis, reached != NULL && reached[side], world);
+                    world[arm[3]] = Mul(world[arm[2]], Blend(LocalOf(mesh, from, arm[3]), LocalOf(mesh, to, arm[3]), weight));
+                    done[arm[2]] = done[arm[3]] = true;
+                }
+            }
+        }
+    }
+    free(done);
+    free(to);
+}
+
 bool MT5Pose_CanPoseNodes(const MT5Mesh* mesh, const MOTN_Motion* motion) {
     uint32_t nodes = SampledNodes(motion);
     return nodes > 0 && nodes <= mesh->nodeCount;

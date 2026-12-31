@@ -63,9 +63,9 @@ id	handler	arguments	name	description	character
 03D	0x0C163854	4			
 03E	0x0C163894	3			
 03F	0x0C1638D2	2			
-040	0x0C1663D2	3	MotionFlags	The flags (first word) of the motion module (MOTM) of the character of ID argument 0: argument 1 equal to 1 sets the bits of argument 2, 2 clears them (bit 0x02 is the one that MotionEnded, 0x029, returns)	yes
+040	0x0C1663D2	3	MotionFlags	The flags (first word) of the motion module (MOTM) of the character of ID argument 0: argument 1 equal to 1 sets the bits of argument 2, 2 clears them (bit 0x02 is the one that MotionEnded, 0x029, returns). Bit 0x40, set when the character is created: each motion starts from the last pose of the one before, in 5 frames	yes
 041	0x0C169844	1			
-042	0x0C1666CA	2			yes
+042	0x0C1666CA	2	AutoMotion	Sets (argument 1 not 0) or clears the bit 0x01 of the motion module (MOTM) of the character of ID argument 0: the motions that follow by themselves from its state. The cutscenes clear it for their characters (0x0C113DE8)	yes
 043	0x0C15847C	2	Parent	Sets the parent of the character of ID argument 0 (the word 0x04 of the character, the frame its position and angles are relative to): -1 none, 0 to 31 the entry of that number of a table of 32 (0x24 bytes each, at 0xE4 of the work area of the map, 0x0C219030), else the character of that ID (e.g. 'BASE'). Its position and angles are read before and written back after, so they keep their values in the new frame	yes
 044	0x0C157362				yes
 045	0x0C16A672				yes
@@ -119,7 +119,7 @@ id	handler	arguments	name	description	character
 075	0x0C16566A	4	FaceAnimation	Animates (argument 1: 1) or freezes (0) the face of the character of ID argument 0: a frozen face keeps its pose and does not blink, look or speak. Argument 2 is an expression (poses 6 x expression of its TALK set), taken at the next change of the face, and argument 3 a number of frames	yes
 076					
 077					
-078	0x0C16681C	3			yes
+078	0x0C16681C	3		Writes argument 1 (0 to 3) in the byte 0x6F of the motion module (MOTM) of the character of ID argument 0. Use unknown	yes
 079	0x0C0C2EC0	2			
 07A	0x0C0C2EC6	1			
 07B	0x0C0C2ECC	2			
@@ -287,7 +287,7 @@ id	handler	arguments	name	description	character
 11D	0x0C172E30	1	Nop11D	Does nothing in this version (only returns, the same code as 0x0ED), though the programs call it with 1 argument	
 11E	0x0C172E30				
 11F	0x0C165F84				
-120	0x0C1652DA	2, 3			
+120	0x0C1652DA	2, 3	Occlusion	Whether the models of the map slots hidden behind the walls are left out of the drawing: argument 0 is 0 for all the slots, 1 for one, 2 for a MAP slot; the last one, on or off. It only saves work	
 121	0x0C158BD0	2-4	ShadowKind	The kind of the shadow of the character of ID argument 0 (argument 1, 0 to 11): 4 and 5 a volume that darkens the map, the others a silhouette on the ground (7, 8 and 11 with its own model). 100 places the shared model of the shadow, 101 fixes (argument 2: 1) or not (0) the height of its ground (argument 3, a float)	yes
 122	0x0C181C1C				
 123	0x0C181C20				
@@ -334,7 +334,7 @@ id	handler	arguments	name	description	character
 14C	0x0C166F5A	3			yes
 14D	0x0C166FF0				yes
 14E	0x0C17115C	1			
-14F	0x0C1670AA	1			
+14F	0x0C1670AA	1		Sets the float at 0x0C21D834 (0 to 0.6): how much the shoulders (bones 7 and 13) of the characters nearer than 10 m are turned from their pose, reached by steps of 0.05 per frame (0x0C10E74E, 0x0C1107E4)	
 150	0x0C0EA852	2			
 151	0x0C1670B2	4			yes
 152	0x0C163E0C	3	Poem	The poem of the letter in Japanese over the screen at the end of the game, by the operation of argument 0: 0 puts it at (-256, 0); 1 loads the 3 textures of sprite/ENDMOJI0.SPR and draws them every frame (0x0C17FD64); 2 frees them; 3 moves it to (argument 1, argument 2), the right edge of the first texture and the middle of the textures in the pixels of the screen (scene/03/mend moves it 1 pixel per frame)

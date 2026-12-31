@@ -917,6 +917,91 @@ static void CheckNecks(const TestContext* context) {
         fabsf(CutsceneLookAt_NeckSide(2) - 78.75f) < 0.001f, "the neck turns up to 61.9 degrees with 0 and 78.8 with 2");
 }
 
+// The pose of a character at a frame, in the space of the map. Free the returned array with free
+static Matrix* PoseAt(CutscenePlayer* player, int32_t character, uint32_t frame, bool blended) {
+    const CutscenePlayer_Model* model = TestPlayer_ModelOf(player, character);
+    SCNCutscene_MotionBlend off = { .character = player->sequence.characters[character].idValue }, *blends = player->program.blends;
+    uint32_t count = player->program.blendCount;
+    if (!blended) {
+        player->program.blends = &off;
+        player->program.blendCount = 1;
+    }
+    player->time = frame / AUTH_FRAME_RATE;
+    CutscenePose_ComputeBody(player, (uint32_t)character);
+    player->program.blends = blends;
+    player->program.blendCount = count;
+    Matrix* pose = malloc((model->model.mesh.nodeCount + 1) * sizeof(Matrix));
+    Matrix place = CutscenePose_CharacterTransform(player, (uint32_t)character);
+    for (uint32_t i = 0; pose != NULL && i < model->model.mesh.nodeCount; i++)
+        pose[i] = MatrixMultiply(model->pose[i], place);
+    return pose;
+}
+
+// How far the part of the body that moves most from the torso goes between two frames, with the motions blended or not
+static float PoseStep(CutscenePlayer* player, int32_t character, uint32_t frame, bool blended, uint32_t to, bool toBlended) {
+    Matrix* a = PoseAt(player, character, frame, blended), *b = PoseAt(player, character, to, toBlended);
+    const MT5Pose_Body* body = &TestPlayer_ModelOf(player, character)->bodyNodes;
+    int32_t torso = body->torso, parts[] = { body->head, body->arms[0][1], body->arms[0][2], body->arms[0][3], body->arms[1][1],
+        body->arms[1][2], body->arms[1][3], body->legs[0][1], body->legs[0][2], body->legs[1][1], body->legs[1][2] };
+    float most = 0.0f;
+    for (uint32_t i = 0; a != NULL && b != NULL && torso >= 0 && i < sizeof(parts) / sizeof(parts[0]); i++) {
+        if (parts[i] < 0)
+            continue;
+        Matrix from = a[parts[i]], to = b[parts[i]];
+        most = fmaxf(most, Vector3Distance((Vector3) { from.m12 - a[torso].m12, from.m13 - a[torso].m13, from.m14 - a[torso].m14 },
+            (Vector3) { to.m12 - b[torso].m12, to.m13 - b[torso].m13, to.m14 - b[torso].m14 }));
+    }
+    free(a);
+    free(b);
+    return most;
+}
+
+// The motions start from the last pose of the one before, in 5 frames
+static void CheckMotionBlend(const TestContext* context) {
+    CutscenePlayer player;
+    // The motion 0x101A of ITOH starts at the frame 620, without a cut of the camera
+    if (TestPlayer_OpenSequence(context, "03/jd00", "seqdata1.bin", "BIKE", NULL, &player)) {
+        int32_t itoh = TestPlayer_FindCharacter(&player, "ITOH");
+        CHECK(itoh >= 0 && TestPlayer_ModelOf(&player, itoh)->body, "jd00 BIKE: Ito");
+        if (itoh >= 0) {
+            float jump = PoseStep(&player, itoh, 619, false, 620, false), most = 0.0f;
+            for (uint32_t frame = 620; frame < 626; frame++)
+                most = fmaxf(most, PoseStep(&player, itoh, frame - 1, true, frame, true));
+            CHECK(jump > 0.3f && most < jump * 0.5f, "jd00 BIKE: Ito goes to his next motion by %.3f m a frame at most, not %.3f at once", most, jump);
+            CHECK(PoseStep(&player, itoh, 619, true, 619, false) == 0.0f && PoseStep(&player, itoh, 623, true, 623, false) > 0.001f &&
+                PoseStep(&player, itoh, 624, true, 624, false) == 0.0f, "jd00 BIKE: from the frame 620 to the 623");
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // MotionFlags(AKIR, 2, 0x40) is called before seqdata1.bin of D0W0 in scene/01/d000
+    if (TestPlayer_OpenSequence(context, "01/d000", "seqdata1.bin", "D0W0", NULL, &player)) {
+        int32_t ryo = TestPlayer_FindCharacter(&player, "AKIR");
+        CHECK(ryo >= 0 && !SCNCutscene_BlendsMotionsAt(&player.program, player.sequence.characters[ryo].idValue, 10) &&
+            SCNCutscene_BlendsMotionsAt(&player.program, 0, 10), "d000 seqdata1: the motions of Ryo aren't blended, those of the others are");
+        CutscenePlayer_Close(&player);
+    }
+    // The motions that start at a cut of the camera aren't blended
+    if (TestPlayer_OpenSequence(context, "02/ms8a", "seqdata7.bin", "MS8A", NULL, &player)) {
+        uint32_t cuts = 0, blended = 0, wrong = 0;
+        for (uint32_t i = 0; i < player.sequence.commandCount; i++) {
+            const AUTH_Command* command = &player.sequence.commands[i];
+            int32_t character = -1;
+            for (uint32_t c = 0; command->opcode == AUTH_COMMAND_MOTION && c < player.sequence.characterCount; c++)
+                if (player.sequence.characters[c].idValue == Arg(command, 0))
+                    character = TestPlayer_FindCharacter(&player, player.sequence.characters[c].id);
+            if (character < 0 || !TestPlayer_ModelOf(&player, character)->body || command->frame == 0)
+                continue;
+            bool cut = AUTH_IsCut(&player.sequence.camera[AUTH_CAMERA_X], command->frame);
+            bool same = PoseStep(&player, character, command->frame, true, command->frame, false) == 0.0f;
+            cuts += cut;
+            blended += !same;
+            wrong += cut && !same;
+        }
+        CHECK(cuts > 0 && blended > 0 && wrong == 0, "ms8a seqdata7: %u motions start at a cut, %u are blended, %u of them at a cut", cuts, blended, wrong);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The call of EyesLook of a character at a frame of the program, NULL if none
 static const SCNCutscene_Face* EyesCallAt(const CutscenePlayer* player, const char* id, uint32_t frame) {
     for (uint32_t i = 0; i < player->program.faceCount; i++) {
@@ -1921,6 +2006,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckHandAngles(context);
     CheckLooks(context);
     CheckNecks(context);
+    CheckMotionBlend(context);
     CheckEyesPoints(context);
     CheckPlacedFromReads(context);
     CheckShadows(context);

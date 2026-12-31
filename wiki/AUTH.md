@@ -234,6 +234,18 @@ The camera curves use them for the cuts that are one frame long (e.g. from 16.33
 
 The tangents of the curves of the characters are the slope of the curve in units per second: at the keys between two others, the tangent divided by the slope between the previous and the next key has a median of 1.00 (2710 keys; half of them between 0.48 and 1.05). In the camera curves the tangents are often 0 (in at least three quarters of the 2508 keys measured): the camera stops at those keys.
 
+### Blending of the motions
+
+When a motion of a character starts (command 3), the game keeps the last pose of its motion before, still, and goes from it to the new motion in 5 frames: 1/5 of the motion at the first frame, 4/5 at the fourth, all of it at the fifth (`0x0C10D0CC`, `0x0C10F610`). The rotations of the bones go by the shortest way and the targets of the feet and of the hands in a straight line (`0x0C109620`); the arms and the legs are bent to them afterwards. The pose before turns as the character was turned in the map, and is moved in X and Z so that its hips are over those of the new motion (`0x0C093030`).
+
+There is no blend:
+
+- if the character has no motion before;
+- if the program of the map cleared the bit `0x40` of its motions, with `0x040` ([MotionFlags](MAPINFO#functions-of-the-game));
+- if the camera has a cut at that frame (`0x0C155260`): two keys of its curve 0 (position X) one frame apart, the second one at the frame of the command.
+
+E.g. in `scene/03/jd00/bike/SEQDATA1` the motion `0x101A` of `ITOH` starts at the frame 620 in the middle of a shot, with the character turned to another side: without the blend he would jump half a metre.
+
 ## ACAM — Camera
 
 | Offset | Size | Type   | Name      | Description                                               |

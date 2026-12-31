@@ -71,6 +71,11 @@ typedef struct {
 // for none)
 bool MT5Pose_ComputeReaching(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, float frame,
     const MT5Pose_Reach* reach, Matrix* world);
+// Takes a pose of a body (world) back to another one (from, in the same space), as the game does when a motion starts: the
+// rotations of the nodes by the shortest way, the feet and the hands straight, the limbs bent to them. weight: how much
+// of the pose stays, from 0 to 1. reached: the hands that stay where they are (NULL for none). motion: that of the pose
+void MT5Pose_BlendFrom(const MT5Mesh* mesh, const MT5Pose_Body* body, const MOTN_Motion* motion, const Matrix* from,
+    float weight, const bool reached[2], Matrix* world);
 // Whether a sampled motion can pose the nodes of a model (objects and animals): it animates the first nodes of the
 // model, in the order of the file, so the model has at least as many nodes as the motion
 bool MT5Pose_CanPoseNodes(const MT5Mesh* mesh, const MOTN_Motion* motion);

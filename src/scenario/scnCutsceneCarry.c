@@ -144,6 +144,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->shadows);
     SET_NONE(carry->looks);
     SET_NONE(carry->necks);
+    SET_NONE(carry->blends);
     SET_NONE(carry->clothFlags);
     SET_NONE(carry->clothResets);
     SET_NONE(carry->sources);
@@ -185,6 +186,7 @@ HAS_CALL_HEAD(SCNCutscene_ClothType);
 HAS_CALL_HEAD(SCNCutscene_ClothReset);
 HAS_CALL_HEAD(SCNCutscene_LookAt);
 HAS_CALL_HEAD(SCNCutscene_Neck);
+HAS_CALL_HEAD(SCNCutscene_MotionBlend);
 HAS_CALL_HEAD(SCNCutscene_Shadow);
 
 // The entry of a character in a list of the carried state, whose entries are the indexes of its calls in a pool (elements
@@ -444,6 +446,22 @@ static void CarryNeckCall(Context* c, Carry* carry, const SCNCutscene_Neck* call
     carry->necks[entry] = POOL(c, poolNecks, poolNeckCount, *call);
 }
 
+static void CarryBlendCall(Context* c, Carry* carry, const SCNCutscene_MotionBlend* call) {
+    bool found;
+    int entry = FIND_ENTRY(carry->blends, c->poolBlends, call->character, &found);
+    if (entry < 0)
+        return;
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    for (uint32_t i = 0; i < c->poolBlendCount; i++) {
+        const SCNCutscene_MotionBlend* old = &c->poolBlends[i];
+        if (old->character == call->character && old->address == call->address && old->on == call->on) {
+            carry->blends[entry] = (int32_t)i;
+            return;
+        }
+    }
+    carry->blends[entry] = POOL(c, poolBlends, poolBlendCount, *call);
+}
+
 // A LookAt limits again a neck that was free
 static void CarryNeckOfLook(Context* c, Carry* carry, const SCNCutscene_LookAt* look) {
     bool found = false;
@@ -615,6 +633,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryShadowCall(c, carry, &played->shadows[i]);
     OWN_CALLS(necks, neckCount)
         CarryNeckCall(c, carry, &played->necks[i]);
+    OWN_CALLS(blends, blendCount)
+        CarryBlendCall(c, carry, &played->blends[i]);
     OWN_CALLS(looks, lookCount)
         CarryLookCall(c, carry, &played->looks[i], true);
     OWN_CALLS(texts, textCount)
@@ -918,6 +938,15 @@ static bool CarryNeck(Context* c, Carry* carry, const VM_Call* call, VM_Memory* 
     return true;
 }
 
+static bool CarryBlend(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_MotionBlend blend;
+    if (!CutsceneCalls_ReadBlend(0, call, &blend))
+        return false;
+    CarryBlendCall(c, carry, &blend);
+    return true;
+}
+
 static bool CarryShadow(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_Shadow shadow;
@@ -1011,6 +1040,8 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryLook;
     case SCNGAME_NECK:
         return CarryNeck;
+    case SCNGAME_MOTION_FLAGS:
+        return CarryBlend;
     case SCNGAME_TEXT:
     case SCNGAME_TEXT_HIDE:
         return CarryText;
@@ -1093,6 +1124,8 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_Shadow, poolShadows, carry->shadows[i], CutsceneCalls_AddShadow, SET_CARRIED);
     for (int i = 0; i < CARRY_NECKS; i++)
         ADD_CARRIED(SCNCutscene_Neck, poolNecks, carry->necks[i], CutsceneCalls_AddNeck, SET_CARRIED);
+    for (int i = 0; i < CARRY_BLENDS; i++)
+        ADD_CARRIED(SCNCutscene_MotionBlend, poolBlends, carry->blends[i], CutsceneCalls_AddBlend, SET_CARRIED);
     for (int i = 0; i < CARRY_LOOKS; i++)
         ADD_CARRIED(SCNCutscene_LookAt, poolLooks, carry->looks[i], CutsceneCalls_AddLookAt, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Text, poolTexts, carry->text, CutsceneCalls_AddText, SET_CARRIED);

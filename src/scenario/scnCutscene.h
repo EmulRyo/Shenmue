@@ -167,6 +167,10 @@
 //   Neck          (0x09D): (character, reach) how far the head of a character turns, also in its motions: -1 as far as they
 //                 say, 0 to 3 up to a limit. It has the widest one (2) until the program calls it, and most programs call
 //                 it with -1 for their characters before a cutscene. LookAt limits the neck again (cutsceneLookAt.c)
+//   MotionFlags   (0x040): (character, 1 or 2, bits) sets (1) or clears (2) bits of how a character plays its motions.
+//                 With 0x40, set until the program clears it, each motion that starts is blended with the last pose of
+//                 the one before (cutscenePose.c). Most programs clear it for some of their characters before a
+//                 cutscene. The other bits (0x80 mirrored, 0x20 backwards, 4 looped) change nothing in the cutscenes
 //   Text          (0x096): (text) puts a text at the bottom of the screen, as the subtitles of the voices, until another one
 //                 replaces it or TextHide (0x097) takes it away, also through the next cutscenes: the lines of the song
 //                 of scene/03/nbik, from its cutscene 3 to the 21
@@ -572,6 +576,18 @@ typedef struct {
     int32_t     value;      // SCNCUTSCENE_NECK_FREE, or 0 to 3
 } SCNCutscene_Neck;
 
+#define SCNCUTSCENE_MOTION_BLEND    0x40    // Bit of MotionFlags
+#define SCNCUTSCENE_BLEND_FRAMES    5       // From the pose before a motion to the motion (MOTM + 0x7C)
+
+// A call that changes whether the motions of a character are blended with the pose before them (MotionFlags)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    bool        on;
+} SCNCutscene_MotionBlend;
+
 #define SCNCUTSCENE_TEXT_SIZE   128
 
 // A call that puts a text on the screen (Text), or takes it away (TextHide)
@@ -752,6 +768,8 @@ typedef struct {
     SCNCutscene_LookAt* looks;      // In the order of the calls, those with their point known
     uint32_t            neckCount;
     SCNCutscene_Neck*   necks;      // In the order of the calls
+    uint32_t            blendCount;
+    SCNCutscene_MotionBlend* blends; // In the order of the calls
     uint32_t            textCount;
     SCNCutscene_Text*   texts;      // In the order of the calls (of the cutscene)
     uint32_t            scaleCount;
@@ -1023,6 +1041,8 @@ void SCNCutscene_SourcesAt(const SCNCutscene* cutscene, float time, const SCNCut
 // it is in the pose, up to 1
 const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutscene, uint32_t character, float time,
     float* current, float* weight);
+// Whether a motion of the character that starts at a frame of the program is blended with the pose before it (MotionFlags)
+bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The last call that changes the model of the character up to a frame (included), NULL if none
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The state of the map at a frame (included), with the setup given to the run. Returns false if it isn't followed

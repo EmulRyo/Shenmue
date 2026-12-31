@@ -803,6 +803,27 @@ static void NeckCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddNeck(c, &neck);
 }
 
+// A call that changes whether the motions of a character are blended: false if it changes other bits, or if its arguments
+// aren't known
+bool CutsceneCalls_ReadBlend(uint32_t frame, const VM_Call* call, SCNCutscene_MotionBlend* blend) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1) || !VM_Known(call, 2) || call->values[1] < 1 || call->values[1] > 2 ||
+        (call->values[2] & SCNCUTSCENE_MOTION_BLEND) == 0)
+        return false;
+    *blend = (SCNCutscene_MotionBlend) { .frame = frame, .address = call->address, .character = call->values[0],
+        .on = call->values[1] == 1 };
+    return true;
+}
+
+void CutsceneCalls_AddBlend(Context* c, const SCNCutscene_MotionBlend* blend) {
+    ADD_CALL(c, blends, blendCount, 16, *blend);
+}
+
+static void BlendCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_MotionBlend blend;
+    if (CutsceneCalls_ReadBlend(frame, call, &blend))
+        CutsceneCalls_AddBlend(c, &blend);
+}
+
 #define JIS_COLOR   0x217C  // The character that starts a color, one of the next two
 #define JIS_BLUE    0x4044
 #define JIS_RED     0x4056  // Of the brown border
@@ -2293,6 +2314,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_LOOK_AT:
     case SCNGAME_LOOK_AT_START:
         LookAtCall(c, frame, call, memory);
+        break;
+    case SCNGAME_MOTION_FLAGS:
+        BlendCall(c, frame, call);
         break;
     case SCNGAME_NECK:
         NeckCall(c, frame, call);

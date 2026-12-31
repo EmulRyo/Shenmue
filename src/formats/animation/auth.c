@@ -339,6 +339,17 @@ AUTH_Jumps AUTH_JumpsOfPath(const char* path) {
     return AUTH_JUMPS_AFTER_LONG;
 }
 
+// Code at 0x0C155260 of 1ST_READ.BIN: each key is looked at once, at the first frame half a frame after it
+bool AUTH_IsCut(const AUTH_Curve* cameraX, uint32_t frame) {
+    const float half = 0.5f / AUTH_FRAME_RATE, time = (float)frame / AUTH_FRAME_RATE;
+    for (uint32_t i = 0; i + 1 < cameraX->count && cameraX->times[i] < time - half; i++) {
+        if (cameraX->times[i] >= time - 3.0f * half && cameraX->times[i + 1] < time + half &&
+            cameraX->times[i + 1] != cameraX->times[i])
+            return true;
+    }
+    return false;
+}
+
 void AUTH_SetCameraCurves(AUTH_Curve curves[AUTH_CAMERA_CURVES], AUTH_Jumps jumps) {
     for (int c = 0; c < AUTH_CAMERA_CURVES; c++) {
         curves[c].angle = c == AUTH_CAMERA_ROLL || c == AUTH_CAMERA_FOV;

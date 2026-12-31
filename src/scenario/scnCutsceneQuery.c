@@ -526,6 +526,15 @@ const SCNCutscene_PartMotion* SCNCutscene_PartMotionAt(const SCNCutscene* cutsce
     return state.playing;
 }
 
+bool SCNCutscene_BlendsMotionsAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    bool on = true;
+    CALLS_UNTIL(call, SCNCutscene_MotionBlend, blends, blendCount, frame) {
+        if (call->character == character)
+            on = call->on;
+    }
+    return on;
+}
+
 const SCNCutscene_Image* SCNCutscene_ImageAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
     const SCNCutscene_Image* last = NULL;
     CALLS_UNTIL(call, SCNCutscene_Image, images, imageCount, frame) {
