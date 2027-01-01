@@ -439,7 +439,7 @@ id	handler	arguments	name	description	character
 1B5	0x0C1673EC	7			yes
 1B6	0x0C16748E	2			yes
 1B7	0x0C16BA98	1			
-1B8	0x0C16BBC4	2			
+1B8	0x0C16BBC4	2	Shot	A continuous sound with an intensity, of section 5 of a SND bank: argument 0 = 1 takes one of the 16 channels for the shot of argument 1 (number of the bank in the high byte, index in the low one) and returns it, 0 stops and frees the channel of argument 1. The sound command 0xA6 gives its intensity: the rain of o15rain.snd in cutscene 24 of scene/01/op00, the engine of the forklifts of scene/03/ma00	
 1B9	0x0C165B88	3			yes
 1BA	0x0C165BB2	4			yes
 1BB	0x0C1591E0	2			yes
@@ -457,6 +457,6 @@ id	handler	arguments	name	description	character
 1C7	0x0C16AB54	1-4			
 1C8	0x0C16BFE0	1			
 1C9	0x0C16512A	2	CharacterSun	Whether (argument 1) the player (argument 0: 0) or the other characters (1) are drawn with only the light 0 and their own light (flags 0x0C20386C and 0x0C203870, off at the start, read at 0x0C0A47DE): the light 0 mixes the one of the weather module (intensity by 1.5) with the lamp nearest to the character, from its direction, by the distance to it, and the ambient light is multiplied by 1.25	
-1CA	0x0C16BD86	3			
+1CA	0x0C16BD86	3	DiscTrack	Argument 0 = 1 plays the audio track of the disc in the low byte of argument 1, at the volume of its high 16 bits (0 to 15); 0 stops it. Only scene/03/nbik, the song of the motorbike (track 5), which the PC version plays from the clip NOZOMIBIKE of bgm03.afs	
 1CB	0x0C1686EC	3			
 1CC	0x0C165148	1			

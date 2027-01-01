@@ -536,8 +536,8 @@ static bool ProgramString(const BC_Program* program, const VM_Call* call, uint32
     return VM_Known(call, argument) && VM_DataString(program, call->values[argument], text, size) && text[0] != '\0';
 }
 
-// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot): the banks loaded; StreamMusic (name, 0): the
-// streamed music clip. Returns their number
+// SoundBank (0, slot, name, 0) and SoundBanks (8 names, 0 keeps the slot): the banks loaded; StreamMusic (name, 0) and
+// DiscTrack (1, track, repeat): the streamed music clip. Returns their number
 uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call* call, SCNCutscene_Bank banks[SCNCUTSCENE_SOUND_SLOTS]) {
     SCNCutscene_Bank bank = { frame, call->address, (uint32_t)call->id, 0, { 0 } };
     uint32_t count = 0;
@@ -545,6 +545,14 @@ uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call
         // StreamMusic (name, 0): the clip in the slot of the streamed music
         if (ProgramString(c->program, call, 0, bank.name, sizeof(bank.name))) {
             bank.slot = SCNCUTSCENE_STREAM_SLOT;
+            banks[count++] = bank;
+        }
+        return count;
+    }
+    if (call->id == SCNGAME_DISC_TRACK) {
+        if (VM_Known(call, 0) && call->values[0] != 0) {
+            bank.slot = SCNCUTSCENE_STREAM_SLOT;
+            snprintf(bank.name, sizeof(bank.name), "%s", SCNCUTSCENE_DISC_CLIP);
             banks[count++] = bank;
         }
         return count;
@@ -2391,6 +2399,7 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_SOUND_BANK:
     case SCNGAME_SOUND_BANKS:
     case SCNGAME_STREAM:
+    case SCNGAME_DISC_TRACK:
         BankCall(c, frame, call);
         break;
     case SCNGAME_AMBIENT_CONTROL:

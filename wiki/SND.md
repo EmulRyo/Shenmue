@@ -28,7 +28,7 @@ There are 794 SND files in the PC version, almost all in the `scene/01/sound`, `
 +-----------------------------+
 | 4: Effect program           |  (optional)
 +-----------------------------+
-| 5: Unknown table            |  (optional)
+| 5: Shots                    |  (optional)
 +-----------------------------+
 | 6: DSP settings             |  (optional)
 +-----------------------------+
@@ -49,7 +49,7 @@ The sections are always stored in this order, without gaps. Inside the sections 
 | 0x08   | 4    | uint32  | `size`      | Size of the file                                                   |
 | 0x0C   | 4    | uint32  | `unknown2`  | Always 0                                                           |
 | 0x10   | 1    | uint8   | `channels`  | Number of entries of the [part table](#section-0-part-table) plus one, in 784 files (9 in 490 files) |
-| 0x11   | 1    | uint8   | `unknown3`  | Unknown: `FF` (698 files), 0 (70), 1 (25), 4 (1)                   |
+| 0x11   | 1    | uint8   | `shotBank`  | Number of the bank of the [shots](#section-5-shots), by which the sound driver finds it among the loaded ones, whatever its slot: 0 (70 files, 56 with shots), 1 (25, all with shots), 4 (1, `e1forkli.snd` of `scene/03`). `FF` in 698 files, none with shots |
 | 0x12   | 1    | uint8   | `unknown4`  | Unknown: 0 (754 files), `FF` (34), 1 (6)                           |
 | 0x13   | 1    | uint8   | `dspFlag`   | 2 when the file has the [DSP settings](#section-6-dsp-settings), 0 otherwise |
 | 0x14   | 3    | uint8[3] | `unknown5` | Unknown (e.g. `06 52 01`, `17 4D 01`); 0 in 41 files               |
@@ -69,7 +69,7 @@ The sections are always stored in this order, without gaps. Inside the sections 
 | 2     | [Curves](#section-2-curves)                    | 794   |
 | 3     | [Sequence bank](#section-3-sequence-bank)      | 791   |
 | 4     | [Effect program](#section-4-effect-program)    | 361   |
-| 5     | [Unknown table](#section-5-unknown-table)      | 82    |
+| 5     | [Shots](#section-5-shots)                      | 82    |
 | 6     | [DSP settings](#section-6-dsp-settings)        | 754   |
 | 7     | [Sample table](#section-7-sample-table)        | 794   |
 
@@ -323,14 +323,52 @@ A single [program](#program) (flags 2, one layer without key map) with one split
 
 The sound effects of the cutscenes ([AUTH](AUTH#sound-bank), command 6) are effects of this program, started by the effect sequences of the group of the command, in the banks of the `sound` folder of the scene (e.g. `scene/01/sound/a1_busno.snd` for the bus cutscenes of `scene/01/d000`). The index of the sequence is usually the index of the effect, but not always: in `a1_busno.snd` sequence 28 stops effect 27 and sequences 31 to 38 play effects 29 to 36.
 
-## Section 5: Unknown table
+## Section 5: Shots
+
+Continuous sounds (an engine, the rain, the noise of a shop...) with an intensity, 0 to 127, that the game changes while they sound. The intensity isn't only a volume: each layer has curves that turn it into its volume, pan, filter, effect send and pitch, so an engine gets higher and brighter as it goes faster. The programs play them with `0x1B8` and the [sound command](MAPINFO#sound-commands) `0xA6`. Found in 82 files: 203 shots, usually with one layer (180), 2 (20) or 4 (the 3 of `o15rain.snd`).
 
 | Offset | Size | Type      | Name      | Description                                    |
 |-------:|-----:|-----------|-----------|------------------------------------------------|
 | 0x00   | 4    | uint32    | `last`    | Number of entries minus one (0 to 7)           |
-| 0x04   | 4×N  | uint32[N] | `offsets` | Offset of each entry, from the start of the section |
+| 0x04   | 4×N  | uint32[N] | `offsets` | Offset of each shot, from the start of the section. 0, no shot (20) |
 
-The entries have an unknown content: pairs of bytes from 0 to `7F` (e.g. `00 7F 0F 15 0F 01`), maybe curves of an LFO or of the volume.
+A shot:
+
+| Offset | Size | Type     | Name       | Description                                     |
+|-------:|-----:|----------|------------|-------------------------------------------------|
+| 0x00   | 1    | uint8    | `last`     | Number of layers minus one                      |
+| 0x01   | 1    | uint8    | `unknown1` | Always 0                                        |
+| 0x02   | 1    | uint8    | `volume`   | Volume of the shot: `7F` (`6D` in one)          |
+| 0x03   | 1    | uint8    | `unknown2` | Unknown: 0, or `0F` in `o15rain.snd`            |
+| 0x04   | 4    | uint8[4] | `unknown3` | Always 0                                        |
+| 0x08   | ...  | Layer[]  | `layers`   | Layers, one after another, all sounding at once |
+
+A layer:
+
+| Offset | Size | Type        | Name       | Description                                  |
+|-------:|-----:|-------------|------------|----------------------------------------------|
+| 0x00   | 1    | uint8       | `size`     | Size of the layer: the next one starts there |
+| 0x01   | 1    | uint8       | `input`    | Input of the DSP (`ISEL`) of the effect send. Always 0 |
+| 0x02   | 1    | uint8       | `sample`   | Index of the sample in the [sample table](#section-7-sample-table) (always valid) |
+| 0x03   | 1    | uint8       | `unknown1` | Always 1                                     |
+| 0x04   | 1    | uint8       | `low`      | The layer sounds with the intensities from `low` (always 0)... |
+| 0x05   | 1    | uint8       | `high`     | ...to `high` (always `7F`)                   |
+| 0x06   | 3    | uint8[3]    | `unknown2` | Unknown: `1F` (193 layers), `12`, `11`...; `1F` (146), `15`, `0C`...; `0F` (168), `0C`, `0E`... |
+| 0x09   | 1    | uint8       | `noFilter` | Bit 0: without the low-pass filter (166 layers) |
+| 0x0A   | 1    | uint8       | `flags`    | Bit 1: another way to start the layer, when the intensity enters its range (3 layers) |
+| 0x0B   | 1    | uint8       | `unknown3` | Always 0                                     |
+| 0x0C   | 10   | uint8[5][2] | `curves`   | Number of pieces of each curve, and their offset from 0x0C: volume, pan, cutoff of the filter, level of the effect send (0 to 15) and pitch |
+| ...    | ...  | Piece[]     | `pieces`   | Pieces of the curves                         |
+
+A piece of a curve goes up to an intensity, and the first one whose `last` is not below the intensity is used: `start + slope × (intensity − first) / 256`, where `first` is the intensity after the piece before it (0 in the first).
+
+| Offset | Size | Type  | Name    | Description                                           |
+|-------:|-----:|-------|---------|-------------------------------------------------------|
+| 0x00   | 1    | uint8 | `last`  | Last intensity of the piece; `7F` in the last piece   |
+| 0x01   | 1    | uint8 | `start` | Value at its start (`44` is the center of the pan, `FF` the open filter). In the pitch, 0 and then a `uint16` |
+| 0x02   | 2    | int16 | `slope` | In 1/256 per step of intensity. At 0x04 in the pitch, whose pieces have 6 bytes |
+
+E.g. the volume of the first layer of the rain of `o15rain.snd` goes from 0 to 120 between the intensities 0 and 40 (`28 00 00 03`), and then up to 127 (`7F 78 15 00`).
 
 ## Section 6: DSP settings
 

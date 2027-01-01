@@ -61,7 +61,7 @@ typedef struct {
     int         sequence;
 } MusicCommand;
 
-// A music clip streamed by the program (StreamMusic), played from its call to its end
+// A music clip streamed by the program (StreamMusic, DiscTrack), played from its call to its end
 typedef struct {
     uint32_t    bank;           // Index of the banks of the program
     char        name[CUTSCENEMUSIC_NAME_SIZE];
@@ -351,7 +351,7 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
     // The streamed music clips
     for (uint32_t i = 0; i < program->bankCount; i++) {
         const SCNCutscene_Bank* bank = &program->banks[i];
-        if (bank->function != SCNGAME_STREAM)
+        if (bank->slot != SCNCUTSCENE_STREAM_SLOT)
             continue;
         g_music.info.music++;
         MusicStream* stream = &g_music.streams[g_music.streamCount];

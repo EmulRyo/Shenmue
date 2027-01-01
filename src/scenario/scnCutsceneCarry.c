@@ -1192,6 +1192,7 @@ static CarryFunction CarryFunctionOf(int32_t id) {
     case SCNGAME_SOUND_BANK:
     case SCNGAME_SOUND_BANKS:
     case SCNGAME_STREAM:
+    case SCNGAME_DISC_TRACK:
         return CarryBanks;
     case SCNGAME_AMBIENT_CONTROL:
     case SCNGAME_AMBIENT_SOURCE:

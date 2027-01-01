@@ -14,7 +14,7 @@
 // banks of the SNDD chunk of the map (those of the date first), or all the banks of the program (e.g. 0x3FA8, the group of almost all the bgm*.snd
 // banks, plays bgm127.snd in the cutscene of scene/01/betd). Each bank plays in its slot: the commands 0xA0 of the slot
 // set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it. The music
-// clips that the program streams (StreamMusic 0x15C, e.g. OPEN1 in scene/01/op00) are the xWMA entries with their name
+// clips that the program streams (StreamMusic 0x15C, e.g. OPEN1 in scene/01/op00, and DiscTrack 0x1CA) are the xWMA entries with their name
 // in the music AFS files of the scene (bgm01.afs...), played from their call to their end. The ambient sound
 // (AmbientControl 0x18A, e.g. the birds of scene/03/dxms) is played as a music, with the volume and the pan of each
 // channel set by its source (SCNCutscene_SourcesAt), heard from the camera of the cutscene

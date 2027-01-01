@@ -41,6 +41,9 @@
 //                 music AFS files of the stream folder of the scene (bgm01.afs to bgm03.afs, xWMA clips on PC): the
 //                 prologue of scene/01/op00 plays OPEN1 before its first cutscene and OPEN2 before the cutscene 4. It is
 //                 given as a bank (function 0x15C) of the slot SCNCUTSCENE_STREAM_SLOT, the clip in its name
+//   DiscTrack     (0x1CA): (1, track, repeat) plays an audio track of the disc, on PC always the clip NOZOMIBIKE: the
+//                 song of scene/03/nbik, from its cutscene 1 to the 22. Given as a StreamMusic with that name. Its stop
+//                 (0), after the last cutscene, is ignored
 //   SetPosition  (0x018) and SetAngle (0x01D): (character, flags, &vector) place a character of the map or of the
 //                 package of the cutscene that the AUTH file doesn't declare (e.g. the phone books TBK1 and TBK2 of the
 //                 cutscene of scene/01/d000/auth.pks). The flags 0x20000000, 0x10000000 and 0x08000000 select X, Y and Z,
@@ -234,6 +237,7 @@
 // of the path between the cutscenes aren't counted, nor what the threads started by the earlier cutscenes do after them
 
 #define SCNCUTSCENE_SOUND_SLOTS 8
+#define SCNCUTSCENE_DISC_CLIP   "NOZOMIBIKE"    // The clip of the PC version for the tracks of the disc (DiscTrack)
 #define SCNCUTSCENE_STREAM_SLOT SCNCUTSCENE_SOUND_SLOTS // The slot of the streamed music among the banks
 #define SCNCUTSCENE_SOUND_MUSIC 0xA8    // Low byte of a command that plays a music sequence
 #define SCNCUTSCENE_SOUND_SLOT  0xA0    // Low byte of a command that sets a value of a slot
@@ -476,7 +480,7 @@ typedef struct {
 typedef struct {
     uint32_t    frame;
     uint32_t    address;
-    uint32_t    function;   // SCNGAME_SOUND_BANK, SCNGAME_SOUND_BANKS or SCNGAME_STREAM
+    uint32_t    function;   // SCNGAME_SOUND_BANK, SCNGAME_SOUND_BANKS, SCNGAME_STREAM or SCNGAME_DISC_TRACK
     uint32_t    slot;       // SCNCUTSCENE_STREAM_SLOT for a streamed music clip
     char        name[SCNCUTSCENE_NAME_SIZE];    // e.g. "bgm013.snd", "FREE" or "SELECT", or the clip ("OPEN1")
     bool        carried;    // Loaded before the cutscene, at the frame 0

@@ -302,7 +302,7 @@ static void SoundProperties(Properties* properties, const AUTHView_ProgramItem* 
 
 static void BankText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     const SCNCutscene_Bank* bank = first;
-    if (bank->function == SCNGAME_STREAM)
+    if (bank->slot == SCNCUTSCENE_STREAM_SLOT)
         snprintf(text, size, "Music stream %s", bank->name);
     else
         snprintf(text, size, "Bank %u %s", bank->slot, bank->name);
@@ -311,7 +311,7 @@ static void BankText(const AUTHView_ProgramItem* item, const void* first, const 
 static void BankProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
     const SCNCutscene_Bank* bank = first;
     FunctionRow(properties, (int)bank->function);
-    if (bank->function == SCNGAME_STREAM) {
+    if (bank->slot == SCNCUTSCENE_STREAM_SLOT) {
         Properties_Text(properties, "Clip", bank->name);
         Properties_Text(properties, "Audio", CutsceneMusic_HasStream(item->first) ? "found" : "not found");
     }

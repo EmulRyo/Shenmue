@@ -403,10 +403,65 @@ static void CheckSubtitles(const TestContext* context) {
     CHECK(start == 32 && end > start && end < 120 && !ryo, "op00 cutscene 5: subtitle of Lan Di at the frames %u to %u", start, end);
 }
 
+// The song of scene/03/nbik, an audio track of the disc on the Dreamcast and the clip NOZOMIBIKE on PC (DiscTrack): it
+// starts at the frame 200 of the cutscene 1 and goes on, without starting again, to the end of the 22
+static void CheckDiscTrack(const TestContext* context) {
+    uint32_t before = 0;    // Frames of the song before the cutscene
+    for (int cutscene = 0; cutscene <= 22; cutscene++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenCutscene(context, "03/nbik", cutscene, NULL, &player))
+            return;
+        const SCNCutscene* program = &player.program;
+        uint32_t duration = (uint32_t)player.sequence.duration, count = 0, index = 0;
+        for (uint32_t i = 0; i < program->bankCount; i++) {
+            if (program->banks[i].slot == SCNCUTSCENE_STREAM_SLOT) {
+                count++;
+                index = i;
+            }
+        }
+        const char* name = "";
+        int32_t first = SCNCutscene_StreamAt(program, 0, &name), last = SCNCutscene_StreamAt(program, duration, &name);
+        if (cutscene == 0)
+            CHECK(count == 0 && last == -1, "nbik cutscene 0: %u songs, expected none", count);
+        else if (cutscene == 1) {
+            CHECK(count == 1 && first == -1 && SCNCutscene_StreamAt(program, 199, NULL) == -1 &&
+                SCNCutscene_StreamAt(program, 200, NULL) == 0 && strcmp(name, SCNCUTSCENE_DISC_CLIP) == 0,
+                "nbik cutscene 1: %u songs, %s from the frame 200", count, name);
+        }
+        else {
+            // A few frames of the program may pass between two cutscenes
+            CHECK(count == 1 && strcmp(name, SCNCUTSCENE_DISC_CLIP) == 0 && first >= (int32_t)before && first <= (int32_t)before + 3,
+                "nbik cutscene %d: %u songs, %s since %d frames, expected %u", cutscene, count, name, first, before);
+        }
+        before = last > 0 ? (uint32_t)last : 0;
+        if (cutscene == 1 || cutscene == 22) {
+            CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "nbik", &player.sequence, program);
+            if (IsAudioDeviceReady())
+                CHECK(CutsceneMusic_HasStream(index), "nbik cutscene %d: the clip of the song found", cutscene);
+            CutsceneSounds_Free();
+        }
+        CutscenePlayer_Close(&player);
+    }
+    // The clip is long enough for all of them
+    char folder[1024];
+    snprintf(folder, sizeof(folder), "%s/scene/03", context->content);
+    uint32_t frames = 0, rate = 0;
+    int16_t* pcm = CutsceneSounds_DecodeMusicClip(folder, SCNCUTSCENE_DISC_CLIP, &frames, &rate);
+    float seconds = pcm != NULL && rate > 0 ? (float)frames / (float)rate : 0.0f;
+    int peak = 0;
+    for (uint32_t i = 0; pcm != NULL && i < frames; i++)
+        peak = abs(pcm[i]) > peak ? abs(pcm[i]) : peak;
+    free(pcm);
+    CHECK(peak > 3000, "nbik: the song isn't silent, its peak is %d", peak);
+    CHECK(seconds > (float)before / AUTH_FRAME_RATE && seconds < 130.0f, "nbik: the song lasts %.1f s, the cutscenes %.1f s", seconds,
+        (float)before / AUTH_FRAME_RATE);
+}
+
 void Test_PlayerSound(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckChain(context);
+    CheckDiscTrack(context);
     CheckLimiter();
     CheckReverb(context);
     CheckAmbientSound(context);
