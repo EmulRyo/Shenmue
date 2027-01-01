@@ -11,7 +11,7 @@ id	handler	arguments	name	description	character
 009	0x0C173B84	2, 3	FloatMath	Operation on floats chosen by argument 0 (comparisons, conversions, differences of vectors), on the next arguments	
 00A	0x0C15606C	4			yes
 00B	0x0C15614C	5			
-00C	0x0C15803A	4			yes
+00C	0x0C15803A	4	Grip	Where the object of ID argument 0 is held, for Attach (0x0E6): a position (3 floats, argument 2) and angles (3 integers, 0x10000 = 360, argument 3) in the object, with argument 1 equal to 0. Its module FIXO keeps the inverse (0x0C0BE9C6, flag 1 at +0x32) and applies it before the position and the angles of Attach, so that point goes to the bone instead of the origin of the object, until Detach (0x01B). Only the pipe PIPE of scene/03/mfbt: 0.1 m by Terry, 0.3 m by Ryo. Argument 1 not 0 (0x0C0BEA40): *probably* a node of its model	yes
 00D	0x0C15655E				yes
 00E	0x0C15724C	1	CameraMode	*Probably* the mode of the camera of the game: stores argument 0 (0 almost always, also 9 and 17) at 0x114 of the camera (0x0C203670) and updates its mode (word 0x04) with 0x0C09EB6E, which takes that value unless the map has none (then 0x11 or the current one); entering mode 6 or 8 resets a float to 1.0, leaving mode 0x11 calls 0x0C1428F4
 00F	0x0C15725A				

@@ -511,6 +511,9 @@ void CutscenePose_PoseCharacter(CutscenePlayer* player, uint32_t index);
 const Matrix* CutscenePose_BodyWorld(CutscenePlayer* player, uint32_t index); // World matrices of the nodes of the model of a character in its pose
 Matrix CutscenePose_CharacterTransform(CutscenePlayer* player, uint32_t index);
 Vector3 CutscenePose_CurvePosition(CutscenePlayer* player, uint32_t index, uint32_t frame); // Of its curves at a frame
+// Where a call attaches a character on its bone at a frame of the cutscene: the point where it is held (Grip) at the position and
+// with the angles of the call
+Matrix CutscenePose_AttachedPlace(const CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame);
 float CutscenePose_CharacterHeight(CutscenePlayer* player, uint32_t index);
 // The program hides a character of the map at the current frame: by its calls, or a prop of another scene that its script
 // hides and that the program hasn't shown (SCNCutscene_ReadProps)

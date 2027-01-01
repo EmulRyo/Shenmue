@@ -313,9 +313,8 @@ static bool PlacedPosition(CutscenePlayer* player, uint32_t idValue, Vector3* po
     uint32_t frame = CutscenePlayer_ProgramFrame(player);
     const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player->program, idValue, frame);
     if (attach != NULL && attach->parent != 0) {
-        Vector3 offset;
-        memcpy(&offset, attach->position, sizeof(offset));
-        return BonePosition(player, attach->parent, attach->node, offset, position);
+        Matrix place = CutscenePose_AttachedPlace(player, attach, CutscenePlayer_Frame(player));
+        return BonePosition(player, attach->parent, attach->node, (Vector3) { place.m12, place.m13, place.m14 }, position);
     }
     for (uint32_t i = 0; i < player->placedCount; i++) {
         const CutscenePlayer_Placed* placed = &player->placed[i];

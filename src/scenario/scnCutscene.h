@@ -158,6 +158,9 @@
 //                 of the package BIKE of scene/03/tery. While it is on, the game leaves every frame a copy of
 //                 model/object/tals500g.mt5 that fades out in 14 frames (0x0C0F54E8, cutsceneLamp.c). (1, character,
 //                 brightness), 0x80 by default, is never called in the cutscenes
+//   Grip          (0x00C): (object, 0, &position, &angles) where an object is held: that point of it, and not its origin, is
+//                 what Attach puts on the bone (0x0C0BE9C6 of 1ST_READ.BIN PAL, 0x0C0BE4D6), until it is detached. Only the
+//                 pipe PIPE of scene/03/mfbt. With argument 1 not 0, never in the cutscenes, a node of its model
 //   Blur          (0x0C8): (character, part) leaves behind a part of the body, 1 to 8, the poses of its last frames, drawn
 //                 with the translucent model of the command Blur of its script (the component FIGP of 1ST_READ.BIN PAL,
 //                 0x0C09BD36, cutsceneBlur.c). 0 switches it off. Without that command it does nothing
@@ -274,6 +277,17 @@ typedef struct {
     uint32_t    values[3];  // X, Y, Z: integers for the rotation, bits of floats for the others
     uint8_t     known;      // Bit i: values[i] is known (an unknown value leaves the value of the node)
 } SCNCutscene_Node;
+
+// A call that changes where an object is held (Grip), or that forgets it (Detach)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    bool        held;       // false: Detach
+    float       position[3]; // In the object
+    int32_t     angles[3];  // 0x10000 = 360°
+} SCNCutscene_Grip;
 
 // A call that sets or adds the position or the angles of a character
 typedef struct {
@@ -831,6 +845,8 @@ typedef struct {
     SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
     uint32_t            lampCount;
     SCNCutscene_Lamp*   lamps;      // In the order of the calls
+    uint32_t            gripCount;
+    SCNCutscene_Grip*   grips;      // In the order of the calls
     uint32_t            blurCount;
     SCNCutscene_Blur*   blurs;      // In the order of the calls
     uint32_t            shadowCount;
@@ -1071,6 +1087,8 @@ void SCNCutscene_ShadowAt(const SCNCutscene* cutscene, uint32_t character, uint3
 void SCNCutscene_ApplyShadow(SCNCutscene_ShadowState* state, const SCNCutscene_Shadow* call);
 // The tail lamp of a character is on at a frame (included)
 bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// Where an object is held at a frame (included), NULL if by its origin
+const SCNCutscene_Grip* SCNCutscene_GripAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The trail of a character at a frame (included): its part, its copies and its steps. Returns false if it is off
 bool SCNCutscene_BlurAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_Blur* blur);
 // The text that the program keeps on the screen at a frame (included), NULL if none

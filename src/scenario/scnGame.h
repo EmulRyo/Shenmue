@@ -16,6 +16,7 @@
 #define SCNGAME_SET_POSITION        0x018   // (character, flags, &position)
 #define SCNGAME_GET_POSITION        0x019   // (character, node, &position, flags)
 #define SCNGAME_DETACH              0x01B   // (character)
+#define SCNGAME_GRIP                0x00C   // (object, 0, &position, &angles): the point of it that Attach puts on the bone (scnCutscene.h)
 #define SCNGAME_GET_ANGLE           0x01C   // (character, &angles, flags)
 #define SCNGAME_SET_ANGLE           0x01D   // (character, flags, &angles, value)
 #define SCNGAME_CHARACTER_DISPLAY   0x01F   // (character, 1 shows, 2 hides; 0 reads)

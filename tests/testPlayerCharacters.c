@@ -564,6 +564,47 @@ static void CheckTerry(const TestContext* context) {
     CutscenePlayer_Close(&player);
 }
 
+// The pipe of the fight with Terry in scene/03/mfbt: the program chooses the point by which it is held (Grip, 0x00C), which
+// goes to the hand instead of its origin
+static void CheckGrip(const TestContext* context) {
+    static const struct {
+        const char* name;
+        const char* holder;
+        uint32_t    frame;
+        float       grip;       // Along the pipe
+    } expected[] = { { "seqdata0.bin", "TERY", 50, 0.1f }, { "seqdata0.bin", "TERY", 380, 0.1f },
+        // From the cutscene before, then from the hand of Terry to that of Ryo
+        { "seqdata1.bin", "TERY", 100, 0.1f }, { "seqdata1.bin", "AKIR", 150, 0.3f } };
+    const uint32_t pipeID = 0x45504950; // PIPE
+    for (size_t n = 0; n < sizeof(expected) / sizeof(expected[0]); n++) {
+        CutscenePlayer player;
+        if (!TestPlayer_OpenSequence(context, "03/mfbt", expected[n].name, "TERY", NULL, &player))
+            continue;
+        player.time = (float)expected[n].frame / AUTH_FRAME_RATE;
+        int32_t holder = TestPlayer_FindCharacter(&player, expected[n].holder);
+        const SCNCutscene_Attach* attach = SCNCutscene_AttachAt(&player.program, pipeID, expected[n].frame - 1);
+        int32_t pipe = TestPlayer_FindCharacter(&player, "PIPE");
+        bool found = holder >= 0 && pipe >= 0 && attach != NULL && attach->parent == player.sequence.characters[holder].idValue;
+        float held = INFINITY, origin = 0.0f;
+        if (found) {
+            const CutscenePlayer_Model* model = &player.models[player.characterModels[holder].model];
+            Matrix place = CutscenePose_CharacterTransform(&player, (uint32_t)pipe);
+            CutscenePose_PoseCharacter(&player, (uint32_t)holder);
+            Matrix bone = MatrixMultiply(CutscenePose_BodyWorld(&player, (uint32_t)holder)[CutscenePose_BoneNode(model, attach->node)],
+                CutscenePose_CharacterTransform(&player, (uint32_t)holder));
+            Vector3 offset;
+            memcpy(&offset, attach->position, sizeof(offset));
+            Vector3 hand = Vector3Transform(offset, bone);
+            held = Vector3Distance(hand, Vector3Transform((Vector3) { 0.0f, expected[n].grip, 0.0f }, place));
+            origin = Vector3Distance(hand, Vector3Transform((Vector3) { 0.0f, 0.0f, 0.0f }, place));
+        }
+        CHECK(held < 0.001f && fabsf(origin - expected[n].grip) < 0.001f,
+            "mfbt %s, frame %u: the pipe held by %s at %.3f m from its origin (%.4f m away)", expected[n].name, expected[n].frame,
+            expected[n].holder, origin, held);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The motorbike of seqdata1.bin of BIKE in scene/03/jd00 is drawn whole: its nodes without ID (0xFFFF), one without mesh
 // (the parent of the front) and one with it, aren't alternative meshes of each other. The program frees the parked one
 // (IBIK, with its own helmet) for the cutscene
@@ -2165,6 +2206,7 @@ void Test_PlayerCharacters(const TestContext* context) {
     CheckPlacedFromReads(context);
     CheckShadows(context);
     CheckShadowPixels();
+    CheckGrip(context);
     CheckMotorbike(context);
     CheckHawk(context);
     CheckKitten(context);

@@ -1820,6 +1820,29 @@ bool CutsceneCalls_ReadAttach(uint32_t frame, const VM_Call* call, VM_Memory* me
     return true;
 }
 
+bool CutsceneCalls_ReadGrip(uint32_t frame, const VM_Call* call, VM_Memory* memory, SCNCutscene_Grip* grip) {
+    if (!VM_Known(call, 0))
+        return false;
+    *grip = (SCNCutscene_Grip) { .frame = frame, .address = call->address, .character = call->values[0] };
+    if (call->id == SCNGAME_DETACH)
+        return true;
+    uint32_t position, angles;
+    grip->held = true;
+    return call->count >= 4 && VM_Known(call, 1) && call->values[1] == 0 && VM_Known(call, 2) && VM_Known(call, 3) &&
+        VM_ReadMemory(memory, call->values[2], sizeof(grip->position), (uint8_t*)grip->position, &position) && position == 0xFFF &&
+        VM_ReadMemory(memory, call->values[3], sizeof(grip->angles), (uint8_t*)grip->angles, &angles) && angles == 0xFFF;
+}
+
+void CutsceneCalls_AddGrip(Context* c, const SCNCutscene_Grip* grip) {
+    ADD_CALL(c, grips, gripCount, 4, *grip);
+}
+
+static void GripCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Grip grip;
+    if (CutsceneCalls_ReadGrip(frame, call, memory, &grip) && (grip.held || c->cutscene->gripCount > 0))
+        CutsceneCalls_AddGrip(c, &grip);
+}
+
 static void AttachCall(Context* c, uint32_t frame, const VM_Call* call, VM_Memory* memory) {
     SCNCutscene_Attach attach;
     if (CutsceneCalls_ReadAttach(frame, call, memory, &attach))
@@ -2324,6 +2347,11 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_ATTACH:
     case SCNGAME_DETACH:
         AttachCall(c, frame, call, memory);
+        if (call->id == SCNGAME_DETACH)
+            GripCall(c, frame, call, memory);
+        break;
+    case SCNGAME_GRIP:
+        GripCall(c, frame, call, memory);
         break;
     case SCNGAME_PHONE:
         PhoneCall(c, frame, call, memory);

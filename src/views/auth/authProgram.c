@@ -559,6 +559,23 @@ static void LampProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Lamp", lamp->on ? "On" : "Off");
 }
 
+static void GripText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Grip* grip = first;
+    snprintf(text, size, "%s %s", IDText(grip->character), grip->held ? "held by a point" : "held by its origin");
+}
+
+static void GripProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Grip* grip = first;
+    FunctionRow(properties, grip->held ? SCNGAME_GRIP : SCNGAME_DETACH);
+    CharacterRow(properties, "Object", grip->character);
+    if (grip->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    if (!grip->held)
+        return;
+    Properties_Text(properties, "Position", VectorText((const uint32_t*)grip->position, false, 7, "?"));
+    Properties_Text(properties, "Angles", VectorText((const uint32_t*)grip->angles, true, 7, "?"));
+}
+
 static const char* const g_blurParts[SCNCUTSCENE_BLUR_PARTS + 1] = { "off", "whole body", "upper body", "legs", "left arm",
     "right arm", "left leg", "right leg", "arms" };
 
@@ -788,6 +805,7 @@ static const KindInfo g_kinds[] = {
         ClothResetProperties },
     [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
     [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
+    [PROGRAM_GRIP] = { KIND(grips, gripCount, SCNCutscene_Grip), NULL, GripText, GripProperties },
     [PROGRAM_BLUR] = { KIND(blurs, blurCount, SCNCutscene_Blur), NULL, BlurText, BlurProperties },
     [PROGRAM_SHADOW] = { KIND(shadows, shadowCount, SCNCutscene_Shadow), NULL, ShadowText, ShadowProperties },
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },

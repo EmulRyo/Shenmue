@@ -147,6 +147,7 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->necks);
     SET_NONE(carry->blends);
     SET_NONE(carry->hairSpeeds);
+    SET_NONE(carry->grips);
     SET_NONE(carry->blurs);
     SET_NONE(carry->blurSizes);
     SET_NONE(carry->hairValues);
@@ -195,6 +196,7 @@ HAS_CALL_HEAD(SCNCutscene_Neck);
 HAS_CALL_HEAD(SCNCutscene_MotionBlend);
 HAS_CALL_HEAD(SCNCutscene_HairSpeed);
 HAS_CALL_HEAD(SCNCutscene_Blur);
+HAS_CALL_HEAD(SCNCutscene_Grip);
 HAS_CALL_HEAD(SCNCutscene_Shadow);
 
 // The entry of a character in a list of the carried state, whose entries are the indexes of its calls in a pool (elements
@@ -294,6 +296,24 @@ static void CarryAttachCall(Context* c, Carry* carry, const SCNCutscene_Attach* 
             carry->attaches[entry] = -1;
     } else if (entry >= 0)
         carry->attaches[entry] = POOL(c, poolAttaches, poolAttachCount, *call);
+}
+
+// A Grip stays until the object is detached
+static void CarryGripCall(Context* c, Carry* carry, const SCNCutscene_Grip* call) {
+    bool found;
+    int entry = FIND_ENTRY(carry->grips, c->poolGrips, call->character, &found);
+    if (entry < 0 || (!call->held && !found))
+        return;
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    for (uint32_t i = 0; i < c->poolGripCount && call->held; i++) {
+        const SCNCutscene_Grip* old = &c->poolGrips[i];
+        if (old->character == call->character && old->address == call->address &&
+            memcmp(old->position, call->position, sizeof(old->position)) == 0 && memcmp(old->angles, call->angles, sizeof(old->angles)) == 0) {
+            carry->grips[entry] = (int32_t)i;
+            return;
+        }
+    }
+    carry->grips[entry] = call->held ? POOL(c, poolGrips, poolGripCount, *call) : -1;
 }
 
 // A PartMotion or a PartMotionStop at a clock: the motion goes on, or no longer plays. The game doesn't play again the
@@ -738,6 +758,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryBorderCall(c, carry, &played->borders[i], carry->clock + played->borders[i].frame);
     OWN_CALLS(lamps, lampCount)
         CarryLampCall(c, carry, &played->lamps[i]);
+    OWN_CALLS(grips, gripCount)
+        CarryGripCall(c, carry, &played->grips[i]);
     OWN_CALLS(blurs, blurCount)
         CarryBlurCall(c, carry, &played->blurs[i]);
     OWN_CALLS(shadows, shadowCount)
@@ -968,6 +990,9 @@ static bool CarryAttach(Context* c, Carry* carry, const VM_Call* call, VM_Memory
     if (!CutsceneCalls_ReadAttach(0, call, memory, &attach))
         return false;
     CarryAttachCall(c, carry, &attach);
+    SCNCutscene_Grip grip;
+    if (call->id == SCNGAME_DETACH && CutsceneCalls_ReadGrip(0, call, memory, &grip))
+        CarryGripCall(c, carry, &grip);
     return true;
 }
 
@@ -1061,6 +1086,14 @@ static bool CarryBlend(Context* c, Carry* carry, const VM_Call* call, VM_Memory*
     if (!CutsceneCalls_ReadBlend(0, call, &blend))
         return false;
     CarryBlendCall(c, carry, &blend);
+    return true;
+}
+
+static bool CarryGrip(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    SCNCutscene_Grip grip;
+    if (!CutsceneCalls_ReadGrip(0, call, memory, &grip))
+        return false;
+    CarryGripCall(c, carry, &grip);
     return true;
 }
 
@@ -1194,6 +1227,8 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryLook;
     case SCNGAME_NECK:
         return CarryNeck;
+    case SCNGAME_GRIP:
+        return CarryGrip;
     case SCNGAME_BLUR:
     case SCNGAME_BLUR_COPIES:
         return CarryBlur;
@@ -1285,6 +1320,8 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Border, poolBorders, carry->border, CutsceneCalls_AddBorder, SET_CARRIED_BEFORE);
     ADD_CARRIED(SCNCutscene_Lamp, poolLamps, carry->lamp, CutsceneCalls_AddLamp, SET_CARRIED);
+    for (int i = 0; i < CARRY_GRIPS; i++)
+        ADD_CARRIED(SCNCutscene_Grip, poolGrips, carry->grips[i], CutsceneCalls_AddGrip, SET_CARRIED);
     for (int i = 0; i < CARRY_BLURS; i++) {
         ADD_CARRIED(SCNCutscene_Blur, poolBlurs, carry->blurs[i], CutsceneCalls_AddBlur, SET_CARRIED);
         ADD_CARRIED(SCNCutscene_Blur, poolBlurs, carry->blurSizes[i], CutsceneCalls_AddBlur, SET_CARRIED);

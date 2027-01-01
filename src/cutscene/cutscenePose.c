@@ -672,6 +672,22 @@ int CutscenePose_BoneNode(const CutscenePlayer_Model* model, uint16_t bone) {
     return -1;
 }
 
+// As the nodes of the models: rotation around X, Y and Z, then the position
+static Matrix LocalMatrix(const void* position, const int32_t angles[3]) {
+    MT5Mesh_Node local = { 0 };
+    local.scale = (Vector3) { 1.0f, 1.0f, 1.0f };
+    memcpy(&local.position, position, sizeof(local.position));
+    for (int v = 0; v < 3; v++)
+        (&local.rotation.x)[v] = angles[v] * 360.0f / 65536.0f;
+    return MT5Mesh_NodeMatrix(&local);
+}
+
+Matrix CutscenePose_AttachedPlace(const CutscenePlayer* player, const SCNCutscene_Attach* attach, uint32_t frame) {
+    Matrix place = LocalMatrix(attach->position, attach->angles);
+    const SCNCutscene_Grip* grip = SCNCutscene_GripAt(&player->program, attach->character, SCNCutscene_ProgramFrame(frame));
+    return grip != NULL ? MatrixMultiply(MatrixInvert(LocalMatrix(grip->position, grip->angles)), place) : place;
+}
+
 // Where a character attached to a character of the cutscene is at a frame: the position and the angles of the call,
 // relative to the node of the bone in the pose of that frame (as the nodes of the models: rotation around X, Y and Z,
 // then the position). Returns false if the character it is attached to isn't drawn with a model
@@ -716,13 +732,7 @@ static bool AttachedTransform(CutscenePlayer* player, const SCNCutscene_Attach* 
         player->time = time;
         CutscenePose_PoseCharacter(player, (uint32_t)parent);
     }
-    MT5Mesh_Node local = { 0 };
-    local.scale = (Vector3) { 1.0f, 1.0f, 1.0f };
-    for (int v = 0; v < 3; v++) {
-        memcpy(&(&local.position.x)[v], &attach->position[v], sizeof(float));
-        (&local.rotation.x)[v] = attach->angles[v] * 360.0f / 65536.0f;
-    }
-    *transform = MatrixMultiply(MT5Mesh_NodeMatrix(&local), world);
+    *transform = MatrixMultiply(CutscenePose_AttachedPlace(player, attach, frame), world);
     if (other && player->detachedKnown != NULL && index < player->program.attachCount) {
         player->detached[index] = *transform;
         player->detachedKnown[index] = true;

@@ -140,6 +140,15 @@ bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_
     return on;
 }
 
+const SCNCutscene_Grip* SCNCutscene_GripAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    const SCNCutscene_Grip* last = NULL;
+    CALLS_UNTIL(call, SCNCutscene_Grip, grips, gripCount, frame) {
+        if (call->character == character)
+            last = call;
+    }
+    return last != NULL && last->held ? last : NULL;
+}
+
 bool SCNCutscene_BlurAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_Blur* blur) {
     *blur = (SCNCutscene_Blur) { .character = character };
     CALLS_UNTIL(call, SCNCutscene_Blur, blurs, blurCount, frame) {
