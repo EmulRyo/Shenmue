@@ -244,6 +244,8 @@ There is no blend:
 - if the program of the map cleared the bit `0x40` of its motions, with `0x040` ([MotionFlags](MAPINFO#functions-of-the-game));
 - if the camera has a cut at that frame (`0x0C155260`): two keys of its curve 0 (position X) one frame apart, the second one at the frame of the command.
 
+The program can change the 5 frames of a character with `0x09C` ([BlendFrames](MAPINFO#functions-of-the-game)), until another call. It does so before or during 18 cutscenes (of `scene/03/tery`, `scene/03/ydma`, `scene/03/mfsy` and `scene/03/ma00`, and the cutscene 2 of `scene/02/arar`), but none of their motions is blended: the bit `0x40` is cleared, or they start at the frame 0 or at a cut. All the blends of the cutscenes are of 5 frames.
+
 E.g. in `scene/03/jd00/bike/SEQDATA1` the motion `0x101A` of `ITOH` starts at the frame 620 in the middle of a shot, with the character turned to another side: without the blend he would jump half a metre.
 
 ## ACAM — Camera

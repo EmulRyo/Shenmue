@@ -145,7 +145,10 @@ static bool IsFollowed(int32_t id) {
         SCNGAME_OSAGE_SPEED, SCNGAME_OSAGE_VALUE, SCNGAME_BLUR, SCNGAME_BLUR_COPIES, SCNGAME_GRIP,
         SCNGAME_CAMERA_ZOOM, SCNGAME_IMAGE_NUMBER,
         // Its calls leave the characters opaque, as they are drawn (wiki MAPINFO, "Fade with the camera")
-        SCNGAME_CAMERA_FADE };
+        SCNGAME_CAMERA_FADE,
+        // No motion blended in a cutscene is of a character with other frames than the 5 of the start (wiki AUTH, "Blending of
+        // the motions")
+        SCNGAME_BLEND_FRAMES };
     for (size_t i = 0; i < sizeof(followed) / sizeof(followed[0]); i++) {
         if (followed[i] == id)
             return true;

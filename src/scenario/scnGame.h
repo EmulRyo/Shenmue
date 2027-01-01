@@ -35,6 +35,7 @@
 #define SCNGAME_FOG                 0x049   // (&values): near, far, density, color
 #define SCNGAME_FOG_ENABLE          0x04B   // (0 / 1)
 #define SCNGAME_LINE_WALK           0x04C   // (operation, character, ...): the paths that the characters follow
+#define SCNGAME_BLEND_FRAMES        0x09C   // (character, frames): of the blend of its motions, 5 in all those of the cutscenes
 #define SCNGAME_MOTION_FLAGS        0x040   // (character, 1 sets / 2 clears, bits): of its motions; 0x40 blends each one
                                             // with the pose before it (scnCutscene.h)
 #define SCNGAME_MOTION_SPEED        0x04E   // (character, speed): of the motion that PlayMotion plays
