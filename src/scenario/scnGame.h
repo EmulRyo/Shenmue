@@ -159,6 +159,8 @@
 #define SCNGAME_SCREEN_FADE_KEPT    0x1A1   // (frames, mode, A, R, G, B, A, R, G, B): ScreenFade whose second color is kept
                                             // (mode 1) for the first one of a later one (2)
 #define SCNGAME_SLOT_SUN            0x1AD   // (slot, 1 / 0): the light of the sun for a MAP slot, whatever the group
+#define SCNGAME_SHOT                0x1B8   // (1, bank << 8 | shot): takes a channel for a continuous sound and returns it,
+                                            // (0, channel): frees it
 #define SCNGAME_DISC_TRACK          0x1CA   // (1, volume << 16 | track, repeat): plays an audio track of the disc; 0 stops it
 #define SCNGAME_CHARACTER_SUN       0x1C9   // (0 the player / 1 the others, 1 / 0): the light of the sun for the
                                             // characters, whatever the group, turned to their nearest lamp

@@ -25,6 +25,9 @@ void        SND_SynthPlaySequence(SND_Synth* synth, uint32_t sequence);
 void        SND_SynthSkip(SND_Synth* synth, uint64_t frames);
 // Stops everything and plays a sample alone at a rate, repeating its loop if it has one and loop is true
 void        SND_SynthPlaySample(SND_Synth* synth, uint32_t sample, uint32_t rate, bool loop);
+// Stops everything and plays a shot (an index of bank->shots), silent until it has an intensity: 1 to 127, or 0 to release it
+void        SND_SynthPlayShot(SND_Synth* synth, uint32_t shot);
+void        SND_SynthSetIntensity(SND_Synth* synth, int intensity);
 void        SND_SynthStop(SND_Synth* synth);
 // Frame of the sample played alone, and seek in it
 uint32_t    SND_SynthSamplePosition(const SND_Synth* synth);

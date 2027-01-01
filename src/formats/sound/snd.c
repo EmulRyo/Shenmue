@@ -15,6 +15,7 @@
 #define SND_SECTION_CURVES      2
 #define SND_SECTION_SEQUENCES   3
 #define SND_SECTION_EFFECTS     4
+#define SND_SECTION_SHOTS       5
 #define SND_SECTION_DSP         6
 #define SND_SECTION_SAMPLES     7
 #define SND_SAMPLE_ENTRY_SIZE   0x10
@@ -22,6 +23,11 @@
 #define SND_LAYER_SIZE          0x40
 #define SND_SPLIT_SIZE          0x40
 #define SND_DSP_SIZE            0xC28
+#define SND_SHOT_BANK           0x11    // Offset in the header
+#define SND_SHOT_HEADER_SIZE    0x08
+#define SND_SHOT_LAYER_SIZE     0x16    // Without the pieces of its curves
+#define SND_SHOT_CURVES_OFFSET  0x0C
+#define SND_MAX_SHOTS           256
 #define SND_MAX_PLAYLIST        64
 
 // True if the range [offset, offset + length) is inside the file
@@ -269,6 +275,76 @@ static void ReadParts(SND_Bank* bank, uint32_t section) {
     }
 }
 
+// Size of a piece of a curve: the start of the pitch has 16 bits
+static uint32_t PieceSize(int curve) {
+    return curve == SND_SHOT_PITCH ? 6 : 4;
+}
+
+static bool ReadShotLayer(const SND_Bank* bank, uint32_t p, SND_ShotLayer* layer) {
+    if (!InFile(bank, p, SND_SHOT_LAYER_SIZE))
+        return false;
+    const uint8_t* data = bank->data + p;
+    SND_Split* split = &layer->split;
+    split->sample = data[0x02];
+    layer->low = data[0x04];
+    layer->high = data[0x05];
+    split->attackRate = data[0x06] & 0x1F;
+    split->releaseRate = data[0x07] & 0x1F;
+    split->level = data[0x08] & 0x0F;
+    split->filter = (data[0x09] & 1) == 0;
+    split->resonance = 4; // 0 dB
+    split->sendSet = true;
+    split->send = data[0x01] & 0x0F;
+    for (int c = 0; c < SND_SHOT_CURVES; c++) {
+        layer->pieceCounts[c] = data[SND_SHOT_CURVES_OFFSET + c * 2];
+        layer->pieces[c] = p + SND_SHOT_CURVES_OFFSET + data[SND_SHOT_CURVES_OFFSET + c * 2 + 1];
+        if (layer->pieceCounts[c] == 0 || !InFile(bank, layer->pieces[c], layer->pieceCounts[c] * PieceSize(c)))
+            return false;
+    }
+    return true;
+}
+
+static void ReadShots(SND_Bank* bank, uint32_t section) {
+    if (section == 0 || !InFile(bank, section, 4))
+        return;
+    uint32_t last = Bytes_ReadU32(bank->data + section);
+    if (last >= SND_MAX_SHOTS || !InFile(bank, section + 4, ((size_t)last + 1) * 4))
+        return;
+    bank->shots = calloc(last + 1, sizeof(SND_Shot));
+    if (bank->shots == NULL)
+        return;
+    bank->shotCount = last + 1;
+    for (uint32_t i = 0; i < bank->shotCount; i++) {
+        SND_Shot* shot = &bank->shots[i];
+        uint32_t offset = Bytes_ReadU32(bank->data + section + 4 + i * 4);
+        if (offset == 0 || offset >= bank->size - section || !InFile(bank, section + offset, SND_SHOT_HEADER_SIZE))
+            continue;
+        uint32_t p = section + offset;
+        uint32_t count = bank->data[p] + 1u;
+        shot->volume = bank->data[p + 2];
+        shot->layers = calloc(count, sizeof(SND_ShotLayer));
+        if (shot->layers == NULL)
+            continue;
+        p += SND_SHOT_HEADER_SIZE;
+        while (shot->layerCount < count && ReadShotLayer(bank, p, &shot->layers[shot->layerCount])) {
+            p += bank->data[p];
+            shot->layerCount++;
+        }
+    }
+}
+
+int SND_ShotValue(const SND_Bank* bank, const SND_ShotLayer* layer, SND_ShotCurve curve, int intensity) {
+    const uint8_t* piece = bank->data + layer->pieces[curve];
+    int first = layer->low;
+    for (int i = 1; i < layer->pieceCounts[curve] && intensity > piece[0]; i++) {
+        first = piece[0] + 1;
+        piece += PieceSize(curve);
+    }
+    int start = curve == SND_SHOT_PITCH ? Bytes_ReadU16(piece + 2) : piece[1];
+    int slope = (int16_t)Bytes_ReadU16(piece + (curve == SND_SHOT_PITCH ? 4 : 2));
+    return start + ((slope * (intensity - first)) >> 8);
+}
+
 static void ReadDSP(SND_Bank* bank, uint32_t section) {
     if (section == 0 || !InFile(bank, section, SND_DSP_SIZE))
         return;
@@ -442,6 +518,9 @@ void SND_Free(SND_Bank* bank) {
     free(bank->parts);
     free(bank->curves);
     free(bank->sequences);
+    for (uint32_t i = 0; i < bank->shotCount; i++)
+        free(bank->shots[i].layers);
+    free(bank->shots);
     free(bank->data);
     memset(bank, 0, sizeof(*bank));
 }
@@ -514,6 +593,8 @@ bool SND_Load(const char* filepath, SND_Bank* bank) {
     }
     bank->curveCount = curveCount;
     ReadSequences(bank, sections[SND_SECTION_SEQUENCES]);
+    bank->shotBank = buffer[SND_SHOT_BANK];
+    ReadShots(bank, sections[SND_SECTION_SHOTS]);
     ReadDSP(bank, sections[SND_SECTION_DSP]);
 
     for (uint32_t i = 0; i < bank->programCount; i++)

@@ -25,7 +25,8 @@ typedef struct {
     bool                active;
     const SND_Sample*   sample;
     const SND_Split*    split;
-    int                 channel;    // 0-15: music, 16-31: effects, -1: a sample played alone
+    const SND_ShotLayer* shotLayer; // NULL if it isn't of a shot
+    int                 channel;    // 0-15: music, 16-31: effects, -1: a sample played alone or a shot
     uint8_t             key;        // Note, or index of the effect
     bool                keyOff;
     bool                sustained;  // Released while the sustain pedal is down
@@ -94,6 +95,8 @@ struct SND_Synth {
     Channel         channels[CHANNEL_COUNT];
     uint8_t         volume;             // Of the bank in its slot
     Sequencer       sequencer;
+    const SND_Shot* shot;               // Played, NULL if none
+    int             intensity;
     uint64_t        time;
     uint32_t        age;
     uint32_t        controlCounter;

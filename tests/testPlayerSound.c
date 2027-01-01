@@ -457,11 +457,107 @@ static void CheckDiscTrack(const TestContext* context) {
         (float)before / AUTH_FRAME_RATE);
 }
 
+// Root mean square of some time of a synthesizer, and the peak
+static float RenderLevel(SND_Synth* synth, float seconds) {
+    static int16_t output[1024 * 2];
+    double sum = 0.0;
+    uint32_t blocks = (uint32_t)(seconds * SND_SYNTH_RATE / 1024.0f) + 1;
+    for (uint32_t b = 0; b < blocks; b++) {
+        SND_SynthRender(synth, output, 1024);
+        for (int i = 0; i < 2048; i++)
+            sum += (double)output[i] * output[i];
+    }
+    return (float)sqrt(sum / (blocks * 2048.0));
+}
+
+// The rain of the cutscene 24 of scene/01/op00, a shot of o15rain.snd (Shot): its program gives it the intensity 30 at the
+// start, one more at each frame while it rains harder and 0 at the frame 498. The synthesizer is rendered without playing it
+static void CheckRain(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "01/op00", 24, NULL, &player))
+        return;
+    const SCNCutscene* program = &player.program;
+    uint32_t count = 0, first = 0, last = 0, maximum = 0;
+    bool grows = true, shot = true;
+    for (uint32_t i = 0; i < program->soundCount; i++) {
+        const SCNCutscene_Sound* sound = &program->sounds[i];
+        if ((sound->command & 0xFF) != SCNCUTSCENE_SOUND_SHOT)
+            continue;
+        if (count++ == 0)
+            first = i;
+        else if (sound->value != 0)
+            grows &= sound->value == program->sounds[last].value + 1 && sound->frame == program->sounds[last].frame + (count > 2);
+        else
+            grows &= sound->frame == 498;
+        if (count == 2)
+            grows = sound->value == 31 && sound->frame == 151;
+        maximum = sound->value > maximum ? sound->value : maximum;
+        last = i;
+        shot &= sound->known == 3 && sound->slot == 0 && sound->shot == 0;
+    }
+    CHECK(shot, "op00 cutscene 24: the intensities are those of the shot 0 of the bank 0, in the channel 0");
+    CHECK(count > 2 && program->sounds[first].frame == 0 && program->sounds[first].value == 30 && grows &&
+        program->sounds[last].value == 0, "op00 cutscene 24: %u intensities of the rain, up to %u", count, maximum);
+    if (count > 0) {
+        CutsceneSounds_Load(player.sceneFolder, player.mapinfoPath, "op00", &player.sequence, program);
+        const char* name = CutsceneMusic_BankOf(first);
+        CHECK(name != NULL && TextIsEqual(TextToLower(name), "o15rain.snd"), "op00 cutscene 24: the rain of %s", name != NULL ? name : "?");
+        // Played at some times, without sound: at its start, in the light rain, in the heavy one and after it
+        static const float times[] = { 0.0f, 3.0f, 12.0f, 19.5f, 12.0f };
+        static const uint32_t expected[] = { 4, 4, 4, 0, 4 };
+        for (int i = 0; IsAudioDeviceReady() && i < 5; i++) {
+            CutsceneSounds_Update(times[i], true, true);
+            CutsceneMusic_Info info;
+            CutsceneMusic_GetInfo(&info);
+            CHECK(info.shotVoices == expected[i], "op00 cutscene 24 at %.1f s: %u voices of the rain, expected %u", times[i],
+                info.shotVoices, expected[i]);
+        }
+        CutsceneSounds_Free();
+    }
+    CutscenePlayer_Close(&player);
+
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/scene/01/sound/o15rain.snd", context->content);
+    SND_Bank bank;
+    if (!SND_Load(path, &bank)) {
+        CHECK(false, "o15rain.snd: loaded");
+        return;
+    }
+    CHECK(bank.shotBank == 0 && bank.shotCount == 1 && bank.shots[0].layerCount == 4, "o15rain.snd: %u shots", bank.shotCount);
+    if (bank.shotCount == 1 && bank.shots[0].layerCount == 4) {
+        const SND_ShotLayer* layer = &bank.shots[0].layers[0];
+        int low = SND_ShotValue(&bank, layer, SND_SHOT_VOLUME, 30), high = SND_ShotValue(&bank, layer, SND_SHOT_VOLUME, 127);
+        CHECK(low == 90 && high == 127, "o15rain.snd: the volume of the first layer is %d at 30, %d at 127", low, high);
+    }
+    SND_Synth* synth = SND_SynthCreate(&bank);
+    if (synth != NULL) {
+        SND_SynthPlayShot(synth, 0);
+        float silent = RenderLevel(synth, 0.5f);
+        SND_SynthSetIntensity(synth, 30);
+        RenderLevel(synth, 0.5f);
+        float light = RenderLevel(synth, 2.0f);
+        uint32_t voices = SND_SynthActiveVoices(synth);
+        SND_SynthSetIntensity(synth, (int)maximum);
+        float heavy = RenderLevel(synth, 2.0f);
+        uint32_t same = SND_SynthActiveVoices(synth);
+        SND_SynthSetIntensity(synth, 0);
+        RenderLevel(synth, 6.0f);
+        uint32_t released = SND_SynthActiveVoices(synth);
+        float after = RenderLevel(synth, 0.5f);
+        CHECK(silent == 0.0f && light > 100.0f && heavy > light * 1.2f && after < light * 0.01f,
+            "o15rain.snd: level %.1f before, %.1f at 30, %.1f at %u, %.1f after", silent, light, heavy, maximum, after);
+        CHECK(voices == 4 && same == 4 && released == 0, "o15rain.snd: %u voices, %u when it rains harder, %u after", voices, same, released);
+        SND_SynthDestroy(synth);
+    }
+    SND_Free(&bank);
+}
+
 void Test_PlayerSound(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckChain(context);
     CheckDiscTrack(context);
+    CheckRain(context);
     CheckLimiter();
     CheckReverb(context);
     CheckAmbientSound(context);

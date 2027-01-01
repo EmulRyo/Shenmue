@@ -576,8 +576,33 @@ uint32_t CutsceneCalls_ReadBanks(const Context* c, uint32_t frame, const VM_Call
 
 static void SoundCall(Context* c, uint32_t frame, const VM_Call* call) {
     SCNCutscene_Sound sound;
-    if (CutsceneCalls_ReadSound(frame, call, &sound))
-        CutsceneCalls_AddSound(c, &sound);
+    if (!CutsceneCalls_ReadSound(frame, call, &sound))
+        return;
+    if ((sound.command & 0xFF) == SCNCUTSCENE_SOUND_SHOT)
+        sound.shot = (sound.known & 1) && sound.slot < CUTSCENE_SHOT_CHANNELS && (c->shotsTaken >> sound.slot & 1) ?
+            c->shots[sound.slot] : -1;
+    CutsceneCalls_AddSound(c, &sound);
+}
+
+// Shot: (1, shot) takes the first free channel and answers it, -1 if there is none; (0, channel) frees it
+static void ShotCall(Context* c, const VM_Call* call, VM_Answer* answer) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1))
+        return;
+    if (call->values[0] == 0) {
+        if (call->values[1] < CUTSCENE_SHOT_CHANNELS)
+            c->shotsTaken &= (uint16_t)~(1u << call->values[1]);
+        return;
+    }
+    int32_t channel = 0;
+    while (channel < CUTSCENE_SHOT_CHANNELS && (c->shotsTaken >> channel & 1))
+        channel++;
+    if (channel == CUTSCENE_SHOT_CHANNELS)
+        channel = -1;
+    else {
+        c->shotsTaken |= (uint16_t)(1u << channel);
+        c->shots[channel] = (int32_t)call->values[1];
+    }
+    *answer = (VM_Answer) { .known = true, .value = channel };
 }
 
 static void BankCall(Context* c, uint32_t frame, const VM_Call* call) {
@@ -2395,6 +2420,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_SOUND:
         SoundCall(c, frame, call);
+        break;
+    case SCNGAME_SHOT:
+        ShotCall(c, call, answer);
         break;
     case SCNGAME_SOUND_BANK:
     case SCNGAME_SOUND_BANKS:

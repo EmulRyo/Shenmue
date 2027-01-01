@@ -103,6 +103,30 @@ typedef struct {
     bool                loop;
 } SND_Sequence;
 
+// The curves that turn the intensity of a shot (0 to 127) into the values of a layer
+typedef enum {
+    SND_SHOT_VOLUME,        // 0 to 127
+    SND_SHOT_PAN,           // 0 left to 127 right, 64 center
+    SND_SHOT_FILTER,        // Cutoff, 255 open
+    SND_SHOT_SEND,          // AICA IMXL (0 to 15)
+    SND_SHOT_PITCH,         // 1/32 semitone, 3072 for 44100 Hz
+    SND_SHOT_CURVES,
+} SND_ShotCurve;
+
+typedef struct {
+    SND_Split   split;      // The sample, its envelope, its level and the input of its effect send
+    uint8_t     low, high;  // The intensities with which it sounds
+    uint8_t     pieceCounts[SND_SHOT_CURVES];
+    uint32_t    pieces[SND_SHOT_CURVES]; // Offsets in the file
+} SND_ShotLayer;
+
+// A continuous sound (the rain, an engine...) with an intensity that changes while it sounds
+typedef struct {
+    uint8_t         volume; // 0 to 127
+    uint32_t        layerCount; // 0: no shot
+    SND_ShotLayer*  layers;
+} SND_Shot;
+
 typedef struct {
     bool        present;
     uint16_t    outputs[18]; // EFSDL (bits 8-11) and EFPAN (bits 0-4) of the 16 effect outputs and the 2 external inputs
@@ -124,6 +148,9 @@ typedef struct {
     uint8_t         (*curves)[128]; // Velocity curves: the velocity (0 to 127) to a level (0 to 254)
     uint32_t        sequenceCount;
     SND_Sequence*   sequences;
+    uint8_t         shotBank; // Number by which the programs name the bank of a shot
+    uint32_t        shotCount;
+    SND_Shot*       shots;
     SND_DSP         dsp;
     uint32_t        sampleCount;
     SND_Sample*     samples;
@@ -152,5 +179,7 @@ void SND_Free(SND_Bank* bank);
 // Returns the position of the next event, or 0 if the event is not valid or after the end of the file
 uint32_t SND_ReadEvent(const SND_Bank* bank, uint32_t pos, bool effect, uint8_t* runningStatus, SND_Event* event);
 uint32_t SND_ReadU32(const SND_Bank* bank, uint32_t pos); // 0 after the end of the file
+// The value of a curve of a layer of a shot at an intensity
+int SND_ShotValue(const SND_Bank* bank, const SND_ShotLayer* layer, SND_ShotCurve curve, int intensity);
 
 #endif

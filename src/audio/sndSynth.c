@@ -33,6 +33,11 @@ static const float g_pitchLfoCents[8] = { 0.0f, 7.0f, 13.5f, 27.0f, 55.0f, 112.0
 static const float g_ampLfoDb[8] = { 0.0f, 0.4f, 0.8f, 1.5f, 3.0f, 6.0f, 12.0f, 24.0f };
 #define DEFAULT_LFO_FREQUENCY   19      // When the split doesn't set it (4.79 Hz)
 #define MODULATION_CENTS        100.0f  // Depth of the vibrato of the modulation wheel at 127
+// Shots: the sound driver turns the volume of a layer into a level with this curve of the bank
+#define SHOT_CURVE          1
+#define SHOT_PITCH_BASE     3072    // The pitch of a layer that plays at 44100 Hz, in 1/32 semitone
+#define SHOT_PITCH_MAX      0x17FF
+#define SHOT_PAN_MAX        0x7C
 // Attenuation of each bit of the AICA total level (TL), in dB
 static const float g_totalLevelDb[8] = { 0.4f, 0.8f, 1.5f, 3.0f, 6.0f, 12.0f, 24.0f, 48.0f };
 
@@ -315,10 +320,101 @@ void Synth_NoteOff(SND_Synth* synth, int channel, uint8_t key) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Shots
+
+static int Clamp(int value, int maximum) {
+    return value < 0 ? 0 : value > maximum ? maximum : value;
+}
+
+// The pan of the curves (4 steps of the intensity each) as an AICA pan
+static uint8_t ShotPan(int value) {
+    int step = Clamp(value, SHOT_PAN_MAX) >> 2;
+    if (step == 0)
+        return 0x1F;
+    return (uint8_t)(step <= 16 ? 0x20 - step : step - 16);
+}
+
+// The values of the curves of a layer at the intensity of the shot
+static void UpdateShotVoice(SND_Synth* synth, Voice* voice) {
+    const SND_Bank* bank = synth->bank;
+    const SND_ShotLayer* layer = voice->shotLayer;
+    int values[SND_SHOT_CURVES];
+    for (int c = 0; c < SND_SHOT_CURVES; c++)
+        values[c] = SND_ShotValue(bank, layer, (SND_ShotCurve)c, synth->intensity);
+    const uint8_t* curve = bank->curves[SHOT_CURVE < bank->curveCount ? SHOT_CURVE : 0];
+    int level = ScaleLevel(curve[Clamp(values[SND_SHOT_VOLUME], 127)], synth->shot->volume);
+    float gain = voice->baseGain * TotalLevelGain(synth, level);
+    float left, right;
+    PanGains(ShotPan(values[SND_SHOT_PAN]), &left, &right);
+    voice->gainLeft = gain * left;
+    voice->gainRight = gain * right;
+    voice->gainSend = gain * LevelGain(Clamp(values[SND_SHOT_SEND], 15));
+    voice->pitch = (Clamp(values[SND_SHOT_PITCH], SHOT_PITCH_MAX) - SHOT_PITCH_BASE) / 32.0f;
+    voice->step = exp2f(voice->pitch / 12.0f) * voice->rateFactor;
+    if (voice->filter) {
+        voice->filterLevel = (float)(0x0E00 + 0x24 * Clamp(values[SND_SHOT_FILTER] >> 1, 127));
+        SetFilter(voice);
+    }
+}
+
+static void StartShotVoice(SND_Synth* synth, const SND_ShotLayer* layer) {
+    const SND_Bank* bank = synth->bank;
+    const SND_Split* split = &layer->split;
+    if (split->sample >= bank->sampleCount || bank->samples[split->sample].pcm == NULL)
+        return;
+    Voice* voice = AllocateVoice(synth);
+    memset(voice, 0, sizeof(*voice));
+    voice->active = true;
+    voice->sample = &bank->samples[split->sample];
+    voice->split = split;
+    voice->shotLayer = layer;
+    voice->channel = -1;
+    voice->loop = voice->sample->loop;
+    voice->age = synth->age++;
+    voice->rateFactor = voice->sample->halfRate ? 2.0f : 1.0f;
+    voice->baseGain = LevelGain(split->level);
+    voice->isel = split->send;
+    voice->filter = split->filter;
+    voice->useEnvelope = true;
+    voice->state = ENVELOPE_ATTACK;
+    UpdateShotVoice(synth, voice);
+    SetEnvelope(voice);
+}
+
+void SND_SynthPlayShot(SND_Synth* synth, uint32_t shot) {
+    SND_SynthStop(synth);
+    if (shot < synth->bank->shotCount && synth->bank->shots[shot].layerCount > 0)
+        synth->shot = &synth->bank->shots[shot];
+}
+
+void SND_SynthSetIntensity(SND_Synth* synth, int intensity) {
+    if (synth->shot == NULL)
+        return;
+    synth->intensity = Clamp(intensity, 127);
+    for (uint32_t l = 0; l < synth->shot->layerCount; l++) {
+        const SND_ShotLayer* layer = &synth->shot->layers[l];
+        Voice* voice = NULL;
+        for (int i = 0; i < SND_SYNTH_VOICES && voice == NULL; i++) {
+            if (synth->voices[i].active && !synth->voices[i].keyOff && synth->voices[i].shotLayer == layer)
+                voice = &synth->voices[i];
+        }
+        bool sounds = synth->intensity > 0 && synth->intensity >= layer->low && synth->intensity <= layer->high;
+        if (voice == NULL && sounds)
+            StartShotVoice(synth, layer);
+        else if (voice != NULL && sounds)
+            UpdateShotVoice(synth, voice);
+        else if (voice != NULL)
+            Synth_KeyOff(voice);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Mixing
 
 // Pitch, LFO and levels of a voice, every control period
 static void UpdateVoiceControl(SND_Synth* synth, Voice* voice) {
+    if (voice->shotLayer != NULL)
+        return; // Set with the intensity
     if (voice->channel < 0) {
         voice->gainLeft = voice->gainRight = voice->baseGain;
         voice->gainSend = 0.0f;
@@ -525,6 +621,8 @@ void SND_SynthSetBank(SND_Synth* synth, const SND_Bank* bank) {
 
 void SND_SynthStop(SND_Synth* synth) {
     Sequencer_Stop(synth);
+    synth->shot = NULL;
+    synth->intensity = 0;
     memset(synth->voices, 0, sizeof(synth->voices));
     memset((void*)synth->panLayers, 0, sizeof(synth->panLayers));
     Channels_Reset(synth);
@@ -581,7 +679,7 @@ void SND_SynthSetSampleLoop(SND_Synth* synth, bool loop) {
 }
 
 bool SND_SynthIsPlaying(const SND_Synth* synth) {
-    if (synth->sequencer.active)
+    if (synth->sequencer.active || synth->shot != NULL)
         return true;
     for (int i = 0; i < SND_SYNTH_VOICES; i++) {
         if (synth->voices[i].active)

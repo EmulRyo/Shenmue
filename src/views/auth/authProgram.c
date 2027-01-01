@@ -260,7 +260,12 @@ static bool IsSlotCommand(const SCNCutscene_Sound* sound) {
     return (sound->command & 0xFF) == SCNCUTSCENE_SOUND_SLOT && (sound->known & 3) == 3;
 }
 
-// The music and the bank of its sequence, the volume or the fade of a slot, or the command
+// The intensity of a continuous sound
+static bool IsShotCommand(const SCNCutscene_Sound* sound) {
+    return (sound->command & 0xFF) == SCNCUTSCENE_SOUND_SHOT && (sound->known & 3) == 3;
+}
+
+// The music and the bank of its sequence, the volume or the fade of a slot, the intensity of a shot, or the command
 static void SoundText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     const SCNCutscene_Sound* sound = first;
     if ((sound->command & 0xFF) == SCNCUTSCENE_SOUND_MUSIC) {
@@ -271,6 +276,10 @@ static void SoundText(const AUTHView_ProgramItem* item, const void* first, const
         snprintf(text, size, "Volume %u: %u", sound->slot, sound->value & 0x7F);
     else if (IsSlotCommand(sound) && SlotOperation(sound) == SCNCUTSCENE_SLOT_FADE)
         snprintf(text, size, "Fade out %u: %u frames", sound->slot, sound->value);
+    else if (IsShotCommand(sound)) {
+        const char* bank = CutsceneMusic_BankOf(item->first);
+        snprintf(text, size, "Shot %u intensity: %u%s%s", sound->slot, sound->value, bank != NULL ? " " : "", bank != NULL ? bank : "");
+    }
     else if (IsSlotCommand(sound))
         snprintf(text, size, "Slot %u 0x%X: %u", sound->slot, sound->command, sound->value);
     else
@@ -288,6 +297,14 @@ static void SoundProperties(Properties* properties, const AUTHView_ProgramItem* 
         Properties_Int(properties, "Slot", (int)sound->slot);
         Properties_Text(properties, "Value", operation == SCNCUTSCENE_SLOT_FADE ? TextFormat("%u frames", sound->value) :
             TextFormat("%u", sound->value));
+        return;
+    }
+    if (IsShotCommand(sound)) {
+        const char* shotBank = CutsceneMusic_BankOf(item->first);
+        Properties_Text(properties, "Operation", "intensity of a shot");
+        Properties_Int(properties, "Channel", (int)sound->slot);
+        Properties_Int(properties, "Intensity", (int)sound->value);
+        Properties_Text(properties, "Bank", shotBank != NULL ? shotBank : "not found");
         return;
     }
     bool music = (sound->command & 0xFF) == SCNCUTSCENE_SOUND_MUSIC;

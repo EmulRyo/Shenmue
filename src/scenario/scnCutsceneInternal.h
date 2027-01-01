@@ -17,6 +17,7 @@
 // What the program has set of a character on a path, in the memory of the game (VM_GAME_BASE): the entries whose ID is
 // known are used. The values are known where the calls have set known values
 #define CHARACTER_SIZE          48
+#define CUTSCENE_SHOT_CHANNELS  16      // Of the continuous sounds (Shot)
 #define CHARACTER_COUNT         (SCNDISPLAY_CLOCK_OFFSET / CHARACTER_SIZE) // Before the clock (scnDisplay.h) and the
                                                                 // state of the map (scnMap.h)
 _Static_assert(SCNDISPLAY_CLOCK_OFFSET + SCNDISPLAY_CLOCK_SIZE <= SCNMAP_GAME_OFFSET, "the clock before the state of the map");
@@ -76,6 +77,8 @@ typedef struct {
     uint32_t            angleRead;      // The character of the last GetAngle of the same kind, 0 once used
     uint32_t            loaderCount;
     struct LoaderCall*  loaders;    // Calls to the functions that load the package of a character
+    uint16_t            shotsTaken;     // The channels of the shots taken by the run with time, a bit each
+    int32_t             shots[CUTSCENE_SHOT_CHANNELS]; // Their shots
     bool                packagesRead; // At the first call of the run with time
     bool                left;       // The program has left the map (MapChange) during the run with time, or goes round a loop
     uint32_t            played[CARRY_SLOTS / 32]; // Bit s: the path has played the cutscene in the slot s before this one

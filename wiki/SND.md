@@ -339,7 +339,7 @@ A shot:
 | 0x00   | 1    | uint8    | `last`     | Number of layers minus one                      |
 | 0x01   | 1    | uint8    | `unknown1` | Always 0                                        |
 | 0x02   | 1    | uint8    | `volume`   | Volume of the shot: `7F` (`6D` in one)          |
-| 0x03   | 1    | uint8    | `unknown2` | Unknown: 0, or `0F` in `o15rain.snd`            |
+| 0x03   | 1    | uint8    | `priority` | Probably the priority of its voices, as the sound driver gives it to the function that takes a free voice for each layer: 0, or `0F` in `o15rain.snd` |
 | 0x04   | 4    | uint8[4] | `unknown3` | Always 0                                        |
 | 0x08   | ...  | Layer[]  | `layers`   | Layers, one after another, all sounding at once |
 
@@ -353,7 +353,9 @@ A layer:
 | 0x03   | 1    | uint8       | `unknown1` | Always 1                                     |
 | 0x04   | 1    | uint8       | `low`      | The layer sounds with the intensities from `low` (always 0)... |
 | 0x05   | 1    | uint8       | `high`     | ...to `high` (always `7F`)                   |
-| 0x06   | 3    | uint8[3]    | `unknown2` | Unknown: `1F` (193 layers), `12`, `11`...; `1F` (146), `15`, `0C`...; `0F` (168), `0C`, `0E`... |
+| 0x06   | 1    | uint8       | `attack`   | Attack rate of the AICA (`AR`): `1F`, at once, in 193 layers; `12`, `11`... |
+| 0x07   | 1    | uint8       | `release`  | Release rate (`RR`), when the intensity becomes 0: `1F` (146), `15`, `0C`... |
+| 0x08   | 1    | uint8       | `level`    | Direct level (`DISDL`), 3 dB per step: `0F`, 0 dB (168), `0C`, `0E`... The decay rates are 0: the layer holds its level |
 | 0x09   | 1    | uint8       | `noFilter` | Bit 0: without the low-pass filter (166 layers) |
 | 0x0A   | 1    | uint8       | `flags`    | Bit 1: another way to start the layer, when the intensity enters its range (3 layers) |
 | 0x0B   | 1    | uint8       | `unknown3` | Always 0                                     |
@@ -365,8 +367,16 @@ A piece of a curve goes up to an intensity, and the first one whose `last` is no
 | Offset | Size | Type  | Name    | Description                                           |
 |-------:|-----:|-------|---------|-------------------------------------------------------|
 | 0x00   | 1    | uint8 | `last`  | Last intensity of the piece; `7F` in the last piece   |
-| 0x01   | 1    | uint8 | `start` | Value at its start (`44` is the center of the pan, `FF` the open filter). In the pitch, 0 and then a `uint16` |
+| 0x01   | 1    | uint8 | `start` | Value at its start (`40` is the center of the pan, `FF` the open filter). In the pitch, 0 and then a `uint16` |
 | 0x02   | 2    | int16 | `slope` | In 1/256 per step of intensity. At 0x04 in the pitch, whose pieces have 6 bytes |
+
+The sound driver turns the values of the curves into those of the chip:
+
+- Volume: the level of the second [velocity curve](#section-2-curves) of the bank at the value, scaled by `volume` of the shot as the level of a note.
+- Pan: the value, up to `7C`, divided by 4, is a step of the pan (`DIPAN`): from 0, only the left side, to 31, only the right one, with 3 dB per step.
+- Cutoff of the filter: `FLV` = `0xE00` + 36 × (value / 2), with the resonance at 0 dB.
+- Level of the effect send: `IMXL`, as it is.
+- Pitch: 32 steps per semitone, limited to `0x17FF`; `0xC00` plays the sample at 44100 Hz.
 
 E.g. the volume of the first layer of the rain of `o15rain.snd` goes from 0 to 120 between the intensities 0 and 40 (`28 00 00 03`), and then up to 127 (`7F 78 15 00`).
 

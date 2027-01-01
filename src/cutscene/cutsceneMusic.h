@@ -13,7 +13,8 @@
 // only one with that group among the banks loaded by the functions of the program with the names of the cutscene, the
 // banks of the SNDD chunk of the map (those of the date first), or all the banks of the program (e.g. 0x3FA8, the group of almost all the bgm*.snd
 // banks, plays bgm127.snd in the cutscene of scene/01/betd). Each bank plays in its slot: the commands 0xA0 of the slot
-// set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it. The music
+// set its volume (0x04) and fade it out (0x0A, in frames), a new music of the slot or a new bank in it stops it. The
+// commands 0xA6 set the intensity of a continuous sound of a bank (Shot 0x1B8, the rain of scene/01/op00). The music
 // clips that the program streams (StreamMusic 0x15C, e.g. OPEN1 in scene/01/op00, and DiscTrack 0x1CA) are the xWMA entries with their name
 // in the music AFS files of the scene (bgm01.afs...), played from their call to their end. The ambient sound
 // (AmbientControl 0x18A, e.g. the birds of scene/03/dxms) is played as a music, with the volume and the pan of each
@@ -22,6 +23,7 @@
 typedef struct {
     uint32_t    music;          // Commands that play a music sequence, and streamed music clips
     uint32_t    found;          // With the bank of their sequence, or their clip
+    uint32_t    shotVoices;     // Voices of the shots that sound now
     uint32_t    carried;        // Tracks and streamed clips that went on from the previous music (CutsceneMusic_Use)
 } CutsceneMusic_Info;
 
@@ -49,7 +51,7 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped);
 // of listener aren't read). NULL camera: the ambient sound is silent
 void CutsceneMusic_SetListener(const AUTH_Curve* camera, const SCNCutscene_Listener* listener);
 void CutsceneMusic_GetInfo(CutsceneMusic_Info* info);
-// The bank of a music command of the program (an index of its sounds), NULL if it isn't one or the bank wasn't found
+// The bank of a command of music or of a shot of the program (an index of its sounds), NULL if it isn't one or the bank wasn't found
 const char* CutsceneMusic_BankOf(uint32_t sound);
 // Whether the clip of a streamed music of the program (an index of its banks) was found
 bool CutsceneMusic_HasStream(uint32_t bank);

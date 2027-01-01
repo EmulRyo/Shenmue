@@ -40,7 +40,9 @@ typedef struct {
 // A bank played in a slot: its synthesizer and its stream
 typedef struct {
     int         bank;           // Index of g_music.banks
-    int         slot;           // -1 if not known
+    int         slot;           // -1 if not known, or for a shot
+    int         shot;           // A continuous sound of the bank instead of its music, -1 if it isn't one
+    uint32_t    channel;        // Of the shot
     SND_Synth*  synth;
     AudioStream stream;
     int         sequence;       // Played, -1 if none
@@ -148,33 +150,52 @@ static int MusicSequence(int bank, uint32_t command) {
     return -1;
 }
 
-// The only bank of a list with the music sequence of a command, -1 if none or more than one
-static int OnlyBank(const char* sceneFolder, const char* const* names, uint32_t count, uint32_t command, const char* source) {
+static bool IsShot(const SCNCutscene_Sound* sound) {
+    return (sound->command & 0xFF) == SCNCUTSCENE_SOUND_SHOT && (sound->known & 3) == 3 && sound->shot >= 0;
+}
+
+// Index of the music sequence or of the shot of a command in a bank, -1 if it doesn't have it
+static int SoundIndex(int bank, const SCNCutscene_Sound* sound) {
+    if (!IsShot(sound))
+        return MusicSequence(bank, sound->command);
+    if (bank < 0)
+        return -1;
+    const SND_Bank* snd = &g_music.banks[bank].bank;
+    uint32_t index = (uint32_t)sound->shot & 0xFF;
+    return snd->shotBank == sound->shot >> 8 && index < snd->shotCount && snd->shots[index].layerCount > 0 ? (int)index : -1;
+}
+
+// The only bank of a list with the sound of a command, -1 if none or more than one
+static int OnlyBank(const char* sceneFolder, const char* const* names, uint32_t count, const SCNCutscene_Sound* sound,
+    const char* source) {
     int found = -1;
     uint32_t matches = 0;
     for (uint32_t i = 0; i < count; i++) {
         int bank = LoadBank(sceneFolder, names[i]);
-        if (MusicSequence(bank, command) < 0 || bank == found)
+        if (SoundIndex(bank, sound) < 0 || bank == found)
             continue;
         found = bank;
         matches++;
     }
     if (matches > 1)
-        Log_Info("[CutsceneMusic_Load]: music 0x%X in %u banks of %s\n", command, matches, source);
+        Log_Info("[CutsceneMusic_Load]: music 0x%X in %u banks of %s\n", sound->command, matches, source);
     return matches == 1 ? found : -1;
 }
 
-// The track of a bank in a slot, added the first time. -1 on memory error
-static int TrackOf(int bank, int slot) {
+// The track of a bank in a slot, or of a shot of a bank in a channel (shot -1: none), added the first time. -1 on memory
+// error
+static int TrackOf(int bank, int slot, int shot, uint32_t channel) {
     for (uint32_t i = 0; i < g_music.trackCount; i++) {
-        if (g_music.tracks[i].bank == bank && g_music.tracks[i].slot == slot)
+        const MusicTrack* track = &g_music.tracks[i];
+        if (track->bank == bank && track->slot == slot && track->shot == shot && track->channel == channel)
             return (int)i;
     }
     MusicTrack* tracks = realloc(g_music.tracks, (g_music.trackCount + 1) * sizeof(MusicTrack));
     if (tracks == NULL)
         return -1;
     g_music.tracks = tracks;
-    g_music.tracks[g_music.trackCount] = (MusicTrack) { .bank = bank, .slot = slot, .sequence = -1 };
+    g_music.tracks[g_music.trackCount] = (MusicTrack) { .bank = bank, .slot = slot, .shot = shot, .channel = channel,
+        .sequence = -1 };
     return (int)g_music.trackCount++;
 }
 
@@ -194,18 +215,18 @@ static int FollowingSlot(uint32_t sound) {
     return -1;
 }
 
-// The first slot whose bank has the music sequence of a command, and its bank. Returns -1 if none
-static int FindSlot(const char* sceneFolder, const char* const* slots, int slotCount, uint32_t command, int* bank) {
+// The first slot whose bank has the sound of a command, and its bank. Returns -1 if none
+static int FindSlot(const char* sceneFolder, const char* const* slots, int slotCount, const SCNCutscene_Sound* sound, int* bank) {
     for (int s = 0; s < slotCount; s++) {
         *bank = slots[s] != NULL ? LoadBank(sceneFolder, slots[s]) : -1;
-        if (MusicSequence(*bank, command) >= 0)
+        if (SoundIndex(*bank, sound) >= 0)
             return s;
     }
     *bank = -1;
     return -1;
 }
 
-// The bank of a music command: in a slot loaded by the program during the cutscene, or else the only one with its
+// The bank of a music command, or of the intensity of a shot: in a slot loaded by the program during the cutscene, or else the only one with its
 // sequence among the banks of the program with the names of the cutscene, the one that the SNDD chunk loads in a slot at
 // the date of the cutscene (e.g. the ambient sound of scene/01/d000, by the day), or the only one of the SNDD chunk or of
 // the whole program
@@ -221,21 +242,21 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
             slots[program->banks[i].slot] = program->banks[i].name;
     }
     int bank;
-    int slot = FindSlot(sceneFolder, slots, SCNCUTSCENE_SOUND_SLOTS, music->command, &bank);
+    int slot = FindSlot(sceneFolder, slots, SCNCUTSCENE_SOUND_SLOTS, music, &bank);
     if (bank < 0 && map != NULL) {
         const char* names[CUTSCENEMUSIC_MAX_BANKS];
         uint32_t count = MAPINFO_ProgramBanks(map, keys, keyCount, names, CUTSCENEMUSIC_MAX_BANKS);
-        bank = OnlyBank(sceneFolder, names, count, music->command, "the program with the cutscene");
+        bank = OnlyBank(sceneFolder, names, count, music, "the program with the cutscene");
         if (bank < 0) {
             const char* mapSlots[MAPINFO_SOUND_SLOTS];
             MAPINFO_SlotBanks(map, program->month, program->day, mapSlots);
-            slot = FindSlot(sceneFolder, mapSlots, MAPINFO_SOUND_SLOTS, music->command, &bank);
+            slot = FindSlot(sceneFolder, mapSlots, MAPINFO_SOUND_SLOTS, music, &bank);
         }
         if (bank < 0) {
             count = 0;
             for (uint32_t i = 0; i < map->bankCount && count < CUTSCENEMUSIC_MAX_BANKS; i++)
                 names[count++] = map->banks[i].name;
-            bank = OnlyBank(sceneFolder, names, count, music->command, "the SNDD chunk");
+            bank = OnlyBank(sceneFolder, names, count, music, "the SNDD chunk");
             for (uint32_t i = 0; bank >= 0 && i < map->bankCount; i++) {
                 if (Text_EqualsIgnoreCase(map->banks[i].name, g_music.banks[bank].name))
                     slot = (int)map->banks[i].slot;
@@ -243,7 +264,7 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
         }
         if (bank < 0) {
             count = MAPINFO_ProgramBanks(map, NULL, 0, names, CUTSCENEMUSIC_MAX_BANKS);
-            bank = OnlyBank(sceneFolder, names, count, music->command, "the program");
+            bank = OnlyBank(sceneFolder, names, count, music, "the program");
         }
         if (slot < 0)
             slot = FollowingSlot(sound);
@@ -252,8 +273,13 @@ static void FindMusic(const char* sceneFolder, const MAPINFO_File* map, const ch
                 slot = (int)program->banks[i].slot;
         }
     }
-    command->track = bank >= 0 ? TrackOf(bank, slot) : -1;
-    command->sequence = bank >= 0 ? MusicSequence(bank, music->command) : -1;
+    command->sequence = SoundIndex(bank, music);
+    if (bank < 0)
+        command->track = -1;
+    else if (IsShot(music))
+        command->track = TrackOf(bank, -1, command->sequence, music->slot);
+    else
+        command->track = TrackOf(bank, slot, -1, 0);
     if (command->track >= 0)
         g_music.tracks[command->track].ambient = music->ambient;
     g_music.info.found += command->track >= 0;
@@ -329,7 +355,7 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
     double start = GetTime();
     for (uint32_t i = 0; i < program->soundCount; i++) {
         g_music.commands[i] = (MusicCommand) { -1, -1 };
-        if (Operation(program->sounds[i].command) != SCNCUTSCENE_SOUND_MUSIC)
+        if (Operation(program->sounds[i].command) != SCNCUTSCENE_SOUND_MUSIC && !IsShot(&program->sounds[i]))
             continue;
         g_music.info.music++;
         FindMusic(sceneFolder, map, keys, keyCount, i);
@@ -346,7 +372,11 @@ void CutsceneMusic_Load(const char* sceneFolder, const MAPINFO_File* map, const 
             Log_Error("[CutsceneMusic_Load]: Failed to create the synthesizer of %s\n", g_music.banks[track->bank].name);
         else if (g_loading != NULL)
             RenderFirst(track, i);
-        Log_Info("[CutsceneMusic_Load]: music of %s in the slot %d\n", g_music.banks[track->bank].name, track->slot);
+        if (track->shot >= 0)
+            Log_Info("[CutsceneMusic_Load]: shot %d of %s in the channel %u\n", track->shot, g_music.banks[track->bank].name,
+                track->channel);
+        else
+            Log_Info("[CutsceneMusic_Load]: music of %s in the slot %d\n", g_music.banks[track->bank].name, track->slot);
     }
     // The streamed music clips
     for (uint32_t i = 0; i < program->bankCount; i++) {
@@ -521,9 +551,19 @@ static float SlotVolume(const SCNCutscene* program, int slot, float time) {
     return volume;
 }
 
+// The intensity of the shot of a track at a time
+static int ShotIntensity(const SCNCutscene* program, int t, float time) {
+    int intensity = 0;
+    for (uint32_t i = 0; i < program->soundCount && SoundTime(&program->sounds[i]) <= time; i++) {
+        if (g_music.commands[i].track == t)
+            intensity = (int)(program->sounds[i].value & 0x7F);
+    }
+    return intensity;
+}
+
 // The sequence that a track plays at a time and the time of its command: the last music command of the track up to the
 // time, unless a music command of another track of its slot, or the load of a bank in its slot, comes after it. -1 if
-// none
+// none. A shot goes on from its first intensity, silent while it is 0
 static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, float* start) {
     const MusicTrack* track = &g_music.tracks[t];
     int sequence = -1;
@@ -532,6 +572,8 @@ static int PlayedSequence(const SCNCutscene* program, uint32_t t, float time, fl
         if (command->track == (int)t) {
             sequence = command->sequence;
             *start = SoundTime(&program->sounds[i]);
+            if (track->shot >= 0)
+                break;
         } else if (command->track >= 0 && track->slot >= 0 && g_music.tracks[command->track].slot == track->slot)
             sequence = -1;
     }
@@ -557,7 +599,10 @@ static void Render(MusicTrack* track, int16_t* output, uint32_t frames) {
     while (frames > 0) {
         uint32_t count = frames > CUTSCENEMUSIC_AHEAD ? CUTSCENEMUSIC_AHEAD : frames;
         float time = track->start + SND_SynthTime(track->synth) / 1000.0f;
-        SND_SynthSetVolume(track->synth, (int)roundf(SlotVolume(g_music.program, track->slot, time)));
+        if (track->shot >= 0)
+            SND_SynthSetIntensity(track->synth, ShotIntensity(g_music.program, (int)(track - g_music.tracks), time));
+        else
+            SND_SynthSetVolume(track->synth, (int)roundf(SlotVolume(g_music.program, track->slot, time)));
         if (track->ambient) {
             int volumes[SCNCUTSCENE_SOURCES] = { 0 }, pans[SCNCUTSCENE_SOURCES] = { 0 };
             if (g_camera != NULL) {
@@ -595,7 +640,10 @@ static void StartSequence(MusicTrack* track, int sequence, float offset) {
         SND_SynthStop(track->synth);
         return;
     }
-    SND_SynthPlaySequence(track->synth, (uint32_t)sequence);
+    if (track->shot >= 0)
+        SND_SynthPlayShot(track->synth, (uint32_t)sequence);
+    else
+        SND_SynthPlaySequence(track->synth, (uint32_t)sequence);
     if (offset > CUTSCENEMUSIC_RENDERED)
         SND_SynthSkip(track->synth, (uint64_t)((offset - CUTSCENEMUSIC_RENDERED) * SND_SYNTH_RATE));
     uint64_t skip = (uint64_t)(fminf(fmaxf(offset, 0.0f), CUTSCENEMUSIC_RENDERED) * SND_SYNTH_RATE);
@@ -741,6 +789,12 @@ void CutsceneMusic_Update(float time, bool playing, bool jumped) {
 
 void CutsceneMusic_GetInfo(CutsceneMusic_Info* info) {
     *info = g_music.info;
+    info->shotVoices = 0;
+    for (uint32_t t = 0; t < g_music.trackCount; t++) {
+        const MusicTrack* track = &g_music.tracks[t];
+        if (track->shot >= 0 && track->synth != NULL && track->sequence >= 0)
+            info->shotVoices += SND_SynthActiveVoices(track->synth);
+    }
 }
 
 bool CutsceneMusic_HasStream(uint32_t bank) {

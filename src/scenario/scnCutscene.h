@@ -241,6 +241,7 @@
 #define SCNCUTSCENE_STREAM_SLOT SCNCUTSCENE_SOUND_SLOTS // The slot of the streamed music among the banks
 #define SCNCUTSCENE_SOUND_MUSIC 0xA8    // Low byte of a command that plays a music sequence
 #define SCNCUTSCENE_SOUND_SLOT  0xA0    // Low byte of a command that sets a value of a slot
+#define SCNCUTSCENE_SOUND_SHOT  0xA6    // Command (channel, intensity) of a continuous sound (a shot of a SND bank)
 #define SCNCUTSCENE_SLOT_VOLUME 0x04    // Bits 8 to 15 of a command of a slot: its volume
 #define SCNCUTSCENE_SLOT_FADE   0x0A    // Fade out
 #define SCNCUTSCENE_REACH_WORLD 0x40000000 // Flag of Reach: the position is in the space of the map
@@ -474,6 +475,7 @@ typedef struct {
     bool        ambient;    // Given by AmbientControl (0x18A) instead of SoundCommand: its channels follow the sources
     bool        carried;    // From before the cutscene (music, volume and fades of the slots), at the frame 0
     uint32_t    before;     // Then the frames since the call
+    int32_t     shot;       // Of SCNCUTSCENE_SOUND_SHOT: the shot of its channel (bank << 8 | index, see Shot), -1 if none
 } SCNCutscene_Sound;
 
 // A sound bank loaded in a slot
