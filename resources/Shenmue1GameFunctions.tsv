@@ -256,7 +256,7 @@ id	handler	arguments	name	description	character
 0FE	0x0C165E84	4, 5	Zero0FE	Returns 0 and does nothing else, though the programs call it with 4 or 5 arguments	
 0FF	0x0C166EC6	2, 3			yes
 100	0x0C15FF40	2-7	Particles	Emitters of particles (EFPT, 16 at 0x0C20400C; particles of 0x40 bytes), the operation in argument 0 and the emitter (returned by 0) in argument 1: 0 creates one at the point pointed by argument 1 with the data pointed by argument 2, the number of particles (e.g. 100) and other values, and returns it; then e.g. 1 starts it, 3 and 4 (returns a value) act on it, 6 sets two vectors (pointed), 7 a float (e.g. 0.1 then 0: probably the rate of emission), 8, 14 and 15 two floats, 9 its color (3 or 4 bytes in arguments 2 to 5, copied to every particle), 10 a float, 11 a byte (255), 12 a value (10)	
-101	0x0C1652A4	2			
+101	0x0C1652A4	2	MapModelCells	Whether the MAP model of the slot of argument 0 (see 0x098) is drawn by cells (argument 1: 1, the initial value of every slot) or whole (0): at 0x2C of the slot. By cells, the nodes of the model are grouped in a grid and only those of the cells around the camera and in front of it are drawn (0x0C12FD8E). Returns whether it was by cells	
 102	0x0C1652CA				
 103	0x0C1578F4				
 104	0x0C1578F8				
@@ -281,7 +281,7 @@ id	handler	arguments	name	description	character
 117	0x0C1565D8	1-6, 9, 10			yes
 118	0x0C1650A0	3	ShadowLights	The lights that cast the shadow of the character of ID argument 0 (0: the default of all), the operation in argument 1: 0 takes away the light of argument 2, 1 adds it, 2 leaves the first argument 2 lights (0: no shadow), 3 sets how far a lamp casts it (a float), 4 and 5 choose how the volumes are stretched and 6 their darkness (a float). At the start the lights 0 to 2, up to 10	yes
 119	0x0C165090	2	LightPosition	Writes the position of the light of argument 0 in the 3 floats pointed by argument 1 (0x0C0EB5D8)	
-11A	0x0C16BC4E	1			
+11A	0x0C16BC4E	1	StopStream	Stops the clip that plays in the stream player of the handle in argument 0 (returned by PlayVoice, 0x06D, or StreamMusic, 0x15C), or in both players with 0, and frees it, and clears the subtitle of the voice	
 11B	0x0C172E30				
 11C	0x0C172E30				
 11D	0x0C172E30	1	Nop11D	Does nothing in this version (only returns, the same code as 0x0ED), though the programs call it with 1 argument	
@@ -397,7 +397,7 @@ id	handler	arguments	name	description	character
 18B	0x0C16BB56	8	AmbientSource	Sets a source of the ambient sound (argument 0, 1 to 16: the channel plus 1): argument 1 = 1 without pan, 2 a pointer to its position, 3 and 4 the distance of full volume and the range to 0, 5 the volume (below 1.0 filtered behind the camera), 6 the weather (2 quieter with the clouds and the rain, 3 the rain), 7 a pointer to 34 factors by half hour from 7:00
 18C	0x0C0C2F06	1-5			
 18D	0x0C157BA0	1			
-18E	0x0C163FF0	1			
+18E	0x0C163FF0	1	HideClock	Argument 0 not 0 hides the clock of the screen (its three hands, turned by the hour, the minute and the second at 0x0C0AD822), 0 shows it again: the byte at 0x0C203C60. The game also hides it by itself while a cutscene plays (0x0C0AD8BC)	
 18F	0x0C157BAE				
 190	0x0C09C2A0	2			yes
 191	0x0C173FA0	3			yes
