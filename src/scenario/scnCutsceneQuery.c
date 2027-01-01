@@ -4,6 +4,15 @@
 #define CALLS_UNTIL(call, type, calls, count, time) \
     for (const type* call = cutscene->calls, * end = call + cutscene->count; call < end && call->frame <= (time); call++)
 
+uint32_t SCNCutscene_ImageNumberAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame) {
+    uint32_t number = 0;
+    CALLS_UNTIL(call, SCNCutscene_ImageNumber, imageNumbers, imageNumberCount, frame) {
+        if (call->character == character)
+            number = call->number;
+    }
+    return number;
+}
+
 const SCNCutscene_Zoom* SCNCutscene_ZoomAt(const SCNCutscene* cutscene, uint32_t frame) {
     const SCNCutscene_Zoom* last = NULL;
     CALLS_UNTIL(call, SCNCutscene_Zoom, zooms, zoomCount, frame)

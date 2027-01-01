@@ -65,6 +65,7 @@
                                             // "M_01SKI.BIN")
 #define SCNGAME_PATH                0x08A   // (object, frame, &position, &rotation, name): writes the place of an object at a
                                             // frame, from the DYNA chunks of the package ("DAT0")
+#define SCNGAME_IMAGE_NUMBER        0x08C   // (object, number): the image shown of an animated one (scnCutscene.h)
 #define SCNGAME_CHARACTER_IMAGE     0x08F   // (character, image, frames): the model, a DefImage of the CHRT scripts (0
                                             // none)
 #define SCNGAME_EYELIDS             0x094   // (character, mode, frames, lock)

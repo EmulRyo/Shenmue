@@ -304,6 +304,11 @@ static void DrawModels(MapScene* scene, Camera3D camera, const MapScene_Changes*
             WalkInstance(character, frame, &scene->visibleInstances[count]);
             // The objects without RefBoard (e.g. the doors DOOR and DOR2 of scene/02/toki) are lit as the map
             scene->visibleInstances[count].lighting = CharacterLighting(scene, i, &scene->visibleInstances[count], lighting, state, camera);
+            uint32_t images = scene->visibleInstances[count].model->mesh.frameCount;
+            if (images > 0 && changes != NULL && changes->characterImage != NULL) {
+                uint32_t image = changes->characterImage(&character->info);
+                scene->visibleInstances[count].frame = image < images ? image : 0;
+            }
             scene->visibleInstances[count++].fade = fade;
         }
         instance++;

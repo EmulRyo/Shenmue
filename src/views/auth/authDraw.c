@@ -148,7 +148,21 @@ static bool PackageFreed(const char* package) {
         PackageLoaded(package, &loaded) && !loaded;
 }
 
-static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
+// The image that the program chooses of an animated model (ImageNumber, e.g. the flames of the candles of the dojo)
+static uint32_t ImageNumber(uint32_t idValue, const MT5Render_Model* model) {
+    if (model->mesh.frameCount == 0)
+        return 0;
+    uint32_t number = SCNCutscene_ImageNumberAt(&g_auth.player.program, idValue, CutscenePlayer_ProgramFrame(&g_auth.player));
+    return number < model->mesh.frameCount ? number : 0;
+}
+
+static uint32_t MapCharacterImage(const CHRT_Character* character) {
+    uint32_t idValue = 0;
+    memcpy(&idValue, character->id, strlen(character->id) < 4 ? strlen(character->id) : 4);
+    return SCNCutscene_ImageNumberAt(&g_auth.player.program, idValue, CutscenePlayer_ProgramFrame(&g_auth.player));
+}
+
+static MapScene_Changes g_mapChanges = { .characterFade = MapCharacterFade, .characterImage = MapCharacterImage, .mapModel = MapModelChange, .mapModelPlace = MapModelPlace,
     .mapModelSlot = MapModelSlot, .packageLoaded = PackageLoaded, .packageFreed = PackageFreed,
     .doorHidden = MapDoorHidden };
 
@@ -395,7 +409,8 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         const Matrix* pose = CutscenePose_BodyWorld(&g_auth.player, i);
         const MT5Render_Lighting* lighting = CharacterLighting(idValue, characterModel->refBoard, characterModel->human, &instanced->mesh,
             pose, transform, camera);
-        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, center, 0, fade, lighting };
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, center,
+            ImageNumber(idValue, instanced), fade, lighting };
         MT5Render_Model* face = CutsceneFaces_Pose(&g_auth.player, i, CutscenePose_BodyWorld(&g_auth.player, i), transform);
         if (face != NULL)
             g_auth.player.instances[count++] = (MT5Render_Instance) { face, transform, center, 0, fade, lighting };
@@ -436,8 +451,8 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
         const CutscenePlayer_Model* model = &g_auth.player.models[placed->model];
         MT5Render_Model* instanced = &g_auth.player.models[placed->model].model;
         const Matrix* pose = model->posed || model->programPosed ? model->pose : NULL;
-        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform), 0,
-            fade, CharacterLighting(placed->idValue, placed->refBoard, placed->human, &instanced->mesh, pose, transform, camera) };
+        g_auth.player.instances[count++] = (MT5Render_Instance) { instanced, transform, Vector3Transform(instanced->mesh.center, transform),
+            ImageNumber(placed->idValue, instanced), fade, CharacterLighting(placed->idValue, placed->refBoard, placed->human, &instanced->mesh, pose, transform, camera) };
         g_auth.player.instances[count - 1].unshadowed = placed->unshadowed;
         if (shadows && placed->human)
             CutsceneShadow_Add(&g_auth.player, &shadowLights, &(CutscenePlayer_ShadowBody) { placed->idValue, placed->shadow,

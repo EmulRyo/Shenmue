@@ -494,6 +494,23 @@ static void LightProperties(Properties* properties, const AUTHView_ProgramItem* 
 // ---------------------------------------------------------------------------------------------------------------------
 // The camera and the screen
 
+static bool ImageNumberContinues(const void* lastCall, const void* call) {
+    const SCNCutscene_ImageNumber* last = lastCall, * number = call;
+    return last->character == number->character && number->frame <= last->frame + 1;
+}
+
+static void ImageNumberText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    snprintf(text, size, "Images of %s", IDText(((const SCNCutscene_ImageNumber*)first)->character));
+}
+
+static void ImageNumberProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_ImageNumber* number = first;
+    FunctionRow(properties, SCNGAME_IMAGE_NUMBER);
+    CharacterRow(properties, "Object", number->character);
+    Properties_Int(properties, "Image now", (int)SCNCutscene_ImageNumberAt(&g_auth.player.program, number->character,
+        CutscenePlayer_ProgramFrame(&g_auth.player)));
+}
+
 static void ZoomText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, ((const SCNCutscene_Zoom*)first)->on ? "Dolly zoom" : "End dolly zoom");
 }
@@ -810,6 +827,8 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_BANK] = { KIND(banks, bankCount, SCNCutscene_Bank), NULL, BankText, BankProperties },
     [PROGRAM_FADE] = { KIND(fades, fadeCount, SCNCutscene_Fade), FadeContinues, FadeText, FadeProperties },
     [PROGRAM_LIGHT] = { KIND(lights, lightCount, SCNCutscene_Light), LightContinues, LightText, LightProperties },
+    [PROGRAM_IMAGE_NUMBER] = { KIND(imageNumbers, imageNumberCount, SCNCutscene_ImageNumber), ImageNumberContinues, ImageNumberText,
+        ImageNumberProperties },
     [PROGRAM_ZOOM] = { KIND(zooms, zoomCount, SCNCutscene_Zoom), NULL, ZoomText, ZoomProperties },
     [PROGRAM_SHAKE] = { KIND(shakes, shakeCount, SCNCutscene_Shake), NULL, ShakeText, ShakeProperties },
     [PROGRAM_SCALE] = { KIND(scales, scaleCount, SCNCutscene_Scale), NULL, ScaleText, ScaleProperties },

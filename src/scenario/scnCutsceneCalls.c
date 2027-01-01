@@ -660,6 +660,21 @@ static void ShakeCall(Context* c, uint32_t frame, const VM_Call* call) {
     ADD_CALL(c, shakes, shakeCount, 8, shake);
 }
 
+// The program can call it several times in a frame for the same object, one per element of a table: only the last one is seen
+static void ImageNumberCall(Context* c, uint32_t frame, const VM_Call* call) {
+    if (!VM_Known(call, 0) || !VM_Known(call, 1))
+        return;
+    SCNCutscene* cutscene = c->cutscene;
+    for (uint32_t i = cutscene->imageNumberCount; i > 0 && cutscene->imageNumbers[i - 1].frame == frame; i--) {
+        if (cutscene->imageNumbers[i - 1].character == call->values[0]) {
+            cutscene->imageNumbers[i - 1].number = call->values[1];
+            return;
+        }
+    }
+    SCNCutscene_ImageNumber number = { frame, call->address, call->values[0], call->values[1] };
+    ADD_CALL(c, imageNumbers, imageNumberCount, 64, number);
+}
+
 static void ZoomCall(Context* c, uint32_t frame, const VM_Call* call) {
     if (!VM_Known(call, 0) || (call->values[0] != 0 && call->values[0] != 2))
         return;
@@ -2419,6 +2434,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_BODY_HAND:
     case SCNGAME_BODY_HAND_POSE:
         HandCall(c, frame, call, memory);
+        break;
+    case SCNGAME_IMAGE_NUMBER:
+        ImageNumberCall(c, frame, call);
         break;
     case SCNGAME_CAMERA_ZOOM:
         ZoomCall(c, frame, call);

@@ -108,6 +108,10 @@
 //                 cutscene 24 of scene/01/op00 shakes it 6 frames after a bolt, with the thunder, with random values from
 //                 FloatMath (0x009) 16 (a random float from 0 to argument 1, from the random numbers of the game,
 //                 answered by the run with the same generator)
+//   ImageNumber   (0x08C): (object, number) chooses which of the images of an object with an animated Image is shown (byte 9 of
+//                 its module IMGM, 0x0C0E3328 of 1ST_READ.BIN PAL), a frame of its model: the flames FIR1 to FIR4 of the
+//                 candles of the dojo (bfa0101g.mt5, 6 images). A thread gives the four the same one every frame, from
+//                 two counters in turns, each one growing by 1 each time: the flame jumps between two images
 //   CameraZoom    (0x189): (2, angle, ticks) moves the camera back while its field of view closes (dolly zoom, 0x0C1C8B3C of
 //                 1ST_READ.BIN PAL): in ticks / 2 frames the tangent of half the field of view goes in a line from that of the
 //                 camera to that of half the angle (its low 16 bits), and every frame, after the camera of the cutscene is
@@ -524,6 +528,14 @@ typedef struct {
     float       damping;    // Factor applied to them every frame (0 or less: stops the shake)
 } SCNCutscene_Shake;
 
+// The image of an object from a frame (ImageNumber): the last call of the frame
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    uint32_t    number;
+} SCNCutscene_ImageNumber;
+
 // A call that starts or ends a dolly zoom of the camera (CameraZoom)
 typedef struct {
     uint32_t    frame;
@@ -855,6 +867,8 @@ typedef struct {
     SCNCutscene_Hand*   hands;      // In the order of the calls, those with all their arguments known
     uint32_t            shakeCount;
     SCNCutscene_Shake*  shakes;     // In the order of the calls
+    uint32_t            imageNumberCount;
+    SCNCutscene_ImageNumber* imageNumbers; // In the order of the calls
     uint32_t            zoomCount;
     SCNCutscene_Zoom*   zooms;      // In the order of the calls
     uint32_t            poemCount;
@@ -1095,6 +1109,8 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
 // The move of the view by the shake of the camera at a frame (included), in the space of the camera (x, y). Returns
 // false if the camera doesn't shake at that frame
 bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]);
+// The number of the image of an object at a frame (included), 0 if the program doesn't choose it
+uint32_t SCNCutscene_ImageNumberAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
 // The dolly zoom of the camera at a frame (included), NULL if none
 const SCNCutscene_Zoom* SCNCutscene_ZoomAt(const SCNCutscene* cutscene, uint32_t frame);
 // The place of the poem of the ending at a frame (included): the right edge of its first texture and the middle of the

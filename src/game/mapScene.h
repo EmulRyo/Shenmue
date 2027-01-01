@@ -257,6 +257,8 @@ bool MapSceneDate_Fog(MapScene* scene, MAPINFO_Fog* fog);
 typedef struct {
     // Fade of a character (MT5Render_Instance.fade): 0 drawn as the map draws it, 1 not drawn
     float   (*characterFade)(const CHRT_Character* character);
+    // The image of a character with an animated model (MT5Render_Instance.frame)
+    uint32_t (*characterImage)(const CHRT_Character* character);
     // Whether a door isn't drawn with the map: the other view draws it
     bool    (*doorHidden)(const MAPINFO_Door* door);
     // The MAP model of a slot (MapModelDisplay): changes shown, whether the map shows it at its date, and sets its fade

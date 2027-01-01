@@ -567,6 +567,41 @@ static void CheckBlur(const TestContext* context) {
     }
 }
 
+// The flames of the candles of the dojo (ImageNumber, 0x08C): the four show the same one of their 6 images, which changes every
+// frame between two that advance by one every two frames
+static void CheckFlames(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* name;   // NULL for the cutscene number of the table of the map
+        uint32_t    cutscene;
+        uint32_t    from;
+        uint32_t    to;
+    } expected[] = { { "01/op00", NULL, 4, 4, 800 }, { "03/msbs", NULL, 0, 4, 1100 }, { "01/jhd0", "seqdata5.bin", 0, 90, 2150 } };
+    static const char* const ids[] = { "FIR1", "FIR2", "FIR3", "FIR4" };
+    for (size_t n = 0; n < sizeof(expected) / sizeof(expected[0]); n++) {
+        CutscenePlayer player;
+        if (!(expected[n].name != NULL ? TestPlayer_OpenSequence(context, expected[n].map, expected[n].name, "HIHY", NULL, &player) :
+            TestPlayer_OpenCutscene(context, expected[n].map, expected[n].cutscene, NULL, &player)))
+            continue;
+        uint32_t wrong = 0, different = 0, seen = 0;
+        for (uint32_t f = expected[n].from; f < expected[n].to; f++) {
+            uint32_t images[4][3];
+            for (int i = 0; i < 4; i++) {
+                uint32_t idValue;
+                memcpy(&idValue, ids[i], 4);
+                for (int k = 0; k < 3; k++)
+                    images[i][k] = SCNCutscene_ImageNumberAt(&player.program, idValue, f + k);
+                different += memcmp(images[i], images[0], sizeof(images[i])) != 0;
+            }
+            wrong += images[0][0] >= 6 || images[0][1] == images[0][0] || images[0][2] != (images[0][0] + 1) % 6;
+            seen |= 1u << (images[0][0] & 31);
+        }
+        CHECK(wrong == 0 && different == 0 && seen == 0x3F, "%s: the flames go through their 6 images (%u frames wrong, %u different, %X)",
+            expected[n].map, wrong, different, seen);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 // The dolly zoom of the cutscene 0 of scene/02/arar (CameraZoom, 0x189): from the frame 1824 the camera moves back and its
 // field of view closes, so that what is at the target is seen with the same size as in the shot before, until the end
 static void CheckZoom(const TestContext* context) {
@@ -602,4 +637,5 @@ void Test_PlayerEffects(const TestContext* context) {
     CheckLamp(context);
     CheckBlur(context);
     CheckZoom(context);
+    CheckFlames(context);
 }

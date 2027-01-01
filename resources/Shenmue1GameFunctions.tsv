@@ -139,7 +139,7 @@ id	handler	arguments	name	description	character
 089	0x0C1564CA	0			
 08A	0x0C16C08A	5	Path	Writes the position (3 floats) and the rotation (3 integers, 0x10000 = 360 degrees) of the object of argument 0 at the frame of argument 1 to the vectors of arguments 2 and 3, from the chunk named in argument 4 (e.g. "DAT0") of the DYNA chunks of the current package	
 08B	0x0C16C0B8				
-08C	0x0C1657F2	2			yes
+08C	0x0C1657F2	2	ImageNumber	Chooses the image shown of the object of ID argument 0, when its model is animated (an Image with a block in its CHRT script): argument 1 is its number from 0, byte 0x09 of its module IMGM (0x0C0E3328). The flames FIR1 to FIR4 (bfa0101g.mt5, 6 images) of the candles of the dojo, and BIR1 to BIR7 in scene/02/mfsy	yes
 08D	0x0C16581A				yes
 08E	0x0C165866				
 08F	0x0C173ED4	3	CharacterImage	Changes the model of the character of ID argument 0: the image (DefImage of the CHRT scripts) whose name argument 1 points to, with the number of images of an animated one in argument 2 (0: a single model); with argument 1 at 0, removes its model. E.g. ('ETC1', "ETCS", 0): Santa Claus at Christmas in DXMS	yes
