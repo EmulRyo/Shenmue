@@ -360,6 +360,17 @@ static uint32_t AddLamp(uint32_t character, float fade, const MT5Render_Lighting
     return count;
 }
 
+// The trail of a part of the body of a character, added to the instances, with the lights of the character. Returns their number
+static uint32_t AddBlur(uint32_t character, float fade, const MT5Render_Lighting* lighting, MT5Render_Instance* instances) {
+    Matrix places[CUTSCENEPLAYER_BLUR_MODELS];
+    uint32_t count = CutsceneBlur_Pose(&g_auth.player, character, places);
+    for (uint32_t i = 0; i < count; i++) {
+        MT5Render_Model* model = &g_auth.player.models[g_auth.player.characterModels[character].blur + i].model;
+        instances[i] = (MT5Render_Instance) { model, places[i], Vector3Transform(model->mesh.center, places[i]), 0, fade, lighting };
+    }
+    return count;
+}
+
 static void DrawShadows(void* context) {
     CutsceneShadow_Draw(&g_auth.player, *(const Camera3D*)context, MapScene_Fog(MAPINFOView_Scene()));
 }
@@ -422,6 +433,7 @@ static void DrawCharacters(Camera3D camera, const SCNMap_State* mapState) {
             Reflect(g_auth.player.instances + first, count - first, mirror, CharacterLighting(idValue, characterModel->refBoard,
                 characterModel->human, &instanced->mesh, pose, MatrixMultiply(transform, mirror), camera), &reflected, &reflectedCount);
         count += AddLamp(i, fade, lighting, camera, g_auth.player.instances + count);
+        count += AddBlur(i, fade, lighting, g_auth.player.instances + count);
     }
     for (uint32_t i = 0; i < g_auth.player.placedCount && g_authOptions.charactersShown; i++) {
         const CutscenePlayer_Placed* placed = &g_auth.player.placed[i];

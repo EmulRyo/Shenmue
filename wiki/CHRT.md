@@ -137,7 +137,7 @@ The most common commands, from most to least used:
 | `Contact` | `unknown:int` | 18 | Unknown, always 9 |
 | `Radius` | `radius:float` | 18 | Unknown radius: 2 or 3 |
 | `TailLamp` | — | 17 | A motorbike with a tail lamp (its component `LAMP`), which the program switches on with the function `0x16A` (see [the tail lamp of the motorbike](MAPINFO#tail-lamp-of-the-motorbike)) |
-| `Blur` | `file:string` | 12 | A model, e.g. `CHA_B.MT5` |
+| `Blur` | `file:string` | 12 | The model of the trail that the body of the character leaves when the program switches it on with the function `0x0C8`, e.g. `CHA_B.MT5` of `model/chara` (see [trail of the blows](MAPINFO#trail-of-the-blows)) |
 | `Fight` | `unknown:int` | 12 | Unknown, always 3 |
 | `Player` | — | 11 | The character is the player (e.g. `AKIR`) |
 | `CutMvShadow` | — | 11 | The [shadow volumes](MAPINFO#shadows-of-the-characters) of the characters don't darken it |

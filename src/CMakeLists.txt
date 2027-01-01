@@ -170,6 +170,7 @@ set(SRC_ENGINE
     src/cutscene/cutsceneArms.c
     src/cutscene/cutsceneHands.c
     src/cutscene/cutsceneLamp.c
+    src/cutscene/cutsceneBlur.c
     src/cutscene/cutsceneLookAt.c
     src/cutscene/cutsceneShadow.c
     src/cutscene/cutsceneModels.c

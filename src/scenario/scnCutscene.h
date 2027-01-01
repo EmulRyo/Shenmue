@@ -158,6 +158,11 @@
 //                 of the package BIKE of scene/03/tery. While it is on, the game leaves every frame a copy of
 //                 model/object/tals500g.mt5 that fades out in 14 frames (0x0C0F54E8, cutsceneLamp.c). (1, character,
 //                 brightness), 0x80 by default, is never called in the cutscenes
+//   Blur          (0x0C8): (character, part) leaves behind a part of the body, 1 to 8, the poses of its last frames, drawn
+//                 with the translucent model of the command Blur of its script (the component FIGP of 1ST_READ.BIN PAL,
+//                 0x0C09BD36, cutsceneBlur.c). 0 switches it off. Without that command it does nothing
+//   BlurCopies    (0x110): (character, copies, steps) how many of the last frames are drawn, up to 8, and how many poses
+//                 more between each two, up to 4
 //   Shadow        (0x091): (character, on) draws the shadow of a character or not; that of its script is on without
 //                 ShadowOff
 //   ShadowLights  (0x118): (character, operation, value) chooses the lights that cast it, by their bits: 0 takes the
@@ -527,6 +532,21 @@ typedef struct {
     bool        on;
 } SCNCutscene_Lamp;
 
+// A call that changes the trail of a character (Blur, or BlurCopies if sized)
+#define SCNCUTSCENE_BLUR_PARTS  8
+#define SCNCUTSCENE_BLUR_COPIES 8
+#define SCNCUTSCENE_BLUR_STEPS  4
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    uint32_t    character;
+    bool        carried;    // Made before the cutscene
+    bool        sized;
+    uint8_t     part;       // Of Blur, 0: off
+    uint8_t     copies;     // Of BlurCopies
+    uint8_t     steps;
+} SCNCutscene_Blur;
+
 // The shadow of a character
 #define SCNCUTSCENE_SHADOW_ON       0x01    // Of set: what the program has changed of that of the script of the character
 #define SCNCUTSCENE_SHADOW_KIND     0x02
@@ -811,6 +831,8 @@ typedef struct {
     SCNCutscene_Border* borders;    // In the order of the calls (of the cutscene)
     uint32_t            lampCount;
     SCNCutscene_Lamp*   lamps;      // In the order of the calls
+    uint32_t            blurCount;
+    SCNCutscene_Blur*   blurs;      // In the order of the calls
     uint32_t            shadowCount;
     SCNCutscene_Shadow* shadows;    // In the order of the calls
     uint32_t            lookCount;
@@ -1049,6 +1071,8 @@ void SCNCutscene_ShadowAt(const SCNCutscene* cutscene, uint32_t character, uint3
 void SCNCutscene_ApplyShadow(SCNCutscene_ShadowState* state, const SCNCutscene_Shadow* call);
 // The tail lamp of a character is on at a frame (included)
 bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame);
+// The trail of a character at a frame (included): its part, its copies and its steps. Returns false if it is off
+bool SCNCutscene_BlurAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_Blur* blur);
 // The text that the program keeps on the screen at a frame (included), NULL if none
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame);
 // The frames since the program started the streamed music clip that plays at a frame (included), from before the

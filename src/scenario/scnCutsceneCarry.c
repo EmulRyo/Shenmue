@@ -147,6 +147,8 @@ static void InitCarry(Carry* carry) {
     SET_NONE(carry->necks);
     SET_NONE(carry->blends);
     SET_NONE(carry->hairSpeeds);
+    SET_NONE(carry->blurs);
+    SET_NONE(carry->blurSizes);
     SET_NONE(carry->hairValues);
     SET_NONE(carry->clothFlags);
     SET_NONE(carry->clothResets);
@@ -192,6 +194,7 @@ HAS_CALL_HEAD(SCNCutscene_LookAt);
 HAS_CALL_HEAD(SCNCutscene_Neck);
 HAS_CALL_HEAD(SCNCutscene_MotionBlend);
 HAS_CALL_HEAD(SCNCutscene_HairSpeed);
+HAS_CALL_HEAD(SCNCutscene_Blur);
 HAS_CALL_HEAD(SCNCutscene_Shadow);
 
 // The entry of a character in a list of the carried state, whose entries are the indexes of its calls in a pool (elements
@@ -614,6 +617,26 @@ static void CarryLampCall(Context* c, Carry* carry, const SCNCutscene_Lamp* call
     carry->lamp = POOL(c, poolLamps, poolLampCount, *call);
 }
 
+// The trail stays on until it is switched off, with its last size
+static void CarryBlurCall(Context* c, Carry* carry, const SCNCutscene_Blur* call) {
+    int32_t* entries = call->sized ? carry->blurSizes : carry->blurs;
+    bool found;
+    int entry = FindEntry(entries, CARRY_BLURS, c->poolBlurs, sizeof(*c->poolBlurs), call->character, &found);
+    bool on = call->sized || call->part != 0;
+    if (entry < 0 || (!on && !found))
+        return;
+    // The same element for a call that is repeated, as ClothFlagsIndex
+    for (uint32_t i = 0; i < c->poolBlurCount && on; i++) {
+        const SCNCutscene_Blur* old = &c->poolBlurs[i];
+        if (old->character == call->character && old->address == call->address && old->sized == call->sized &&
+            old->part == call->part && old->copies == call->copies && old->steps == call->steps) {
+            entries[entry] = (int32_t)i;
+            return;
+        }
+    }
+    entries[entry] = on ? POOL(c, poolBlurs, poolBlurCount, *call) : -1;
+}
+
 static void CarryTextCall(Context* c, Carry* carry, const SCNCutscene_Text* call) {
     carry->text = call->shown ? POOL(c, poolTexts, poolTextCount, *call) : -1;
 }
@@ -715,6 +738,8 @@ static void CarryPlayedCalls(Context* c, Carry* carry, const SCNCutscene* played
         CarryBorderCall(c, carry, &played->borders[i], carry->clock + played->borders[i].frame);
     OWN_CALLS(lamps, lampCount)
         CarryLampCall(c, carry, &played->lamps[i]);
+    OWN_CALLS(blurs, blurCount)
+        CarryBlurCall(c, carry, &played->blurs[i]);
     OWN_CALLS(shadows, shadowCount)
         CarryShadowCall(c, carry, &played->shadows[i]);
     OWN_CALLS(necks, neckCount)
@@ -1039,6 +1064,15 @@ static bool CarryBlend(Context* c, Carry* carry, const VM_Call* call, VM_Memory*
     return true;
 }
 
+static bool CarryBlur(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
+    (void)memory;
+    SCNCutscene_Blur blur;
+    if (!CutsceneCalls_ReadBlur(0, call, &blur))
+        return false;
+    CarryBlurCall(c, carry, &blur);
+    return true;
+}
+
 static bool CarryHairSpeed(Context* c, Carry* carry, const VM_Call* call, VM_Memory* memory) {
     (void)memory;
     SCNCutscene_HairSpeed speed;
@@ -1160,6 +1194,9 @@ static CarryFunction CarryFunctionOf(int32_t id) {
         return CarryLook;
     case SCNGAME_NECK:
         return CarryNeck;
+    case SCNGAME_BLUR:
+    case SCNGAME_BLUR_COPIES:
+        return CarryBlur;
     case SCNGAME_MOTION_FLAGS:
         return CarryBlend;
     case SCNGAME_OSAGE_SPEED:
@@ -1248,6 +1285,10 @@ void CutsceneCarry_Add(Context* c, const Carry* carry, uint32_t skipFrom, uint32
         ADD_CARRIED(SCNCutscene_ClothReset, poolClothResets, carry->clothResets[i], CutsceneCalls_AddClothReset, SET_CARRIED);
     ADD_CARRIED(SCNCutscene_Border, poolBorders, carry->border, CutsceneCalls_AddBorder, SET_CARRIED_BEFORE);
     ADD_CARRIED(SCNCutscene_Lamp, poolLamps, carry->lamp, CutsceneCalls_AddLamp, SET_CARRIED);
+    for (int i = 0; i < CARRY_BLURS; i++) {
+        ADD_CARRIED(SCNCutscene_Blur, poolBlurs, carry->blurs[i], CutsceneCalls_AddBlur, SET_CARRIED);
+        ADD_CARRIED(SCNCutscene_Blur, poolBlurs, carry->blurSizes[i], CutsceneCalls_AddBlur, SET_CARRIED);
+    }
     for (int i = 0; i < CARRY_SHADOWS; i++)
         ADD_CARRIED(SCNCutscene_Shadow, poolShadows, carry->shadows[i], CutsceneCalls_AddShadow, SET_CARRIED);
     for (int i = 0; i < CARRY_NECKS; i++)

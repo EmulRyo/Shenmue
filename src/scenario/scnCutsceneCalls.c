@@ -709,6 +709,30 @@ static void LampCall(Context* c, uint32_t frame, const VM_Call* call) {
         CutsceneCalls_AddLamp(c, &lamp);
 }
 
+// A call that changes the trail of a character: false if its arguments aren't known
+bool CutsceneCalls_ReadBlur(uint32_t frame, const VM_Call* call, SCNCutscene_Blur* blur) {
+    bool sized = call->id == SCNGAME_BLUR_COPIES;
+    if (!VM_Known(call, 0) || call->values[0] == 0 || !VM_Known(call, 1) || (sized && !VM_Known(call, 2)))
+        return false;
+    *blur = (SCNCutscene_Blur) { .frame = frame, .address = call->address, .character = call->values[0], .sized = sized };
+    if (sized) {
+        blur->copies = (uint8_t)(call->values[1] < SCNCUTSCENE_BLUR_COPIES ? call->values[1] : SCNCUTSCENE_BLUR_COPIES);
+        blur->steps = (uint8_t)(call->values[2] < SCNCUTSCENE_BLUR_STEPS ? call->values[2] : SCNCUTSCENE_BLUR_STEPS);
+    } else if (call->values[1] <= SCNCUTSCENE_BLUR_PARTS)
+        blur->part = (uint8_t)call->values[1];
+    return true;
+}
+
+void CutsceneCalls_AddBlur(Context* c, const SCNCutscene_Blur* blur) {
+    ADD_CALL(c, blurs, blurCount, 8, *blur);
+}
+
+static void BlurCall(Context* c, uint32_t frame, const VM_Call* call) {
+    SCNCutscene_Blur blur;
+    if (CutsceneCalls_ReadBlur(frame, call, &blur))
+        CutsceneCalls_AddBlur(c, &blur);
+}
+
 // A call that changes the shadow of a character: false if its arguments aren't known, or if it changes nothing followed
 bool CutsceneCalls_ReadShadow(uint32_t frame, const VM_Call* call, SCNCutscene_Shadow* shadow) {
     if (!VM_Known(call, 0) || call->values[0] == 0 || !VM_Known(call, 1))
@@ -2397,6 +2421,10 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
         break;
     case SCNGAME_TAIL_LAMP:
         LampCall(c, frame, call);
+        break;
+    case SCNGAME_BLUR:
+    case SCNGAME_BLUR_COPIES:
+        BlurCall(c, frame, call);
         break;
     case SCNGAME_SHADOW:
     case SCNGAME_SHADOW_LIGHTS:

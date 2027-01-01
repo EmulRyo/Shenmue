@@ -559,6 +559,30 @@ static void LampProperties(Properties* properties, const AUTHView_ProgramItem* i
     Properties_Text(properties, "Lamp", lamp->on ? "On" : "Off");
 }
 
+static const char* const g_blurParts[SCNCUTSCENE_BLUR_PARTS + 1] = { "off", "whole body", "upper body", "legs", "left arm",
+    "right arm", "left leg", "right leg", "arms" };
+
+static void BlurText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    const SCNCutscene_Blur* blur = first;
+    if (blur->sized)
+        snprintf(text, size, "Trail of %s: %d frames", IDText(blur->character), blur->copies);
+    else
+        snprintf(text, size, "Trail of %s: %s", IDText(blur->character), g_blurParts[blur->part]);
+}
+
+static void BlurProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Blur* blur = first;
+    FunctionRow(properties, blur->sized ? SCNGAME_BLUR_COPIES : SCNGAME_BLUR);
+    CharacterRow(properties, "Character", blur->character);
+    if (blur->carried)
+        Properties_Text(properties, "Called", "before the cutscene");
+    if (blur->sized) {
+        Properties_Int(properties, "Frames", blur->copies);
+        Properties_Int(properties, "Poses between", blur->steps);
+    } else
+        Properties_Text(properties, "Part", g_blurParts[blur->part]);
+}
+
 // The lights of the bits, "none" if none
 static void ShadowLights(uint32_t lights, char* text, size_t size) {
     int length = snprintf(text, size, "%s", lights == 0 ? "none" : "");
@@ -764,6 +788,7 @@ static const KindInfo g_kinds[] = {
         ClothResetProperties },
     [PROGRAM_BORDER] = { KIND(borders, borderCount, SCNCutscene_Border), NULL, BorderText, BorderProperties },
     [PROGRAM_LAMP] = { KIND(lamps, lampCount, SCNCutscene_Lamp), NULL, LampText, LampProperties },
+    [PROGRAM_BLUR] = { KIND(blurs, blurCount, SCNCutscene_Blur), NULL, BlurText, BlurProperties },
     [PROGRAM_SHADOW] = { KIND(shadows, shadowCount, SCNCutscene_Shadow), NULL, ShadowText, ShadowProperties },
     [PROGRAM_LOOK] = { KIND(looks, lookCount, SCNCutscene_LookAt), LookContinues, LookText, LookProperties },
     [PROGRAM_NECK] = { KIND(necks, neckCount, SCNCutscene_Neck), NULL, NeckText, NeckProperties },

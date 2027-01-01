@@ -416,6 +416,30 @@ static void LoadLamp(CutscenePlayer* player, CutscenePlayer_CharacterModel* char
     characterModel->lampLight = strncmp(characterModel->source, "mapinfo.bin", 11) != 0;
 }
 
+// Loads the model of the trail of a character that the program switches on, as many times as it is drawn at once: of its
+// package, or of the characters of the scene
+static void LoadBlur(CutscenePlayer* player, CutscenePlayer_CharacterModel* characterModel, const AUTH_Character* character, const char* file,
+    const char* mapFolder, const IPAC_FileList* files) {
+    uint32_t count = CutsceneBlur_Most(&player->program, character->idValue);
+    char path[CUTSCENEPLAYER_PATH_SIZE];
+    const IPAC_File* packed = NULL;
+    const IPAC_FileList* textures = NULL;
+    if (count == 0)
+        return;
+    if (!ModelFile(player, file, character->id, mapFolder, NULL, files, path, sizeof(path), &packed, &textures)) {
+        Log_Warning("[AUTHView_Open]: No model for the trail of %s: %s\n", character->id, file);
+        return;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        int model = LoadModelFile(player, character->idValue, path, packed, textures);
+        if (model < 0)
+            return;
+        if (i == 0)
+            characterModel->blur = model;
+        characterModel->blurCount++;
+    }
+}
+
 // Loads the model of a character from a file, with its face, its hands and its hair and clothes
 static void LoadCharacterModel(CutscenePlayer* player, uint32_t index, const CHRT_Character* info, const char* path, const IPAC_File* packed,
     const IPAC_FileList* textures) {
@@ -527,11 +551,13 @@ static bool HasItem(const SCNCutscene* program, uint32_t character) {
 bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
     const AUTH_Sequence* sequence = &player->sequence;
     uint32_t imageCount = player->program.imageCount;
-    player->models = calloc(2 * sequence->characterCount + imageCount + 1, sizeof(CutscenePlayer_Model));
+    for (uint32_t i = 0; i < sequence->characterCount; i++)
+        player->blurCount += CutsceneBlur_Most(&player->program, sequence->characters[i].idValue);
+    player->models = calloc(2 * sequence->characterCount + imageCount + player->blurCount + 1, sizeof(CutscenePlayer_Model));
     player->looks = calloc(imageCount + 1, sizeof(CutscenePlayer_Look));
     player->characterModels = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_CharacterModel));
-    // A body, a face, two hands and the copies of a lamp for each character
-    player->instances = calloc(CUTSCENEMODELS_INSTANCES * sequence->characterCount + 1, sizeof(MT5Render_Instance));
+    // A body, a face, two hands and the copies of a lamp for each character, and the trails
+    player->instances = calloc(CUTSCENEMODELS_INSTANCES * sequence->characterCount + player->blurCount + 1, sizeof(MT5Render_Instance));
     player->humanFiles = calloc(sequence->characterCount + 1, sizeof(IPAC_FileList));
     player->faces = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_Face));
     player->hands = calloc(sequence->characterCount + 1, sizeof(CutscenePlayer_Hands));
@@ -554,6 +580,7 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
         CutscenePlayer_CharacterModel* characterModel = &player->characterModels[i];
         characterModel->model = -1;
         characterModel->lamp = -1;
+        characterModel->blur = -1;
         characterModel->displayed = true;
         if (!HasMovement(character))
             continue;
@@ -591,6 +618,8 @@ bool CutsceneModels_LoadCharacters(CutscenePlayer* player) {
             }
             if (info.tailLamp)
                 LoadLamp(player, characterModel, character->idValue);
+            if (info.blur[0] != '\0')
+                LoadBlur(player, characterModel, character, info.blur, mapFolder, &player->humanFiles[i]);
             if (first == NULL && declared)
                 LoadImages(player, i, &info, hasMapScript ? &mapScript : NULL, mapFolder);
         }
@@ -649,7 +678,8 @@ bool CutsceneModels_LoadPlaced(CutscenePlayer* player) {
     if (models != NULL)
         player->models = models;
     // And those of the characters of the cutscene
-    MT5Render_Instance* instances = realloc(player->instances, (player->placedCount + 1 + CUTSCENEMODELS_INSTANCES * player->sequence.characterCount) * sizeof(MT5Render_Instance));
+    MT5Render_Instance* instances = realloc(player->instances, (player->placedCount + 1 + player->blurCount +
+        CUTSCENEMODELS_INSTANCES * player->sequence.characterCount) * sizeof(MT5Render_Instance));
     if (instances != NULL)
         player->instances = instances;
     if (models == NULL || instances == NULL)

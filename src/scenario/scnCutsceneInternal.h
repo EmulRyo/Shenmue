@@ -111,6 +111,8 @@ typedef struct {
     SCNCutscene_Border* poolBorders;
     uint32_t            poolLampCount;
     SCNCutscene_Lamp*   poolLamps;
+    uint32_t            poolBlurCount;
+    SCNCutscene_Blur*   poolBlurs;
     uint32_t            poolShadowCount;
     SCNCutscene_Shadow* poolShadows;
     uint32_t            poolLookCount;
@@ -153,6 +155,7 @@ typedef struct {
 #define CARRY_LOOKS     8
 #define CARRY_SHADOWS   24
 #define CARRY_NECKS     24
+#define CARRY_BLURS     8
 #define CARRY_BLENDS    32
 #define CARRY_HAIR_SPEEDS 4     // Only Ryo and Lan Di in scene/01/op00
 #define CARRY_HAIR_VALUES 10    // All the kinds
@@ -209,6 +212,8 @@ typedef struct {
     int32_t     hairValues[CARRY_HAIR_VALUES]; // Of the last OsageValue of each kind, -1 if none
     int32_t     twist;                  // Index in the pool of the last ArmTwist, -1 if none
     int32_t     lamp;                   // Index in the pool of the last TailLamp (only BIKE has it), -1 if none
+    int32_t     blurs[CARRY_BLURS];     // Of the Blur of each character that has it on, -1 if none
+    int32_t     blurSizes[CARRY_BLURS]; // Of the last BlurCopies of each character, -1 if none
     SCNCutscene_Screen screenCall;      // The last fade, at the clock screenClock
     uint32_t    screenClock;
     uint32_t    screenEnded;            // The path has asked whether it goes on (-1): it waits for its end
@@ -257,6 +262,8 @@ bool CutsceneCalls_ReadBorder(uint32_t frame, const VM_Call* call, SCNCutscene_B
 void CutsceneCalls_AddBorder(Context* c, const SCNCutscene_Border* border);
 bool CutsceneCalls_ReadLamp(uint32_t frame, const VM_Call* call, SCNCutscene_Lamp* lamp);
 void CutsceneCalls_AddLamp(Context* c, const SCNCutscene_Lamp* lamp);
+bool CutsceneCalls_ReadBlur(uint32_t frame, const VM_Call* call, SCNCutscene_Blur* blur);
+void CutsceneCalls_AddBlur(Context* c, const SCNCutscene_Blur* blur);
 // known: whether the point is, that of the calls that stop is
 bool CutsceneCalls_ReadShadow(uint32_t frame, const VM_Call* call, SCNCutscene_Shadow* shadow);
 void CutsceneCalls_AddShadow(Context* c, const SCNCutscene_Shadow* shadow);

@@ -129,6 +129,8 @@
 #define SCNGAME_WATER               0x163   // (operation, ...): the surfaces of water
 #define SCNGAME_EXISTS              0x166   // (1, character): the character exists
 #define SCNGAME_TAIL_LAMP           0x16A   // (0, character, 1 / 0): the tail lamp of a motorbike on or off (scnCutscene.h)
+#define SCNGAME_BLUR                0x0C8   // (character, part of the body 0 to 8): the trail that it leaves (scnCutscene.h)
+#define SCNGAME_BLUR_COPIES         0x110   // (character, copies, steps between them): of that trail
 #define SCNGAME_LOOK_AT             0x16C   // As LookAtStart, only changing the point if the character already looks
 #define SCNGAME_OWN_LIGHT           0x16B   // (character, 1 / 0)
 #define SCNGAME_SOUND_BANK          0x16D   // (0, slot, name, 0): loads a sound bank in a slot

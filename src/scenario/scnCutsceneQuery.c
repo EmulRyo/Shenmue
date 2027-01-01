@@ -140,6 +140,20 @@ bool SCNCutscene_LampAt(const SCNCutscene* cutscene, uint32_t character, uint32_
     return on;
 }
 
+bool SCNCutscene_BlurAt(const SCNCutscene* cutscene, uint32_t character, uint32_t frame, SCNCutscene_Blur* blur) {
+    *blur = (SCNCutscene_Blur) { .character = character };
+    CALLS_UNTIL(call, SCNCutscene_Blur, blurs, blurCount, frame) {
+        if (call->character != character)
+            continue;
+        if (call->sized) {
+            blur->copies = call->copies;
+            blur->steps = call->steps;
+        } else
+            blur->part = call->part;
+    }
+    return blur->part != 0;
+}
+
 const SCNCutscene_Text* SCNCutscene_TextAt(const SCNCutscene* cutscene, uint32_t frame) {
     const SCNCutscene_Text* last = NULL;
     CALLS_UNTIL(text, SCNCutscene_Text, texts, textCount, frame)

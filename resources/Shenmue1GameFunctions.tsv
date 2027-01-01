@@ -199,7 +199,7 @@ id	handler	arguments	name	description	character
 0C5	0x0C164DFA				
 0C6	0x0C1575B4	1			
 0C7	0x0C15917A				
-0C8	0x0C09C270	2			yes
+0C8	0x0C09C270	2	Blur	The trail that a part of the body of the character of ID argument 0 leaves (its FIGP component, made by the command Blur of its script; without it, nothing), in argument 1: 0 none, 1 the whole body, 2 the upper half, 3 the legs, 4 the left arm, 5 the right arm, 6 the left leg, 7 the right leg, 8 both arms (table at 0x0C28F538). Every frame (0x0C09BD36) draws its translucent model (e.g. CHA_B.MT5) in the poses of the last frames (BlurCopies, 0x110)	yes
 0C9	0x0C1589FE	5	NodeTransform	The node of the model of the character of ID argument 0 whose ID has argument 1 in its low 16 bits (searched in the tree of nodes of its MT5 model): argument 4 equal to 0 sets its position (3 floats, at node+0x20) from the vector pointed by argument 2 and its rotation (3 integers, 0x10000 = 360°, at node+0x08) from that pointed by argument 3, 1 adds them, 2 copies them to the vectors, 3 sets its scale (node+0x14) from argument 2. A NULL vector is left (e.g. the doors and the wheels of the bus BUS_ of scene/01/d000)	yes
 0CA	0x0C16C238	2	VoiceArchive	Probably opens (argument 0: 1) or closes (0) the archive of voices named in argument 1 (e.g. "E1032", "SY11")	
 0CB	0x0C166AD6	4			yes
@@ -271,7 +271,7 @@ id	handler	arguments	name	description	character
 10D	0x0C1578D2	2			
 10E	0x0C165F70	2	Mirror	Draws the characters a second time reflected in a plane (a mirror): argument 0 points to the plane, a point and its normal (6 floats), argument 1 to 3 angles (0x10000 per turn) that turn the reflection around the point, or is 0; a plane 0 removes it. The characters with the NOTMIRRORED flag of their script aren't reflected
 10F	0x0C164EE6	1	LightGroup	Lights the map with the group of lights of argument 0 (below 24): the inner LGHT chunk of that number, with its ambient color and its lights	
-110	0x0C09C288	3			yes
+110	0x0C09C288	3	BlurCopies	The size of the trail of the character of ID argument 0 (Blur, 0x0C8): argument 1, the frames before the current one (up to 8), and argument 2, the poses between each two (up to 4), in a straight line from one matrix to the other	yes
 111	0x0C1578FE				
 112	0x0C164EF4	3	LightSetup	Resets the light of argument 0, makes it of the type of argument 1 and switches it on, with the floats pointed by argument 2: color (3), intensity, then direction (3) for 2; position (3), range and its full part for 3; direction (3), position (3), 4 bytes unused, full part and angle for 4	
 113	0x0C1656AC	4	FaceExpression	Expression of the face of the character of ID argument 0: argument 1 (0 to 11) selects the poses 6 x expression of its TALK set, reached in argument 3 frames. Argument 2 is the pose of the mouth within the expression (-1 rest), kept by the CLIP module of the character while it does not speak. The command 4 of the AUTH files runs the same code	yes
@@ -399,7 +399,7 @@ id	handler	arguments	name	description	character
 18D	0x0C157BA0	1			
 18E	0x0C163FF0	1	HideClock	Argument 0 not 0 hides the clock of the screen (its three hands, turned by the hour, the minute and the second at 0x0C0AD822), 0 shows it again: the byte at 0x0C203C60. The game also hides it by itself while a cutscene plays (0x0C0AD8BC)	
 18F	0x0C157BAE				
-190	0x0C09C2A0	2			yes
+190	0x0C09C2A0	2	BlurModel	Changes the model of the trail of the character of ID argument 0 (Blur, 0x0C8) to the file named by argument 1 (0x0C0BCEC2): YGB_B.MT5 or YKA_B.MT5 for the clothes of Ryo in jhd0	yes
 191	0x0C173FA0	3			yes
 192	0x0C172DE6	0			
 193	0x0C163FFE	2	LoadingScreen	*Probably* the loading screen (its code uses LOADNUM.GZ, LSCN and the sprite folder): argument 0 equal to 1 calls one function, 0 and 2 another one with 0 or 1 and, for 2, argument 1 (a map ID such as 'MFSY')	

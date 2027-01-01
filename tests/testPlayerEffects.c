@@ -489,10 +489,89 @@ static void CheckLamp(const TestContext* context) {
     }
 }
 
+// The trail that a part of the body leaves (Blur, 0x0C8, and BlurCopies, 0x110): the poses of the last frames, and others
+// between them, with the model of the command Blur of the script of the character. Without that command it leaves none
+static void CheckBlur(const TestContext* context) {
+    static const struct {
+        const char* map;
+        const char* name;   // NULL for a cutscene of the table of the map
+        const char* folder;
+        uint32_t    cutscene;
+        const char* character;
+        uint32_t    frame;
+        uint32_t    poses;
+    } expected[] = {
+        // (copies + 1) * (steps + 1) - 1: the program asks for a copy more each frame, and for one less at the end
+        { "01/op00", NULL, NULL, 3, "FUKU", 263, 0 }, { "01/op00", NULL, NULL, 3, "FUKU", 264, 3 },
+        { "01/op00", NULL, NULL, 3, "FUKU", 290, 5 }, { "01/op00", NULL, NULL, 3, "FUKU", 300, 3 },
+        { "01/op00", NULL, NULL, 3, "FUKU", 301, 0 }, { "01/op00", NULL, NULL, 12, "AKIR", 30, 7 },
+        { "01/op00", NULL, NULL, 12, "AKIR", 64, 0 }, { "01/op00", NULL, NULL, 18, "SORY", 360, 5 },
+        { "02/gmct", NULL, NULL, 1, "CHAI", 650, 5 }, { "02/gmct", NULL, NULL, 1, "CHAI", 655, 0 },
+        { "02/gmct", NULL, NULL, 1, "CHAI", 1290, 5 }, { "02/ms8a", "seqdata0.bin", "MS8A", 0, "CHAI", 100, 6 },
+        { "02/ms8a", "seqdata0.bin", "MS8A", 0, "CHAI", 162, 4 }, { "02/ms8a", "seqdata0.bin", "MS8A", 0, "CHAI", 167, 0 },
+        // From 2 copies without steps to 3 with one in a frame: the poses kept give only 2 of the 4 keys, then one more each frame
+        { "03/mend", "seqdata3.bin", "CHAIAUTH", 0, "CHAI", 107, 3 }, { "03/mend", "seqdata3.bin", "CHAIAUTH", 0, "CHAI", 200, 7 },
+        { "03/mend", "seqdata3.bin", "CHAIAUTH", 0, "CHAI", 393, 0 }, { "03/tery", "seqdataE", "TER2", 0, "CHAI", 140, 7 },
+        { "01/yd01", "seqdata0.bin", "SAKR", 0, "IWAO", 318, 5 },
+        // The rest of the cutscenes that use it, but that of scene/03/mc5q: the seqdata1.bin of scene/03/mend
+        { "01/betd", NULL, NULL, 2, "AKIR", 935, 3 },
+        { "01/betd", NULL, NULL, 2, "SORY", 960, 9 },
+        { "02/jd00", "seqdata1.bin", "KSBT", 0, "CHAI", 1910, 5 },
+        { "03/mend", "seqdata1.bin", "CHAIAUTH", 0, "CHAI", 90, 5 },
+        { "03/mend", "seqdata2.bin", "M0W0", 0, "AKIR", 20, 7 },
+        { "03/mend", "seqdata4.bin", "CHAIAUTH", 0, "CHAI", 10, 2 },
+        { "03/mend", "seqdata4.bin", "CHAIAUTH", 0, "AKIR", 20, 5 },
+        // Without the command Blur in his script
+        { "03/mend", "seqdata5.bin", "M0W0", 0, "KISY", 20, 0 },
+        { "03/mend", "seqdata6.bin", "CHAIAUTH", 0, "CHAI", 60, 5 },
+        { "03/mend", "seqdata6.bin", "CHAIAUTH", 0, "AKIR", 85, 5 },
+        { "02/ms8a", "seqdata1.bin", "MS8A", 0, "CHAI", 8, 4 },
+        { "02/ms8a", "seqdata2.bin", "MS8A", 0, "CHAI", 12, 5 },
+        { "02/ms8a", "seqdata4.bin", "MS8A", 0, "CHAI", 30, 6 },
+        { "01/op00", NULL, NULL, 19, "AKIR", 100, 7 },
+        { "01/op00", NULL, NULL, 23, "SORY", 335, 5 },
+    };
+    for (size_t n = 0; n < sizeof(expected) / sizeof(expected[0]); n++) {
+        CutscenePlayer player;
+        const char* name = expected[n].name;
+        if (!(name != NULL ? TestPlayer_OpenSequence(context, expected[n].map, name, expected[n].folder, NULL, &player) :
+            TestPlayer_OpenCutscene(context, expected[n].map, expected[n].cutscene, NULL, &player)))
+            continue;
+        int32_t character = TestPlayer_FindCharacter(&player, expected[n].character);
+        Matrix places[CUTSCENEPLAYER_BLUR_MODELS];
+        uint32_t count = 0;
+        float trail = 0.0f, changed = 0.0f;
+        player.time = (float)expected[n].frame / AUTH_FRAME_RATE;
+        if (character >= 0) {
+            CutscenePose_PoseCharacter(&player, (uint32_t)character);
+            const CutscenePlayer_Model* model = &player.models[player.characterModels[character].model];
+            const Matrix* world = CutscenePose_BodyWorld(&player, (uint32_t)character);
+            uint32_t nodeCount = model->model.mesh.nodeCount;
+            Matrix* before = malloc(nodeCount * sizeof(Matrix));
+            if (before != NULL)
+                memcpy(before, world, nodeCount * sizeof(Matrix));
+            count = CutsceneBlur_Pose(&player, (uint32_t)character, places);
+            for (uint32_t i = 0; before != NULL && i < nodeCount; i++)
+                changed = fmaxf(changed, fabsf(world[i].m12 - before[i].m12) + fabsf(world[i].m13 - before[i].m13));
+            free(before);
+            if (count > 0) {
+                Vector3 move = { places[0].m12 - places[count - 1].m12, places[0].m13 - places[count - 1].m13,
+                    places[0].m14 - places[count - 1].m14 };
+                trail = Vector3Length(move);
+            }
+        }
+        CHECK(character >= 0 && count == expected[n].poses && changed == 0.0f && trail < 3.0f,
+            "%s %s %u, %s at the frame %u: %u poses of its trail, %.3f m long", expected[n].map, name != NULL ? name : "cutscene",
+            expected[n].cutscene, expected[n].character, expected[n].frame, count, trail);
+        CutscenePlayer_Close(&player);
+    }
+}
+
 void Test_PlayerEffects(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
     CheckPond(context);
     CheckMend(context);
     CheckLamp(context);
+    CheckBlur(context);
 }

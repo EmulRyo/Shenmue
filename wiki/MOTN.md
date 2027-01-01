@@ -96,6 +96,7 @@ A variable-size block of 32-bit words for each motion, between the motion table 
 
 - 2597 of the 3753 different blocks are 16 bytes of zeros, and 569 are `0, 0, 0, 0xFFFF0001, 0`.
 - The rest (up to 188 bytes) start with three words (often 0) followed by a list of words that looks like a stream of commands at given frames: e.g. `0x00000008`, then pairs such as `0x00120001 0x00050008` and `0x01120001 0x00050008` (same values for `0x0012` and `0x0112`, probably the left and right side), or `0x05040005 0x001B76AB`.
+- An entry of kind `0x18` changes the [trail of the blows](MAPINFO#trail-of-the-blows) of the character when its frame is played: its byte 3 is the part of the body (0 for none; a mirrored motion exchanges the arms, 4 and 5, and the legs, 6 and 7), and its bytes 4 and 5 the copies and the steps.
 
 ## Names
 

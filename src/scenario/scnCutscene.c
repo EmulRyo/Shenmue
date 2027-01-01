@@ -11,7 +11,7 @@
 #define CUTSCENE_CALLS(X) \
     X(nodes, nodeCount) X(sounds, soundCount) X(banks, bankCount) X(places, placeCount) X(displays, displayCount) \
     X(attaches, attachCount) X(phones, phoneCount) X(reaches, reachCount) X(fades, fadeCount) X(lights, lightCount) X(faces, faceCount) \
-    X(hands, handCount) X(shakes, shakeCount) X(poems, poemCount) X(borders, borderCount) X(lamps, lampCount) X(shadows, shadowCount) \
+    X(hands, handCount) X(shakes, shakeCount) X(poems, poemCount) X(borders, borderCount) X(lamps, lampCount) X(blurs, blurCount) X(shadows, shadowCount) \
     X(looks, lookCount) X(necks, neckCount) X(blends, blendCount) X(twists, twistCount) \
     X(hairSpeeds, hairSpeedCount) X(hairValues, hairValueCount) X(texts, textCount) X(scales, scaleCount) \
     X(clothTypes, clothTypeCount) X(clothFlags, clothFlagCount) X(clothResets, clothResetCount) \
@@ -42,6 +42,7 @@ static void FreeContext(Context* c) {
     free(c->poolTexts);
     free(c->poolBorders);
     free(c->poolLamps);
+    free(c->poolBlurs);
     free(c->poolShadows);
     free(c->poolLooks);
     free(c->poolNecks);

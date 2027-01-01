@@ -181,6 +181,9 @@ typedef struct {
     uint8_t         shadowKind; // Of the Shadow command, 0 without it
     int             lamp;       // Index in the models of its tail lamp, if the program switches it on or off (cutsceneLamp.c),
                                 // -1 if none
+    int             blur;       // Index in the models of the first one of its trail, if the program switches it on
+                                // (cutsceneBlur.c), -1 if none
+    uint32_t        blurCount;  // As many equal models as poses drawn at once
     bool            lampLight;  // Its tail lamp also lights: its script is loaded by the program, after its LightGroup
     const char*     source;     // Script where the character was found, NULL if none
     char            image[SCNCUTSCENE_NAME_SIZE]; // Set by the program (CharacterImage), empty for that of its script
@@ -309,6 +312,7 @@ typedef struct CutscenePlayer {
     uint32_t        lookCount;
     CutscenePlayer_Look*  looks;      // The models that the program changes, but the ones of the current frame
     IPAC_FileList*  humanFiles; // Of each character: the files of its PKF/PKS pair in stream/humans if it isn't extracted
+    uint32_t        blurCount;  // Models of the trails of all the characters, at most
     MT5Render_Instance* instances; // Of the characters drawn with their model, filled before drawing them
     SCNCutscene     program;    // What the program of the map does with the cutscene (a cutscene of the table of a map)
     char            nextFile[SD_NAME_SIZE];     // The file of the cutscene played next (program.nextFile), empty if not
@@ -534,6 +538,14 @@ typedef struct {
 uint32_t CutsceneLamp_Copies(CutscenePlayer* player, uint32_t character, CutscenePlayer_LampCopy copies[CUTSCENEPLAYER_LAMP_COPIES]);
 // Its red light at the current frame. Returns false if it is off or gives none
 bool CutsceneLamp_Light(CutscenePlayer* player, uint32_t character, MT5Render_Light* light);
+
+// cutsceneBlur.c: the trail that a part of the body of a character leaves, while the program switches it on (Blur)
+#define CUTSCENEPLAYER_BLUR_MODELS  ((SCNCUTSCENE_BLUR_COPIES + 1) * (SCNCUTSCENE_BLUR_STEPS + 1) - 1)
+// The most poses drawn at once for a character in the cutscene, 0 if its trail is never on
+uint32_t CutsceneBlur_Most(const SCNCutscene* program, uint32_t idValue);
+// Poses the models of the trail at the current frame, the newest first: the models[blur + i] of the character, each at
+// places[i]. Returns their number, 0 if it is off or the character has no model for it
+uint32_t CutsceneBlur_Pose(CutscenePlayer* player, uint32_t character, Matrix places[CUTSCENEPLAYER_BLUR_MODELS]);
 
 // cutsceneProgram.c: runs the program of the map for the cutscene of its table (player->cutscene), loaded from file (NULL
 // for a cutscene of the SCEX chunk), after those that the program plays before it, with the state of the map at the date
