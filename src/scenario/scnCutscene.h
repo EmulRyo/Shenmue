@@ -108,6 +108,13 @@
 //                 cutscene 24 of scene/01/op00 shakes it 6 frames after a bolt, with the thunder, with random values from
 //                 FloatMath (0x009) 16 (a random float from 0 to argument 1, from the random numbers of the game,
 //                 answered by the run with the same generator)
+//   CameraZoom    (0x189): (2, angle, ticks) moves the camera back while its field of view closes (dolly zoom, 0x0C1C8B3C of
+//                 1ST_READ.BIN PAL): in ticks / 2 frames the tangent of half the field of view goes in a line from that of the
+//                 camera to that of half the angle (its low 16 bits), and every frame, after the camera of the cutscene is
+//                 placed (0x0C1C8EC2), it is moved along its line to the target to where the target is seen as big as at the
+//                 call, whose camera is still that of the frame before. (0) ends it. (1), never in the cutscenes, does the opposite: the field of view follows the distance.
+//                 Only in the cutscene 0 of scene/02/arar (the same in scene/03), which passes the float 180 as the angle:
+//                 its low 16 bits are 0, and the cutscene ends before the field of view closes
 //   CharacterScale (0x027): (character, &scale) scales the model of a character by the 3 floats of the vector (words
 //                 0x34 to 0x3C of the character, setter 0x0C0AB2D8 of 1ST_READ.BIN), kept until another call: the
 //                 bolts of the cutscene 24 of scene/01/op00, all the same model, are each scaled to another size, and
@@ -517,6 +524,15 @@ typedef struct {
     float       damping;    // Factor applied to them every frame (0 or less: stops the shake)
 } SCNCutscene_Shake;
 
+// A call that starts or ends a dolly zoom of the camera (CameraZoom)
+typedef struct {
+    uint32_t    frame;
+    uint32_t    address;
+    bool        on;
+    float       tangent;    // Of half the field of view (horizontal, of the 4:3 screen) at the last frame
+    uint32_t    frames;
+} SCNCutscene_Zoom;
+
 // A call of the poem of the ending (Poem), with its arguments known
 typedef struct {
     uint32_t    frame;
@@ -839,6 +855,8 @@ typedef struct {
     SCNCutscene_Hand*   hands;      // In the order of the calls, those with all their arguments known
     uint32_t            shakeCount;
     SCNCutscene_Shake*  shakes;     // In the order of the calls
+    uint32_t            zoomCount;
+    SCNCutscene_Zoom*   zooms;      // In the order of the calls
     uint32_t            poemCount;
     SCNCutscene_Poem*   poems;      // In the order of the calls (of the cutscene)
     uint32_t            borderCount;
@@ -1077,6 +1095,8 @@ bool SCNCutscene_OpacityAt(const SCNCutscene* cutscene, uint32_t character, uint
 // The move of the view by the shake of the camera at a frame (included), in the space of the camera (x, y). Returns
 // false if the camera doesn't shake at that frame
 bool SCNCutscene_ShakeAt(const SCNCutscene* cutscene, uint32_t frame, float offset[2]);
+// The dolly zoom of the camera at a frame (included), NULL if none
+const SCNCutscene_Zoom* SCNCutscene_ZoomAt(const SCNCutscene* cutscene, uint32_t frame);
 // The place of the poem of the ending at a frame (included): the right edge of its first texture and the middle of the
 // textures, in the pixels of the screen. Returns false if it isn't drawn (not loaded, or freed)
 bool SCNCutscene_PoemAt(const SCNCutscene* cutscene, uint32_t frame, float place[2]);

@@ -57,7 +57,7 @@ enum { AUTHVIEW_SCREEN_GAME, AUTHVIEW_SCREEN_WIDE, AUTHVIEW_SCREEN_FILL };
 // a character, place a character, show, hide, wake or put to sleep one, or attach or detach one, grouped while they
 // follow each other frame after frame, the sound commands and the sound banks loaded, and the calls that fade a
 // character or a MAP model (grouped as the nodes) or show or hide a MAP model, those that change the lights (grouped as
-// the nodes) and those that shake the camera. Those before the cutscene are at its frame 0
+// the nodes) and those that shake or zoom the camera. Those before the cutscene are at its frame 0
 typedef enum {
     PROGRAM_NODE,
     PROGRAM_PLACE,
@@ -69,6 +69,7 @@ typedef enum {
     PROGRAM_FADE,
     PROGRAM_LIGHT,
     PROGRAM_SHAKE,
+    PROGRAM_ZOOM,
     PROGRAM_SCALE,
     PROGRAM_CLOTH,
     PROGRAM_CLOTH_FLAGS,

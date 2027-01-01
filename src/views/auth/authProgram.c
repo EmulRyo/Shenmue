@@ -494,6 +494,19 @@ static void LightProperties(Properties* properties, const AUTHView_ProgramItem* 
 // ---------------------------------------------------------------------------------------------------------------------
 // The camera and the screen
 
+static void ZoomText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
+    snprintf(text, size, ((const SCNCutscene_Zoom*)first)->on ? "Dolly zoom" : "End dolly zoom");
+}
+
+static void ZoomProperties(Properties* properties, const AUTHView_ProgramItem* item, const void* first, const void* last) {
+    const SCNCutscene_Zoom* zoom = first;
+    FunctionRow(properties, SCNGAME_CAMERA_ZOOM);
+    if (!zoom->on)
+        return;
+    Properties_Text(properties, "Duration", TextFormat("%u frames", zoom->frames));
+    Properties_Text(properties, "Last field of view", TextFormat("%g\u00B0", 2.0f * atanf(zoom->tangent) * RAD2DEG));
+}
+
 static void ShakeText(const AUTHView_ProgramItem* item, const void* first, const void* last, char* text, size_t size) {
     snprintf(text, size, "Shake camera");
 }
@@ -797,6 +810,7 @@ static const KindInfo g_kinds[] = {
     [PROGRAM_BANK] = { KIND(banks, bankCount, SCNCutscene_Bank), NULL, BankText, BankProperties },
     [PROGRAM_FADE] = { KIND(fades, fadeCount, SCNCutscene_Fade), FadeContinues, FadeText, FadeProperties },
     [PROGRAM_LIGHT] = { KIND(lights, lightCount, SCNCutscene_Light), LightContinues, LightText, LightProperties },
+    [PROGRAM_ZOOM] = { KIND(zooms, zoomCount, SCNCutscene_Zoom), NULL, ZoomText, ZoomProperties },
     [PROGRAM_SHAKE] = { KIND(shakes, shakeCount, SCNCutscene_Shake), NULL, ShakeText, ShakeProperties },
     [PROGRAM_SCALE] = { KIND(scales, scaleCount, SCNCutscene_Scale), NULL, ScaleText, ScaleProperties },
     [PROGRAM_CLOTH] = { KIND(clothTypes, clothTypeCount, SCNCutscene_ClothType), NULL, ClothText, ClothProperties },

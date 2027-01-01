@@ -350,6 +350,8 @@ static inline uint32_t CutscenePlayer_Frame(const CutscenePlayer* player) {
 static inline uint32_t CutscenePlayer_ProgramFrame(const CutscenePlayer* player) {
     return SCNCutscene_ProgramFrame(CutscenePlayer_Frame(player));
 }
+// The camera of the cutscene at a time, with what its program does to it (CameraShake, CameraZoom)
+Camera3D CutscenePlayer_CameraAt(const CutscenePlayer* player, float time);
 
 static inline float CutscenePlayer_ProgramTime(const CutscenePlayer* player) {
     return SCNCutscene_ProgramTime(player->time * AUTH_FRAME_RATE + 0.001f);

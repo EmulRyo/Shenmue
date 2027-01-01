@@ -660,6 +660,20 @@ static void ShakeCall(Context* c, uint32_t frame, const VM_Call* call) {
     ADD_CALL(c, shakes, shakeCount, 8, shake);
 }
 
+static void ZoomCall(Context* c, uint32_t frame, const VM_Call* call) {
+    if (!VM_Known(call, 0) || (call->values[0] != 0 && call->values[0] != 2))
+        return;
+    SCNCutscene_Zoom zoom = { .frame = frame, .address = call->address, .on = call->values[0] == 2 };
+    if (zoom.on) {
+        if (!VM_Known(call, 1) || !VM_Known(call, 2) || (int32_t)call->values[2] < 2)
+            return;
+        // The game halves the integer and takes the sine and the cosine of its low 16 bits
+        zoom.tangent = tanf((float)((uint32_t)((int32_t)call->values[1] / 2) & 0xFFFF) * 3.14159265f / 32768.0f);
+        zoom.frames = call->values[2] / 2;
+    }
+    ADD_CALL(c, zooms, zoomCount, 2, zoom);
+}
+
 // A call of the poem of the ending (Poem) with its arguments known
 static void PoemCall(Context* c, uint32_t frame, const VM_Call* call) {
     if (!VM_Known(call, 0) || call->values[0] > 3 || (call->values[0] == 3 && (!VM_Known(call, 1) || !VM_Known(call, 2))))
@@ -2405,6 +2419,9 @@ void CutsceneCalls_OnTimedCall(void* context, uint32_t frame, uint32_t thread, c
     case SCNGAME_BODY_HAND:
     case SCNGAME_BODY_HAND_POSE:
         HandCall(c, frame, call, memory);
+        break;
+    case SCNGAME_CAMERA_ZOOM:
+        ZoomCall(c, frame, call);
         break;
     case SCNGAME_SHAKE:
         ShakeCall(c, frame, call);

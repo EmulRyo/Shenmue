@@ -3,7 +3,10 @@
 #include "core/path.h"
 #include "cutscene/cutscenePlayer.h"
 #include "formats/texture/spr.h"
+#include "render/scene3D.h"
 #include "scenario/scnGame.h"
+
+#define CAMERA_FOV  55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
 
 bool CutscenePlayer_LoadMapCutscene(const char* filepath, uint32_t cutscene, AUTH_Sequence* sequence) {
     char name[CUTSCENEPLAYER_PATH_SIZE + 16];
@@ -137,6 +140,43 @@ void CutscenePlayer_LoadSprite(const CutscenePlayer* player, const char* name, T
         }
     }
     SPR_Close(&file);
+}
+
+// The dolly zoom of the program (CameraZoom): the distance to the target and the field of view at its call give those of every
+// frame. The program runs before the cutscene advances, so they are those of the frame drawn before, even if the camera cuts
+// to another shot at the next one, as in scene/02/arar. The ratio of the tangents is the same for the vertical field of view
+static void ZoomCamera(const CutscenePlayer* player, const SCNCutscene_Zoom* zoom, float time, Camera3D* camera) {
+    Camera3D first = Scene3D_CurveCamera(player->sequence.camera, (zoom->frame + 0.001f) / AUTH_FRAME_RATE, CAMERA_FOV);
+    float start = tanf(first.fovy * 0.5f * DEG2RAD);
+    float end = zoom->tangent / SCENE3D_GAME_ASPECT;
+    float tangent = Lerp(start, end, Clamp((time * AUTH_FRAME_RATE - zoom->frame) / zoom->frames, 0.0f, 1.0f));
+    tangent = fmaxf(tangent, start * 0.01f);
+    Vector3 back = Vector3Normalize(Vector3Subtract(camera->position, camera->target));
+    float distance = Vector3Distance(first.position, first.target) * start / tangent;
+    camera->position = Vector3Add(camera->target, Vector3Scale(back, distance));
+    camera->fovy = 2.0f * atanf(tangent) * RAD2DEG;
+}
+
+// The camera of the cutscene at a time, with its roll, and shaken by the program of the map (CameraShake, e.g.
+// by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
+Camera3D CutscenePlayer_CameraAt(const CutscenePlayer* player, float time) {
+    // At the frame that the program and the commands take, as the characters (CutscenePose_CharacterTransform): the time can
+    // be just before the frame of a cut, which then would come after what the program changes at it (e.g. the letter MALS
+    // shown at the frame 701 of seqdata3.bin of DJHN_03 in scene/01/d000)
+    Camera3D camera = Scene3D_CurveCamera(player->sequence.camera, time + 0.001f / AUTH_FRAME_RATE, CAMERA_FOV);
+    uint32_t frame = SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE + 0.001f));
+    const SCNCutscene_Zoom* zoom = SCNCutscene_ZoomAt(&player->program, frame);
+    if (zoom != NULL)
+        ZoomCamera(player, zoom, time, &camera);
+    float shake[2];
+    if (SCNCutscene_ShakeAt(&player->program, frame, shake)) {
+        Vector3 forward, right, up;
+        Scene3D_CameraAxes(camera, &forward, &right, &up);
+        Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
+        camera.position = Vector3Add(camera.position, move);
+        camera.target = Vector3Add(camera.target, move);
+    }
+    return camera;
 }
 
 void CutscenePlayer_Close(CutscenePlayer* player) {

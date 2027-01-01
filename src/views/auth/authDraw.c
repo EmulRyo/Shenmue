@@ -16,29 +16,9 @@
 #define AUTHVIEW_NEAR           0.05    // Planes of the camera of the cutscene, and of the free camera with the map
 #define AUTHVIEW_FAR            2000.0
 #define AUTHVIEW_SHADOW_DISTANCE 100.0f // Where the shadows on the ground end in the maps without fog
-#define AUTHVIEW_CAMERA_FOV     55.4f   // Horizontal, of the cameras without a valid field of view (the usual one)
-
-// The camera of the cutscene at a time, with its roll, and shaken by the program of the map (CameraShake, e.g.
-// by the lightning of the cutscene 24 of scene/01/op00): the game moves the view in the space of the camera
-static Camera3D CameraAt(float time) {
-    // At the frame that the program and the commands take, as the characters (CutscenePose_CharacterTransform): the time can
-    // be just before the frame of a cut, which then would come after what the program changes at it (e.g. the letter MALS
-    // shown at the frame 701 of seqdata3.bin of DJHN_03 in scene/01/d000)
-    Camera3D camera = Scene3D_CurveCamera(g_auth.player.sequence.camera, time + 0.001f / AUTH_FRAME_RATE,
-        AUTHVIEW_CAMERA_FOV);
-    float shake[2];
-    if (SCNCutscene_ShakeAt(&g_auth.player.program, SCNCutscene_ProgramFrame((uint32_t)(time * AUTH_FRAME_RATE + 0.001f)), shake)) {
-        Vector3 forward, right, up;
-        Scene3D_CameraAxes(camera, &forward, &right, &up);
-        Vector3 move = Vector3Add(Vector3Scale(right, -shake[0]), Vector3Scale(up, -shake[1]));
-        camera.position = Vector3Add(camera.position, move);
-        camera.target = Vector3Add(camera.target, move);
-    }
-    return camera;
-}
 
 Camera3D AUTHDraw_Camera(void) {
-    return CameraAt(g_auth.player.time);
+    return CutscenePlayer_CameraAt(&g_auth.player, g_auth.player.time);
 }
 
 // Aspect ratio of the screen of the camera of the cutscene in a view
@@ -351,7 +331,7 @@ static uint32_t AddLamp(uint32_t character, float fade, const MT5Render_Lighting
         MT5Render_Model* model = &g_auth.player.models[g_auth.player.characterModels[character].lamp].model;
         Matrix place = copies[i].place;
         if (g_authOptions.cutsceneCamera) {
-            Camera3D then = CameraAt(copies[i].time);
+            Camera3D then = CutscenePlayer_CameraAt(&g_auth.player, copies[i].time);
             place = MatrixMultiply(MatrixMultiply(place, MatrixLookAt(then.position, then.target, then.up)), now);
         }
         instances[i] = (MT5Render_Instance) { model, place, Vector3Transform(model->mesh.center, place), 0,

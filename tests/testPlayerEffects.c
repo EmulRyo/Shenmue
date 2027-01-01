@@ -567,6 +567,33 @@ static void CheckBlur(const TestContext* context) {
     }
 }
 
+// The dolly zoom of the cutscene 0 of scene/02/arar (CameraZoom, 0x189): from the frame 1824 the camera moves back and its
+// field of view closes, so that what is at the target is seen with the same size as in the shot before, until the end
+static void CheckZoom(const TestContext* context) {
+    CutscenePlayer player;
+    if (!TestPlayer_OpenCutscene(context, "02/arar", 0, NULL, &player))
+        return;
+    const SCNCutscene_Zoom* zoom = SCNCutscene_ZoomAt(&player.program, 1823);
+    CHECK(SCNCutscene_ZoomAt(&player.program, 1822) == NULL && zoom != NULL && zoom->frames == 400 && zoom->tangent == 0.0f,
+        "arar 0: dolly zoom of 400 frames from 1823");
+    const uint32_t frames[] = { 1823, 1824, 1900, 2000, 2080 };
+    float size = 0.0f, distance = 0.0f;
+    for (size_t i = 0; i < sizeof(frames) / sizeof(frames[0]); i++) {
+        Camera3D camera = CutscenePlayer_CameraAt(&player, (float)frames[i] / AUTH_FRAME_RATE);
+        float away = Vector3Distance(camera.position, camera.target);
+        float seen = away * tanf(camera.fovy * 0.5f * DEG2RAD);
+        float ratio = 1.0f / (1.0f - (frames[i] - 1823) / 400.0f);
+        if (i == 0) {
+            size = seen;
+            distance = away;
+        }
+        CHECK(fabsf(seen - size) < 0.01f * size && fabsf(away - distance * ratio) < 0.01f * away,
+            "arar 0, frame %u: camera at %.2f m with %.1f degrees, %.3f of the size of the target at the start, %.2f times as far",
+            frames[i], away, camera.fovy, seen / size, away / distance);
+    }
+    CutscenePlayer_Close(&player);
+}
+
 void Test_PlayerEffects(const TestContext* context) {
     if (!TestPlayer_Start(context))
         return;
@@ -574,4 +601,5 @@ void Test_PlayerEffects(const TestContext* context) {
     CheckMend(context);
     CheckLamp(context);
     CheckBlur(context);
+    CheckZoom(context);
 }

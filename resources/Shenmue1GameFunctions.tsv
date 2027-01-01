@@ -392,7 +392,7 @@ id	handler	arguments	name	description	character
 186	0x0C17174C	2			
 187	0x0C16BE2E	4			
 188	0x0C16372A	2			
-189	0x0C157B70	3			
+189	0x0C157B70	3	CameraZoom	Dolly zoom of the camera, the operation in argument 0. 2 starts it (0x0C1C8B3C): in argument 2 / 2 frames the tangent of half the field of view goes in a line from that of the camera to that of half the angle of argument 1 (integer, 0x10000 = 360, low 16 bits), and every frame the camera is moved along its line to the target to where this is seen as big as at the call (0x0C1C8EC2, after the camera of the cutscene is placed). 0 ends it (0x0C1C8CF6). 1 (0x0C1C8AD8): the field of view follows the distance. Only the cutscene 0 of scene/02/arar and scene/03/arar, which pass the float 180 as the angle (low bits 0)	
 18A	0x0C16BAC8	2	AmbientControl	Plays and controls the ambient sound, the operation in argument 0: 0 plays the sequence of argument 1 (0x5DA8 of amb021.snd), whose 16 channels follow the sources of AmbientSource (0x18B); 1 plays that of argument 1 (0x5EA8), *probably* the noise of the people near; 2 stops the source of argument 1 (above 16 all of them); 3 sounds it again if it was set
 18B	0x0C16BB56	8	AmbientSource	Sets a source of the ambient sound (argument 0, 1 to 16: the channel plus 1): argument 1 = 1 without pan, 2 a pointer to its position, 3 and 4 the distance of full volume and the range to 0, 5 the volume (below 1.0 filtered behind the camera), 6 the weather (2 quieter with the clouds and the rain, 3 the rain), 7 a pointer to 34 factors by half hour from 7:00
 18C	0x0C0C2F06	1-5			

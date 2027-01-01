@@ -143,6 +143,7 @@ static bool IsFollowed(int32_t id) {
         SCNGAME_BODY_HAND_POSE, SCNGAME_TAIL_LAMP, SCNGAME_LOOK_AT, SCNGAME_LOOK_AT_START, SCNGAME_SHADOW,
         SCNGAME_SHADOW_LIGHTS, SCNGAME_SHADOW_KIND, SCNGAME_NECK, SCNGAME_MOTION_FLAGS, SCNGAME_ARM_TWIST,
         SCNGAME_OSAGE_SPEED, SCNGAME_OSAGE_VALUE, SCNGAME_BLUR, SCNGAME_BLUR_COPIES, SCNGAME_GRIP,
+        SCNGAME_CAMERA_ZOOM,
         // Its calls leave the characters opaque, as they are drawn (wiki MAPINFO, "Fade with the camera")
         SCNGAME_CAMERA_FADE };
     for (size_t i = 0; i < sizeof(followed) / sizeof(followed[0]); i++) {
